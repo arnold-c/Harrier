@@ -1,0 +1,399 @@
+//! The auto-import: files that appear in watched folders are read into
+//! staged activities that wait for the user to accept, edit, merge or skip
+//! them, or, without review, imported at once. Files skipped for good,
+//! merged or deleted are listed in the ignore list and not offered again.
+
+use std::path::{Path, PathBuf};
+
+use harrier_core::{Activity, ActivityId};
+use harrier_store::activities::{self, Stage};
+use harrier_store::imports::{self, IgnoreReason, IgnoredFile};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+use crate::import::{insert, likely_duplicate};
+use crate::{
+    DuplicatePolicy, ImportOutcome, ImportReport, Library, Result, ServiceError, originals,
+};
+
+/// The setting the auto-import options are kept under.
+pub const SETTING: &str = "auto_import";
+/// The single watched folder of earlier versions, imported without review.
+const LEGACY_SETTING: &str = "watch_folder";
+
+/// Auto-import options.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(default)]
+pub struct AutoImport {
+    pub enabled: bool,
+    /// Folders watched for new files, subfolders included.
+    pub folders: Vec<PathBuf>,
+    /// Hold new files for review; otherwise import them at once.
+    pub review: bool,
+    /// Look for files added while Harrier was closed, at start-up and when
+    /// the folders change.
+    pub scan_on_start: bool,
+}
+
+impl Default for AutoImport {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            folders: Vec::new(),
+            review: true,
+            scan_on_start: true,
+        }
+    }
+}
+
+impl AutoImport {
+    /// The folders to watch, none when disabled.
+    pub fn watched(&self) -> &[PathBuf] {
+        if self.enabled { &self.folders } else { &[] }
+    }
+}
+
+/// An activity waiting for review, with the library activity it may
+/// duplicate (same sport, a start within a minute, a similar duration).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct StagedActivity {
+    pub activity: Activity,
+    pub likely_duplicate: Option<Activity>,
+}
+
+/// The hash of the whole file an activity came from.
+fn file_of(hash: &str) -> &str {
+    hash.split_once('#').map_or(hash, |(h, _)| h)
+}
+
+impl Library {
+    pub fn auto_import(&self) -> Result<AutoImport> {
+        if let Some(v) = self.setting(SETTING)? {
+            return serde_json::from_value(v).map_err(|e| ServiceError::Invalid(e.to_string()));
+        }
+        // An earlier version's watched folder kept importing at once.
+        Ok(match self.setting(LEGACY_SETTING)? {
+            Some(serde_json::Value::String(folder)) => AutoImport {
+                enabled: true,
+                folders: vec![folder.into()],
+                review: false,
+                scan_on_start: false,
+            },
+            _ => AutoImport::default(),
+        })
+    }
+
+    pub fn set_auto_import(&self, options: &AutoImport) -> Result<()> {
+        let value =
+            serde_json::to_value(options).map_err(|e| ServiceError::Invalid(e.to_string()))?;
+        self.set_setting(SETTING, &value)?;
+        self.set_setting(LEGACY_SETTING, &serde_json::Value::Null)
+    }
+
+    /// Reads a file found in a watched folder. Files in the ignore list or
+    /// already read are left alone; others are staged for review, or with
+    /// `review` false, imported (likely duplicates are reported, not
+    /// imported).
+    pub fn auto_import_file(&self, path: &Path, review: bool) -> Vec<ImportReport> {
+        let shown = path.display().to_string();
+        let report = |outcome| {
+            vec![ImportReport {
+                path: shown.clone(),
+                index: 0,
+                outcome,
+            }]
+        };
+        let result = std::fs::read(path)
+            .map_err(|e| ServiceError::Io(shown.clone(), e))
+            .and_then(|bytes| {
+                let hash = originals::hash(&bytes);
+                let conn = self.conn();
+                if imports::is_ignored(&conn, self.athlete(), &hash)? {
+                    return Ok(report(ImportOutcome::Ignored));
+                }
+                if let Some(existing) = activities::find_file(&conn, self.athlete(), &hash)? {
+                    return Ok(report(ImportOutcome::Duplicate { existing }));
+                }
+                drop(conn);
+                if review {
+                    self.stage_bytes(&bytes, Some(&shown))
+                } else {
+                    self.import_bytes(&bytes, Some(&shown), DuplicatePolicy::Ask)
+                }
+            });
+        result.unwrap_or_else(|e| {
+            report(ImportOutcome::Failed {
+                error: e.to_string(),
+            })
+        })
+    }
+
+    /// Stores every activity in `bytes` for review.
+    pub fn stage_bytes(
+        &self,
+        bytes: &[u8],
+        source_path: Option<&str>,
+    ) -> Result<Vec<ImportReport>> {
+        let file = self.read_bytes(bytes, source_path)?;
+        let mut conn = self.conn();
+        let mut reports = Vec::with_capacity(file.activities.len());
+        for (i, n) in file.activities.iter().enumerate() {
+            let hash = n.activity.file_hash.as_deref().unwrap_or_default();
+            let outcome = match activities::find_by_hash(&conn, self.athlete(), hash)? {
+                Some(existing) => ImportOutcome::Duplicate { existing },
+                None => ImportOutcome::Staged {
+                    likely_duplicate: likely_duplicate(&conn, &n.activity)?,
+                    id: insert(&mut conn, n, Stage::Review)?,
+                },
+            };
+            reports.push(ImportReport {
+                path: source_path.unwrap_or_default().to_string(),
+                index: i as u32,
+                outcome,
+            });
+        }
+        drop(conn);
+        if reports
+            .iter()
+            .any(|r| matches!(r.outcome, ImportOutcome::Staged { .. }))
+        {
+            originals::keep(self.root(), &file.hash, &file.ext, bytes)?;
+        }
+        Ok(reports)
+    }
+
+    /// Activities waiting for review, oldest first.
+    pub fn staged(&self) -> Result<Vec<StagedActivity>> {
+        let conn = self.conn();
+        activities::staged(&conn, self.athlete(), Stage::Review)?
+            .into_iter()
+            .map(|activity| {
+                let likely_duplicate = likely_duplicate(&conn, &activity.fields)?
+                    .map(|id| activities::get(&conn, id))
+                    .transpose()?;
+                Ok(StagedActivity {
+                    activity,
+                    likely_duplicate,
+                })
+            })
+            .collect()
+    }
+
+    /// Fails unless `id` is waiting at `stage`.
+    pub(crate) fn expect_stage(&self, id: ActivityId, stage: Stage) -> Result<()> {
+        let found = activities::stage(&self.conn(), id)?;
+        if found == stage {
+            Ok(())
+        } else {
+            Err(ServiceError::Invalid(format!(
+                "activity {id} is not waiting for review"
+            )))
+        }
+    }
+
+    /// Moves staged activities into the library. Their segment efforts are
+    /// still to be matched.
+    pub fn accept_staged(&self, ids: &[ActivityId]) -> Result<()> {
+        for id in ids {
+            self.expect_stage(*id, Stage::Review)?;
+        }
+        let conn = self.conn();
+        let tx = conn.unchecked_transaction()?;
+        for id in ids {
+            activities::set_stage(&tx, *id, Stage::Library)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Drops staged activities. With `forever`, their files go in the ignore
+    /// list; otherwise the auto-import offers them again when it next sees
+    /// them (at start-up, or when they change).
+    pub fn skip_staged(&self, ids: &[ActivityId], forever: bool) -> Result<()> {
+        for id in ids {
+            self.expect_stage(*id, Stage::Review)?;
+        }
+        for id in ids {
+            if forever {
+                self.ignore_file_of(*id, IgnoreReason::Skipped)?;
+            }
+            activities::delete(&self.conn(), *id)?;
+        }
+        Ok(())
+    }
+
+    /// Puts the file an activity came from in the ignore list, if it has one.
+    pub(crate) fn ignore_file_of(&self, id: ActivityId, reason: IgnoreReason) -> Result<()> {
+        let a = self.activity(id)?.fields;
+        if let Some(hash) = a.file_hash.as_deref() {
+            imports::ignore(
+                &self.conn(),
+                self.athlete(),
+                file_of(hash),
+                a.source_path.as_deref(),
+                reason,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Files the auto-import does not offer again, most recent first.
+    pub fn ignored_files(&self) -> Result<Vec<IgnoredFile>> {
+        Ok(imports::ignored(&self.conn(), self.athlete())?)
+    }
+
+    /// Lets the auto-import offer a file again.
+    pub fn unignore_file(&self, file_hash: &str) -> Result<()> {
+        Ok(imports::unignore(&self.conn(), self.athlete(), file_hash)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RIDE: &str = "20260201-110758-activity_21769983496.fit";
+    const SKI: &str = "20250102-112940-activity_17896212725.fit";
+
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../activities")
+            .join(name)
+    }
+
+    fn library() -> (tempfile::TempDir, Library) {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        (dir, lib)
+    }
+
+    fn staged_id(reports: &[ImportReport]) -> ActivityId {
+        match reports[0].outcome {
+            ImportOutcome::Staged { id, .. } => id,
+            ref other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn options_default_to_review_and_read_the_old_watch_folder() {
+        let (_dir, lib) = library();
+        assert_eq!(lib.auto_import().unwrap(), AutoImport::default());
+        assert!(lib.auto_import().unwrap().watched().is_empty());
+        lib.set_setting(LEGACY_SETTING, &"/inbox".into()).unwrap();
+        let old = lib.auto_import().unwrap();
+        assert!(old.enabled && !old.review);
+        assert_eq!(old.watched(), &[PathBuf::from("/inbox")]);
+
+        let new = AutoImport {
+            enabled: true,
+            folders: vec!["/a".into(), "/b".into()],
+            ..Default::default()
+        };
+        lib.set_auto_import(&new).unwrap();
+        assert_eq!(lib.auto_import().unwrap(), new);
+    }
+
+    #[test]
+    fn staged_files_wait_outside_the_library_until_accepted() {
+        let (dir, lib) = library();
+        let reports = lib.auto_import_file(&fixture(RIDE), true);
+        let id = staged_id(&reports);
+        assert!(lib.list_activities(&Default::default()).unwrap().is_empty());
+        let staged = lib.staged().unwrap();
+        assert_eq!(staged.len(), 1);
+        assert_eq!(staged[0].activity.id, id);
+        assert!(staged[0].likely_duplicate.is_none());
+        // Pages can show it, and the original is kept for accepting.
+        assert!(lib.streams(id, &[]).unwrap().len() > 1000);
+        let hash = lib.activity(id).unwrap().fields.file_hash.unwrap();
+        assert!(originals::path_for(dir.path(), &hash, "fit").exists());
+
+        // Seen again, the file is known.
+        assert_eq!(
+            lib.auto_import_file(&fixture(RIDE), true)[0].outcome,
+            ImportOutcome::Duplicate { existing: id }
+        );
+
+        lib.accept_staged(&[id]).unwrap();
+        assert!(lib.staged().unwrap().is_empty());
+        assert_eq!(lib.list_activities(&Default::default()).unwrap()[0].id, id);
+        assert!(lib.accept_staged(&[id]).is_err(), "only staged activities");
+    }
+
+    #[test]
+    fn skipping_once_offers_the_file_again_and_skipping_for_good_does_not() {
+        let (_dir, lib) = library();
+        let once = staged_id(&lib.auto_import_file(&fixture(RIDE), true));
+        lib.skip_staged(&[once], false).unwrap();
+        assert!(lib.activity(once).is_err());
+
+        let again = staged_id(&lib.auto_import_file(&fixture(RIDE), true));
+        lib.skip_staged(&[again], true).unwrap();
+        assert_eq!(
+            lib.auto_import_file(&fixture(RIDE), true)[0].outcome,
+            ImportOutcome::Ignored
+        );
+        let ignored = lib.ignored_files().unwrap();
+        assert_eq!(ignored[0].reason, IgnoreReason::Skipped);
+        assert!(ignored[0].path.as_deref().unwrap().ends_with(RIDE));
+
+        // Importing by hand still works.
+        assert!(matches!(
+            lib.import_file(&fixture(RIDE), DuplicatePolicy::Ask)[0].outcome,
+            ImportOutcome::Imported { .. }
+        ));
+        lib.unignore_file(&ignored[0].file_hash).unwrap();
+        assert!(lib.ignored_files().unwrap().is_empty());
+    }
+
+    #[test]
+    fn without_review_files_are_imported_at_once() {
+        let (_dir, lib) = library();
+        let r = lib.auto_import_file(&fixture(SKI), false);
+        assert!(
+            matches!(r[0].outcome, ImportOutcome::Imported { .. }),
+            "{r:?}"
+        );
+        assert!(lib.staged().unwrap().is_empty());
+    }
+
+    #[test]
+    fn staging_flags_a_likely_duplicate_of_a_library_activity() {
+        let (_dir, lib) = library();
+        // The same ride from another device, already in the library.
+        let bytes = std::fs::read(fixture(RIDE)).unwrap();
+        let mut n = lib.read_bytes(&bytes, None).unwrap().activities.remove(0);
+        n.activity.file_hash = Some("other-device".into());
+        let stored = insert(&mut lib.conn(), &n, Stage::Library).unwrap();
+
+        let r = lib.stage_bytes(&bytes, Some("edge.fit")).unwrap();
+        assert!(
+            matches!(r[0].outcome, ImportOutcome::Staged { likely_duplicate: Some(d), .. } if d == stored),
+            "{r:?}"
+        );
+        assert_eq!(
+            lib.staged().unwrap()[0]
+                .likely_duplicate
+                .as_ref()
+                .unwrap()
+                .id,
+            stored
+        );
+    }
+
+    #[test]
+    fn deleting_an_imported_activity_keeps_the_auto_import_away() {
+        let (_dir, lib) = library();
+        let id = staged_id(&lib.auto_import_file(&fixture(SKI), true));
+        lib.accept_staged(&[id]).unwrap();
+        lib.delete_activity(id).unwrap();
+        assert_eq!(
+            lib.auto_import_file(&fixture(SKI), true)[0].outcome,
+            ImportOutcome::Ignored
+        );
+        assert_eq!(
+            lib.ignored_files().unwrap()[0].reason,
+            IgnoreReason::Deleted
+        );
+    }
+}

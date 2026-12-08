@@ -156,8 +156,12 @@ impl Library {
     }
 
     /// Deletes the activity and its streams, laps and sets. The original file
-    /// stays in the store so it can be re-imported.
+    /// stays in the store so it can be re-imported by hand; the auto-import
+    /// does not offer a deleted library activity's file again.
     pub fn delete_activity(&self, id: ActivityId) -> Result<()> {
+        if activities::stage(&self.conn(), id)? == activities::Stage::Library {
+            self.ignore_file_of(id, harrier_store::imports::IgnoreReason::Deleted)?;
+        }
         Ok(activities::delete(&self.conn(), id)?)
     }
 }

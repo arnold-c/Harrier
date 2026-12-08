@@ -3,8 +3,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use harrier_service::auto_import::AutoImport;
 use harrier_service::chart_scripts::{ChartScriptChange, ScriptWatcher};
-use harrier_service::jobs::{JobProgress, Jobs, ProgressSink};
+use harrier_service::jobs::{Job, JobProgress, Jobs, ProgressSink};
 use harrier_service::watch::FolderWatcher;
 use harrier_service::{Library, default_library_dir, library_override};
 use serde::{Deserialize, Serialize};
@@ -90,13 +91,15 @@ impl AppState {
         };
         // A missing or unwritable scripts folder only disables scripts.
         let _ = state.watch_scripts(app);
-        if let Ok(Some(folder)) = state.lib.setting("watch_folder")
-            && let Some(folder) = folder.as_str()
-        {
-            let _ = state.watch(Some(Path::new(folder)));
+        // A missing watched folder only disables the auto-import.
+        if let Ok(options) = state.lib.auto_import() {
+            let _ = state.watch(&options);
+            if options.scan_on_start {
+                state.scan(&options);
+            }
         }
         // Catch up on metrics left stale by a previous session.
-        state.jobs.submit(harrier_service::jobs::Job::Recompute);
+        state.jobs.submit(Job::Recompute);
         Ok(state)
     }
 
@@ -115,13 +118,31 @@ impl AppState {
         Ok(folder)
     }
 
-    /// Starts watching `folder`, or stops watching when `None`.
-    pub fn watch(&self, folder: Option<&Path>) -> harrier_service::Result<()> {
+    /// Watches the auto-import's folders, or stops watching when it is
+    /// off or has none.
+    pub fn watch(&self, options: &AutoImport) -> harrier_service::Result<()> {
         let mut w = self.watcher.lock().unwrap_or_else(|p| p.into_inner());
-        *w = match folder {
-            Some(f) => Some(FolderWatcher::start(f, self.jobs.clone())?),
-            None => None,
-        };
+        *w = None;
+        let folders = options.watched();
+        if !folders.is_empty() {
+            *w = Some(FolderWatcher::start(
+                folders,
+                self.jobs.clone(),
+                options.review,
+            )?);
+        }
         Ok(())
+    }
+
+    /// Reads files added to the watched folders while they were not
+    /// watched. Returns the job id, if there are folders.
+    pub fn scan(&self, options: &AutoImport) -> Option<u64> {
+        let folders = options.watched();
+        (!folders.is_empty()).then(|| {
+            self.jobs.submit(Job::AutoImport {
+                paths: folders.to_vec(),
+                review: options.review,
+            })
+        })
     }
 }

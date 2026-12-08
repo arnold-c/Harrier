@@ -31,12 +31,21 @@ export function needsDecision(reports: ImportReport[]): ImportReport[] {
   return reports.filter((r) => r.outcome.status === "likely_duplicate");
 }
 
+/**
+ * Whether an auto-import found anything worth telling: it reads every file
+ * in the watched folders, most of them known or ignored.
+ */
+export function autoImportNews(reports: ImportReport[]): boolean {
+  return reports.some((r) => r.outcome.status !== "duplicate" && r.outcome.status !== "ignored");
+}
+
 /** One-line summary of an import's outcomes. */
 export function summarise(reports: ImportReport[]): string {
   const count = (s: string) => reports.filter((r) => r.outcome.status === s).length;
   const parts = [
     [count("imported") + count("replaced"), "imported"],
     [count("merged"), "merged"],
+    [count("staged"), "waiting for review"],
     [count("duplicate"), "already imported"],
     [count("likely_duplicate"), "possible duplicates"],
     [count("skipped"), "skipped"],

@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Settings: units, calendar, library location, watched folder, backups,
-  // map tiles, page import, custom metrics, chart scripts, plugins and
-  // keyboard shortcuts.
+  // Settings: units, calendar, library location, backups, auto-import, map
+  // tiles, page import, custom metrics, chart scripts, plugins and keyboard
+  // shortcuts.
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { BundlePreview } from "../../api/client";
@@ -10,13 +10,13 @@
   import { pickFile, pickFolder } from "../../lib/dialog";
   import { bumpData, units } from "../../state/context";
   import { FONT_STEPS, ZOOM_STEPS, fontScale, setFontScale, setUnits, setZoom, zoom } from "../../lib/display";
+  import AutoImportSettings from "./AutoImportSettings.svelte";
   import ChartScripts from "./ChartScripts.svelte";
   import CustomMetrics from "./CustomMetrics.svelte";
   import Keybindings from "./Keybindings.svelte";
   import Plugins from "./Plugins.svelte";
 
   let weekStart = $state("mon");
-  let watchFolder = $state<string | null>(null);
   let location = $state("");
   let mapStyle = $state("");
   let mapKey = $state("");
@@ -28,7 +28,6 @@
     if (!inTauri()) return;
     const get = async (k: string) => await api.settingsGet(k);
     weekStart = ((await get("week_start")) as string) ?? "mon";
-    watchFolder = ((await get("watch_folder")) as string | null) ?? null;
     mapStyle = ((await get("map_style_url")) as string) ?? "";
     mapKey = ((await get("map_api_key")) as string) ?? "";
     location = await api.libraryLocation();
@@ -42,11 +41,6 @@
     } catch (e) {
       error = errorMessage(e);
     }
-  }
-
-  async function chooseWatch() {
-    const f = await pickFolder("Folder to watch for new activity files");
-    if (f) await run(() => api.setWatchFolder(f), "Watching for new files.").then(() => (watchFolder = f));
   }
 
   async function moveLibrary() {
@@ -102,13 +96,6 @@
     <h3>Library</h3>
     <div class="form">
       <label>Location <span class="row"><code class="grow">{location}</code><button onclick={moveLibrary}>Change…</button></span></label>
-      <label>Watched folder
-        <span class="row">
-          <code class="grow">{watchFolder ?? "none"}</code>
-          <button onclick={chooseWatch}>Choose…</button>
-          {#if watchFolder}<button onclick={() => run(() => api.setWatchFolder(null)).then(() => (watchFolder = null))}>Stop</button>{/if}
-        </span>
-      </label>
       <label>Metrics <span class="row"><button onclick={() => run(() => api.recomputeMetrics(), "Recomputing in the background.")}>Recompute stale metrics</button></span></label>
       <label>Backup
         <span class="row">
@@ -118,6 +105,8 @@
       </label>
     </div>
   </section>
+
+  <section class="panel"><AutoImportSettings /></section>
 
   <section class="panel">
     <h3>Maps</h3>

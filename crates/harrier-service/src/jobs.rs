@@ -11,6 +11,8 @@ use std::thread::JoinHandle;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use harrier_core::ActivityId;
+
 use crate::import::collect_files;
 use crate::{DuplicatePolicy, ImportOutcome, ImportReport, Library};
 
@@ -22,6 +24,13 @@ pub enum Job {
         paths: Vec<PathBuf>,
         policy: DuplicatePolicy,
     },
+    /// Read new files from watched folders: stage them for review, or
+    /// without `review` import them. Files already read or in the ignore
+    /// list are left alone.
+    AutoImport { paths: Vec<PathBuf>, review: bool },
+    /// Match activities just accepted into the library against every
+    /// segment.
+    MatchSegments { activities: Vec<ActivityId> },
     /// Re-read activities an older importer read from their original files,
     /// compute metrics for every stale activity, and look up the places of
     /// activities stored before places were recorded.
@@ -103,6 +112,21 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             reports: vec![],
         })
     };
+    // Metrics (staged activities' too, for their pages), then segments
+    // for activities that joined the library.
+    let after_import = |reports: Vec<ImportReport>| -> crate::Result<Vec<ImportReport>> {
+        lib.recompute_stale(&mut |d, t| emit("Computing metrics", d, t))?;
+        let new: Vec<ActivityId> = reports
+            .iter()
+            .filter_map(|r| match r.outcome {
+                ImportOutcome::Imported { id } | ImportOutcome::Replaced { id, .. } => Some(id),
+                _ => None,
+            })
+            .collect();
+        match_segments(lib, &new, &emit)?;
+        lib.write_stream_catalog()?;
+        Ok(reports)
+    };
     let result: crate::Result<Vec<ImportReport>> = (|| match &job {
         Job::Import { paths, policy } => {
             let files = collect_files(paths)?;
@@ -111,20 +135,20 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
                 reports.extend(lib.import_file(f, *policy));
                 emit("Importing", i + 1, files.len());
             }
-            lib.recompute_stale(&mut |d, t| emit("Computing metrics", d, t))?;
-            let new: Vec<i64> = reports
-                .iter()
-                .filter_map(|r| match r.outcome {
-                    ImportOutcome::Imported { id } | ImportOutcome::Replaced { id, .. } => Some(id),
-                    _ => None,
-                })
-                .collect();
-            for (i, a) in new.iter().enumerate() {
-                lib.match_activity_segments(*a)?;
-                emit("Matching segments", i + 1, new.len());
+            after_import(reports)
+        }
+        Job::AutoImport { paths, review } => {
+            let files = collect_files(paths)?;
+            let mut reports = Vec::new();
+            for (i, f) in files.iter().enumerate() {
+                reports.extend(lib.auto_import_file(f, *review));
+                emit("Reading new files", i + 1, files.len());
             }
-            lib.write_stream_catalog()?;
-            Ok(reports)
+            after_import(reports)
+        }
+        Job::MatchSegments { activities } => {
+            match_segments(lib, activities, &emit)?;
+            Ok(vec![])
         }
         Job::Recompute => {
             lib.reread_outdated(&mut |d, t| emit("Re-reading files", d, t))?;
@@ -140,6 +164,8 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
     })();
     let label = match job {
         Job::Import { .. } => "Import",
+        Job::AutoImport { .. } => "Auto-import",
+        Job::MatchSegments { .. } => "Segments",
         Job::Recompute => "Metrics",
         Job::RematchSegment { .. } => "Segment",
     };
@@ -156,6 +182,18 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
         error,
         reports,
     });
+}
+
+fn match_segments(
+    lib: &Library,
+    activities: &[ActivityId],
+    emit: &dyn Fn(&str, usize, usize),
+) -> crate::Result<()> {
+    for (i, a) in activities.iter().enumerate() {
+        lib.match_activity_segments(*a)?;
+        emit("Matching segments", i + 1, activities.len());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

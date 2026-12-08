@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, distance, duration, metric, speed, subSportKey, subSportLabel, weight } from "../src/lib/format";
-import { summarise } from "../src/app/import";
+import { autoImportNews, summarise } from "../src/app/import";
 import { rolling } from "../src/state/context";
 
 describe("formatting", () => {
@@ -47,5 +47,13 @@ describe("import summaries", () => {
       ]),
     ).toBe("1 imported, 1 already imported, 1 possible duplicates");
     expect(summarise([])).toBe("nothing to import");
+    expect(summarise([{ path: "a", index: 0, outcome: { status: "staged", id: 2, likely_duplicate: null } }])).toBe("1 waiting for review");
+  });
+
+  it("tells when an auto-import found something", () => {
+    const known = { path: "a", index: 0, outcome: { status: "duplicate" as const, existing: 1 } };
+    const ignored = { path: "b", index: 0, outcome: { status: "ignored" as const } };
+    expect(autoImportNews([known, ignored])).toBe(false);
+    expect(autoImportNews([known, { path: "c", index: 0, outcome: { status: "failed", error: "bad" } }])).toBe(true);
   });
 });

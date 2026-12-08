@@ -27,8 +27,13 @@ export const commands = {
 	staleCount: (options?: InvokeOptions) => __TAURI_INVOKE<number>("stale_count", undefined, options),
 	settingsGet: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<Value | null>("settings_get", { key }, options),
 	settingsSet: (key: string, value: Value, options?: InvokeOptions) => __TAURI_INVOKE<null>("settings_set", { key, value }, options),
-	/**  Sets (or clears) the watched import folder. */
-	setWatchFolder: (folder: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_watch_folder", { folder }, options),
+	autoImportGet: (options?: InvokeOptions) => __TAURI_INVOKE<AutoImport>("auto_import_get", undefined, options),
+	/**
+	 *  Saves the auto-import options and watches their folders. With
+	 *  `scan_on_start`, the folders are also read for files added while they
+	 *  were not watched.
+	 */
+	autoImportSet: (autoImport: AutoImport, options?: InvokeOptions) => __TAURI_INVOKE<null>("auto_import_set", { autoImport }, options),
 	libraryLocation: (options?: InvokeOptions) => __TAURI_INVOKE<string>("library_location", undefined, options),
 	/**
 	 *  Moves to another library folder (an existing one, or an empty folder for
@@ -50,6 +55,22 @@ export const commands = {
 	eventsList: (from: string | null, to: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Event[]>("events_list", { from, to }, options),
 	eventsUpsert: (event: Event, options?: InvokeOptions) => __TAURI_INVOKE<Event>("events_upsert", { event }, options),
 	eventsDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("events_delete", { id }, options),
+	/**  Activities the auto-import read that wait for review, oldest first. */
+	stagedList: (options?: InvokeOptions) => __TAURI_INVOKE<StagedActivity[]>("staged_list", undefined, options),
+	/**
+	 *  Moves staged activities into the library and queues matching their
+	 *  segment efforts. Returns the job id.
+	 */
+	stagedAccept: (ids: number[], options?: InvokeOptions) => __TAURI_INVOKE<number>("staged_accept", { ids }, options),
+	/**
+	 *  Drops staged activities; with `forever`, the auto-import does not offer
+	 *  their files again.
+	 */
+	stagedSkip: (ids: number[], forever: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("staged_skip", { ids, forever }, options),
+	/**  Files the auto-import does not offer again, most recent first. */
+	ignoredFilesList: (options?: InvokeOptions) => __TAURI_INVOKE<IgnoredFile[]>("ignored_files_list", undefined, options),
+	/**  Lets the auto-import offer a file again. */
+	ignoredFilesAllow: (fileHash: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("ignored_files_allow", { fileHash }, options),
 	athleteGet: (options?: InvokeOptions) => __TAURI_INVOKE<Athlete>("athlete_get", undefined, options),
 	athleteUpdate: (athlete: Athlete, options?: InvokeOptions) => __TAURI_INVOKE<Athlete>("athlete_update", { athlete }, options),
 	bodyMetricsList: (kinds: string[], from: string | null, to: string | null, options?: InvokeOptions) => __TAURI_INVOKE<BodyMetric[]>("body_metrics_list", { kinds, from, to }, options),
@@ -225,6 +246,20 @@ export type Athlete = {
 	default_weight_kg: number | null,
 	/**  "metric" or "imperial". */
 	units_pref: string,
+};
+
+/**  Auto-import options. */
+export type AutoImport = {
+	enabled?: boolean,
+	/**  Folders watched for new files, subfolders included. */
+	folders?: string[],
+	/**  Hold new files for review; otherwise import them at once. */
+	review?: boolean,
+	/**
+	 *  Look for files added while Harrier was closed, at start-up and when
+	 *  the folders change.
+	 */
+	scan_on_start?: boolean,
 };
 
 export type BodyCsvMapping = {
@@ -553,12 +588,40 @@ export type Gate = {
 	bearing_deg: number,
 };
 
+/**  Why the auto-import does not offer a file again. */
+export type IgnoreReason = 
+/**  The user skipped it for good. */
+"skipped" | 
+/**  Its activity was merged into another. */
+"merged" | 
+/**  Its activity was imported and later deleted. */
+"deleted";
+
+/**  A file the auto-import leaves alone. */
+export type IgnoredFile = {
+	file_hash: string,
+	/**  Where the file was when it was ignored. */
+	path: string | null,
+	reason: IgnoreReason,
+	at: string,
+};
+
 /**  The result of importing one activity from a file. */
 export type ImportOutcome = { status: "imported"; id: number } | 
 /**  The identical file was imported before. */
 { status: "duplicate"; existing: number } | 
 /**  A similar activity exists; nothing was done (policy `ask`). */
-{ status: "likely_duplicate"; existing: number } | { status: "skipped"; existing: number } | { status: "replaced"; id: number; replaced: number } | { status: "merged"; existing: number; channels: StreamChannel[] } | { status: "failed"; error: string };
+{ status: "likely_duplicate"; existing: number } | { status: "skipped"; existing: number } | { status: "replaced"; id: number; replaced: number } | { status: "merged"; existing: number; channels: StreamChannel[] } | 
+/**
+ *  Read into the review list by the auto-import. `likely_duplicate` is
+ *  a library activity it resembles.
+ */
+{ status: "staged"; id: number; likely_duplicate: number | null } | 
+/**
+ *  The auto-import leaves this file alone: it was skipped for good,
+ *  merged into another activity, or deleted.
+ */
+{ status: "ignored" } | { status: "failed"; error: string };
 
 /**  One activity's outcome; `index` counts activities within the file. */
 export type ImportReport = {
@@ -949,6 +1012,15 @@ export type SportTotal = {
 	load: number,
 	sets: number,
 	tonnage_kg: number,
+};
+
+/**
+ *  An activity waiting for review, with the library activity it may
+ *  duplicate (same sport, a start within a minute, a similar duration).
+ */
+export type StagedActivity = {
+	activity: Activity,
+	likely_duplicate: Activity | null,
 };
 
 export type Stat = "sum" | "mean" | "max" | "min";

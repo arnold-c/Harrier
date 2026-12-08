@@ -3,8 +3,9 @@
 
 use std::path::Path;
 
-use harrier_core::{ActivityId, Channel, Streams};
+use harrier_core::{ActivityId, Channel, NewActivity, Streams};
 use harrier_import::{Normalised, normalise};
+use harrier_store::activities::Stage;
 use harrier_store::{Connection, activities, streams};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -59,6 +60,15 @@ pub enum ImportOutcome {
         existing: ActivityId,
         channels: Vec<Channel>,
     },
+    /// Read into the review list by the auto-import. `likely_duplicate` is
+    /// a library activity it resembles.
+    Staged {
+        id: ActivityId,
+        likely_duplicate: Option<ActivityId>,
+    },
+    /// The auto-import leaves this file alone: it was skipped for good,
+    /// merged into another activity, or deleted.
+    Ignored,
     Failed {
         error: String,
     },
@@ -178,23 +188,23 @@ impl Library {
         if let Some(existing) = activities::find_by_hash(&conn, self.athlete(), hash)? {
             return Ok(ImportOutcome::Duplicate { existing });
         }
-        let Some(existing) = likely_duplicate(&conn, &n)? else {
+        let Some(existing) = likely_duplicate(&conn, &n.activity)? else {
             return Ok(ImportOutcome::Imported {
-                id: insert(&mut conn, &n)?,
+                id: insert(&mut conn, &n, Stage::Library)?,
             });
         };
         Ok(match policy {
             DuplicatePolicy::Ask => ImportOutcome::LikelyDuplicate { existing },
             DuplicatePolicy::Skip => ImportOutcome::Skipped { existing },
             DuplicatePolicy::Keep => ImportOutcome::Imported {
-                id: insert(&mut conn, &n)?,
+                id: insert(&mut conn, &n, Stage::Library)?,
             },
             DuplicatePolicy::Replace => {
                 let tx = conn.transaction()?;
                 activities::delete(&tx, existing)?;
                 tx.commit()?;
                 ImportOutcome::Replaced {
-                    id: insert(&mut conn, &n)?,
+                    id: insert(&mut conn, &n, Stage::Library)?,
                     replaced: existing,
                 }
             }
@@ -206,8 +216,10 @@ impl Library {
     }
 }
 
-fn likely_duplicate(conn: &Connection, n: &Normalised) -> Result<Option<ActivityId>> {
-    let a = &n.activity;
+/// A library activity that looks like `a`: same sport, a start within
+/// [`DUPLICATE_WINDOW_S`] and a duration within
+/// [`DUPLICATE_DURATION_TOLERANCE`].
+pub(crate) fn likely_duplicate(conn: &Connection, a: &NewActivity) -> Result<Option<ActivityId>> {
     let near = activities::find_near(conn, a.athlete_id, a.start_utc, DUPLICATE_WINDOW_S)?;
     Ok(near
         .into_iter()
@@ -220,10 +232,11 @@ fn likely_duplicate(conn: &Connection, n: &Normalised) -> Result<Option<Activity
         .map(|b| b.id))
 }
 
-/// Persists the activity, laps and streams in one transaction.
-pub(crate) fn insert(conn: &mut Connection, n: &Normalised) -> Result<ActivityId> {
+/// Persists the activity, laps and streams at `stage` in one transaction.
+pub(crate) fn insert(conn: &mut Connection, n: &Normalised, stage: Stage) -> Result<ActivityId> {
     let tx = conn.transaction()?;
     let id = activities::insert(&tx, &n.activity)?;
+    activities::set_stage(&tx, id, stage)?;
     activities::set_reader_version(&tx, id, harrier_import::READER_VERSION)?;
     activities::insert_laps(&tx, id, &n.laps)?;
     streams::save(&tx, id, &n.streams)?;

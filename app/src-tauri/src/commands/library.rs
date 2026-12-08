@@ -1,8 +1,9 @@
-//! Imports, jobs, the watched folder, settings and backups.
+//! Imports, jobs, the auto-import options, settings and backups.
 
 use std::path::PathBuf;
 
 use harrier_service::DuplicatePolicy;
+use harrier_service::auto_import::AutoImport;
 use harrier_service::jobs::Job;
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -46,13 +47,24 @@ pub fn settings_set(state: State<'_, AppState>, key: String, value: Value) -> Ap
     Ok(state.lib.set_setting(&key, &value)?)
 }
 
-/// Sets (or clears) the watched import folder.
 #[tauri::command(async)]
 #[specta::specta]
-pub fn set_watch_folder(state: State<'_, AppState>, folder: Option<PathBuf>) -> AppResult<()> {
-    state.watch(folder.as_deref())?;
-    let value = folder.map_or(Value::Null, |f| Value::String(f.display().to_string()));
-    Ok(state.lib.set_setting("watch_folder", &value)?)
+pub fn auto_import_get(state: State<'_, AppState>) -> AppResult<AutoImport> {
+    Ok(state.lib.auto_import()?)
+}
+
+/// Saves the auto-import options and watches their folders. With
+/// `scan_on_start`, the folders are also read for files added while they
+/// were not watched.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn auto_import_set(state: State<'_, AppState>, auto_import: AutoImport) -> AppResult<()> {
+    state.lib.set_auto_import(&auto_import)?;
+    state.watch(&auto_import)?;
+    if auto_import.scan_on_start {
+        state.scan(&auto_import);
+    }
+    Ok(())
 }
 
 #[tauri::command(async)]

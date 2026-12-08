@@ -255,19 +255,22 @@ pub fn staged(conn: &Connection, athlete: AthleteId, stage: Stage) -> Result<Vec
     rows.map(|r| parse(r?)).collect()
 }
 
-/// Whether any activity, in the library or staged, came from the file with
+/// An activity, in the library or staged, that came from the file with
 /// `file_hash` (an activity of a file with several has `<hash>#<index>`).
-pub fn has_file(conn: &Connection, athlete: AthleteId, file_hash: &str) -> Result<bool> {
+pub fn find_file(
+    conn: &Connection,
+    athlete: AthleteId,
+    file_hash: &str,
+) -> Result<Option<ActivityId>> {
     Ok(conn
         .query_row(
-            "SELECT 1 FROM activity WHERE athlete_id = ?1
+            "SELECT id FROM activity WHERE athlete_id = ?1
                AND (file_hash = ?2 OR substr(file_hash, 1, length(?2) + 1) = ?2 || '#')
-             LIMIT 1",
+             ORDER BY id LIMIT 1",
             params![athlete, file_hash],
-            |_| Ok(()),
+            |r| r.get(0),
         )
-        .optional()?
-        .is_some())
+        .optional()?)
 }
 
 pub fn update(conn: &Connection, id: ActivityId, patch: &ActivityPatch) -> Result<Activity> {
@@ -757,7 +760,11 @@ pub(crate) mod tests {
         assert_eq!(listed, vec![kept]);
         assert_eq!(find_near(&conn, 1, at(1, 8), 60).unwrap().len(), 1);
         assert!(workout_codes(&conn, 1).unwrap().is_empty());
-        assert!(crate::calendar::search(&conn, "waiting", 10).unwrap().is_empty());
+        assert!(
+            crate::calendar::search(&conn, "waiting", 10)
+                .unwrap()
+                .is_empty()
+        );
         let review: Vec<ActivityId> = staged(&conn, 1, Stage::Review)
             .unwrap()
             .iter()
@@ -767,13 +774,16 @@ pub(crate) mod tests {
         assert!(staged(&conn, 1, Stage::MergePreview).unwrap().is_empty());
 
         // Staged or not, the file is known.
-        assert!(has_file(&conn, 1, "abc").unwrap());
-        assert!(has_file(&conn, 1, "hash-1740816000").unwrap());
-        assert!(!has_file(&conn, 1, "ab").unwrap());
+        assert_eq!(find_file(&conn, 1, "abc").unwrap(), Some(waiting));
+        assert_eq!(find_file(&conn, 1, "hash-1740816000").unwrap(), Some(kept));
+        assert_eq!(find_file(&conn, 1, "ab").unwrap(), None);
 
         set_stage(&conn, waiting, Stage::Library).unwrap();
         assert_eq!(list(&conn, 1, &ActivityFilter::default()).unwrap().len(), 2);
-        assert_eq!(crate::calendar::search(&conn, "waiting", 10).unwrap().len(), 1);
+        assert_eq!(
+            crate::calendar::search(&conn, "waiting", 10).unwrap().len(),
+            1
+        );
     }
 
     #[test]

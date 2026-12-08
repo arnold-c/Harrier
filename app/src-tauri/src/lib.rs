@@ -145,6 +145,12 @@ fn file_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The raw-byte commands. The return type pins the closure's runtime, which
+/// `generate_handler!` cannot infer on its own.
+fn raw_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![activity::get_streams, metrics::resolve_requests_raw]
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = specta_builder();
@@ -152,7 +158,7 @@ pub fn run() {
     export_bindings();
 
     let typed = builder.invoke_handler();
-    let raw = tauri::generate_handler![activity::get_streams, metrics::resolve_requests_raw];
+    let raw = raw_handler();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())

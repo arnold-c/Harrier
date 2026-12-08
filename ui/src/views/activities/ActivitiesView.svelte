@@ -127,7 +127,8 @@
   .main {
     min-width: 0;
     min-height: 0;
-    overflow: auto;
+    /* The page view fills what is left and fits its tiles to it. */
+    overflow: hidden;
     display: flex;
     flex-direction: column;
     gap: 6px;

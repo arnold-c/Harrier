@@ -49,7 +49,11 @@
   }
   .main {
     min-width: 0;
-    overflow: auto;
+    min-height: 0;
+    /* The page view scrolls its own grid below the title. */
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
   }
   .title {
     padding: 4px;

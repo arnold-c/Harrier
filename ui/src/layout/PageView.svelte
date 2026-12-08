@@ -29,6 +29,7 @@
   let picking = $state(false);
   let error = $state<string | null>(null);
   let gridEl: HTMLDivElement | undefined = $state();
+  let wrapEl: HTMLDivElement | undefined = $state();
   let grid: GridStack | null = null;
 
   const page = $derived(pages.find((p) => p.id === selectedId) ?? null);
@@ -38,16 +39,35 @@
     if (id) selectedPages.update((m) => (m[tab] === id ? m : { ...m, [tab]: id }));
   });
 
-  /** Base row height; rows grow to fill the window when a page is short. */
+  /**
+   * Row height. Activity pages always fit the space below the page bar, so
+   * tiles keep their proportions whatever the window or header size. Overview
+   * pages grow to fill short pages but keep this minimum and scroll.
+   */
   const BASE_CELL = 56;
+  const MIN_CELL = 12;
+  const fitsWindow = $derived(tab === "activities");
+  let cell = BASE_CELL;
 
   function fitHeight() {
-    if (!grid || !gridEl || !spec) return;
+    if (!grid || !wrapEl || !spec) return;
     const rows = spec.tiles.reduce((m, t) => Math.max(m, t.y + t.h), 0);
     if (rows === 0) return;
-    const available = window.innerHeight - gridEl.getBoundingClientRect().top - 12;
-    grid.cellHeight(Math.max(BASE_CELL, Math.floor(available / rows)));
+    const fitted = Math.floor((wrapEl.clientHeight - 2) / rows);
+    const next = fitsWindow ? Math.max(MIN_CELL, fitted) : Math.max(BASE_CELL, fitted);
+    if (next !== cell) {
+      cell = next;
+      grid.cellHeight(next);
+    }
   }
+
+  // Refit whenever the space for the grid changes (window, header, strip).
+  $effect(() => {
+    if (!wrapEl) return;
+    const observer = new ResizeObserver(() => fitHeight());
+    observer.observe(wrapEl);
+    return () => observer.disconnect();
+  });
 
   async function loadPages(select?: string) {
     try {
@@ -98,7 +118,8 @@
     if (!gridEl || key === undefined) return;
     queueMicrotask(() => {
       grid?.destroy(false);
-      grid = GridStack.init({ column: COLUMNS, cellHeight: BASE_CELL, margin: 4, staticGrid: !edit, animate: false }, gridEl!);
+      grid = GridStack.init({ column: COLUMNS, cellHeight: cell > 0 ? cell : BASE_CELL, margin: 4, staticGrid: !edit, animate: false }, gridEl!);
+      cell = -1;
       fitHeight();
       grid?.on("change", (_e, items) => {
         if (!spec) return;
@@ -107,6 +128,8 @@
           items.map((i) => ({ id: String(i.id), x: i.x ?? 0, y: i.y ?? 0, w: i.w ?? 1, h: i.h ?? 1 })),
         );
         dirty = true;
+        // Moving a tile below the others adds rows; keep the page fitted.
+        requestAnimationFrame(fitHeight);
       });
     });
   });
@@ -178,8 +201,6 @@
   }
 </script>
 
-<svelte:window onresize={fitHeight} />
-
 <div class="pages">
   <div class="bar row">
     {#each pages as p (p.id)}
@@ -212,6 +233,7 @@
   {#if error}<p class="error">{error}</p>{/if}
 
   {#if spec}
+    <div class="grid-wrap" class:scrolls={!fitsWindow} bind:this={wrapEl}>
     {#key $chartVersion}
       <div class="grid-stack" class:editing bind:this={gridEl}>
         {#each spec.tiles as t (t.id)}
@@ -241,6 +263,7 @@
     {#if spec.tiles.length === 0}
       <p class="muted">This page is empty. Choose “Edit page”, then “Add tile”.</p>
     {/if}
+    </div>
   {/if}
 </div>
 
@@ -287,6 +310,16 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    flex: 1;
+    min-height: 0;
+  }
+  .grid-wrap {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .grid-wrap.scrolls {
+    overflow: auto;
   }
   .bar button {
     border-color: transparent;

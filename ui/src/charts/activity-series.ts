@@ -1,41 +1,45 @@
-// Activity plots: channels stacked in panels or combined in one, sharing the
-// x axis (time or distance), with lap bands, zone shading, a shared
-// crosshair, brushing and wheel zoom that re-requests the visible window at
-// full resolution. Lines are drawn on canvas; axes and overlays are SVG.
+// Activity plots: channels and fields (any stream the file had, such as
+// running dynamics or Connect IQ data) stacked in panels or combined in
+// one, sharing the x axis (time or distance), with lap bands, zone shading,
+// a shared crosshair, brushing and wheel zoom that re-requests the visible
+// window at full resolution. Lines are drawn on canvas; axes and overlays
+// are SVG.
 
 import * as d3 from "d3";
 import type { Unsubscriber } from "svelte/store";
-import type { StreamChannel as Channel, DataRequest, PowerUnits, ZoneKind } from "../api/bindings";
+import type { DataRequest, PowerUnits, StreamKey, ZoneKind } from "../api/bindings";
 import type { DecodedSeries } from "../api/raw";
 import type { ChartContext, ChartType, DataResult } from "./types";
 import {
-  CHANNEL_COLOURS,
-  CHANNEL_LABELS,
   ZONE_COLOURS,
-  channelDisplay,
   cssVar,
+  esc,
   formatX,
+  isChannel,
   message,
   nearestIndex,
   pick,
   smooth,
+  streamColour,
+  streamDisplay,
+  streamLabel,
   zoneBands,
 } from "./util";
 import { currentFontScale } from "../lib/display";
 
 export type SeriesConfig = {
-  panels: Channel[][];
+  /** Stream keys per panel: channel names or field keys. */
+  panels: StreamKey[][];
   layout: "stacked" | "combined";
   smoothing: number;
   shade_zones: boolean;
   units: PowerUnits;
 };
 
-const PLOT_CHANNELS: Channel[] = ["hr", "power", "speed", "alt", "cadence", "temp", "grade"];
 const BASE_MARGIN = { left: 48, right: 48, top: 6, bottom: 22 };
 const PANEL_GAP = 8;
 
-function channels(c: SeriesConfig): Channel[] {
+function channels(c: SeriesConfig): StreamKey[] {
   return [...new Set(c.panels.flat())];
 }
 
@@ -53,7 +57,7 @@ function streamsRequest(c: SeriesConfig, ctx: ChartContext, window?: [number, nu
   };
 }
 
-function zoneKind(c: Channel): ZoneKind | null {
+function zoneKind(c: StreamKey): ZoneKind | null {
   return c === "hr" ? "hr" : c === "power" ? "power" : null;
 }
 
@@ -64,7 +68,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
   configSchema: {
     type: "object",
     properties: {
-      panels: { type: "array", title: "Panels", format: "channel-groups", items: { type: "array", items: { type: "string", enum: PLOT_CHANNELS } } },
+      panels: { type: "array", title: "Panels", format: "channel-groups", items: { type: "array", items: { type: "string" } } },
       layout: { type: "string", title: "Layout", enum: ["stacked", "combined"], enumTitles: ["Stacked", "Combined"] },
       smoothing: { type: "integer", title: "Smoothing (s)", enum: [0, 5, 30] },
       shade_zones: { type: "boolean", title: "Shade zones" },
@@ -135,8 +139,11 @@ export const activitySeries: ChartType<SeriesConfig> = {
     el.appendChild(tooltip);
 
     let x = d3.scaleLinear();
-    let panels: { channels: Channel[]; top: number; height: number; y: Map<Channel, d3.ScaleLinear<number, number>> }[] = [];
-    let series = new Map<Channel, { x: Float32Array; y: Float32Array }>();
+    let panels: { channels: StreamKey[]; top: number; height: number; y: Map<StreamKey, d3.ScaleLinear<number, number>> }[] = [];
+    let series = new Map<StreamKey, { x: Float32Array; y: Float32Array; unit?: string | null }>();
+
+    /** A stream's display units; a field's come with its samples. */
+    const display = (ch: StreamKey) => streamDisplay(ch, ctx.units, cfg.units === "watts_per_kg", series.get(ch)?.unit);
 
     function prepare(): boolean {
       const streams = pick(results, "streams");
@@ -147,7 +154,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
       }
       const source = zoomed ?? streams.series;
       series = new Map(
-        source.map((s) => [s.channel, { x: s.x, y: smooth(s.x, s.y, cfg.smoothing) }] as const),
+        source.map((s) => [s.channel, { x: s.x, y: smooth(s.x, s.y, cfg.smoothing), unit: s.unit }] as const),
       );
       const groups = (cfg.layout === "combined" ? [channels(cfg)] : cfg.panels)
         .map((g) => g.filter((c) => series.has(c)))
@@ -168,7 +175,10 @@ export const activitySeries: ChartType<SeriesConfig> = {
             const s = series.get(c)!;
             const [lo, hi] = d3.extent(s.y.filter(Number.isFinite)) as [number, number];
             const pad = (hi - lo) * 0.05 || 1;
-            const domain: [number, number] = [c === "alt" || c === "temp" || c === "grade" ? lo - pad : Math.min(0, lo), hi + pad];
+            // Fields (stance time, oscillation, ...) sit far from zero, so
+            // their axes start near their lowest value, like altitude's.
+            const fromZero = isChannel(c) && !["alt", "temp", "grade"].includes(c);
+            const domain: [number, number] = [fromZero ? Math.min(0, lo) : lo - pad, hi + pad];
             return [c, d3.scaleLinear().domain(domain).range([top + each, top])] as const;
           }),
         );
@@ -226,7 +236,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
         for (const ch of p.channels) {
           const s = series.get(ch)!;
           const y = p.y.get(ch)!;
-          c2.strokeStyle = CHANNEL_COLOURS[ch] ?? "#888";
+          c2.strokeStyle = streamColour(ch);
           c2.lineWidth = 1.2;
           c2.save();
           c2.beginPath();
@@ -258,7 +268,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
       for (const p of panels) {
         p.channels.slice(0, 2).forEach((ch, i) => {
           const y = p.y.get(ch)!;
-          const disp = channelDisplay(ch, ctx.units, cfg.units === "watts_per_kg");
+          const disp = display(ch);
           const axis = (i === 0 ? d3.axisLeft(y) : d3.axisRight(y))
             .ticks(Math.max(2, Math.floor(p.height / 28)))
             .tickFormat((v) => d3.format("~r")(Number(disp.scale(Number(v)).toPrecision(3))));
@@ -270,8 +280,8 @@ export const activitySeries: ChartType<SeriesConfig> = {
             .attr("x", i === 0 ? 4 : -4)
             .attr("y", p.top + 9)
             .attr("text-anchor", i === 0 ? "start" : "end")
-            .attr("fill", CHANNEL_COLOURS[ch] ?? "currentColor")
-            .text(`${CHANNEL_LABELS[ch] ?? ch} (${disp.unit})`);
+            .attr("fill", streamColour(ch))
+            .text(disp.unit ? `${streamLabel(ch)} (${disp.unit})` : streamLabel(ch));
         });
       }
       svg
@@ -387,7 +397,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
             const s = series.get(ch)!;
             const v = s.y[nearestIndex(s.x, m)];
             if (!Number.isFinite(v)) continue;
-            g.append("circle").attr("cx", px).attr("cy", p.y.get(ch)!(v)).attr("r", 3.5).attr("fill", CHANNEL_COLOURS[ch] ?? "#888").attr("stroke", "var(--panel)");
+            g.append("circle").attr("cx", px).attr("cy", p.y.get(ch)!(v)).attr("r", 3.5).attr("fill", streamColour(ch)).attr("stroke", "var(--panel)");
           }
         }
       }
@@ -417,9 +427,9 @@ export const activitySeries: ChartType<SeriesConfig> = {
         p.channels.map((ch) => {
           const s = series.get(ch)!;
           const v = s.y[nearestIndex(s.x, h)];
-          const disp = channelDisplay(ch, ctx.units, cfg.units === "watts_per_kg");
-          return `<span style="color:${CHANNEL_COLOURS[ch]}">${CHANNEL_LABELS[ch] ?? ch}</span> ${
-            Number.isFinite(v) ? `${d3.format(",.1~f")(disp.scale(v))} ${disp.unit}` : "–"
+          const disp = display(ch);
+          return `<span style="color:${streamColour(ch)}">${esc(streamLabel(ch))}</span> ${
+            Number.isFinite(v) ? `${d3.format(",.1~f")(disp.scale(v))} ${esc(disp.unit)}` : "–"
           }`;
         }),
       );

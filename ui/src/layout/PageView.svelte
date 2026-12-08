@@ -395,6 +395,7 @@
           schema={chart.configSchema}
           value={withDefaults<Record<string, unknown>>(chart, scopedConfig(configuring, configScope))}
           onchange={(v) => changeConfig(configuring!, v)}
+          {ctx}
         />
       {/if}
       <div class="row" style="margin-top: 12px"><span class="grow"></span><button onclick={() => (configuring = null)}>Done</button></div>

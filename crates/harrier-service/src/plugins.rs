@@ -31,6 +31,7 @@ pub const REQUEST_KINDS: &[&str] = &[
     "segment-efforts",
     "activity-efforts",
     "segment",
+    "stream-info",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -235,6 +236,21 @@ mod tests {
         lib.uninstall_plugin("me.hrv-trend").unwrap();
         assert!(lib.plugins().unwrap().is_empty());
         assert!(!Path::new(&p.path).exists());
+    }
+
+    #[test]
+    fn example_plugins_are_valid() {
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/plugins");
+        let folders: Vec<PathBuf> = std::fs::read_dir(&examples)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert!(folders.len() >= 2);
+        for folder in folders {
+            let text = std::fs::read_to_string(folder.join("manifest.json")).unwrap();
+            let m: PluginManifest = serde_json::from_str(&text).unwrap();
+            validate_manifest(&m, &folder).unwrap_or_else(|e| panic!("{folder:?}: {e}"));
+        }
     }
 
     #[test]

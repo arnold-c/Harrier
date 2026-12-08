@@ -15,6 +15,10 @@
     "sport": { "enum": ["bike", "run", "swim", "walk", "hike", "row", "ski", "strength", "other"] },
     "sports": { "type": "array", "items": { "$ref": "#/$defs/sport" }, "default": [] },
     "channel": { "enum": ["distance", "lat", "lon", "alt", "hr", "speed", "power", "cadence", "temp", "grade", "moving"] },
+    "stream": {
+      "description": "A channel, or the key of a field kept from the activity's file under its own name (such as stance_time, or a Connect IQ field like Form Power). A stream-info request lists an activity's fields.",
+      "anyOf": [{ "$ref": "#/$defs/channel" }, { "type": "string" }]
+    },
     "units": { "enum": ["watts", "watts_per_kg"], "default": "watts" },
     "request": {
       "type": "object",
@@ -24,7 +28,7 @@
           "properties": {
             "kind": { "const": "streams" },
             "activity": { "type": "integer" },
-            "channels": { "type": "array", "items": { "$ref": "#/$defs/channel" } },
+            "channels": { "type": "array", "items": { "$ref": "#/$defs/stream" } },
             "x_axis": { "enum": ["time", "distance"], "default": "time" },
             "window": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
             "max_points": { "type": ["integer", "null"], "minimum": 3 },
@@ -198,6 +202,11 @@
         {
           "properties": { "kind": { "const": "segment" }, "segment": { "type": "integer" } },
           "required": ["kind", "segment"]
+        },
+        {
+          "description": "The channels and fields (key and the file's unit) an activity has.",
+          "properties": { "kind": { "const": "stream-info" }, "activity": { "type": "integer" } },
+          "required": ["kind", "activity"]
         }
       ]
     }

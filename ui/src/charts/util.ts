@@ -1,7 +1,7 @@
 // Helpers shared by the built-in charts.
 
 import * as d3 from "d3";
-import type { StreamChannel as Channel, XAxis, ZoneSet } from "../api/bindings";
+import type { StreamChannel as Channel, StreamKey, XAxis, ZoneSet } from "../api/bindings";
 import type { DataResult } from "./types";
 import type { Units } from "../lib/format";
 import { currentFontScale } from "../lib/display";
@@ -27,6 +27,60 @@ export const CHANNEL_LABELS: Partial<Record<Channel, string>> = {
   grade: "Grade",
   distance: "Distance",
 };
+
+/** Every built-in channel; any other stream key names a field from the file. */
+export const CHANNELS: readonly Channel[] = ["distance", "lat", "lon", "alt", "hr", "speed", "power", "cadence", "temp", "grade", "moving"];
+
+/** Channels worth plotting against time or distance. */
+export const PLOT_CHANNELS: readonly Channel[] = ["hr", "power", "speed", "alt", "cadence", "temp", "grade"];
+
+export function isChannel(key: StreamKey): key is Channel {
+  return (CHANNELS as readonly string[]).includes(key);
+}
+
+/** Colours for fields, picked by key so a field keeps its colour. */
+const FIELD_COLOURS = d3.schemeTableau10;
+
+/** A channel's colour, or a stable one for a field. */
+export function streamColour(key: StreamKey): string {
+  if (isChannel(key)) return CHANNEL_COLOURS[key] ?? "#888";
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return FIELD_COLOURS[h % FIELD_COLOURS.length];
+}
+
+/** A channel's label, or a field's key made readable: "stance_time" → "Stance time". */
+export function streamLabel(key: StreamKey): string {
+  if (isChannel(key)) return CHANNEL_LABELS[key] ?? key;
+  const words = key.replace(/_/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Short forms of units files spell out. */
+const FIELD_UNITS: Record<string, string> = {
+  percent: "%",
+  watts: "W",
+  milliseconds: "ms",
+  millimeters: "mm",
+  centimeters: "cm",
+  meters: "m",
+  "breaths/min": "br/min",
+};
+
+/**
+ * Converts a stream value for display: channels into the user's units,
+ * fields as stored with the file's unit (`fieldUnit`).
+ */
+export function streamDisplay(
+  key: StreamKey,
+  units: Units,
+  perKg = false,
+  fieldUnit?: string | null,
+): { scale: (v: number) => number; unit: string } {
+  if (isChannel(key)) return channelDisplay(key, units, perKg);
+  const unit = fieldUnit ?? "";
+  return { scale: (v) => v, unit: FIELD_UNITS[unit.toLowerCase()] ?? unit };
+}
 
 /** Converts a stored channel value for display, with its unit label. */
 export function channelDisplay(c: Channel, units: Units, perKg = false): { scale: (v: number) => number; unit: string } {
@@ -138,6 +192,11 @@ export function frame(el: HTMLElement, base = { top: 10, right: 40, bottom: 22, 
   const svg = d3.select(el).append("svg").style("display", "block");
   const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
   return { svg, g, margin };
+}
+
+/** Escapes text for HTML, such as names from files. */
+export function esc(s: string): string {
+  return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 }
 
 /** A message in place of a chart. */

@@ -95,8 +95,24 @@ cannot be finished from the sandbox.
   new exercises; seeded aliases cover common lifts.
 - GoldenCheetah: intervals become laps; GC's `PTEST` intervals are not yet
   turned into test intervals.
-- Duplicate policy "merge" keeps the stored activity and adds channels it
-  lacks, aligned by start time.
+- Duplicate policy "merge" keeps the stored activity and adds channels
+  and fields it lacks, aligned by start time.
+- **Fields** (Review): FIT `record` fields with no channel are kept under
+  the file's names and units (`stance_time` ms, `vertical_oscillation`
+  mm, `enhanced_respiration_rate`, Connect IQ fields such as Stryd's
+  `Form Power` or `Leg Spring Stiffness`), as stream rows named
+  `field:<key>`. Unnamed `unknown_*` fields are dropped; cumulative ones
+  such as `accumulated_power` are kept as they are. A field named like a
+  channel gets a ` (file)` suffix. Fields are not range-checked and feed
+  no metrics yet. Stryd's `Power` field fills the power channel when the
+  file has no native power anywhere (never mixed per record); otherwise
+  it is kept as a field beside it.
+- `READER_VERSION` (harrier-import) marks what the readers capture. The
+  Recompute job (queued at start-up) re-reads activities read by an
+  older version from their originals and adds only what the store lacks,
+  so edits survive; added channels make metrics stale. Only FIT gained
+  fields so far; GoldenCheetah's extra series (`RCON`, `RVERT`, ...) and
+  TCX extensions are still dropped.
 
 ## Metrics
 
@@ -136,6 +152,11 @@ cannot be finished from the sandbox.
   `resolve_requests_raw`, which returns a binary envelope (JSON header +
   raw `f32` arrays) instead of JSON. Streams are downsampled with a
   gap-aware LTTB that always keeps first, last, min and max points.
+- A `streams` request's `channels` takes channel names and field keys
+  alike (`StreamKey`, serialised as the bare name); field series carry
+  their unit. `stream-info` lists an activity's channels and fields. The
+  plot settings' panel editor (`StreamPanels.svelte`) offers them, with
+  "Show all" adding a panel per stream not shown.
 - `ChartContext` adds `fetch` (extra read-only requests, used for zoomed
   windows) and, for built-in charts only, `actions` (notes, RPE, test
   intervals). Plugins never get actions.

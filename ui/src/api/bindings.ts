@@ -361,8 +361,11 @@ export type CustomMetricDef = {
 
 /**  One request. `from`/`to` are inclusive local dates. */
 export type DataRequest = 
-/**  1 Hz channels, optionally windowed on the x axis and downsampled. */
-{ kind: "streams"; activity: number; channels: StreamChannel[]; x_axis?: XAxis; window?: [number, number] | null; max_points?: number | null; units?: PowerUnits } | { kind: "metric-series"; metric: string; aggregation?: Aggregation; stat?: Stat; sports?: Sport[]; from?: string | null; to?: string | null } | { kind: "activities"; filter?: ActivityFilter; metrics?: string[] } | { kind: "pmc"; 
+/**
+ *  1 Hz channels and fields, optionally windowed on the x axis and
+ *  downsampled. `channels` takes channel names and field keys alike.
+ */
+{ kind: "streams"; activity: number; channels: StreamKey[]; x_axis?: XAxis; window?: [number, number] | null; max_points?: number | null; units?: PowerUnits } | { kind: "metric-series"; metric: string; aggregation?: Aggregation; stat?: Stat; sports?: Sport[]; from?: string | null; to?: string | null } | { kind: "activities"; filter?: ActivityFilter; metrics?: string[] } | { kind: "pmc"; 
 /**  "bike", "run", "lift", "combined", or a custom lens. */
 lens: LensSpec; from: string; to: string; constants?: PmcConstants | null; 
 /**  Scale for session-RPE in built-in lenses; default 1. */
@@ -380,7 +383,9 @@ event_kinds?: EventKind[] } | { kind: "laps"; activity: number } | { kind: "rout
 /**  Segment efforts within one activity, in time order. */
 { kind: "activity-efforts"; activity: number } | 
 /**  A segment's geometry and summary. */
-{ kind: "segment"; segment: number };
+{ kind: "segment"; segment: number } | 
+/**  The channels and fields an activity has. */
+{ kind: "stream-info"; activity: number };
 
 /**  The result for one request, tagged with the same kind. */
 export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; length: number } | { kind: "metric-series"; metric: string; points: MetricPoint[] } | { kind: "activities"; rows: ActivityRow[] } | { kind: "pmc"; lens: string; points: PmcPoint[] } | { kind: "mean-max"; curve: MeanMaxCurve } | { kind: "cp-fit"; id: number | null; fit: CpFit | null } | { kind: "sets"; rows: SetRow[] } | { kind: "strength-progress"; exercise: string; points: StrengthPoint[] } | { kind: "body-metrics"; points: BodyPoint[] } | 
@@ -388,7 +393,7 @@ export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; len
  *  `anchor_values[i]` is the anchor threshold of `sets[i]` in effect on
  *  the request's `from` date (or the set's own date).
  */
-{ kind: "zones"; sets: ZoneSet[]; anchor_values: (number | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "error"; message: string };
+{ kind: "zones"; sets: ZoneSet[]; anchor_values: (number | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "error"; message: string };
 
 /**  Free text for a day, with tags such as `sick`, `travel`, `poor-sleep`. */
 export type DayNote = {
@@ -458,6 +463,12 @@ export type Exercise = {
 	aliases: string[],
 	primary_muscles: string[],
 	equipment: string | null,
+};
+
+/**  A field stored for an activity, with the unit the file gave it. */
+export type FieldInfo = {
+	key: string,
+	unit: string,
 };
 
 export type Gate = {
@@ -806,11 +817,16 @@ export type SegmentInfo = {
 };
 
 /**
- *  One channel of a streams result: x and y share an index; `NaN` y marks
- *  a gap.
+ *  One channel or field of a streams result: x and y share an index; `NaN`
+ *  y marks a gap.
  */
 export type Series = {
-	channel: StreamChannel,
+	channel: StreamKey,
+	/**
+	 *  A field's unit as the file gives it; channels have their documented
+	 *  units and no unit here.
+	 */
+	unit?: string | null,
 	x: number[],
 	y: number[],
 };
@@ -851,6 +867,14 @@ export type Stat = "sum" | "mean" | "max" | "min";
  *  %, moving as 1.0 or 0.0.
  */
 export type StreamChannel = "distance" | "lat" | "lon" | "alt" | "hr" | "speed" | "power" | "cadence" | "temp" | "grade" | "moving";
+
+/**
+ *  Names a stream: a built-in channel, or a field kept from the file under
+ *  its own name (such as `stance_time` or a Connect IQ field like
+ *  `Form Power`). Serialises as the bare name, so a list of channel names
+ *  is also a list of stream keys.
+ */
+export type StreamKey = StreamChannel | string;
 
 export type StrengthMeasure = 
 /**  Best Epley e1RM of the session. */

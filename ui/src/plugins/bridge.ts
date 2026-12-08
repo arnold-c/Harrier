@@ -24,6 +24,7 @@ export const REQUEST_KINDS = [
   "segment-efforts",
   "activity-efforts",
   "segment",
+  "stream-info",
 ] as const;
 
 /** What the plugin sees of the context; plain data only. */

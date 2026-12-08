@@ -25,7 +25,7 @@ crates/
 app/src-tauri       Tauri 2 shell (macOS)
 ui/                 Svelte 5 + TypeScript + d3 frontend
 schemas/            JSON schemas for pages, plugin manifests and data requests
-examples/plugins/   an example chart plugin
+examples/plugins/   example chart plugins (stream-scatter reads an activity's fields)
 activities/         real activity files used as test fixtures
 ```
 

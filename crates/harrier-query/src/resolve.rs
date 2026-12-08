@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{Datelike, Days, NaiveDate};
-use harrier_core::Channel;
+use harrier_core::{Channel, StreamKey};
 use harrier_metrics::pmc::Lens;
 use harrier_service::{Library, ServiceError};
 
@@ -261,13 +261,21 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
         DataRequest::Segment { segment } => DataResult::Segment {
             segment: lib.segment(*segment)?,
         },
+        DataRequest::StreamInfo { activity } => DataResult::StreamInfo {
+            channels: {
+                let mut c = lib.available_channels(*activity)?;
+                c.sort();
+                c
+            },
+            fields: lib.available_fields(*activity)?,
+        },
     })
 }
 
 fn streams(
     lib: &Library,
     activity: i64,
-    channels: &[Channel],
+    channels: &[StreamKey],
     x_axis: XAxis,
     window: Option<[f64; 2]>,
     max_points: u32,
@@ -275,9 +283,9 @@ fn streams(
 ) -> Result<DataResult> {
     let mut wanted = channels.to_vec();
     if x_axis == XAxis::Distance {
-        wanted.push(Channel::Distance);
+        wanted.push(Channel::Distance.into());
     }
-    let s = lib.streams(activity, &wanted)?;
+    let s = lib.streams_by_key(activity, &wanted)?;
     let x: Vec<f64> = match (x_axis, s.get(Channel::Distance)) {
         (XAxis::Distance, Some(d)) => d.iter().map(|v| *v as f64).collect(),
         _ => (0..s.len()).map(|i| i as f64).collect(),
@@ -302,15 +310,20 @@ fn streams(
 
     let mut series = Vec::new();
     for c in channels {
-        let Some(v) = s.get(*c) else { continue };
+        let Some(v) = s.get_key(c) else { continue };
         let scale = match (c, weight) {
-            (Channel::Power, Some(kg)) if kg > 0.0 => 1.0 / kg as f32,
+            (StreamKey::Channel(Channel::Power), Some(kg)) if kg > 0.0 => 1.0 / kg as f32,
             _ => 1.0,
+        };
+        let unit = match c {
+            StreamKey::Field(k) => s.field(k).map(|f| f.unit.clone()),
+            StreamKey::Channel(_) => None,
         };
         let (xs, ys) = (&x[first..last], &v[first..last]);
         let picked = lttb::downsample(xs, ys, max_points as usize);
         let mut out = Series {
-            channel: *c,
+            channel: c.clone(),
+            unit,
             x: Vec::with_capacity(picked.len()),
             y: Vec::with_capacity(picked.len()),
         };

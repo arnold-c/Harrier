@@ -56,7 +56,8 @@
           "route",
           "segment-efforts",
           "activity-efforts",
-          "segment"
+          "segment",
+          "stream-info"
         ]
       },
       "default": []

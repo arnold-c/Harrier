@@ -81,6 +81,34 @@ fn resolves_the_request_vocabulary() {
     };
     assert!(series[0].x.iter().all(|x| (100.0..=200.0).contains(x)));
 
+    // Fields come by key, beside channels, with their units; the activity
+    // lists what it has.
+    let DataResult::StreamInfo { channels, fields } = one(
+        &lib,
+        serde_json::json!({"kind": "stream-info", "activity": ride}),
+    ) else {
+        panic!()
+    };
+    assert!(channels.contains(&Channel::Hr));
+    let field = fields
+        .iter()
+        .find(|f| f.key == "enhanced_respiration_rate")
+        .unwrap();
+    assert_eq!(field.unit, "Breaths/min");
+    let DataResult::Streams { series, .. } = one(
+        &lib,
+        serde_json::json!({"kind": "streams", "activity": ride, "channels": ["hr", "enhanced_respiration_rate", "nothing"]}),
+    ) else {
+        panic!()
+    };
+    assert_eq!(series.len(), 2);
+    assert_eq!(
+        (&series[0].channel, &series[0].unit),
+        (&Channel::Hr.into(), &None)
+    );
+    assert_eq!(series[1].unit.as_deref(), Some("Breaths/min"));
+    assert!(series[1].y.iter().any(|v| v.is_finite()));
+
     let DataResult::MetricSeries { points, .. } = one(
         &lib,
         serde_json::json!({"kind": "metric-series", "metric": "duration", "aggregation": "month"}),
@@ -164,7 +192,7 @@ fn watts_per_kg_and_range_stats() {
     let (_dir, lib, ride) = library();
     let req = DataRequest::Streams {
         activity: ride,
-        channels: vec![Channel::Hr],
+        channels: vec![Channel::Hr.into()],
         x_axis: XAxis::Time,
         window: Some([0.0, 10.0]),
         max_points: None,

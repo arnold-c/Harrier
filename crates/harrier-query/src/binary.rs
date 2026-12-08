@@ -82,7 +82,7 @@ pub fn decode(bytes: &[u8]) -> Option<Vec<ResultEnvelope>> {
 mod tests {
     use super::*;
     use crate::request::{Series, XAxis};
-    use harrier_core::Channel;
+    use harrier_core::{Channel, StreamKey};
 
     #[test]
     fn round_trips_with_gaps() {
@@ -98,12 +98,14 @@ mod tests {
                     length: 3,
                     series: vec![
                         Series {
-                            channel: Channel::Hr,
+                            channel: Channel::Hr.into(),
+                            unit: None,
                             x: vec![0.0, 1.0, 2.0],
                             y: vec![120.0, f32::NAN, 125.0],
                         },
                         Series {
-                            channel: Channel::Power,
+                            channel: StreamKey::Field("Form Power".into()),
+                            unit: Some("Watts".into()),
                             x: vec![0.0],
                             y: vec![200.0],
                         },
@@ -122,5 +124,7 @@ mod tests {
         assert_eq!(series[0].x, vec![0.0, 1.0, 2.0]);
         assert!(series[0].y[1].is_nan());
         assert_eq!(series[1].y, vec![200.0]);
+        assert_eq!(series[1].channel, StreamKey::Field("Form Power".into()));
+        assert_eq!(series[1].unit.as_deref(), Some("Watts"));
     }
 }

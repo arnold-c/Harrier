@@ -9,7 +9,7 @@ import type { Autocomplete } from "../lib/autocomplete";
 import { debounce, renderMarkdown } from "../lib/markdown";
 import { WORKOUT_ZONES, distance, duration, elevation, metric, placeName, speed } from "../lib/format";
 import type { ChartType, HostActions } from "./types";
-import { message } from "./util";
+import { esc, message } from "./util";
 
 type Config = { metrics: string[] };
 
@@ -32,10 +32,6 @@ const HEADLINE: [string, string, MetricInfo["unit"]][] = [
   ["hard_sets", "Hard sets", "count"],
   ["weight", "Weight used", "kilograms"],
 ];
-
-function esc(s: string): string {
-  return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-}
 
 /** `<option>`s for `[value, label]` pairs, with `current` selected. */
 function options(pairs: [string, string][], current: string): string {

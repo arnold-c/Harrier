@@ -46,7 +46,7 @@ export function decodeResults(buffer: ArrayBuffer | Uint8Array): DecodedEnvelope
       offset += n * 4;
       const y = floats(dv, offset, n);
       offset += n * 4;
-      return { channel: s.channel, x, y };
+      return { channel: s.channel, unit: s.unit, x, y };
     });
     return { id: env.id, result: { ...r, series } };
   });
@@ -59,7 +59,7 @@ export function fromJson(env: ResultEnvelope): DecodedEnvelope {
   const arr = (v: (number | null)[]) => Float32Array.from(v, (x) => (x === null ? NaN : x));
   return {
     id: env.id,
-    result: { ...r, series: r.series.map((s) => ({ channel: s.channel, x: arr(s.x), y: arr(s.y) })) },
+    result: { ...r, series: r.series.map((s) => ({ channel: s.channel, unit: s.unit, x: arr(s.x), y: arr(s.y) })) },
   };
 }
 

@@ -4,7 +4,9 @@
 use chrono::NaiveDate;
 use harrier_core::calendar::{DayNote, Event, EventKind, Season};
 use harrier_core::strength::StrengthSet;
-use harrier_core::{Activity, ActivityId, Channel, Lap, Sport, ZoneKind, ZoneSet};
+use harrier_core::{
+    Activity, ActivityId, Channel, FieldInfo, Lap, Sport, StreamKey, ZoneKind, ZoneSet,
+};
 use harrier_geo::Route;
 use harrier_metrics::cp::CpFit;
 use harrier_metrics::pmc::{Lens, PmcConstants, PmcPoint};
@@ -77,10 +79,11 @@ pub enum CurveScope {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum DataRequest {
-    /// 1 Hz channels, optionally windowed on the x axis and downsampled.
+    /// 1 Hz channels and fields, optionally windowed on the x axis and
+    /// downsampled. `channels` takes channel names and field keys alike.
     Streams {
         activity: ActivityId,
-        channels: Vec<Channel>,
+        channels: Vec<StreamKey>,
         #[serde(default)]
         x_axis: XAxis,
         #[serde(default)]
@@ -204,6 +207,10 @@ pub enum DataRequest {
     Segment {
         segment: i64,
     },
+    /// The channels and fields an activity has.
+    StreamInfo {
+        activity: ActivityId,
+    },
 }
 
 /// A built-in lens by name, or a full definition.
@@ -227,11 +234,15 @@ fn schema_default() -> u32 {
     SCHEMA
 }
 
-/// One channel of a streams result: x and y share an index; `NaN` y marks
-/// a gap.
+/// One channel or field of a streams result: x and y share an index; `NaN`
+/// y marks a gap.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct Series {
-    pub channel: Channel,
+    pub channel: StreamKey,
+    /// A field's unit as the file gives it; channels have their documented
+    /// units and no unit here.
+    #[serde(default)]
+    pub unit: Option<String>,
     pub x: Vec<f32>,
     pub y: Vec<f32>,
 }
@@ -328,6 +339,10 @@ pub enum DataResult {
     },
     Segment {
         segment: SegmentInfo,
+    },
+    StreamInfo {
+        channels: Vec<Channel>,
+        fields: Vec<FieldInfo>,
     },
     Error {
         message: String,

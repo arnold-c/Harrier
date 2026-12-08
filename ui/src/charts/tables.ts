@@ -2,16 +2,12 @@
 // activity table for date ranges.
 
 import { get } from "svelte/store";
-import type { StreamChannel as Channel, Lap, SegmentEffort } from "../api/bindings";
+import type { StreamChannel as Channel, Lap, SegmentEffort, StreamKey } from "../api/bindings";
 import { nameOf, unitOf } from "../lib/metrics";
 import type { DecodedSeries } from "../api/raw";
 import { activityTime, distance, duration, metric, speed, weight } from "../lib/format";
 import type { ChartContext, ChartType } from "./types";
-import { errors, message, pick } from "./util";
-
-function esc(s: string): string {
-  return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-}
+import { errors, esc, message, pick } from "./util";
 
 function tableHtml(head: string[], rows: string[][], numeric: boolean[] = []): string {
   return `<table>
@@ -44,7 +40,7 @@ const LAP_CHANNELS: Channel[] = ["hr", "power", "speed", "cadence", "distance"];
 const RANGE_HEAD = ["Start", "Time", "Distance", "Avg HR", "Avg power", "Speed", "Cadence"];
 
 /** Summary cells for `[a, b)` seconds: start, time, distance, HR, power, speed and cadence. */
-function rangeCells(series: Map<Channel, DecodedSeries>, a: number, b: number, ctx: ChartContext): string[] {
+function rangeCells(series: Map<StreamKey, DecodedSeries>, a: number, b: number, ctx: ChartContext): string[] {
   const dist = series.get("distance");
   const covered = dist ? (dist.y[Math.min(dist.y.length - 1, Math.floor(b))] ?? 0) - (dist.y[Math.floor(a)] ?? 0) : null;
   const hr = lapMean(series.get("hr"), a, b);

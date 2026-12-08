@@ -76,7 +76,9 @@ fn opening_a_six_hour_ride() {
         id: "plots".into(),
         request: DataRequest::Streams {
             activity: id,
-            channels: vec![Channel::Hr, Channel::Power, Channel::Speed, Channel::Alt],
+            channels: [Channel::Hr, Channel::Power, Channel::Speed, Channel::Alt]
+                .map(Into::into)
+                .to_vec(),
             x_axis: XAxis::Time,
             window: None,
             max_points: Some(3000),

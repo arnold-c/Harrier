@@ -3,14 +3,22 @@
   import { onMount } from "svelte";
   import { api, inTauri } from "../api/client";
   import type { Exercise } from "../api/client";
-  import type { JSONSchema } from "../charts/types";
+  import type { ChartContext, JSONSchema } from "../charts/types";
   import { metricInfos } from "../lib/metrics";
+  import StreamPanels from "./StreamPanels.svelte";
 
+  // `ctx` lets stream pickers offer what the current activity has.
   let {
     schema,
     value,
     onchange,
-  }: { schema: JSONSchema; value: Record<string, unknown>; onchange: (v: Record<string, unknown>) => void } = $props();
+    ctx,
+  }: {
+    schema: JSONSchema;
+    value: Record<string, unknown>;
+    onchange: (v: Record<string, unknown>) => void;
+    ctx?: ChartContext;
+  } = $props();
 
   let exercises = $state<Exercise[]>([]);
   onMount(() => {
@@ -28,31 +36,21 @@
     set(key, on ? [...new Set([...list, item])] : list.filter((x) => x !== item));
   }
 
-  /** "hr,power | speed" ↔ [["hr","power"],["speed"]] */
-  function groupsText(v: unknown): string {
-    return Array.isArray(v) ? v.map((g) => (Array.isArray(g) ? g.join(",") : "")).join(" | ") : "";
-  }
-  function parseGroups(s: string): string[][] {
-    return s
-      .split("|")
-      .map((g) => g.split(",").map((c) => c.trim()).filter(Boolean))
-      .filter((g) => g.length > 0);
-  }
-
   const label = (key: string, s: JSONSchema) => s.title ?? key;
 </script>
 
 <div class="form">
   {#each Object.entries(schema.properties ?? {}) as [key, s] (key)}
+    {#if s.format === "channel-groups"}
+      <!-- Not a <label>: it holds several controls. -->
+      <div class="field">
+        <span>{label(key, s)}</span>
+        <StreamPanels value={value[key]} onchange={(v) => set(key, v)} {ctx} />
+      </div>
+    {:else}
     <label class="field">
       <span>{label(key, s)}</span>
-      {#if s.format === "channel-groups"}
-        <input
-          value={groupsText(value[key])}
-          onchange={(e) => set(key, parseGroups((e.target as HTMLInputElement).value))}
-          title="Channels per panel, comma-separated; panels separated by |"
-        />
-      {:else if s.type === "boolean"}
+      {#if s.type === "boolean"}
         <input type="checkbox" checked={Boolean(value[key])} onchange={(e) => set(key, (e.target as HTMLInputElement).checked)} />
       {:else if s.format === "metric" && s.type === "array"}
         <select multiple size="6" onchange={(e) => set(key, [...(e.target as HTMLSelectElement).selectedOptions].map((o) => o.value))}>
@@ -104,6 +102,7 @@
         <input value={(value[key] as string) ?? ""} onchange={(e) => set(key, (e.target as HTMLInputElement).value)} />
       {/if}
     </label>
+    {/if}
   {/each}
 </div>
 
@@ -117,6 +116,9 @@
     grid-template-columns: 140px 1fr;
     gap: 8px;
     align-items: center;
+  }
+  div.field {
+    align-items: start;
   }
   .checks {
     display: flex;

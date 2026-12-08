@@ -162,6 +162,13 @@ pub fn cp_fits(state: State<'_, AppState>, sport: Option<Sport>) -> AppResult<Ve
     Ok(state.lib.cp_fits(sport)?)
 }
 
+/// Deletes a saved fit; thresholds saved from it are kept.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn cp_fits_delete(state: State<'_, AppState>, id: i64) -> AppResult<()> {
+    Ok(state.lib.delete_cp_fit(id)?)
+}
+
 #[tauri::command(async)]
 #[specta::specta]
 pub fn cp_save_thresholds(

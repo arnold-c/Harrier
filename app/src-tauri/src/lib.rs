@@ -70,6 +70,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             profile::cp_efforts,
             profile::fit_cp,
             profile::cp_fits,
+            profile::cp_fits_delete,
             profile::cp_save_thresholds,
             metrics::metric_infos,
             metrics::custom_metrics_list,

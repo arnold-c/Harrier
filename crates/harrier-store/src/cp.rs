@@ -207,6 +207,11 @@ pub fn cp_fit(conn: &Connection, id: i64) -> Result<CpFitRow> {
     Ok(row)
 }
 
+pub fn delete_cp_fit(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute("DELETE FROM cp_fit WHERE id = ?1", [id])?;
+    Ok(())
+}
+
 /// Fits, newest first, optionally for one sport.
 pub fn cp_fits(
     conn: &Connection,

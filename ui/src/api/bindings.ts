@@ -63,6 +63,8 @@ export const commands = {
 	cpEfforts: (request: CpFitRequest, options?: InvokeOptions) => __TAURI_INVOKE<Effort[]>("cp_efforts", { request }, options),
 	fitCp: (request: CpFitRequest, options?: InvokeOptions) => __TAURI_INVOKE<SavedCpFit>("fit_cp", { request }, options),
 	cpFits: (sport: Sport | null, options?: InvokeOptions) => __TAURI_INVOKE<SavedCpFit[]>("cp_fits", { sport }, options),
+	/**  Deletes a saved fit; thresholds saved from it are kept. */
+	cpFitsDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("cp_fits_delete", { id }, options),
 	cpSaveThresholds: (fit: number, validFrom: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Threshold[]>("cp_save_thresholds", { fit, validFrom }, options),
 	metricInfos: (options?: InvokeOptions) => __TAURI_INVOKE<MetricInfo[]>("metric_infos", undefined, options),
 	customMetricsList: (options?: InvokeOptions) => __TAURI_INVOKE<CustomMetricDef[]>("custom_metrics_list", undefined, options),
@@ -703,6 +705,8 @@ export type SavedCpFit = {
 	sub_sport: string | null,
 	created_at: number,
 	fit: CpFit,
+	/**  The settings it was fitted with, to refit from. */
+	request: CpFitRequest,
 };
 
 /**  A full-text search result. */

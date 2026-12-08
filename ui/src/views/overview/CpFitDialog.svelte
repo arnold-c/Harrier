@@ -24,6 +24,47 @@
   let proposal = $state<ZoneSet | null>(null);
   let saved = $state<string | null>(null);
   let plot: SVGSVGElement | undefined = $state();
+  let history = $state<SavedCpFit[]>([]);
+
+  async function loadHistory() {
+    try {
+      history = await api.cpFits(null);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+  loadHistory();
+
+  /** Shows a saved fit with the settings it was made with, ready to refit. */
+  async function openFit(f: SavedCpFit) {
+    const r = f.request;
+    sport = r.sport;
+    subSport = r.sub_sport ?? "";
+    source = r.source;
+    model = r.model;
+    windowMin = r.window_min_s / 60;
+    windowMax = r.window_max_s / 60;
+    efforts = f.fit.efforts;
+    fit = f;
+    proposal = null;
+    saved = null;
+    validFrom = f.fit.efforts.filter((e) => !e.excluded).map((e) => e.date ?? "").sort().pop() || $range.to;
+    const family = sport === "run" ? "run" : "bike";
+    templates = (await api.zoneTemplates()).filter((t) => t.kind === "power" && t.sport === family);
+  }
+
+  async function deleteFit(f: SavedCpFit) {
+    if (!confirm(`Delete the ${f.sport} fit from ${fitDate(f)}? Thresholds saved from it are kept.`)) return;
+    try {
+      await api.cpFitsDelete(f.id);
+      if (fit?.id === f.id) fit = null;
+      await loadHistory();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  const fitDate = (f: SavedCpFit) => new Date(f.created_at * 1000).toLocaleDateString();
 
   function request(): CpFitRequest {
     return {
@@ -54,6 +95,7 @@
   async function runFit() {
     try {
       fit = await api.fitCp(request());
+      await loadHistory();
       validFrom = fit.fit.efforts.filter((e) => !e.excluded).map((e) => e.date ?? "").sort().pop() || $range.to;
       // Running uses the Stryd-style run template; other sports the bike one.
       const family = sport === "run" ? "run" : "bike";
@@ -135,6 +177,29 @@
 <div class="modal-backdrop">
   <div class="modal cp">
     <div class="row"><h3 class="grow">Fit critical power</h3><button onclick={onclose}>Close</button></div>
+    {#if history.length}
+      <details>
+        <summary>Previous fits ({history.length})</summary>
+        <table>
+          <thead><tr><th>Made</th><th>Sport</th><th class="num">CP</th><th class="num">W′</th><th>Model</th><th>Efforts</th><th>Range</th><th></th></tr></thead>
+          <tbody>
+            {#each history as f (f.id)}
+              <tr class:current={fit?.id === f.id}>
+                <td>{fitDate(f)}</td>
+                <td>{f.sport}{f.sub_sport ? ` · ${f.sub_sport}` : ""}</td>
+                <td class="num">{Math.round(f.fit.cp)} W</td>
+                <td class="num">{(f.fit.w_prime / 1000).toFixed(1)} kJ</td>
+                <td>{f.request.model === "two_param" ? "2-param" : "3-param"}</td>
+                <td>{f.request.source === "all" ? "best efforts" : "tests"}</td>
+                <td class="muted">{f.request.from ?? "…"} – {f.request.to ?? "…"}</td>
+                <td><button onclick={() => openFit(f)}>Open</button> <button class="danger" onclick={() => deleteFit(f)}>Delete</button></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        <p class="muted">Open a fit to see it, save it as a threshold, propose zones, or change the settings and fit again (a new fit is kept alongside).</p>
+      </details>
+    {/if}
     <p class="muted">Range: {$range.from} to {$range.to}</p>
     <div class="grid">
       <label>Sport
@@ -224,6 +289,12 @@
 <style>
   .cp {
     width: 560px;
+  }
+  tr.current {
+    background: var(--selection);
+  }
+  details {
+    margin-bottom: 8px;
   }
   .grid {
     display: grid;

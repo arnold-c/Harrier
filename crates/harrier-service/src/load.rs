@@ -57,6 +57,8 @@ pub struct SavedCpFit {
     pub sub_sport: Option<String>,
     pub created_at: i64,
     pub fit: CpFit,
+    /// The settings it was fitted with, to refit from.
+    pub request: CpFitRequest,
 }
 
 /// Durations offered as candidate efforts from a curve, in seconds.
@@ -289,8 +291,23 @@ impl Library {
             sport: req.sport,
             sub_sport: req.sub_sport.clone(),
             created_at,
+            request: CpFitRequest {
+                excluded: fit
+                    .efforts
+                    .iter()
+                    .filter(|e| e.excluded)
+                    .map(|e| e.key.clone())
+                    .collect(),
+                ..req.clone()
+            },
             fit,
         })
+    }
+
+    /// Deletes a saved fit. Thresholds saved from it are kept; their source
+    /// still names the fit id.
+    pub fn delete_cp_fit(&self, id: i64) -> Result<()> {
+        Ok(repo::delete_cp_fit(&self.conn(), id)?)
     }
 
     pub fn cp_fits(&self, sport: Option<Sport>) -> Result<Vec<SavedCpFit>> {
@@ -370,14 +387,36 @@ impl Library {
 }
 
 fn saved(row: CpFitRow) -> Result<SavedCpFit> {
-    let fit: CpFit =
-        serde_json::from_str(&row.fit_json).map_err(|e| ServiceError::Invalid(e.to_string()))?;
+    let invalid = |e: serde_json::Error| ServiceError::Invalid(e.to_string());
+    let fit: CpFit = serde_json::from_str(&row.fit_json).map_err(invalid)?;
+    let source: CpSource =
+        serde_json::from_value(serde_json::Value::String(row.source_mode)).map_err(invalid)?;
+    let model: CpModel =
+        serde_json::from_value(serde_json::Value::String(row.model)).map_err(invalid)?;
+    let request = CpFitRequest {
+        sport: row.sport,
+        sub_sport: row.sub_sport.clone(),
+        season_id: row.season_id,
+        from: row.date_from,
+        to: row.date_to,
+        source,
+        model,
+        window_min_s: row.window_min_s,
+        window_max_s: row.window_max_s,
+        excluded: fit
+            .efforts
+            .iter()
+            .filter(|e| e.excluded)
+            .map(|e| e.key.clone())
+            .collect(),
+    };
     Ok(SavedCpFit {
         id: row.id.unwrap_or_default(),
         sport: row.sport,
         sub_sport: row.sub_sport,
         created_at: row.created_at,
         fit,
+        request,
     })
 }
 
@@ -500,6 +539,13 @@ mod tests {
         req.source = CpSource::Tests;
         req.excluded.clear();
         assert_eq!(lib.cp_efforts(&req).unwrap().len(), 3);
-        assert_eq!(lib.cp_fits(Some(Sport::Ski)).unwrap().len(), 1);
+        let fits = lib.cp_fits(Some(Sport::Ski)).unwrap();
+        assert_eq!(fits.len(), 1);
+        // A saved fit carries the settings to refit from.
+        assert_eq!(fits[0].request.excluded, vec!["curve:120".to_string()]);
+        assert_eq!(fits[0].request.source, CpSource::All);
+        lib.delete_cp_fit(fits[0].id).unwrap();
+        assert!(lib.cp_fits(Some(Sport::Ski)).unwrap().is_empty());
+        assert!(lib.cp_fit(fits[0].id).is_err());
     }
 }

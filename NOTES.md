@@ -164,8 +164,13 @@ cannot be finished from the sandbox.
     after it); distance carries on; each part's laps (or one lap per
     part); distance and ascent summed.
   - Moving is the union of the parts' masks. Name, sport, RPE, notes and
-    workout come from the first part (notes joined). Test intervals and
-    segment efforts are not carried; efforts are matched after commit.
+    workout come from the first part (notes joined). Test intervals of
+    every part are placed in the merge and measured again from the merged
+    streams (power may now come from another recording); intervals within
+    5 s at both ends count as one effort marked on two recordings. They
+    are rebuilt from the parts with each preview, so intervals added on a
+    preview are lost when it is updated: mark them after merging. Segment
+    efforts are matched after commit.
 - Merges are previewed as staged activities (`staged = 2`) so every page
   and the map can check them; the side panel edits offsets (Combine:
   start relative to the base; Join: gap before each part) with nudges,
@@ -175,7 +180,8 @@ cannot be finished from the sandbox.
 - Committing drops staged parts (files go in the ignore list as
   "merged"); library parts are kept as copies (default, setting
   `merge_delete_sources`) or deleted, per merge. Kept copies count twice
-  in the PMC until deleted; a toast says so.
+  in the PMC (and their test intervals in "test efforts" CP fits) until
+  deleted; a toast says so.
 - Merge labels in the review are a group letter and a position (A1, A2,
   B1; `lib/merge.ts`): for Combine, 1 is the base; for Join, the order.
   "Label as a group" numbers the selection by start time; "Suggest

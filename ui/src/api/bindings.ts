@@ -796,6 +796,8 @@ export type MergeSetup = {
 	activities: Activity[],
 	/**  Each part's recorded length in seconds, in plan order. */
 	lengths: number[],
+	/**  Each part's number of test intervals, in plan order. */
+	test_intervals: number[],
 	/**  Every stream of the parts, channels first; not the moving mask. */
 	streams: MergeStream[],
 };

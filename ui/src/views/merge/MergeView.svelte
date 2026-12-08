@@ -119,18 +119,25 @@
       if (preview === null) return;
       await api.mergeCommit(preview, order, deleteSources);
       finished = true;
-      const kept = deleteSources ? 0 : inLibrary.length;
-      notify(
-        kept
-          ? `Merged. The ${kept} original ${kept === 1 ? "activity is" : "activities are"} kept as ${kept === 1 ? "a copy" : "copies"}; delete ${kept === 1 ? "it" : "them"} from the Activities tab when you are done.`
-          : "Merged.",
-      );
+      notify(mergedMessage(deleteSources ? [] : inLibrary));
       // The Activities tab shows the merged activity next.
       selectedActivity.set(preview);
       await loadStaged();
       bumpData();
       ondone();
     });
+
+  /** What the user should know after merging, keeping `kept` as copies. */
+  function mergedMessage(kept: number[]): string {
+    if (kept.length === 0) return "Merged.";
+    const one = kept.length === 1;
+    const tests = kept.some((id) => (setup?.test_intervals[order.indexOf(id)] ?? 0) > 0);
+    return (
+      `Merged. The ${kept.length} original ${one ? "activity is" : "activities are"} kept as ${one ? "a copy" : "copies"}, ` +
+      `so ${one ? "its" : "their"} training load${tests ? " and test efforts for CP fits" : ""} count twice ` +
+      `until you delete ${one ? "it" : "them"} from the Activities tab.`
+    );
+  }
 
   const cancel = () =>
     run(async () => {

@@ -9,12 +9,15 @@
 //!
 //! A merge is first built as a preview, an activity outside the library
 //! that every page can show, and only joins the library when committed.
+//! Test intervals of the parts carry over, recomputed from the merged
+//! streams.
 
 use std::collections::BTreeMap;
 
 use harrier_core::{Activity, ActivityId, Channel, Lap, NewActivity, RawSet, StreamKey, Streams};
 use harrier_import::Normalised;
 use harrier_store::activities::{self, ActivityPatch, Stage};
+use harrier_store::cp::TestInterval;
 use harrier_store::imports::IgnoreReason;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -100,6 +103,8 @@ pub struct MergeSetup {
     pub activities: Vec<Activity>,
     /// Each part's recorded length in seconds, in plan order.
     pub lengths: Vec<i64>,
+    /// Each part's number of test intervals, in plan order.
+    pub test_intervals: Vec<u32>,
     /// Every stream of the parts, channels first; not the moving mask.
     pub streams: Vec<MergeStream>,
 }
@@ -111,6 +116,7 @@ pub(crate) struct Part {
     pub streams: Streams,
     pub laps: Vec<Lap>,
     pub sets: Vec<RawSet>,
+    pub test_intervals: Vec<TestInterval>,
 }
 
 impl Library {
@@ -128,6 +134,7 @@ impl Library {
             streams: self.streams(id, &[])?,
             laps: self.laps(id)?,
             sets: self.sets(id)?,
+            test_intervals: self.test_intervals(id)?,
         })
     }
 
@@ -165,6 +172,10 @@ impl Library {
                 sources,
             },
             lengths: parts.iter().map(|p| p.streams.len() as i64).collect(),
+            test_intervals: parts
+                .iter()
+                .map(|p| p.test_intervals.len() as u32)
+                .collect(),
             activities: parts.into_iter().map(|p| p.activity).collect(),
             streams,
         })
@@ -193,6 +204,9 @@ impl Library {
             let edited = self.activity(prev)?.fields;
             activities::update(&self.conn(), id, &edits_of(&edited))?;
             activities::delete(&self.conn(), prev)?;
+        }
+        for (start_s, end_s) in merged_intervals(&placed) {
+            self.add_test_interval(id, start_s, end_s)?;
         }
         self.compute_metrics(id, &self.profile()?)?;
         Ok(id)
@@ -512,6 +526,34 @@ pub(crate) fn assemble(
         laps,
         sets,
     }
+}
+
+/// Intervals closer than this at both ends are taken as one effort marked
+/// on two recordings.
+const SAME_INTERVAL_S: f64 = 5.0;
+
+/// The parts' test intervals placed in the merged activity, in time
+/// order, an effort marked on several recordings once.
+fn merged_intervals(parts: &[(&Part, usize)]) -> Vec<(f64, f64)> {
+    let mut all: Vec<(f64, f64)> = parts
+        .iter()
+        .flat_map(|(p, offset)| {
+            p.test_intervals
+                .iter()
+                .map(move |t| (t.start_s + *offset as f64, t.end_s + *offset as f64))
+        })
+        .collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let mut out: Vec<(f64, f64)> = Vec::with_capacity(all.len());
+    for t in all {
+        let same = |k: &(f64, f64)| {
+            (k.0 - t.0).abs() <= SAME_INTERVAL_S && (k.1 - t.1).abs() <= SAME_INTERVAL_S
+        };
+        if !out.iter().any(same) {
+            out.push(t);
+        }
+    }
+    out
 }
 
 /// The part a Combine stream comes from: the chosen one if it has the
@@ -882,8 +924,34 @@ mod tests {
             },
             laps: vec![],
             sets: vec![],
+            test_intervals: vec![],
             streams: s,
         }
+    }
+
+    fn interval(start_s: f64, end_s: f64) -> TestInterval {
+        TestInterval {
+            id: None,
+            activity_id: 0,
+            start_s,
+            end_s,
+            duration_s: end_s - start_s,
+            avg_power: None,
+            avg_speed: None,
+        }
+    }
+
+    #[test]
+    fn test_intervals_are_placed_and_an_effort_on_two_recordings_kept_once() {
+        let mut a = part(1, 0, streams(&[(Channel::Hr, wander(600, 1))]));
+        a.test_intervals = vec![interval(100.0, 400.0), interval(450.0, 500.0)];
+        let mut b = part(2, 0, streams(&[(Channel::Hr, wander(600, 1))]));
+        // The same 5-minute effort, marked 3 s apart on the other device.
+        b.test_intervals = vec![interval(77.0, 378.0), interval(10.0, 20.0)];
+        assert_eq!(
+            merged_intervals(&[(&a, 0), (&b, 20)]),
+            vec![(30.0, 40.0), (97.0, 398.0), (450.0, 500.0)]
+        );
     }
 
     #[test]
@@ -991,8 +1059,10 @@ mod tests {
             panic!()
         };
 
+        lib.add_test_interval(ski, 600.0, 900.0).unwrap();
         let setup = lib.suggest_merge(MergeMode::Join, &[ride, ski]).unwrap();
         assert_eq!(setup.activities.len(), 2);
+        assert_eq!(setup.test_intervals, vec![0, 1]);
         assert_eq!(
             setup.lengths[0],
             lib.streams(ride, &[]).unwrap().len() as i64
@@ -1028,6 +1098,13 @@ mod tests {
         assert!(lib.activity(first).is_err());
         let merged = lib.activity(second).unwrap();
         assert_eq!(merged.fields.name, "Ride and ski");
+        // The ski's interval, moved along with it and measured again.
+        let ski_interval = &lib.test_intervals(ski).unwrap()[0];
+        let moved = lib.test_intervals(second).unwrap();
+        assert_eq!(moved.len(), 1);
+        let at = plan.parts[1].offset_s as f64;
+        assert_eq!((moved[0].start_s, moved[0].end_s), (600.0 + at, 900.0 + at));
+        assert_eq!(moved[0].avg_power, ski_interval.avg_power);
         let ride_len = lib.streams(ride, &[]).unwrap().len();
         let ski_len = lib.streams(ski, &[]).unwrap().len();
         assert_eq!(

@@ -13,6 +13,7 @@ pub mod import;
 pub mod jobs;
 mod library;
 pub mod load;
+pub mod merge;
 pub mod metrics;
 pub mod originals;
 pub mod pages;

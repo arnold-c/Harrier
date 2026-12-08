@@ -4,6 +4,7 @@ pub mod activity;
 pub mod calendar;
 pub mod layout;
 pub mod library;
+pub mod merge;
 pub mod metrics;
 pub mod profile;
 pub mod review;

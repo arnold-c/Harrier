@@ -89,6 +89,8 @@ impl AppState {
             watcher: Mutex::new(None),
             scripts: Mutex::new(None),
         };
+        // A merge left mid-preview by the last session is dropped.
+        let _ = state.lib.discard_merge_previews();
         // A missing or unwritable scripts folder only disables scripts.
         let _ = state.watch_scripts(app);
         // A missing watched folder only disables the auto-import.

@@ -71,6 +71,23 @@ export const commands = {
 	ignoredFilesList: (options?: InvokeOptions) => __TAURI_INVOKE<IgnoredFile[]>("ignored_files_list", undefined, options),
 	/**  Lets the auto-import offer a file again. */
 	ignoredFilesAllow: (fileHash: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("ignored_files_allow", { fileHash }, options),
+	/**
+	 *  Suggests how to merge activities, in the order given: for Combine the
+	 *  first is the base, for Join they follow one another.
+	 */
+	mergeSuggest: (mode: MergeMode, ids: number[], options?: InvokeOptions) => __TAURI_INVOKE<MergeSetup>("merge_suggest", { mode, ids }, options),
+	/**
+	 *  Builds a merge preview outside the library and returns its id. Edits
+	 *  made to the `previous` preview carry over, and it is discarded.
+	 */
+	mergePreview: (plan: MergePlan, previous: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("merge_preview", { plan, previous }, options),
+	/**
+	 *  Moves a preview into the library and queues matching its segment
+	 *  efforts. Staged parts are dropped; library parts are kept as copies, or
+	 *  with `delete_sources`, deleted. Returns the job id.
+	 */
+	mergeCommit: (preview: number, sources: number[], deleteSources: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("merge_commit", { preview, sources, deleteSources }, options),
+	mergeDiscard: (preview: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_discard", { preview }, options),
 	athleteGet: (options?: InvokeOptions) => __TAURI_INVOKE<Athlete>("athlete_get", undefined, options),
 	athleteUpdate: (athlete: Athlete, options?: InvokeOptions) => __TAURI_INVOKE<Athlete>("athlete_update", { athlete }, options),
 	bodyMetricsList: (kinds: string[], from: string | null, to: string | null, options?: InvokeOptions) => __TAURI_INVOKE<BodyMetric[]>("body_metrics_list", { kinds, from, to }, options),
@@ -230,6 +247,30 @@ export type ActivityRow = {
 export type Aggregation = 
 /**  One point per activity. */
 "none" | "day" | "week" | "month";
+
+/**  How a part's place in the merged activity was found. */
+export type Alignment = 
+/**  The first part. */
+{ by: "first" } | 
+/**  By the recorded start times. */
+{ by: "clock" } | 
+/**
+ *  By matching streams both parts have; `score` is their mean
+ *  correlation, up to 1.
+ */
+{ by: "streams"; keys: StreamChannel[]; score: number } | 
+/**
+ *  Straight after the part before, whose recording it overlaps or
+ *  precedes, or follows by too long.
+ */
+{ by: "sequence" } | 
+/**
+ *  At the first part's start: no stream matched and the recorded start
+ *  times are too far apart to trust.
+ */
+{ by: "unaligned" } | 
+/**  Set by hand. */
+{ by: "manual" };
 
 /**  The error every command returns. The UI shows `message`. */
 export type AppError = {
@@ -706,6 +747,59 @@ export type MenuAction = string;
 export type MenuShortcut = {
 	id: string,
 	accelerator: string | null,
+};
+
+export type MergeMode = 
+/**
+ *  Recordings of the same session side by side: one activity with
+ *  more streams.
+ */
+"combine" | 
+/**
+ *  Recordings of consecutive parts of a session, one after another:
+ *  one longer activity.
+ */
+"join";
+
+/**  One activity going into a merge. */
+export type MergePart = {
+	activity: number,
+	/**  Seconds from the merged activity's start to this part's start. */
+	offset_s: number,
+	alignment: Alignment,
+};
+
+/**  What to merge and how. */
+export type MergePlan = {
+	mode: MergeMode,
+	/**
+	 *  Combine: the first part gives the name, sport and laps, and its
+	 *  streams win. Join: the parts in order.
+	 */
+	parts: MergePart[],
+	/**
+	 *  Combine: the part each stream comes from, by stream name. A stream
+	 *  not listed comes from the first part that has it.
+	 */
+	sources: { [key in string]: number },
+};
+
+/**  A suggested plan, with what the UI shows beside it. */
+export type MergeSetup = {
+	plan: MergePlan,
+	/**  The parts' activities, in plan order. */
+	activities: Activity[],
+	/**  Every stream of the parts, channels first; not the moving mask. */
+	streams: MergeStream[],
+};
+
+/**  A stream some of the parts have. */
+export type MergeStream = {
+	key: StreamKey,
+	/**  A field's unit; empty for channels. */
+	unit: string,
+	/**  The parts that have it, in plan order. */
+	parts: number[],
 };
 
 /**  One column holding a metric. */

@@ -1,0 +1,1171 @@
+//! Merging activities into one, in two ways:
+//!
+//! - **Combine** recordings of the same session (a watch and a bike
+//!   computer, a chest strap) into one activity with every stream. Parts
+//!   are aligned by matching a stream they share (power, heart rate,
+//!   cadence, speed or altitude), else by their recorded start times.
+//! - **Join** recordings of consecutive parts of a session (a ride saved
+//!   in two halves) into one longer activity, in the order chosen.
+//!
+//! A merge is first built as a preview, an activity outside the library
+//! that every page can show, and only joins the library when committed.
+
+use std::collections::BTreeMap;
+
+use harrier_core::{Activity, ActivityId, Channel, Lap, NewActivity, RawSet, StreamKey, Streams};
+use harrier_import::Normalised;
+use harrier_store::activities::{self, ActivityPatch, Stage};
+use harrier_store::imports::IgnoreReason;
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+use crate::import::insert;
+use crate::{Library, Result, ServiceError};
+
+/// The longest merged activity, in seconds, so a mistyped offset cannot
+/// build enormous streams.
+pub const MAX_MERGED_S: i64 = 48 * 3600;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeMode {
+    /// Recordings of the same session side by side: one activity with
+    /// more streams.
+    Combine,
+    /// Recordings of consecutive parts of a session, one after another:
+    /// one longer activity.
+    Join,
+}
+
+/// How a part's place in the merged activity was found.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(tag = "by", rename_all = "snake_case")]
+pub enum Alignment {
+    /// The first part.
+    First,
+    /// By the recorded start times.
+    Clock,
+    /// By matching streams both parts have; `score` is their mean
+    /// correlation, up to 1.
+    Streams { keys: Vec<Channel>, score: f64 },
+    /// Straight after the part before, whose recording it overlaps or
+    /// precedes, or follows by too long.
+    Sequence,
+    /// At the first part's start: no stream matched and the recorded start
+    /// times are too far apart to trust.
+    Unaligned,
+    /// Set by hand.
+    Manual,
+}
+
+/// One activity going into a merge.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct MergePart {
+    pub activity: ActivityId,
+    /// Seconds from the merged activity's start to this part's start.
+    pub offset_s: i64,
+    pub alignment: Alignment,
+}
+
+/// What to merge and how.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct MergePlan {
+    pub mode: MergeMode,
+    /// Combine: the first part gives the name, sport and laps, and its
+    /// streams win. Join: the parts in order.
+    pub parts: Vec<MergePart>,
+    /// Combine: the part each stream comes from, by stream name. A stream
+    /// not listed comes from the first part that has it.
+    pub sources: BTreeMap<String, ActivityId>,
+}
+
+/// A stream some of the parts have.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct MergeStream {
+    pub key: StreamKey,
+    /// A field's unit; empty for channels.
+    pub unit: String,
+    /// The parts that have it, in plan order.
+    pub parts: Vec<ActivityId>,
+}
+
+/// A suggested plan, with what the UI shows beside it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct MergeSetup {
+    pub plan: MergePlan,
+    /// The parts' activities, in plan order.
+    pub activities: Vec<Activity>,
+    /// Every stream of the parts, channels first; not the moving mask.
+    pub streams: Vec<MergeStream>,
+}
+
+/// One recording going into a merge, loaded.
+#[derive(Debug, Clone)]
+pub(crate) struct Part {
+    pub activity: Activity,
+    pub streams: Streams,
+    pub laps: Vec<Lap>,
+    pub sets: Vec<RawSet>,
+}
+
+impl Library {
+    fn merge_part(&self, id: ActivityId) -> Result<Part> {
+        match activities::stage(&self.conn(), id)? {
+            Stage::Library | Stage::Review => {}
+            Stage::MergePreview => {
+                return Err(ServiceError::Invalid(
+                    "a merge preview cannot be merged again".into(),
+                ));
+            }
+        }
+        Ok(Part {
+            activity: self.activity(id)?,
+            streams: self.streams(id, &[])?,
+            laps: self.laps(id)?,
+            sets: self.sets(id)?,
+        })
+    }
+
+    fn merge_parts(&self, ids: &[ActivityId]) -> Result<Vec<Part>> {
+        let distinct: std::collections::BTreeSet<_> = ids.iter().collect();
+        if ids.len() < 2 || distinct.len() != ids.len() {
+            return Err(ServiceError::Invalid(
+                "choose two or more different activities to merge".into(),
+            ));
+        }
+        ids.iter().map(|id| self.merge_part(*id)).collect()
+    }
+
+    /// Suggests how to merge `ids`, in that order: for Combine the first is
+    /// the base and the others are aligned to it; for Join they follow one
+    /// another.
+    pub fn suggest_merge(&self, mode: MergeMode, ids: &[ActivityId]) -> Result<MergeSetup> {
+        let parts = self.merge_parts(ids)?;
+        let placed = match mode {
+            MergeMode::Combine => place_side_by_side(&parts),
+            MergeMode::Join => place_in_sequence(&parts),
+        };
+        let streams = stream_owners(&parts);
+        let sources = match mode {
+            MergeMode::Combine => streams
+                .iter()
+                .map(|s| (key_name(&s.key), s.parts[0]))
+                .collect(),
+            MergeMode::Join => BTreeMap::new(),
+        };
+        Ok(MergeSetup {
+            plan: MergePlan {
+                mode,
+                parts: placed,
+                sources,
+            },
+            activities: parts.into_iter().map(|p| p.activity).collect(),
+            streams,
+        })
+    }
+
+    /// Builds the merge as a preview outside the library, with its metrics,
+    /// and returns its id. Edits made to a `previous` preview (name, sport,
+    /// RPE, notes, …) carry over, and that preview is discarded.
+    pub fn preview_merge(
+        &self,
+        plan: &MergePlan,
+        previous: Option<ActivityId>,
+    ) -> Result<ActivityId> {
+        if let Some(prev) = previous {
+            self.expect_merge_preview(prev)?;
+        }
+        let ids: Vec<ActivityId> = plan.parts.iter().map(|p| p.activity).collect();
+        let parts = self.merge_parts(&ids)?;
+        let offsets = normalised_offsets(plan)?;
+        let placed: Vec<(&Part, usize)> = parts.iter().zip(offsets).collect();
+        let mut merged = assemble(plan.mode, &placed, &plan.sources);
+        merged.activity.athlete_id = self.athlete();
+        merged.activity.places = crate::places::route_places(&merged.streams);
+        let id = insert(&mut self.conn(), &merged, Stage::MergePreview)?;
+        if let Some(prev) = previous {
+            let edited = self.activity(prev)?.fields;
+            activities::update(&self.conn(), id, &edits_of(&edited))?;
+            activities::delete(&self.conn(), prev)?;
+        }
+        self.compute_metrics(id, &self.profile()?)?;
+        Ok(id)
+    }
+
+    fn expect_merge_preview(&self, id: ActivityId) -> Result<()> {
+        if activities::stage(&self.conn(), id)? == Stage::MergePreview {
+            Ok(())
+        } else {
+            Err(ServiceError::Invalid(format!(
+                "activity {id} is not a merge preview"
+            )))
+        }
+    }
+
+    /// Moves a merge preview into the library. Staged parts are dropped and
+    /// their files not offered again; library parts are kept as copies for
+    /// the user to delete, or with `delete_sources`, deleted. Segment
+    /// efforts of the merged activity are still to be matched.
+    pub fn commit_merge(
+        &self,
+        preview: ActivityId,
+        sources: &[ActivityId],
+        delete_sources: bool,
+    ) -> Result<()> {
+        self.expect_merge_preview(preview)?;
+        let stages = sources
+            .iter()
+            .map(|id| Ok((*id, activities::stage(&self.conn(), *id)?)))
+            .collect::<Result<Vec<_>>>()?;
+        activities::set_stage(&self.conn(), preview, Stage::Library)?;
+        for (id, stage) in stages {
+            let drop = match stage {
+                Stage::Review => true,
+                Stage::Library => delete_sources,
+                Stage::MergePreview => false,
+            };
+            if drop {
+                self.ignore_file_of(id, IgnoreReason::Merged)?;
+                activities::delete(&self.conn(), id)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn discard_merge_preview(&self, id: ActivityId) -> Result<()> {
+        self.expect_merge_preview(id)?;
+        Ok(activities::delete(&self.conn(), id)?)
+    }
+
+    /// Deletes every merge preview, such as those left by a session that
+    /// ended mid-merge. Returns how many.
+    pub fn discard_merge_previews(&self) -> Result<usize> {
+        let conn = self.conn();
+        let previews = activities::staged(&conn, self.athlete(), Stage::MergePreview)?;
+        for a in &previews {
+            activities::delete(&conn, a.id)?;
+        }
+        Ok(previews.len())
+    }
+}
+
+/// The user's edits on a preview, to carry to the next one.
+fn edits_of(a: &NewActivity) -> ActivityPatch {
+    ActivityPatch {
+        name: Some(a.name.clone()),
+        sport: Some(a.sport),
+        sub_sport: Some(a.sub_sport.clone()),
+        rpe: Some(a.rpe),
+        workout_zone: Some(a.workout_zone),
+        workout_code: Some(a.workout_code.clone()),
+        notes_md: Some(a.notes_md.clone()),
+        is_test: Some(a.is_test),
+    }
+}
+
+fn seconds_between(a: &Activity, b: &Activity) -> i64 {
+    (b.fields.start_utc - a.fields.start_utc).num_seconds()
+}
+
+/// Combine: each part aligned to the first by streams, else by clock.
+fn place_side_by_side(parts: &[Part]) -> Vec<MergePart> {
+    let base = &parts[0];
+    let mut placed: Vec<MergePart> = parts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            if i == 0 {
+                return MergePart {
+                    activity: p.activity.id,
+                    offset_s: 0,
+                    alignment: Alignment::First,
+                };
+            }
+            let clock = seconds_between(&base.activity, &p.activity);
+            let (offset_s, alignment) = match align_streams(&base.streams, &p.streams, clock) {
+                Some(m) => (
+                    m.lag,
+                    Alignment::Streams {
+                        keys: m.keys,
+                        score: m.score,
+                    },
+                ),
+                None if clock.abs() <= MAX_MERGED_S => (clock, Alignment::Clock),
+                None => (0, Alignment::Unaligned),
+            };
+            MergePart {
+                activity: p.activity.id,
+                offset_s,
+                alignment,
+            }
+        })
+        .collect();
+    let first = placed.iter().map(|p| p.offset_s).min().unwrap_or(0);
+    placed.iter_mut().for_each(|p| p.offset_s -= first);
+    placed
+}
+
+/// Join: each part after the one before, with the gap between their
+/// recordings when they follow one another in time.
+fn place_in_sequence(parts: &[Part]) -> Vec<MergePart> {
+    let mut placed: Vec<MergePart> = Vec::with_capacity(parts.len());
+    for (i, p) in parts.iter().enumerate() {
+        let part = match i.checked_sub(1).map(|j| (&parts[j], &placed[j])) {
+            None => MergePart {
+                activity: p.activity.id,
+                offset_s: 0,
+                alignment: Alignment::First,
+            },
+            Some((prev, prev_placed)) => {
+                let prev_len = prev.streams.len() as i64;
+                let end = prev_placed.offset_s + prev_len;
+                let gap = seconds_between(&prev.activity, &p.activity) - prev_len;
+                if gap >= 0 && end + gap <= MAX_MERGED_S {
+                    MergePart {
+                        activity: p.activity.id,
+                        offset_s: end + gap,
+                        alignment: Alignment::Clock,
+                    }
+                } else {
+                    MergePart {
+                        activity: p.activity.id,
+                        offset_s: end,
+                        alignment: Alignment::Sequence,
+                    }
+                }
+            }
+        };
+        placed.push(part);
+    }
+    placed
+}
+
+/// The plan's offsets shifted to start at zero, checked.
+fn normalised_offsets(plan: &MergePlan) -> Result<Vec<usize>> {
+    let first = plan.parts.iter().map(|p| p.offset_s).min().unwrap_or(0);
+    plan.parts
+        .iter()
+        .map(|p| {
+            let offset = p.offset_s - first;
+            if offset > MAX_MERGED_S {
+                Err(ServiceError::Invalid(format!(
+                    "parts more than {} hours apart cannot be merged",
+                    MAX_MERGED_S / 3600
+                )))
+            } else {
+                Ok(offset as usize)
+            }
+        })
+        .collect()
+}
+
+fn key_name(key: &StreamKey) -> String {
+    match key {
+        StreamKey::Channel(c) => c.as_str().to_string(),
+        StreamKey::Field(f) => f.clone(),
+    }
+}
+
+/// Every channel and field of a recording except the moving mask, with a
+/// field's unit.
+fn stream_keys(s: &Streams) -> Vec<(StreamKey, String)> {
+    s.channels()
+        .map(|(c, _)| c)
+        .filter(|c| *c != Channel::Moving)
+        .map(|c| (StreamKey::Channel(c), String::new()))
+        .chain(
+            s.fields()
+                .map(|(k, f)| (StreamKey::Field(k.to_string()), f.unit.clone())),
+        )
+        .collect()
+}
+
+/// Which parts have which stream, channels first.
+fn stream_owners(parts: &[Part]) -> Vec<MergeStream> {
+    let mut owners: BTreeMap<StreamKey, MergeStream> = BTreeMap::new();
+    for p in parts {
+        for (key, unit) in stream_keys(&p.streams) {
+            owners
+                .entry(key.clone())
+                .or_insert_with(|| MergeStream {
+                    key,
+                    unit,
+                    parts: Vec::new(),
+                })
+                .parts
+                .push(p.activity.id);
+        }
+    }
+    owners.into_values().collect()
+}
+
+fn last_finite(v: &[f32]) -> Option<f32> {
+    v.iter().rev().find(|x| x.is_finite()).copied()
+}
+
+/// Writes the finite `values` into `out` from `offset`.
+fn place(out: &mut [f32], values: &[f32], offset: usize, add: f32) {
+    for (slot, v) in out.iter_mut().skip(offset).zip(values) {
+        if v.is_finite() {
+            *slot = v + add;
+        }
+    }
+}
+
+/// Builds the merged activity from parts placed at offsets (seconds from
+/// its start).
+pub(crate) fn assemble(
+    mode: MergeMode,
+    parts: &[(&Part, usize)],
+    sources: &BTreeMap<String, ActivityId>,
+) -> Normalised {
+    let len = parts
+        .iter()
+        .map(|(p, o)| o + p.streams.len())
+        .max()
+        .unwrap_or(0);
+    let mut streams = Streams::new(len);
+    let all: Vec<(StreamKey, String)> = {
+        let mut keys: BTreeMap<StreamKey, String> = BTreeMap::new();
+        for (p, _) in parts {
+            for (k, unit) in stream_keys(&p.streams) {
+                keys.entry(k).or_insert(unit);
+            }
+        }
+        keys.into_iter().collect()
+    };
+    for (key, _) in &all {
+        // Combine takes each stream from one part; Join from every part
+        // in turn, carrying distance on.
+        let from: Vec<(&Part, usize)> = match mode {
+            MergeMode::Combine => source_part(parts, sources, key)
+                .and_then(|src| parts.iter().find(|(p, _)| p.activity.id == src.activity.id))
+                .into_iter()
+                .copied()
+                .collect(),
+            MergeMode::Join => parts
+                .iter()
+                .filter(|(p, _)| p.streams.get_key(key).is_some())
+                .copied()
+                .collect(),
+        };
+        let mut values = vec![f32::NAN; len];
+        let mut carry = 0.0f32;
+        let mut unit = String::new();
+        for (p, offset) in from {
+            let v = p.streams.get_key(key).expect("filtered on has");
+            let cumulative =
+                mode == MergeMode::Join && *key == StreamKey::Channel(Channel::Distance);
+            place(&mut values, v, offset, if cumulative { carry } else { 0.0 });
+            if cumulative {
+                carry += last_finite(v).unwrap_or(0.0);
+            }
+            if let StreamKey::Field(k) = key {
+                unit = p
+                    .streams
+                    .field(k)
+                    .map(|f| f.unit.clone())
+                    .unwrap_or_default();
+            }
+        }
+        match key {
+            StreamKey::Channel(c) => streams.insert(*c, values),
+            StreamKey::Field(k) => streams.insert_field(k, &unit, values),
+        }
+    }
+    // Moving wherever any part was moving.
+    let mut moving = vec![0.0f32; len];
+    for (p, offset) in parts {
+        let mask = p.streams.get(Channel::Moving);
+        for (i, slot) in moving
+            .iter_mut()
+            .skip(*offset)
+            .take(p.streams.len())
+            .enumerate()
+        {
+            if mask.is_none_or(|m| m[i] > 0.5) {
+                *slot = 1.0;
+            }
+        }
+    }
+    streams.insert(Channel::Moving, moving);
+
+    let laps = merged_laps(mode, parts);
+    let sets: Vec<RawSet> = match mode {
+        MergeMode::Combine => parts
+            .iter()
+            .find(|(p, _)| !p.sets.is_empty())
+            .map(|(p, _)| p.sets.clone())
+            .unwrap_or_default(),
+        MergeMode::Join => parts.iter().flat_map(|(p, _)| p.sets.clone()).collect(),
+    };
+    let activity = summary(mode, parts, sources, &streams);
+    Normalised {
+        activity,
+        streams,
+        laps,
+        sets,
+    }
+}
+
+/// Combine: the laps of the first part that has some. Join: every part's
+/// laps, a part without laps counting as one.
+fn merged_laps(mode: MergeMode, parts: &[(&Part, usize)]) -> Vec<Lap> {
+    let shifted = |p: &Part, offset: usize| -> Vec<Lap> {
+        if p.laps.is_empty() {
+            let whole = Lap {
+                idx: 0,
+                start_s: 0.0,
+                end_s: p.streams.len() as f64,
+                trigger: Some("merge".into()),
+            };
+            return vec![shift(whole, offset)];
+        }
+        p.laps.iter().cloned().map(|l| shift(l, offset)).collect()
+    };
+    let laps: Vec<Lap> = match mode {
+        MergeMode::Combine => parts
+            .iter()
+            .find(|(p, _)| !p.laps.is_empty())
+            .map(|(p, o)| shifted(p, *o))
+            .unwrap_or_default(),
+        MergeMode::Join => parts.iter().flat_map(|(p, o)| shifted(p, *o)).collect(),
+    };
+    laps.into_iter()
+        .enumerate()
+        .map(|(i, l)| Lap { idx: i as u32, ..l })
+        .collect()
+}
+
+fn shift(l: Lap, offset: usize) -> Lap {
+    Lap {
+        start_s: l.start_s + offset as f64,
+        end_s: l.end_s + offset as f64,
+        ..l
+    }
+}
+
+/// The part a Combine stream comes from: the chosen one if it has the
+/// stream, else the first that has it.
+fn source_part<'a>(
+    parts: &[(&'a Part, usize)],
+    sources: &BTreeMap<String, ActivityId>,
+    key: &StreamKey,
+) -> Option<&'a Part> {
+    let has = |p: &Part| p.streams.get_key(key).is_some();
+    let chosen = sources.get(&key_name(key));
+    parts
+        .iter()
+        .map(|(p, _)| *p)
+        .filter(|p| has(p))
+        .find(|p| chosen.is_none_or(|id| *id == p.activity.id))
+        .or_else(|| parts.iter().map(|(p, _)| *p).find(|p| has(p)))
+}
+
+/// Distinct non-empty values, joined.
+fn joined<'a>(values: impl Iterator<Item = &'a str>, sep: &str) -> Option<String> {
+    let mut seen: Vec<&str> = Vec::new();
+    for v in values.map(str::trim).filter(|v| !v.is_empty()) {
+        if !seen.contains(&v) {
+            seen.push(v);
+        }
+    }
+    (!seen.is_empty()).then(|| seen.join(sep))
+}
+
+/// The merged summary: the first part's name, sport and plan; times from
+/// the merged streams; distance and ascent from the parts' own totals.
+fn summary(
+    mode: MergeMode,
+    parts: &[(&Part, usize)],
+    sources: &BTreeMap<String, ActivityId>,
+    streams: &Streams,
+) -> NewActivity {
+    let (base, base_offset) = parts[0];
+    let b = &base.activity.fields;
+    let fields = || parts.iter().map(|(p, _)| &p.activity.fields);
+    let sum = |f: fn(&NewActivity) -> Option<f64>| -> Option<f64> {
+        fields().filter_map(f).reduce(|a, b| a + b)
+    };
+    // Combine: the total of the part the stream comes from.
+    let total = |c: Channel, f: fn(&NewActivity) -> Option<f64>| -> Option<f64> {
+        source_part(parts, sources, &StreamKey::Channel(c))
+            .and_then(|p| f(&p.activity.fields))
+            .or(f(b))
+    };
+    let (distance_m, ascent_m) = match mode {
+        MergeMode::Combine => (
+            total(Channel::Distance, |a| a.distance_m),
+            total(Channel::Alt, |a| a.ascent_m),
+        ),
+        MergeMode::Join => (sum(|a| a.distance_m), sum(|a| a.ascent_m)),
+    };
+    NewActivity {
+        athlete_id: b.athlete_id,
+        start_utc: b.start_utc - chrono::Duration::seconds(base_offset as i64),
+        tz_offset_s: b.tz_offset_s,
+        sport: b.sport,
+        sub_sport: b.sub_sport.clone(),
+        name: b.name.clone(),
+        duration_s: streams.len() as f64,
+        moving_s: streams.moving_seconds() as f64,
+        distance_m,
+        ascent_m,
+        device: joined(fields().filter_map(|a| a.device.as_deref()), " + "),
+        format: b.format,
+        file_hash: None,
+        source_path: joined(fields().filter_map(|a| a.source_path.as_deref()), " + "),
+        rpe: b.rpe.or_else(|| fields().find_map(|a| a.rpe)),
+        workout_zone: b
+            .workout_zone
+            .or_else(|| fields().find_map(|a| a.workout_zone)),
+        workout_code: b
+            .workout_code
+            .clone()
+            .or_else(|| fields().find_map(|a| a.workout_code.clone())),
+        places: Vec::new(),
+        notes_md: joined(fields().map(|a| a.notes_md.as_str()), "\n\n").unwrap_or_default(),
+        manual: false,
+        is_test: fields().any(|a| a.is_test),
+    }
+}
+
+// ---- alignment ----------------------------------------------------------
+
+/// Channels compared to align recordings, most telling first; at most
+/// [`ALIGN_KEYS`] shared ones are used.
+const ALIGN_CHANNELS: [Channel; 5] = [
+    Channel::Power,
+    Channel::Hr,
+    Channel::Cadence,
+    Channel::Speed,
+    Channel::Alt,
+];
+const ALIGN_KEYS: usize = 3;
+/// Block size of the coarse search, in seconds.
+const COARSE_S: usize = 5;
+/// Lowest mean correlation accepted as a match.
+pub const MIN_MATCH_SCORE: f64 = 0.6;
+/// A match within this many seconds of the start times' offset wins over a
+/// slightly better one further away, as repeated efforts look alike.
+const CLOCK_WINDOW_S: i64 = 120;
+const CLOCK_PREFERENCE: f64 = 0.05;
+
+/// Where a recording's streams match another's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StreamMatch {
+    /// Seconds from the first recording's start to the second's.
+    pub lag: i64,
+    pub keys: Vec<Channel>,
+    /// Mean correlation of the keys at `lag`.
+    pub score: f64,
+}
+
+/// Block means of the finite values; `NaN` for blocks with none.
+fn blocks(v: &[f32], size: usize) -> Vec<f32> {
+    v.chunks(size)
+        .map(|c| {
+            let (sum, n) = c
+                .iter()
+                .filter(|x| x.is_finite())
+                .fold((0.0f64, 0usize), |(s, n), x| (s + f64::from(*x), n + 1));
+            if n == 0 {
+                f32::NAN
+            } else {
+                (sum / n as f64) as f32
+            }
+        })
+        .collect()
+}
+
+/// Pearson correlation of `a[i]` with `b[i - lag]` over the pairs where
+/// both are finite; `None` with fewer than `min_pairs` or a flat signal.
+fn correlation(a: &[f32], b: &[f32], lag: i64, min_pairs: usize) -> Option<f64> {
+    let start = lag.max(0);
+    let end = (b.len() as i64 + lag).min(a.len() as i64);
+    if end - start < min_pairs as i64 {
+        return None;
+    }
+    let (mut n, mut sx, mut sy, mut sxx, mut syy, mut sxy) = (0usize, 0.0, 0.0, 0.0, 0.0, 0.0);
+    for i in start..end {
+        let (x, y) = (a[i as usize], b[(i - lag) as usize]);
+        if x.is_finite() && y.is_finite() {
+            let (x, y) = (f64::from(x), f64::from(y));
+            n += 1;
+            sx += x;
+            sy += y;
+            sxx += x * x;
+            syy += y * y;
+            sxy += x * y;
+        }
+    }
+    if n < min_pairs {
+        return None;
+    }
+    let nf = n as f64;
+    let vx = sxx - sx * sx / nf;
+    let vy = syy - sy * sy / nf;
+    if vx <= 1e-6 * nf || vy <= 1e-6 * nf {
+        return None;
+    }
+    Some((sxy - sx * sy / nf) / (vx * vy).sqrt())
+}
+
+/// Mean correlation over the pairs of signals that can be compared.
+fn score(pairs: &[(&[f32], &[f32])], lag: i64, min_pairs: usize) -> Option<f64> {
+    let found: Vec<f64> = pairs
+        .iter()
+        .filter_map(|(a, b)| correlation(a, b, lag, min_pairs))
+        .collect();
+    (!found.is_empty()).then(|| found.iter().sum::<f64>() / found.len() as f64)
+}
+
+/// Finds where `other` starts relative to `base` by matching the streams
+/// they share, preferring a match near `clock_lag` (the offset of their
+/// recorded start times). `None` when they share no stream or nothing
+/// matches well.
+pub fn align_streams(base: &Streams, other: &Streams, clock_lag: i64) -> Option<StreamMatch> {
+    let keys: Vec<Channel> = ALIGN_CHANNELS
+        .iter()
+        .copied()
+        .filter(|c| base.has(*c) && other.has(*c))
+        .take(ALIGN_KEYS)
+        .collect();
+    if keys.is_empty() {
+        return None;
+    }
+    let shorter = base.len().min(other.len());
+    let min_pairs = (shorter / 2).clamp(30, 600);
+    let get = |s: &Streams, c: Channel| s.get(c).expect("shared channel").to_vec();
+
+    // Coarse: every lag, in blocks.
+    let coarse: Vec<(Vec<f32>, Vec<f32>)> = keys
+        .iter()
+        .map(|c| {
+            (
+                blocks(&get(base, *c), COARSE_S),
+                blocks(&get(other, *c), COARSE_S),
+            )
+        })
+        .collect();
+    let coarse_pairs: Vec<(&[f32], &[f32])> = coarse
+        .iter()
+        .map(|(a, b)| (a.as_slice(), b.as_slice()))
+        .collect();
+    let (nb, no) = (coarse[0].0.len() as i64, coarse[0].1.len() as i64);
+    let min_blocks = (min_pairs / COARSE_S).max(6);
+    let near_clock = |lag_s: i64| (lag_s - clock_lag).abs() <= CLOCK_WINDOW_S;
+    let mut best: Option<(f64, i64)> = None;
+    let mut near: Option<(f64, i64)> = None;
+    for lag in (1 - no)..nb {
+        let Some(s) = score(&coarse_pairs, lag, min_blocks) else {
+            continue;
+        };
+        let lag_s = lag * COARSE_S as i64;
+        if best.is_none_or(|(b, _)| s > b) {
+            best = Some((s, lag_s));
+        }
+        if near_clock(lag_s) && near.is_none_or(|(b, _)| s > b) {
+            near = Some((s, lag_s));
+        }
+    }
+    let (_, centre) = match (best, near) {
+        (Some(b), Some(n)) if n.0 >= b.0 - CLOCK_PREFERENCE => n,
+        (Some(b), _) => b,
+        (None, _) => return None,
+    };
+
+    // Fine: each second around the coarse match.
+    let full: Vec<(Vec<f32>, Vec<f32>)> = keys
+        .iter()
+        .map(|c| (get(base, *c), get(other, *c)))
+        .collect();
+    let full_pairs: Vec<(&[f32], &[f32])> = full
+        .iter()
+        .map(|(a, b)| (a.as_slice(), b.as_slice()))
+        .collect();
+    let reach = 2 * COARSE_S as i64;
+    let (score, lag) = ((centre - reach)..=(centre + reach))
+        .filter_map(|lag| score(&full_pairs, lag, min_pairs).map(|s| (s, lag)))
+        .max_by(|a, b| {
+            a.0.total_cmp(&b.0)
+                .then((b.1 - clock_lag).abs().cmp(&(a.1 - clock_lag).abs()))
+        })?;
+    (score >= MIN_MATCH_SCORE).then_some(StreamMatch { lag, keys, score })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{DuplicatePolicy, ImportOutcome};
+    use chrono::{TimeZone, Utc};
+    use harrier_core::{SourceFormat, Sport};
+
+    /// A wandering signal, like heart rate, from a fixed seed.
+    fn wander(len: usize, seed: u64) -> Vec<f32> {
+        let mut x = seed;
+        let mut v = 140.0f32;
+        (0..len)
+            .map(|_| {
+                x = x
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                v += ((x >> 33) % 7) as f32 - 3.0;
+                v = v.clamp(90.0, 190.0);
+                v
+            })
+            .collect()
+    }
+
+    /// Independent values, unlike anything else.
+    fn noise(len: usize, seed: u64) -> Vec<f32> {
+        let mut x = seed;
+        (0..len)
+            .map(|_| {
+                x = x
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                100.0 + ((x >> 33) % 80) as f32
+            })
+            .collect()
+    }
+
+    fn streams(channels: &[(Channel, Vec<f32>)]) -> Streams {
+        let mut s = Streams::new(channels[0].1.len());
+        for (c, v) in channels {
+            s.insert(*c, v.clone());
+        }
+        s
+    }
+
+    #[test]
+    fn aligns_by_a_shared_stream_despite_a_wrong_clock() {
+        let hr = wander(3000, 7);
+        let base = streams(&[(Channel::Hr, hr.clone())]);
+        // The strap started 137 s into the ride and stopped early, with
+        // noise and dropouts; its clock is an hour off.
+        let strap: Vec<f32> = hr[137..2500]
+            .iter()
+            .enumerate()
+            .map(|(i, v)| match i % 50 {
+                0 => f32::NAN,
+                k => v + (k % 3) as f32 - 1.0,
+            })
+            .collect();
+        let other = streams(&[(Channel::Hr, strap)]);
+        let m = align_streams(&base, &other, 3600).unwrap();
+        assert_eq!(m.lag, 137);
+        assert_eq!(m.keys, vec![Channel::Hr]);
+        assert!(m.score > 0.95, "{m:?}");
+    }
+
+    #[test]
+    fn unrelated_or_unshared_streams_do_not_align() {
+        let base = streams(&[(Channel::Hr, noise(2000, 1))]);
+        let other = streams(&[(Channel::Hr, noise(2000, 99))]);
+        assert_eq!(align_streams(&base, &other, 0), None);
+        let power = streams(&[(Channel::Power, noise(2000, 1))]);
+        assert_eq!(align_streams(&base, &power, 0), None);
+    }
+
+    #[test]
+    fn prefers_the_clock_among_matches_that_look_alike() {
+        // A repeating pattern matches every 300 s; the clock picks one.
+        let period: Vec<f32> = wander(300, 3);
+        let hr: Vec<f32> = period.iter().cycle().take(3000).copied().collect();
+        let base = streams(&[(Channel::Hr, hr.clone())]);
+        let other = streams(&[(Channel::Hr, hr[600..2400].to_vec())]);
+        assert_eq!(align_streams(&base, &other, 610).unwrap().lag, 600);
+        assert_eq!(align_streams(&base, &other, 1190).unwrap().lag, 1200);
+    }
+
+    fn part(id: ActivityId, start_s: i64, s: Streams) -> Part {
+        let start = Utc.with_ymd_and_hms(2025, 6, 1, 8, 0, 0).unwrap();
+        Part {
+            activity: Activity {
+                id,
+                fields: NewActivity {
+                    athlete_id: 1,
+                    start_utc: start + chrono::Duration::seconds(start_s),
+                    tz_offset_s: 0,
+                    sport: Sport::Bike,
+                    sub_sport: None,
+                    name: format!("Part {id}"),
+                    duration_s: s.len() as f64,
+                    moving_s: s.len() as f64,
+                    distance_m: s
+                        .get(Channel::Distance)
+                        .and_then(last_finite)
+                        .map(f64::from),
+                    ascent_m: Some(10.0),
+                    device: Some(format!("Device {id}")),
+                    format: SourceFormat::Fit,
+                    file_hash: Some(format!("hash{id}")),
+                    source_path: None,
+                    rpe: None,
+                    workout_zone: None,
+                    workout_code: None,
+                    places: vec![],
+                    notes_md: String::new(),
+                    manual: false,
+                    is_test: false,
+                },
+            },
+            laps: vec![],
+            sets: vec![],
+            streams: s,
+        }
+    }
+
+    #[test]
+    fn combine_adds_streams_and_takes_each_from_its_source() {
+        let hr = wander(600, 5);
+        let a = part(
+            1,
+            0,
+            streams(&[(Channel::Hr, hr.clone()), (Channel::Speed, vec![8.0; 600])]),
+        );
+        let mut s = streams(&[
+            (Channel::Hr, hr[100..500].iter().map(|v| v + 1.0).collect()),
+            (Channel::Power, vec![200.0; 400]),
+        ]);
+        s.insert_field("Form Power", "Watts", vec![50.0; 400]);
+        let b = part(2, 95, s);
+
+        let placed = place_side_by_side(&[a.clone(), b.clone()]);
+        assert_eq!(placed[1].offset_s, 100, "{placed:?}");
+        assert!(matches!(placed[1].alignment, Alignment::Streams { .. }));
+
+        let parts = [(&a, 0), (&b, 100)];
+        let merged = assemble(MergeMode::Combine, &parts, &BTreeMap::new());
+        let st = &merged.streams;
+        assert_eq!(st.len(), 600);
+        assert!(st.get(Channel::Power).unwrap()[99].is_nan());
+        assert_eq!(st.get(Channel::Power).unwrap()[100], 200.0);
+        assert_eq!(st.field("Form Power").unwrap().unit, "Watts");
+        assert_eq!(
+            st.get(Channel::Hr).unwrap()[150],
+            hr[150],
+            "first part wins"
+        );
+        assert_eq!(merged.activity.name, "Part 1");
+        assert_eq!(
+            merged.activity.device.as_deref(),
+            Some("Device 1 + Device 2")
+        );
+        assert_eq!(merged.activity.duration_s, 600.0);
+
+        // Heart rate chosen from the second part.
+        let sources = BTreeMap::from([("hr".to_string(), 2)]);
+        let merged = assemble(MergeMode::Combine, &parts, &sources);
+        let hr2 = merged.streams.get(Channel::Hr).unwrap();
+        assert_eq!(hr2[150], hr[150] + 1.0);
+        assert!(hr2[50].is_nan(), "only the source part's span");
+    }
+
+    #[test]
+    fn join_places_parts_in_order_and_carries_distance() {
+        let ramp = |n: usize| (0..n).map(|i| i as f32 * 5.0).collect::<Vec<_>>();
+        let a = part(1, 0, streams(&[(Channel::Distance, ramp(100))]));
+        let b = part(2, 160, streams(&[(Channel::Distance, ramp(50))]));
+        let c = part(3, 100, streams(&[(Channel::Distance, ramp(30))]));
+
+        let placed = place_in_sequence(&[a.clone(), b.clone()]);
+        assert_eq!(placed[1].offset_s, 160);
+        assert_eq!(placed[1].alignment, Alignment::Clock);
+        // Out of order in time: straight after.
+        let placed = place_in_sequence(&[b.clone(), a.clone()]);
+        assert_eq!(placed[1].offset_s, 50);
+        assert_eq!(placed[1].alignment, Alignment::Sequence);
+
+        let merged = assemble(
+            MergeMode::Join,
+            &[(&a, 0), (&b, 160), (&c, 210)],
+            &BTreeMap::new(),
+        );
+        let d = merged.streams.get(Channel::Distance).unwrap();
+        assert_eq!(d.len(), 240);
+        assert_eq!(d[99], 495.0);
+        assert!(d[120].is_nan(), "the pause");
+        assert_eq!(d[160], 495.0);
+        assert_eq!(d[239], 495.0 + 245.0 + 145.0);
+        let moving = merged.streams.get(Channel::Moving).unwrap();
+        assert_eq!((moving[50], moving[120], moving[170]), (1.0, 0.0, 1.0));
+        assert_eq!(merged.activity.moving_s, 180.0);
+        assert_eq!(merged.activity.distance_m, Some(495.0 + 245.0 + 145.0));
+        assert_eq!(merged.activity.ascent_m, Some(30.0));
+        let laps: Vec<(f64, f64)> = merged.laps.iter().map(|l| (l.start_s, l.end_s)).collect();
+        assert_eq!(laps, vec![(0.0, 100.0), (160.0, 210.0), (210.0, 240.0)]);
+    }
+
+    fn fixture(name: &str) -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../activities")
+            .join(name)
+    }
+
+    const RIDE: &str = "20260201-110758-activity_21769983496.fit";
+    const SKI: &str = "20250102-112940-activity_17896212725.fit";
+
+    #[test]
+    fn previews_and_commits_a_merge_of_library_and_staged_activities() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let ImportOutcome::Imported { id: ride } =
+            lib.import_file(&fixture(RIDE), DuplicatePolicy::Ask)[0].outcome
+        else {
+            panic!()
+        };
+        let ImportOutcome::Staged { id: ski, .. } =
+            lib.auto_import_file(&fixture(SKI), true)[0].outcome
+        else {
+            panic!()
+        };
+
+        let setup = lib.suggest_merge(MergeMode::Join, &[ride, ski]).unwrap();
+        assert_eq!(setup.activities.len(), 2);
+        assert!(
+            setup
+                .streams
+                .iter()
+                .any(|s| s.key == StreamKey::Channel(Channel::Hr))
+        );
+        assert!(lib.suggest_merge(MergeMode::Join, &[ride, ride]).is_err());
+
+        let first = lib.preview_merge(&setup.plan, None).unwrap();
+        assert!(lib.list_activities(&Default::default()).unwrap().len() == 1);
+        assert!(
+            !lib.activity_metrics(first).unwrap().is_empty(),
+            "pages show metrics"
+        );
+        lib.update_activity(
+            first,
+            &ActivityPatch {
+                name: Some("Ride and ski".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        // Moving the second part rebuilds the preview, keeping the name.
+        let mut plan = setup.plan.clone();
+        plan.parts[1].offset_s += 60;
+        plan.parts[1].alignment = Alignment::Manual;
+        let second = lib.preview_merge(&plan, Some(first)).unwrap();
+        assert!(lib.activity(first).is_err());
+        let merged = lib.activity(second).unwrap();
+        assert_eq!(merged.fields.name, "Ride and ski");
+        let ride_len = lib.streams(ride, &[]).unwrap().len();
+        let ski_len = lib.streams(ski, &[]).unwrap().len();
+        assert_eq!(
+            lib.streams(second, &[]).unwrap().len(),
+            plan.parts[1].offset_s as usize + ski_len
+        );
+        assert!(plan.parts[1].offset_s as usize >= ride_len);
+        assert!(
+            lib.preview_merge(&plan, Some(ride)).is_err(),
+            "only previews are replaced"
+        );
+
+        // Committing keeps the library ride as a copy and drops the staged ski.
+        lib.commit_merge(second, &[ride, ski], false).unwrap();
+        let listed: Vec<ActivityId> = lib
+            .list_activities(&Default::default())
+            .unwrap()
+            .iter()
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(listed.len(), 2);
+        assert!(listed.contains(&ride) && listed.contains(&second));
+        assert!(lib.activity(ski).is_err());
+        assert_eq!(
+            lib.auto_import_file(&fixture(SKI), true)[0].outcome,
+            ImportOutcome::Ignored
+        );
+        assert!(
+            lib.commit_merge(second, &[], false).is_err(),
+            "committed once"
+        );
+    }
+
+    #[test]
+    fn combines_a_real_ride_with_a_strap_that_started_late() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let bytes = std::fs::read(fixture(RIDE)).unwrap();
+        let ImportOutcome::Imported { id: ride } = lib
+            .import_bytes(&bytes, None, DuplicatePolicy::Ask)
+            .unwrap()[0]
+            .outcome
+        else {
+            panic!()
+        };
+        // A strap with heart rate only, switched on 300 s in, its clock
+        // 20 s fast.
+        let mut n = lib.read_bytes(&bytes, None).unwrap().activities.remove(0);
+        let hr = n.streams.get(Channel::Hr).unwrap()[300..4000].to_vec();
+        n.streams = Streams::new(hr.len());
+        n.streams.insert(Channel::Hr, hr);
+        n.activity.file_hash = Some("strap".into());
+        n.activity.start_utc += chrono::Duration::seconds(320);
+        n.laps.clear();
+        let strap = insert(&mut lib.conn(), &n, Stage::Review).unwrap();
+
+        let setup = lib
+            .suggest_merge(MergeMode::Combine, &[ride, strap])
+            .unwrap();
+        let part = &setup.plan.parts[1];
+        assert_eq!(part.offset_s, 300, "{part:?}");
+        assert!(
+            matches!(&part.alignment, Alignment::Streams { keys, .. } if keys == &[Channel::Hr])
+        );
+        let hr = setup
+            .streams
+            .iter()
+            .find(|s| s.key == StreamKey::Channel(Channel::Hr))
+            .unwrap();
+        assert_eq!(hr.parts, vec![ride, strap]);
+    }
+
+    #[test]
+    fn deleting_sources_and_discarding_previews() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let ids: Vec<ActivityId> = [RIDE, SKI]
+            .iter()
+            .map(
+                |f| match lib.import_file(&fixture(f), DuplicatePolicy::Ask)[0].outcome {
+                    ImportOutcome::Imported { id } => id,
+                    ref o => panic!("{o:?}"),
+                },
+            )
+            .collect();
+        let setup = lib.suggest_merge(MergeMode::Combine, &ids).unwrap();
+        assert_eq!(setup.plan.parts[0].alignment, Alignment::First);
+        // A year apart, with nothing in common: placed together.
+        assert_eq!(setup.plan.parts[1].alignment, Alignment::Unaligned);
+        assert_eq!(setup.plan.parts[1].offset_s, 0);
+        assert_eq!(setup.plan.sources.get("hr"), Some(&ids[0]));
+
+        let stale = lib.preview_merge(&setup.plan, None).unwrap();
+        assert_eq!(lib.discard_merge_previews().unwrap(), 1);
+        assert!(lib.activity(stale).is_err());
+        let mut far = setup.plan.clone();
+        far.parts[1].offset_s = MAX_MERGED_S + 1;
+        assert!(lib.preview_merge(&far, None).is_err());
+        let preview = lib.preview_merge(&setup.plan, None).unwrap();
+        assert!(lib.discard_merge_preview(ids[0]).is_err());
+
+        lib.commit_merge(preview, &ids, true).unwrap();
+        let listed = lib.list_activities(&Default::default()).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].id, preview);
+        assert_eq!(lib.ignored_files().unwrap().len(), 2);
+        assert!(
+            lib.ignored_files()
+                .unwrap()
+                .iter()
+                .all(|f| f.reason == IgnoreReason::Merged)
+        );
+    }
+}

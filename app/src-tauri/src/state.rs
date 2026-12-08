@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use harrier_service::jobs::{JobProgress, Jobs, ProgressSink};
 use harrier_service::watch::FolderWatcher;
-use harrier_service::{Library, default_library_dir};
+use harrier_service::{Library, default_library_dir, library_override};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager, Runtime};
@@ -42,8 +42,12 @@ fn location_file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
         .map(|d| d.join("location.json"))
 }
 
-/// The library folder: the saved location, else the default.
+/// The library folder: `--library <path>` or `HARRIER_LIBRARY` for this
+/// launch, else the saved location, else the default.
 pub fn library_dir<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
+    if let Some(dir) = library_override(std::env::args(), std::env::var_os("HARRIER_LIBRARY")) {
+        return dir;
+    }
     location_file(app)
         .and_then(|f| std::fs::read_to_string(f).ok())
         .and_then(|s| serde_json::from_str::<Location>(&s).ok())

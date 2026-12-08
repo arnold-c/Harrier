@@ -36,6 +36,7 @@ cargo test                 # all crates except the Tauri shell
 yarn install && yarn test  # svelte-check, vitest, production build
 just icons                 # once: generate app icons (Tauri CLI via yarn)
 just dev                   # run the app (macOS)
+just dev /tmp/harrier-test # run it on another library folder
 just bundle                # universal .app and .dmg (macOS)
 ```
 

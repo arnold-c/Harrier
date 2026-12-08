@@ -56,7 +56,10 @@ cannot be finished from the sandbox.
 - Bundle id `io.github.arnold-c.harrier`; data in
   `~/Library/Application Support/io.github.arnold-c.harrier/`. The chosen
   library folder is stored outside the library (app config dir), so it can
-  be moved from Settings.
+  be moved from Settings. For one launch, `--library <path>` or
+  `HARRIER_LIBRARY` overrides it (`just dev /tmp/lib`; for the built app,
+  `open -a Harrier --args --library /tmp/lib`); the CLI reads the same
+  variable.
 
 ## Import and normalising
 

@@ -21,7 +21,7 @@ pub mod strength;
 pub mod watch;
 
 pub use import::{DuplicatePolicy, ImportOutcome, ImportReport};
-pub use library::{BUNDLE_ID, DATABASE_FILE, Library, default_library_dir};
+pub use library::{BUNDLE_ID, DATABASE_FILE, Library, default_library_dir, library_override};
 
 /// Errors from service operations.
 #[derive(Debug, thiserror::Error)]

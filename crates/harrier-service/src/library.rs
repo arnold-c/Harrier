@@ -14,6 +14,25 @@ pub const DATABASE_FILE: &str = "harrier.db";
 /// The macOS bundle identifier, which also names the data folder.
 pub const BUNDLE_ID: &str = "io.github.arnold-c.harrier";
 
+/// A library folder given on launch: `--library <path>` (or
+/// `--library=<path>`) in `args`, else the `HARRIER_LIBRARY` variable.
+/// Shared by the CLI and the app so both are pointed the same way.
+pub fn library_override(
+    args: impl IntoIterator<Item = String>,
+    env: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    let mut args = args.into_iter();
+    while let Some(a) = args.next() {
+        if a == "--library" {
+            return args.next().map(PathBuf::from);
+        }
+        if let Some(p) = a.strip_prefix("--library=") {
+            return Some(PathBuf::from(p));
+        }
+    }
+    env.filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
 /// `~/Library/Application Support/<bundle id>`, the app's data folder.
 pub fn default_library_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
@@ -30,6 +49,33 @@ pub struct Library {
     conn: Mutex<Connection>,
     athlete: AthleteId,
     pub(crate) registry: RwLock<Arc<Registry>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn library_override_prefers_the_argument() {
+        assert_eq!(
+            library_override(args(&["app", "--library", "/a"]), Some("/b".into())),
+            Some("/a".into())
+        );
+        assert_eq!(
+            library_override(args(&["app", "--library=/a"]), None),
+            Some("/a".into())
+        );
+        assert_eq!(
+            library_override(args(&["app"]), Some("/b".into())),
+            Some("/b".into())
+        );
+        assert_eq!(library_override(args(&["app"]), Some("".into())), None);
+        assert_eq!(library_override(args(&["app", "--library"]), None), None);
+    }
 }
 
 impl Library {

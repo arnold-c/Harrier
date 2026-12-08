@@ -22,9 +22,10 @@ bindings:
 icons:
     yarn tauri icon app/src-tauri/icons/icon.svg --output app/src-tauri/icons
 
-# Run the desktop app in development (macOS).
-dev:
-    yarn tauri dev
+# Run the desktop app in development (macOS). Optionally point it at a
+# library folder for this run, e.g. `just dev /tmp/harrier-test`.
+dev library="":
+    HARRIER_LIBRARY="{{library}}" yarn tauri dev
 
 # Build a universal macOS app and DMG.
 bundle:

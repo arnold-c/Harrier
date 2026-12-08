@@ -1,5 +1,184 @@
 <script lang="ts">
-  const title = "Settings";
+  // Settings: units, calendar, library location, watched folder, backups,
+  // map tiles, page import, custom metrics and plugins.
+  import { onMount } from "svelte";
+  import { api, errorMessage, inTauri } from "../../api/client";
+  import type { BundlePreview } from "../../api/client";
+  import { exportLibraryDialog } from "../../app/library";
+  import { pickFile, pickFolder } from "../../lib/dialog";
+  import { bumpData, units } from "../../state/context";
+  import CustomMetrics from "./CustomMetrics.svelte";
+  import Plugins from "./Plugins.svelte";
+
+  let weekStart = $state("mon");
+  let watchFolder = $state<string | null>(null);
+  let location = $state("");
+  let mapStyle = $state("");
+  let mapKey = $state("");
+  let message = $state<string | null>(null);
+  let error = $state<string | null>(null);
+  let bundle = $state<{ path: string; preview: BundlePreview } | null>(null);
+
+  onMount(async () => {
+    if (!inTauri()) return;
+    const get = async (k: string) => await api.settingsGet(k);
+    weekStart = ((await get("week_start")) as string) ?? "mon";
+    watchFolder = ((await get("watch_folder")) as string | null) ?? null;
+    mapStyle = ((await get("map_style_url")) as string) ?? "";
+    mapKey = ((await get("map_api_key")) as string) ?? "";
+    location = await api.libraryLocation();
+  });
+
+  async function run(f: () => Promise<unknown>, ok?: string) {
+    try {
+      await f();
+      error = null;
+      if (ok) message = ok;
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  async function setUnits(u: "metric" | "imperial") {
+    units.set(u);
+    await run(() => api.settingsSet("units", u));
+  }
+
+  async function chooseWatch() {
+    const f = await pickFolder("Folder to watch for new activity files");
+    if (f) await run(() => api.setWatchFolder(f), "Watching for new files.").then(() => (watchFolder = f));
+  }
+
+  async function moveLibrary() {
+    const f = await pickFolder("Choose the library folder (an existing library or an empty folder)");
+    if (f && confirm(`Switch to the library in ${f}? Harrier will restart.`)) await run(() => api.setLibraryLocation(f));
+  }
+
+  async function restore() {
+    const f = await pickFolder("Choose a backup folder to restore");
+    if (f && confirm("Replace the current library with this backup? Harrier will restart.")) await run(() => api.restoreLibrary(f));
+  }
+
+  async function importPage() {
+    const path = await pickFile("Harrier page", ["harrierpage", "json"]);
+    if (path) await run(async () => (bundle = { path, preview: await api.pagesImportPreview(path) }));
+  }
 </script>
 
-<p class="muted" style="padding: 12px">{title}</p>
+<div class="settings">
+  {#if error}<p class="error">{error}</p>{/if}
+  {#if message}<p class="muted">{message}</p>{/if}
+
+  <section class="panel">
+    <h3>General</h3>
+    <div class="form">
+      <label>Units
+        <select value={$units} onchange={(e) => setUnits((e.target as HTMLSelectElement).value as "metric" | "imperial")}>
+          <option value="metric">Metric</option>
+          <option value="imperial">Imperial</option>
+        </select>
+      </label>
+      <label>Weeks start on
+        <select bind:value={weekStart} onchange={() => run(() => api.settingsSet("week_start", weekStart), "Saved.")}>
+          <option value="mon">Monday</option>
+          <option value="sun">Sunday</option>
+          <option value="sat">Saturday</option>
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h3>Library</h3>
+    <div class="form">
+      <label>Location <span class="row"><code class="grow">{location}</code><button onclick={moveLibrary}>Change…</button></span></label>
+      <label>Watched folder
+        <span class="row">
+          <code class="grow">{watchFolder ?? "none"}</code>
+          <button onclick={chooseWatch}>Choose…</button>
+          {#if watchFolder}<button onclick={() => run(() => api.setWatchFolder(null)).then(() => (watchFolder = null))}>Stop</button>{/if}
+        </span>
+      </label>
+      <label>Metrics <span class="row"><button onclick={() => run(() => api.recomputeMetrics(), "Recomputing in the background.")}>Recompute stale metrics</button></span></label>
+      <label>Backup
+        <span class="row">
+          <button onclick={exportLibraryDialog}>Export library…</button>
+          <button onclick={restore}>Restore from backup…</button>
+        </span>
+      </label>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h3>Maps</h3>
+    <p class="muted">
+      A MapLibre style URL from a hosted provider (for example MapTiler or Stadia) or a self-hosted PMTiles style. Leave empty
+      for a plain background with the route only.
+    </p>
+    <div class="form">
+      <label>Style URL <input bind:value={mapStyle} onchange={() => run(() => api.settingsSet("map_style_url", mapStyle), "Saved.")} placeholder="https://…/style.json" /></label>
+      <label>API key <input bind:value={mapKey} onchange={() => run(() => api.settingsSet("map_api_key", mapKey), "Saved.")} placeholder="appended as ?key=…" /></label>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="row"><h3 class="grow">Pages</h3><button onclick={importPage}>Import page…</button></div>
+    <p class="muted">Export a page from its page bar. Importing checks it and lists what it adds before installing anything.</p>
+  </section>
+
+  <section class="panel"><CustomMetrics /></section>
+  <section class="panel"><Plugins /></section>
+</div>
+
+{#if bundle}
+  {@const p = bundle.preview}
+  <div class="modal-backdrop">
+    <div class="modal">
+      <h3>Import “{p.name}”?</h3>
+      <p>A page for the {p.tab} tab with {p.tiles} tiles.</p>
+      {#if p.new_metrics.length}<p>Adds custom metrics: {p.new_metrics.join(", ")}</p>{/if}
+      {#if p.replaced_metrics.length}<p class="error">Replaces custom metrics: {p.replaced_metrics.join(", ")}</p>{/if}
+      {#if p.missing_plugins.length}<p class="error">Needs plugins that are not installed: {p.missing_plugins.join(", ")}</p>{/if}
+      <div class="row">
+        <span class="grow"></span>
+        <button onclick={() => (bundle = null)}>Cancel</button>
+        <button
+          class="primary"
+          onclick={() =>
+            run(async () => {
+              await api.pagesImport(bundle!.path);
+              bundle = null;
+              bumpData();
+            }, "Page imported.")}>Import</button
+        >
+      </div>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .settings {
+    padding: 8px;
+    height: 100%;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  section {
+    padding: 8px 12px;
+  }
+  h3 {
+    margin: 4px 0 8px;
+  }
+  .form {
+    display: grid;
+    gap: 8px;
+  }
+  .form label {
+    display: grid;
+    grid-template-columns: 160px 1fr;
+    gap: 8px;
+    align-items: center;
+  }
+</style>

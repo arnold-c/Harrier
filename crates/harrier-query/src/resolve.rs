@@ -143,7 +143,12 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
                 fit: saved.map(|s| s.fit),
             }
         }
-        DataRequest::Sets { exercise, from, to, activity } => DataResult::Sets {
+        DataRequest::Sets {
+            exercise,
+            from,
+            to,
+            activity,
+        } => DataResult::Sets {
             rows: match activity {
                 Some(id) => {
                     let date = lib.activity(*id)?.local_date();
@@ -206,7 +211,10 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
                     profile.threshold_value(z.anchor, *sport, z.sub_sport.as_deref(), on)
                 })
                 .collect();
-            DataResult::Zones { sets, anchor_values }
+            DataResult::Zones {
+                sets,
+                anchor_values,
+            }
         }
         DataRequest::Annotations {
             from,

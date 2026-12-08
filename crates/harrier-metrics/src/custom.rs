@@ -11,7 +11,8 @@
 //! p.filter(|w| w > 0.9 * ftp).len().to_float() / 60.0
 //! ```
 //!
-//! Helpers: `channel(name)` → array (gaps are `()`), `threshold(kind)`,
+//! Helpers: `channel(name)` → the recorded samples (gaps left out),
+//! `channel_raw(name)` → one value per second with `()` for gaps, `threshold(kind)`,
 //! `metric(key)`, `weight()`, `duration()`, `moving_time()`, `distance()`,
 //! `rpe()`, `sport()`, and `sets()` → array of maps with `exercise`, `reps`,
 //! `load`, `rpe`, `warmup`. Missing values are `()`.
@@ -103,7 +104,7 @@ pub fn engine() -> Engine {
     e.on_print(|_| {});
     e.on_debug(|_, _, _| {});
 
-    e.register_fn("channel", |name: &str| -> Dynamic {
+    let channel = |name: &str, keep_gaps: bool| -> Dynamic {
         let Ok(channel) = name.parse::<Channel>() else {
             return Dynamic::UNIT;
         };
@@ -111,6 +112,7 @@ pub fn engine() -> Engine {
             s.streams.get(channel).map_or(Dynamic::UNIT, |v| {
                 let arr: Array = v
                     .iter()
+                    .filter(|x| keep_gaps || x.is_finite())
                     .map(|x| {
                         if x.is_finite() {
                             Dynamic::from_float(*x as f64)
@@ -123,7 +125,9 @@ pub fn engine() -> Engine {
             })
         })
         .unwrap_or(Dynamic::UNIT)
-    });
+    };
+    e.register_fn("channel", move |name: &str| channel(name, false));
+    e.register_fn("channel_raw", move |name: &str| channel(name, true));
     e.register_fn("threshold", |kind: &str| {
         opt(with_snapshot(|s| s.thresholds.get(kind).copied()).flatten())
     });
@@ -339,6 +343,20 @@ mod tests {
         .unwrap();
         let registry = Registry::with(vec![Box::new(uses_np)]).unwrap();
         assert!(registry.compute(&o.ctx())["np_ratio"] > 1.0);
+
+        let gaps = compile(
+            &def(
+                "gaps",
+                "channel_raw(\"power\").len() - channel(\"power\").len()",
+            ),
+            e.clone(),
+        )
+        .unwrap();
+        let mut with_gap = ride();
+        let mut power = with_gap.streams.get(Channel::Power).unwrap().to_vec();
+        power[5] = f32::NAN;
+        with_gap.streams.insert(Channel::Power, power);
+        assert_eq!(gaps.evaluate(&with_gap.ctx()).unwrap(), Some(1.0));
 
         assert!(compile(&def("Bad Key", "1"), e.clone()).is_err());
         assert!(compile(&def("syntax", "let x = ;"), e.clone()).is_err());

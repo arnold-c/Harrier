@@ -7,6 +7,7 @@
   import { importFilesDialog, importFolderDialog, importPaths } from "./import";
   import { dataVersion, selectedActivity, tab, units } from "../state/context";
   import { metricInfos } from "../lib/metrics";
+  import { loadPlugins } from "../plugins/host";
   import type { Tab } from "../state/context";
   import Jobs from "./Jobs.svelte";
   import SearchPalette from "./SearchPalette.svelte";
@@ -64,6 +65,7 @@
   onMount(() => {
     if (!inTauri()) return;
     api.settingsGet("units").then((u) => (u === "imperial" || u === "metric") && units.set(u));
+    loadPlugins().catch(() => {});
     const unMenu = onMenu(menu);
     const unDrop = getCurrentWebview().onDragDropEvent((e) => {
       if (e.payload.type === "enter" || e.payload.type === "over") dropping = true;

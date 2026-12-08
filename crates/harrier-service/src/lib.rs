@@ -8,6 +8,7 @@ pub mod body_csv;
 pub mod calendar;
 mod custom;
 pub mod import;
+pub mod jobs;
 mod library;
 pub mod load;
 pub mod metrics;
@@ -17,6 +18,7 @@ pub mod plugins;
 mod profile;
 pub mod segments;
 pub mod strength;
+pub mod watch;
 
 pub use import::{DuplicatePolicy, ImportOutcome, ImportReport};
 pub use library::{BUNDLE_ID, DATABASE_FILE, Library, default_library_dir};

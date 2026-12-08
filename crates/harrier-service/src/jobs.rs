@@ -1,0 +1,192 @@
+//! A background job queue for long work (imports, recomputes, segment
+//! matching). Submitting returns a job id at once; progress arrives through
+//! a [`ProgressSink`], which the desktop app forwards as events.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Sender, channel};
+use std::thread::JoinHandle;
+
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+use crate::import::collect_files;
+use crate::{DuplicatePolicy, ImportOutcome, ImportReport, Library};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Job {
+    /// Import files and folders, then compute metrics and match segments.
+    Import {
+        paths: Vec<PathBuf>,
+        policy: DuplicatePolicy,
+    },
+    /// Compute metrics for every stale activity.
+    Recompute,
+    /// Match one segment against the whole history.
+    RematchSegment { segment: i64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct JobProgress {
+    pub job_id: u64,
+    pub label: String,
+    pub done: u32,
+    pub total: u32,
+    pub finished: bool,
+    pub error: Option<String>,
+    /// Per-file outcomes, on the final event of an import.
+    pub reports: Vec<ImportReport>,
+}
+
+pub trait ProgressSink: Send + Sync {
+    fn progress(&self, p: JobProgress);
+}
+
+/// Runs jobs one at a time on a worker thread.
+pub struct Jobs {
+    tx: Option<Sender<(u64, Job)>>,
+    next: AtomicU64,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Jobs {
+    pub fn start(lib: Arc<Library>, sink: Arc<dyn ProgressSink>) -> Self {
+        let (tx, rx) = channel::<(u64, Job)>();
+        let worker = std::thread::Builder::new()
+            .name("harrier-jobs".into())
+            .spawn(move || {
+                for (id, job) in rx {
+                    run(&lib, sink.as_ref(), id, job);
+                }
+            })
+            .expect("spawn job worker");
+        Self {
+            tx: Some(tx),
+            next: AtomicU64::new(1),
+            worker: Some(worker),
+        }
+    }
+
+    /// Queues a job and returns its id.
+    pub fn submit(&self, job: Job) -> u64 {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        if let Some(tx) = &self.tx {
+            let _ = tx.send((id, job));
+        }
+        id
+    }
+}
+
+impl Drop for Jobs {
+    /// Finishes queued jobs before returning.
+    fn drop(&mut self) {
+        self.tx.take();
+        if let Some(w) = self.worker.take() {
+            let _ = w.join();
+        }
+    }
+}
+
+fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
+    let emit = |label: &str, done: usize, total: usize| {
+        sink.progress(JobProgress {
+            job_id: id,
+            label: label.into(),
+            done: done as u32,
+            total: total as u32,
+            finished: false,
+            error: None,
+            reports: vec![],
+        })
+    };
+    let result: crate::Result<Vec<ImportReport>> = (|| match &job {
+        Job::Import { paths, policy } => {
+            let files = collect_files(paths)?;
+            let mut reports = Vec::new();
+            for (i, f) in files.iter().enumerate() {
+                reports.extend(lib.import_file(f, *policy));
+                emit("Importing", i + 1, files.len());
+            }
+            lib.recompute_stale(&mut |d, t| emit("Computing metrics", d, t))?;
+            let new: Vec<i64> = reports
+                .iter()
+                .filter_map(|r| match r.outcome {
+                    ImportOutcome::Imported { id } | ImportOutcome::Replaced { id, .. } => Some(id),
+                    _ => None,
+                })
+                .collect();
+            for (i, a) in new.iter().enumerate() {
+                lib.match_activity_segments(*a)?;
+                emit("Matching segments", i + 1, new.len());
+            }
+            Ok(reports)
+        }
+        Job::Recompute => {
+            lib.recompute_stale(&mut |d, t| emit("Computing metrics", d, t))?;
+            Ok(vec![])
+        }
+        Job::RematchSegment { segment } => {
+            lib.rematch_segment(*segment, &mut |d, t| emit("Matching segment", d, t))?;
+            Ok(vec![])
+        }
+    })();
+    let label = match job {
+        Job::Import { .. } => "Import",
+        Job::Recompute => "Metrics",
+        Job::RematchSegment { .. } => "Segment",
+    };
+    let (error, reports) = match result {
+        Ok(r) => (None, r),
+        Err(e) => (Some(e.to_string()), vec![]),
+    };
+    sink.progress(JobProgress {
+        job_id: id,
+        label: label.into(),
+        done: 0,
+        total: 0,
+        finished: true,
+        error,
+        reports,
+    });
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    pub struct Collect(pub Mutex<Vec<JobProgress>>);
+    impl ProgressSink for Collect {
+        fn progress(&self, p: JobProgress) {
+            self.0.lock().unwrap().push(p);
+        }
+    }
+
+    #[test]
+    fn import_job_reports_progress_and_outcomes() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Arc::new(Library::open(dir.path()).unwrap());
+        let sink = Arc::new(Collect::default());
+        let jobs = Jobs::start(lib.clone(), sink.clone());
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../activities");
+        let id = jobs.submit(Job::Import {
+            paths: vec![fixtures],
+            policy: DuplicatePolicy::Ask,
+        });
+        let id2 = jobs.submit(Job::Recompute);
+        drop(jobs);
+        let events = sink.0.lock().unwrap();
+        let done = events
+            .iter()
+            .find(|e| e.job_id == id && e.finished)
+            .unwrap();
+        assert!(done.error.is_none());
+        assert_eq!(done.reports.len(), 3);
+        assert!(events.iter().any(|e| e.label == "Importing" && e.done == 3));
+        assert!(events.iter().any(|e| e.job_id == id2 && e.finished));
+        assert_eq!(lib.stale_count().unwrap(), 0);
+    }
+}

@@ -3,7 +3,9 @@
 //! `script:<name>`. The folder is watched, so a script saved in any editor
 //! redraws its charts at once. What a script exports is described in
 //! `chart_scripts/harrier.d.ts`, which is written into the folder with the
-//! data types, so editors' JavaScript language servers can check scripts.
+//! data types and a catalog of the library's streams
+//! (`harrier-streams.d.ts`), so editors' JavaScript language servers can
+//! check scripts and complete stream names.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,6 +17,9 @@ use notify::{RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::Type;
+
+use harrier_core::StreamKey;
+use harrier_store::streams::StreamUse;
 
 use crate::{Library, Result, ServiceError};
 
@@ -167,6 +172,46 @@ pub fn editor_command(template: &str, file: &Path, line: Option<u32>, shell: &st
     vec![shell.into(), "-lc".into(), run]
 }
 
+/// Name of the generated catalog of the library's streams.
+pub const STREAMS_FILE: &str = "harrier-streams.d.ts";
+
+/// The catalog of the library's streams as TypeScript: an interface with a
+/// property per stream, documented with its unit and how many activities
+/// have it, so editors complete stream names and show what they are.
+pub fn streams_types(uses: &[StreamUse]) -> String {
+    let mut out = String::from(
+        "// The streams in your library, for completing stream names in chart\n\
+         // scripts. Harrier rewrites this file at start-up and after imports.\n\
+         //\n\
+         // Channels have fixed units; fields keep the unit their file gave them.\n\
+         // Not every activity has every stream: a `stream-info` request lists\n\
+         // one activity's, and `h.series` returns undefined for a missing one.\n\
+         \n\
+         export interface Streams {\n",
+    );
+    for u in uses {
+        let (name, what) = match &u.key {
+            StreamKey::Channel(c) => (
+                c.as_str().to_string(),
+                format!("Channel, in {}", c.unit().as_str().replace('_', " ")),
+            ),
+            StreamKey::Field(k) => (
+                k.clone(),
+                match u.unit.as_deref().unwrap_or_default() {
+                    "" => "Field from the file, without a unit".to_string(),
+                    unit => format!("Field from the file, in {unit}"),
+                },
+            ),
+        };
+        let plural = if u.activities == 1 { "y" } else { "ies" };
+        let doc = format!("{what}. In {} activit{plural}.", u.activities).replace("*/", "* /");
+        let key = serde_json::to_string(&name).expect("strings serialise");
+        out.push_str(&format!("  /** {doc} */\n  {key}: true;\n"));
+    }
+    out.push_str("}\n");
+    out
+}
+
 /// Writes the type files, and a `jsconfig.json` unless there is one, so
 /// language servers check scripts.
 pub fn write_types(folder: &Path) -> Result<()> {
@@ -208,7 +253,31 @@ impl Library {
         let folder = self.charts_folder()?;
         std::fs::create_dir_all(&folder).map_err(io(&folder))?;
         write_types(&folder)?;
+        self.write_stream_catalog()?;
         Ok(folder)
+    }
+
+    /// Every channel and field of the library's activities, channels first.
+    pub fn stream_catalog(&self) -> Result<Vec<StreamUse>> {
+        Ok(harrier_store::streams::catalog(
+            &self.conn(),
+            self.athlete(),
+        )?)
+    }
+
+    /// Rewrites the scripts folder's catalog of streams, if the folder
+    /// exists and the catalog changed.
+    pub fn write_stream_catalog(&self) -> Result<()> {
+        let folder = self.charts_folder()?;
+        if !folder.is_dir() {
+            return Ok(());
+        }
+        let path = folder.join(STREAMS_FILE);
+        let text = streams_types(&self.stream_catalog()?);
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+            std::fs::write(&path, text).map_err(io(&path))?;
+        }
+        Ok(())
     }
 
     /// The scripts in the folder, by name.
@@ -393,6 +462,62 @@ mod tests {
     }
 
     #[test]
+    fn catalogs_streams_for_editors() {
+        let uses = [
+            StreamUse {
+                key: harrier_core::Channel::Speed.into(),
+                unit: None,
+                activities: 12,
+            },
+            StreamUse {
+                key: StreamKey::Field("Form Power".into()),
+                unit: Some("Watts".into()),
+                activities: 1,
+            },
+            StreamUse {
+                key: StreamKey::Field("current_stress".into()),
+                unit: Some(String::new()),
+                activities: 3,
+            },
+        ];
+        let ts = streams_types(&uses);
+        assert!(
+            ts.contains(
+                "  /** Channel, in metres per second. In 12 activities. */\n  \"speed\": true;\n"
+            ),
+            "{ts}"
+        );
+        assert!(
+            ts.contains(
+                "  /** Field from the file, in Watts. In 1 activity. */\n  \"Form Power\": true;\n"
+            ),
+            "{ts}"
+        );
+        assert!(
+            ts.contains("without a unit. In 3 activities. */\n  \"current_stress\": true;"),
+            "{ts}"
+        );
+        assert!(ts.trim_end().ends_with('}'));
+    }
+
+    #[test]
+    fn imported_streams_reach_the_catalog() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(&dir.path().join("lib")).unwrap();
+        let folder = lib.prepare_charts_folder().unwrap();
+        let ride = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../activities/20260201-110758-activity_21769983496.fit");
+        lib.import_file(&ride, crate::DuplicatePolicy::Ask);
+        lib.write_stream_catalog().unwrap();
+        let ts = std::fs::read_to_string(folder.join(STREAMS_FILE)).unwrap();
+        assert!(ts.contains("\"hr\": true;"), "{ts}");
+        assert!(
+            ts.contains("in Breaths/min. In 1 activity. */\n  \"enhanced_respiration_rate\""),
+            "{ts}"
+        );
+    }
+
+    #[test]
     fn template_quotes_the_name() {
         let t = template("Power \"vs\" GCT");
         assert!(t.contains(r#"name: "Power \"vs\" GCT","#), "{t}");
@@ -452,7 +577,12 @@ mod tests {
 
         let mine = dir.path().join("dotfiles/charts");
         assert_eq!(lib.set_charts_folder(Some(&mine)).unwrap(), mine);
-        for f in ["harrier.d.ts", "harrier-data.d.ts", "jsconfig.json"] {
+        for f in [
+            "harrier.d.ts",
+            "harrier-data.d.ts",
+            STREAMS_FILE,
+            "jsconfig.json",
+        ] {
             assert!(mine.join(f).is_file(), "{f}");
         }
         let a = lib.create_chart_script("Power vs GCT").unwrap();

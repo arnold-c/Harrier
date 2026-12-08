@@ -116,7 +116,7 @@ export function makeHelpers(labels = {}, colours = {}) {
   function axes(f, x, y, labels = {}) {
     f.g.append("g").attr("transform", `translate(0,${f.height})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(f.width / 80))));
     f.g.append("g").call(d3.axisLeft(y).ticks(Math.max(2, Math.floor(f.height / 30))));
-    const text = (x, y, anchor, t) => f.g.append("text").attr("x", x).attr("y", y).attr("text-anchor", anchor).attr("fill", "var(--muted)").text(t);
+    const text = (x, y, anchor, t) => f.g.append("text").attr("x", x).attr("y", y).attr("text-anchor", anchor).style("fill", "var(--muted)").text(t);
     if (labels.x) text(f.width, f.height + 28, "end", labels.x);
     if (labels.y) text(4, 0, "start", labels.y).attr("dy", "0.7em");
   }
@@ -126,7 +126,7 @@ export function makeHelpers(labels = {}, colours = {}) {
     f.g.append("path")
       .datum(points)
       .attr("fill", "none")
-      .attr("stroke", opts.colour ?? colour(s.channel))
+      .style("stroke", opts.colour ?? colour(s.channel))
       .attr("stroke-width", opts.width ?? 1.5)
       .attr("d", d3.line().defined((p) => Number.isFinite(p[1])).x((p) => x(p[0])).y((p) => y(p[1])));
   }
@@ -151,11 +151,30 @@ export function makeHelpers(labels = {}, colours = {}) {
       .attr("cx", (p) => x(p[0]))
       .attr("cy", (p) => y(p[1]))
       .attr("r", opts.radius ?? 1.5)
-      .attr("fill", opts.colour ?? "var(--accent)")
+      // Styles, not attributes: CSS variables are not resolved in SVG
+      // attributes everywhere.
+      .style("fill", opts.colour ?? "var(--accent)")
       .attr("fill-opacity", 0.35);
   }
 
-  return { streams, series, pair, size, frame, axes, line, scatter, message, label, colour };
+  function theme() {
+    const css = getComputedStyle(document.documentElement);
+    const v = (name) => css.getPropertyValue(name).trim();
+    return {
+      bg: v("--bg"),
+      panel: v("--panel"),
+      fg: v("--fg"),
+      muted: v("--muted"),
+      border: v("--border"),
+      grid: v("--grid"),
+      accent: v("--accent"),
+      hoverLine: v("--hover-line"),
+      selection: v("--selection"),
+      font: v("--font"),
+    };
+  }
+
+  return { streams, series, pair, size, frame, axes, line, scatter, message, label, colour, theme };
 }
 
 /**

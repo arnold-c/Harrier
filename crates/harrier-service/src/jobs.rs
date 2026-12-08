@@ -123,12 +123,14 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
                 lib.match_activity_segments(*a)?;
                 emit("Matching segments", i + 1, new.len());
             }
+            lib.write_stream_catalog()?;
             Ok(reports)
         }
         Job::Recompute => {
             lib.reread_outdated(&mut |d, t| emit("Re-reading files", d, t))?;
             lib.recompute_stale(&mut |d, t| emit("Computing metrics", d, t))?;
             lib.place_unplaced(&mut |d, t| emit("Finding places", d, t))?;
+            lib.write_stream_catalog()?;
             Ok(vec![])
         }
         Job::RematchSegment { segment } => {

@@ -74,7 +74,7 @@ export default {
         .attr("cx", (p) => x(p[0]))
         .attr("cy", (p) => y(p[1]))
         .attr("r", 1.5)
-        .attr("fill", "var(--accent)")
+        .style("fill", "var(--accent)")
         .attr("fill-opacity", 0.3);
       g.append("text").attr("x", w).attr("y", h + 30).attr("text-anchor", "end").attr("fill", "var(--muted)").text(config.x + unit(xs));
       g.append("text").attr("x", 4).attr("y", 0).attr("fill", "var(--muted)").text(config.y + unit(ys));

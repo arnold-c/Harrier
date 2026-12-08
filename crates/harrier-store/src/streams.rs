@@ -1,7 +1,7 @@
 //! Per-stream blobs: one row per channel, and one per field named
 //! `field:<key>` with the file's unit.
 
-use harrier_core::{ActivityId, Channel, FieldInfo, StreamKey, Streams};
+use harrier_core::{ActivityId, AthleteId, Channel, FieldInfo, StreamKey, Streams};
 use rusqlite::{Connection, params};
 
 use crate::{Result, codec};
@@ -90,6 +90,50 @@ pub fn available_fields(conn: &Connection, id: ActivityId) -> Result<Vec<FieldIn
         .collect();
     fields.sort_by(|a, b| a.key.cmp(&b.key));
     Ok(fields)
+}
+
+/// A stream some of an athlete's activities have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StreamUse {
+    pub key: StreamKey,
+    /// A field's unit as its files give it (the most common when they differ).
+    pub unit: Option<String>,
+    pub activities: u32,
+}
+
+/// Every channel and field stored for an athlete's activities, channels
+/// first, with how many activities have each.
+pub fn catalog(conn: &Connection, athlete: AthleteId) -> Result<Vec<StreamUse>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.channel, s.unit, COUNT(*) AS n FROM stream s
+         JOIN activity a ON a.id = s.activity_id
+         WHERE a.athlete_id = ?1
+         GROUP BY s.channel, s.unit
+         ORDER BY s.channel, n DESC",
+    )?;
+    let rows = stmt.query_map([athlete], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, Option<String>>(1)?,
+            r.get::<_, u32>(2)?,
+        ))
+    })?;
+    let mut out: Vec<StreamUse> = Vec::new();
+    for row in rows {
+        let (name, unit, n) = row?;
+        let key = parse_row_name(&name)?;
+        match out.last_mut() {
+            // Same stream with a rarer unit: count it, keep the common unit.
+            Some(last) if last.key == key => last.activities += n,
+            _ => out.push(StreamUse {
+                key,
+                unit,
+                activities: n,
+            }),
+        }
+    }
+    out.sort_by_key(|u| matches!(u.key, StreamKey::Field(_)));
+    Ok(out)
 }
 
 /// Loads only the requested channels; missing ones are left out. An empty
@@ -213,5 +257,27 @@ mod tests {
         assert!(some.get(Channel::Power).is_none());
         assert_eq!(some.field("stance_time").unwrap().unit, "ms");
         assert!(some.field("Form Power").is_none());
+
+        let mut second = activities::tests::sample(Utc::now(), Sport::Run);
+        second.file_hash = Some("another-file".into());
+        let other = activities::insert(&conn, &second).unwrap();
+        let mut t = Streams::new(1);
+        t.insert(Channel::Hr, vec![140.0]);
+        t.insert_field("stance_time", "ms", vec![240.0]);
+        save(&conn, other, &t).unwrap();
+        let uses: Vec<(String, Option<String>, u32)> = catalog(&conn, 1)
+            .unwrap()
+            .into_iter()
+            .map(|u| (serde_json::to_string(&u.key).unwrap(), u.unit, u.activities))
+            .collect();
+        assert_eq!(
+            uses,
+            vec![
+                (r#""hr""#.into(), None, 1),
+                (r#""power""#.into(), None, 1),
+                (r#""Form Power""#.into(), Some("Watts".into()), 1),
+                (r#""stance_time""#.into(), Some("ms".into()), 2),
+            ]
+        );
     }
 }

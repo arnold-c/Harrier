@@ -232,15 +232,22 @@ export const BOOTSTRAP = `(() => {
   post({ type: "boot" });
 })();`;
 
+/** Axes and grids styled like the built-in charts' (`.chart` in
+ * styles.css), for d3's axis generators. */
+export const FRAME_CHART_CSS =
+  ".tick text{fill:var(--muted);font-size:calc(10px * var(--font-scale, 1))} .domain,.tick line{stroke:var(--border)} .grid line{stroke:var(--grid)}";
+
 /** The iframe document: a CSP that blocks network access, the theme
- * variables, the host's d3, and the bootstrap. */
+ * variables (which must include the app's `color-scheme`: a frame whose
+ * scheme differs from the page's gets an opaque, light canvas), chart
+ * styles, the host's d3, and the bootstrap. */
 export function srcdoc(themeCss: string, d3Source: string): string {
   const csp = "default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:";
   // Keep "</script" out of inlined code.
   const safe = (s: string) => s.replace(/<\/script/gi, "<\\/script");
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
-<style>:root{${themeCss}} html,body{margin:0;height:100%;overflow:hidden;background:transparent;color:var(--fg);font:calc(12px * var(--font-scale, 1)) var(--font)} #root{position:absolute;inset:0}</style>
+<style>:root{${themeCss}} html,body{margin:0;height:100%;overflow:hidden;background:transparent;color:var(--fg);font:calc(12px * var(--font-scale, 1)) var(--font)} #root{position:absolute;inset:0} ${FRAME_CHART_CSS}</style>
 <script>${safe(d3Source)}</script>
 <script>${safe(BOOTSTRAP)}</script>
 </head><body><div id="root"></div></body></html>`;

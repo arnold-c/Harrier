@@ -30,6 +30,8 @@ describe("plugin bridge", () => {
     expect(typeof d3Source).toBe("string");
     expect(d3Source).toContain("https://d3js.org");
     expect(srcdoc("", d3Source)).toContain("https://d3js.org");
+    // Axes look like the built-in charts'.
+    expect(srcdoc("color-scheme:light dark", "")).toContain(".tick text{fill:var(--muted)");
   });
 
   it("builds a document that blocks the network", () => {

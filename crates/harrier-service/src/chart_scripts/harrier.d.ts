@@ -5,10 +5,27 @@
 // A chart script is a plain ES module whose default export is a `Chart`.
 // It runs in a sandbox with d3 (v7) as a global, no network and no file
 // access, and reads data only through data requests.
+//
+// Streams: harrier-streams.d.ts lists every channel and field in your
+// library, with units, and stream names complete from it.
+//
+// Theme: charts use the app's colours and fonts. Axes from d3.axisBottom
+// and friends look like the built-in charts' without extra styling, and
+// the app's colours are CSS variables: --fg, --muted, --border, --grid,
+// --accent, --panel, --bg, --hover-line, --selection. Use them in styles,
+// e.g. .style("stroke", "var(--accent)"), or resolved, from h.theme(), for
+// canvas drawing.
 
-import type { DataRequest, DataResult, Series, Sport, StreamKey, XAxis } from "./harrier-data";
+import type { DataRequest, DataResult, Series, Sport, XAxis } from "./harrier-data";
+import type { Streams } from "./harrier-streams";
 
-export type { DataRequest, StreamKey };
+export type { DataRequest };
+
+/**
+ * A channel or field. Completes the streams in your library (listed with
+ * units in harrier-streams.d.ts); other names are allowed too.
+ */
+export type StreamKey = keyof Streams | (string & {});
 
 /** d3 v7, as a global. Install @types/d3 here and remove this line for its types. */
 declare global {
@@ -52,6 +69,20 @@ export interface Size {
   height: number;
 }
 
+/** The app's colours and font, resolved. */
+export interface Theme {
+  bg: string;
+  panel: string;
+  fg: string;
+  muted: string;
+  border: string;
+  grid: string;
+  accent: string;
+  hoverLine: string;
+  selection: string;
+  font: string;
+}
+
 export interface Frame extends Size {
   /** The d3 selection of the `<svg>`. */
   svg: any;
@@ -83,6 +114,8 @@ export interface Helpers {
   label(key: StreamKey): string;
   /** The colour the activity plots use for a stream. */
   colour(key: StreamKey): string;
+  /** The app's colours and font, for drawing on a canvas. */
+  theme(): Theme;
 }
 
 /** One field of the settings form, for settings a plain default cannot describe. */

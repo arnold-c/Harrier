@@ -13,9 +13,14 @@ import type { ContextSnapshot, HostMessage, PluginMeta, ScriptInit } from "./bri
 
 const THEME_VARS = ["--bg", "--panel", "--panel-2", "--fg", "--muted", "--border", "--accent", "--grid", "--hover-line", "--selection", "--font", "--font-scale"];
 
+/** The app's theme variables and colour scheme, for a frame's `:root`. */
 function themeCss(): string {
   const style = getComputedStyle(document.documentElement);
-  return THEME_VARS.map((v) => `${v}:${style.getPropertyValue(v).trim()}`).join(";");
+  const vars = THEME_VARS.map((v) => `${v}:${style.getPropertyValue(v).trim()}`);
+  // Without the page's scheme, WebKit paints the frame an opaque light
+  // background in dark mode.
+  const scheme = style.getPropertyValue("color-scheme").trim() || "light dark";
+  return [...vars, `color-scheme:${scheme}`].join(";");
 }
 
 function snapshot(ctx: ChartContext): ContextSnapshot {

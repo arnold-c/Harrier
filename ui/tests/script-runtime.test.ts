@@ -53,6 +53,8 @@ describe("chart script runtime", () => {
     expect(h.label("Form Power")).toBe("Form Power");
     expect(h.streams({ activity: { id: 3 }, xAxis: "time" }, ["power"], { every: true })).toMatchObject({ kind: "streams", activity: 3, max_points: 1_000_000 });
     expect(() => h.streams({ activity: null, xAxis: "time" }, ["power"])).toThrow(/activity/);
+    document.documentElement.style.setProperty("--accent", "#5aa0e6");
+    expect(h.theme().accent).toBe("#5aa0e6");
   });
 
   it("adapts a script and keeps the last good drawing when draw fails", () => {

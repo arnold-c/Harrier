@@ -1,0 +1,31 @@
+---
+source: crates/harrier-import/tests/activities.rs
+expression: summarise(&path)
+---
+- format: Fit
+  start_utc: "2024-09-20T13:12:32+00:00"
+  tz_offset_s: -14400
+  sport: other
+  sub_sport: yoga
+  name: Morning session
+  device: garmin fr945
+  duration_s: 502.53
+  moving_s: 502.53
+  distance_m: ~
+  ascent_m: ~
+  samples: 503
+  laps: 0
+  sets: 0
+  channels:
+    hr:
+      finite: 503
+      mean: 74.72
+      max: 90
+    moving:
+      finite: 503
+      mean: 1
+      max: 1
+    temp:
+      finite: 503
+      mean: 28.06
+      max: 29

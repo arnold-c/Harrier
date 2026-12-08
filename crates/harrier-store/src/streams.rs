@@ -13,7 +13,12 @@ pub fn save(conn: &Connection, id: ActivityId, streams: &Streams) -> Result<()> 
          VALUES (?1, ?2, 1, ?3, ?4)",
     )?;
     for (channel, values) in streams.channels() {
-        stmt.execute(params![id, channel.as_str(), codec::F32_ZSTD, codec::encode(values)?])?;
+        stmt.execute(params![
+            id,
+            channel.as_str(),
+            codec::F32_ZSTD,
+            codec::encode(values)?
+        ])?;
     }
     Ok(())
 }
@@ -31,7 +36,11 @@ pub fn load(conn: &Connection, id: ActivityId, channels: &[Channel]) -> Result<S
     let mut stmt =
         conn.prepare("SELECT channel, codec, data FROM stream WHERE activity_id = ?1")?;
     let rows = stmt.query_map([id], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Vec<u8>>(2)?))
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Vec<u8>>(2)?,
+        ))
     })?;
     let mut decoded = Vec::new();
     for row in rows {
@@ -59,11 +68,8 @@ mod tests {
     #[test]
     fn saves_and_loads_selected_channels() {
         let conn = crate::open_in_memory().unwrap();
-        let id = activities::insert(
-            &conn,
-            &activities::tests::sample(Utc::now(), Sport::Bike),
-        )
-        .unwrap();
+        let id =
+            activities::insert(&conn, &activities::tests::sample(Utc::now(), Sport::Bike)).unwrap();
         let mut s = Streams::new(3);
         s.insert(Channel::Hr, vec![120.0, f32::NAN, 125.0]);
         s.insert(Channel::Power, vec![200.0, 210.0, 220.0]);
@@ -77,6 +83,9 @@ mod tests {
         let mut all = available(&conn, id).unwrap();
         all.sort();
         assert_eq!(all, vec![Channel::Hr, Channel::Power]);
-        assert_eq!(load(&conn, id, &[]).unwrap().get(Channel::Power).unwrap(), &[200.0, 210.0, 220.0]);
+        assert_eq!(
+            load(&conn, id, &[]).unwrap().get(Channel::Power).unwrap(),
+            &[200.0, 210.0, 220.0]
+        );
     }
 }

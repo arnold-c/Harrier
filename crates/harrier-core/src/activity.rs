@@ -71,7 +71,13 @@ mod tests {
     #[test]
     fn local_date_applies_offset() {
         let utc = Utc.with_ymd_and_hms(2025, 1, 1, 23, 30, 0).unwrap();
-        assert_eq!(local_date(utc, 3600), NaiveDate::from_ymd_opt(2025, 1, 2).unwrap());
-        assert_eq!(local_date(utc, -3600), NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+        assert_eq!(
+            local_date(utc, 3600),
+            NaiveDate::from_ymd_opt(2025, 1, 2).unwrap()
+        );
+        assert_eq!(
+            local_date(utc, -3600),
+            NaiveDate::from_ymd_opt(2025, 1, 1).unwrap()
+        );
     }
 }

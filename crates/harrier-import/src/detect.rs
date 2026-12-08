@@ -1,0 +1,61 @@
+//! Format detection from content, not file extension.
+
+use std::borrow::Cow;
+use std::io::Read;
+
+/// A file format the importer understands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    Fit,
+}
+
+impl Format {
+    pub fn source(self) -> harrier_core::SourceFormat {
+        match self {
+            Format::Fit => harrier_core::SourceFormat::Fit,
+        }
+    }
+}
+
+/// Returns the format of already-unwrapped bytes, or `None`.
+pub fn detect(bytes: &[u8]) -> Option<Format> {
+    if bytes.len() >= 12 && &bytes[8..12] == b".FIT" {
+        return Some(Format::Fit);
+    }
+    None
+}
+
+/// Decompresses gzip data (Strava bulk exports gzip each file); other data is
+/// returned as is.
+pub fn unwrap_gzip(bytes: &[u8]) -> std::io::Result<Cow<'_, [u8]>> {
+    if bytes.starts_with(&[0x1f, 0x8b]) {
+        let mut out = Vec::new();
+        flate2::read::MultiGzDecoder::new(bytes).read_to_end(&mut out)?;
+        Ok(Cow::Owned(out))
+    } else {
+        Ok(Cow::Borrowed(bytes))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn detects_fit_magic() {
+        let mut header = vec![14u8, 0x10, 0, 0, 0, 0, 0, 0];
+        header.extend_from_slice(b".FIT");
+        assert_eq!(detect(&header), Some(Format::Fit));
+        assert_eq!(detect(b"hello world!"), None);
+    }
+
+    #[test]
+    fn unwraps_gzip() {
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        enc.write_all(b"payload").unwrap();
+        let gz = enc.finish().unwrap();
+        assert_eq!(&*unwrap_gzip(&gz).unwrap(), b"payload");
+        assert_eq!(&*unwrap_gzip(b"plain").unwrap(), b"plain");
+    }
+}

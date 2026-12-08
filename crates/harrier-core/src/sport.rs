@@ -3,7 +3,9 @@ use specta::Type;
 
 /// The sport of an activity. Sub-sports (indoor trainer, trail, ...) are kept
 /// as free text next to it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Type)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Type,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Sport {
     Bike,
@@ -32,10 +34,13 @@ crate::string_enum!(Sport, "sport", {
 impl Sport {
     /// Maps the sport names used by FIT, GPX, TCX and other apps onto a sport.
     pub fn from_label(label: &str) -> Sport {
-        let l = label.trim().to_ascii_lowercase().replace(['_', '-', ' '], "");
+        let l = label
+            .trim()
+            .to_ascii_lowercase()
+            .replace(['_', '-', ' '], "");
         match l.as_str() {
-            "cycling" | "biking" | "bike" | "ride" | "virtualride" | "ebikeride" | "mountainbiking"
-            | "gravelcycling" | "roadbiking" | "indoorcycling" => Sport::Bike,
+            "cycling" | "biking" | "bike" | "ride" | "virtualride" | "ebikeride"
+            | "mountainbiking" | "gravelcycling" | "roadbiking" | "indoorcycling" => Sport::Bike,
             "running" | "run" | "trailrunning" | "treadmillrunning" | "virtualrun" => Sport::Run,
             "swimming" | "swim" | "lapswimming" | "openwaterswimming" => Sport::Swim,
             "walking" | "walk" => Sport::Walk,

@@ -5,6 +5,7 @@
 
 pub mod activity;
 pub mod channel;
+pub mod geo;
 pub mod raw;
 pub mod sport;
 pub mod streams;

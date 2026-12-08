@@ -60,7 +60,14 @@ fn from_row(row: &Row) -> rusqlite::Result<(Activity, String, String)> {
         manual: row.get(17)?,
         is_test: row.get(18)?,
     };
-    Ok((Activity { id: row.get(0)?, fields }, row.get(4)?, row.get(12)?))
+    Ok((
+        Activity {
+            id: row.get(0)?,
+            fields,
+        },
+        row.get(4)?,
+        row.get(12)?,
+    ))
 }
 
 /// Finishes a row read by parsing its enum columns.
@@ -103,7 +110,11 @@ pub fn insert(conn: &Connection, a: &NewActivity) -> Result<ActivityId> {
 
 pub fn get(conn: &Connection, id: ActivityId) -> Result<Activity> {
     let row = conn
-        .query_row(&format!("SELECT {COLUMNS} FROM activity WHERE id = ?1"), [id], from_row)
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM activity WHERE id = ?1"),
+            [id],
+            from_row,
+        )
         .optional()?
         .ok_or_else(|| StoreError::NotFound(format!("activity {id}")))?;
     parse(row)
@@ -137,7 +148,15 @@ pub fn update(conn: &Connection, id: ActivityId, patch: &ActivityPatch) -> Resul
     conn.execute(
         "UPDATE activity SET name = ?2, sport = ?3, sub_sport = ?4, rpe = ?5, notes_md = ?6,
            is_test = ?7 WHERE id = ?1",
-        params![id, a.name, a.sport.as_str(), a.sub_sport, a.rpe, a.notes_md, a.is_test],
+        params![
+            id,
+            a.name,
+            a.sport.as_str(),
+            a.sub_sport,
+            a.rpe,
+            a.notes_md,
+            a.is_test
+        ],
     )?;
     get(conn, id)
 }
@@ -174,7 +193,11 @@ pub fn list(conn: &Connection, athlete: AthleteId, f: &ActivityFilter) -> Result
     rows.map(|r| parse(r?)).collect()
 }
 
-pub fn find_by_hash(conn: &Connection, athlete: AthleteId, hash: &str) -> Result<Option<ActivityId>> {
+pub fn find_by_hash(
+    conn: &Connection,
+    athlete: AthleteId,
+    hash: &str,
+) -> Result<Option<ActivityId>> {
     Ok(conn
         .query_row(
             "SELECT id FROM activity WHERE athlete_id = ?1 AND file_hash = ?2",
@@ -216,7 +239,12 @@ pub fn laps(conn: &Connection, id: ActivityId) -> Result<Vec<Lap>> {
         "SELECT idx, start_s, end_s, trigger FROM lap WHERE activity_id = ?1 ORDER BY idx",
     )?;
     let rows = stmt.query_map([id], |r| {
-        Ok(Lap { idx: r.get(0)?, start_s: r.get(1)?, end_s: r.get(2)?, trigger: r.get(3)? })
+        Ok(Lap {
+            idx: r.get(0)?,
+            start_s: r.get(1)?,
+            end_s: r.get(2)?,
+            trigger: r.get(3)?,
+        })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -260,7 +288,10 @@ pub(crate) mod tests {
         let a = sample(at(1, 8), Sport::Bike);
         let id = insert(&conn, &a).unwrap();
         assert_eq!(get(&conn, id).unwrap().fields, a);
-        assert_eq!(find_by_hash(&conn, 1, a.file_hash.as_deref().unwrap()).unwrap(), Some(id));
+        assert_eq!(
+            find_by_hash(&conn, 1, a.file_hash.as_deref().unwrap()).unwrap(),
+            Some(id)
+        );
     }
 
     #[test]
@@ -276,10 +307,16 @@ pub(crate) mod tests {
         assert_eq!(all.len(), 3);
         assert!(all[0].fields.start_utc > all[1].fields.start_utc);
 
-        let bikes = ActivityFilter { sports: vec![Sport::Bike], ..Default::default() };
+        let bikes = ActivityFilter {
+            sports: vec![Sport::Bike],
+            ..Default::default()
+        };
         assert_eq!(list(&conn, 1, &bikes).unwrap().len(), 2);
 
-        let text = ActivityFilter { text: Some("tempo".into()), ..Default::default() };
+        let text = ActivityFilter {
+            text: Some("tempo".into()),
+            ..Default::default()
+        };
         assert_eq!(list(&conn, 1, &text).unwrap()[0].fields.sport, Sport::Run);
 
         let range = ActivityFilter {
@@ -311,10 +348,20 @@ pub(crate) mod tests {
     fn finds_near_and_deletes_with_laps() {
         let conn = crate::open_in_memory().unwrap();
         let id = insert(&conn, &sample(at(1, 8), Sport::Bike)).unwrap();
-        let laps_in = vec![Lap { idx: 0, start_s: 0.0, end_s: 60.0, trigger: Some("manual".into()) }];
+        let laps_in = vec![Lap {
+            idx: 0,
+            start_s: 0.0,
+            end_s: 60.0,
+            trigger: Some("manual".into()),
+        }];
         insert_laps(&conn, id, &laps_in).unwrap();
         assert_eq!(laps(&conn, id).unwrap(), laps_in);
-        assert_eq!(find_near(&conn, 1, at(1, 8) + chrono::Duration::seconds(30), 60).unwrap().len(), 1);
+        assert_eq!(
+            find_near(&conn, 1, at(1, 8) + chrono::Duration::seconds(30), 60)
+                .unwrap()
+                .len(),
+            1
+        );
         delete(&conn, id).unwrap();
         assert!(get(&conn, id).is_err());
         assert!(laps(&conn, id).unwrap().is_empty());

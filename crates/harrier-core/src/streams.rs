@@ -12,7 +12,10 @@ pub struct Streams {
 
 impl Streams {
     pub fn new(len: usize) -> Self {
-        Self { len, channels: BTreeMap::new() }
+        Self {
+            len,
+            channels: BTreeMap::new(),
+        }
     }
 
     /// Number of samples, which is also the elapsed duration in seconds.
@@ -29,7 +32,11 @@ impl Streams {
     /// # Panics
     /// If `values` does not have `self.len()` samples.
     pub fn insert(&mut self, channel: Channel, values: Vec<f32>) {
-        assert_eq!(values.len(), self.len, "channel {channel} has the wrong length");
+        assert_eq!(
+            values.len(),
+            self.len,
+            "channel {channel} has the wrong length"
+        );
         self.channels.insert(channel, values);
     }
 

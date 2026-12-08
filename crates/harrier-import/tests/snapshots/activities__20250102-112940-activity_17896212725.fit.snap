@@ -1,0 +1,51 @@
+---
+source: crates/harrier-import/tests/activities.rs
+expression: summarise(&path)
+---
+- format: Fit
+  start_utc: "2025-01-02T10:29:40+00:00"
+  tz_offset_s: 3600
+  sport: ski
+  sub_sport: skate_skiing
+  name: Morning ski
+  device: garmin fr945
+  duration_s: 9835.43
+  moving_s: 4164
+  distance_m: 11169.86
+  ascent_m: 143
+  samples: 9836
+  laps: 12
+  sets: 0
+  channels:
+    alt:
+      finite: 7514
+      mean: 1035.83
+      max: 1071
+    distance:
+      finite: 9836
+      mean: 5598.21
+      max: 11169.86
+    grade:
+      finite: 7514
+      mean: 1.02
+      max: 15.84
+    hr:
+      finite: 7514
+      mean: 112.16
+      max: 175
+    moving:
+      finite: 9836
+      mean: 0.42
+      max: 1
+    power:
+      finite: 7514
+      mean: 60.43
+      max: 418
+    speed:
+      finite: 7514
+      mean: 1.42
+      max: 6.67
+    temp:
+      finite: 7514
+      mean: 15.19
+      max: 23

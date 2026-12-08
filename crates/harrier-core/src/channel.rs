@@ -7,7 +7,9 @@ use specta::Type;
 /// Units: distance and alt in m, lat and lon in degrees, hr in bpm, speed in
 /// m/s, power in W, cadence in rpm (or spm for running), temp in °C, grade in
 /// %, moving as 1.0 or 0.0.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Type)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Type,
+)]
 #[serde(rename_all = "lowercase")]
 pub enum Channel {
     Distance,

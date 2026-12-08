@@ -1,0 +1,47 @@
+---
+source: crates/harrier-import/tests/activities.rs
+expression: summarise(&path)
+---
+- format: Fit
+  start_utc: "2026-02-01T10:07:58+00:00"
+  tz_offset_s: 3600
+  sport: bike
+  sub_sport: ~
+  name: Morning ride
+  device: garmin fr945
+  duration_s: 15595.99
+  moving_s: 9590
+  distance_m: 48262.72
+  ascent_m: 761
+  samples: 15604
+  laps: 10
+  sets: 0
+  channels:
+    alt:
+      finite: 9852
+      mean: 333.91
+      max: 569.4
+    distance:
+      finite: 15604
+      mean: 27936.79
+      max: 48262.72
+    grade:
+      finite: 9852
+      mean: 1.76
+      max: 16.57
+    hr:
+      finite: 9852
+      mean: 131.71
+      max: 191
+    moving:
+      finite: 15604
+      mean: 0.61
+      max: 1
+    speed:
+      finite: 9816
+      mean: 4.86
+      max: 16.25
+    temp:
+      finite: 9852
+      mean: 21.59
+      max: 29

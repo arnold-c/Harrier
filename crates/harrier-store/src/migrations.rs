@@ -10,5 +10,6 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/004_cp.sql")),
         M::up(include_str!("migrations/005_calendar.sql")),
         M::up(include_str!("migrations/006_strength.sql")),
+        M::up(include_str!("migrations/007_body_csv.sql")),
     ])
 }

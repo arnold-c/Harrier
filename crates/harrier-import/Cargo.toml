@@ -16,6 +16,7 @@ flate2.workspace = true
 quick-xml.workspace = true
 tzf-rs.workspace = true
 serde.workspace = true
+specta.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

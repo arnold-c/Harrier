@@ -1,6 +1,7 @@
 //! Readers that turn activity files into [`RawActivity`] values, and the
 //! normaliser that turns those into 1 Hz streams and a summary row.
 
+pub mod body_csv;
 pub mod detect;
 pub mod fit;
 pub mod gpx;

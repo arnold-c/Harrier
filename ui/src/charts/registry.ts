@@ -5,6 +5,7 @@ import { writable } from "svelte/store";
 import { activitySeries } from "./activity-series";
 import { activitySummary } from "./activity-summary";
 import { distribution, meanMax } from "./curves";
+import { routeMap } from "./route-map";
 import { activityTable, lapsTable, setsTable } from "./tables";
 import { metricTrend, pmc, scatter, strengthProgress, weightTrend } from "./trends";
 import type { AnyChart } from "./types";
@@ -22,6 +23,7 @@ const builtins: AnyChart[] = [
   scatter,
   weightTrend,
   strengthProgress,
+  routeMap,
 ];
 
 const charts = new Map<string, AnyChart>(builtins.map((c) => [c.id, c]));

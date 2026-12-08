@@ -7,6 +7,7 @@ pub mod builtins;
 pub mod context;
 pub mod cp;
 pub mod curves;
+pub mod custom;
 pub mod formulas;
 pub mod pmc;
 pub mod series;

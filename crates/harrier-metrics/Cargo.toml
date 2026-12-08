@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 harrier-core.workspace = true
 chrono.workspace = true
+rhai.workspace = true
 serde.workspace = true
 specta.workspace = true
 thiserror.workspace = true

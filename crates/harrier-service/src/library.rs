@@ -38,12 +38,14 @@ impl Library {
         std::fs::create_dir_all(root)
             .map_err(|e| ServiceError::Io(root.display().to_string(), e))?;
         let conn = harrier_store::open(&root.join(DATABASE_FILE))?;
-        Ok(Self {
+        let lib = Self {
             root: root.to_path_buf(),
             conn: Mutex::new(conn),
             athlete: DEFAULT_ATHLETE,
             registry: RwLock::new(Arc::new(Registry::builtin())),
-        })
+        };
+        lib.reload_registry()?;
+        Ok(lib)
     }
 
     pub fn root(&self) -> &Path {

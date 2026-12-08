@@ -636,7 +636,12 @@ export type IgnoreReason =
 /**  Its activity was merged into another. */
 "merged" | 
 /**  Its activity was imported and later deleted. */
-"deleted";
+"deleted" | 
+/**
+ *  It holds no activity Harrier can read. A file still being written
+ *  has other contents, so it is read again once complete.
+ */
+"unreadable";
 
 /**  A file the auto-import leaves alone. */
 export type IgnoredFile = {
@@ -789,6 +794,8 @@ export type MergeSetup = {
 	plan: MergePlan,
 	/**  The parts' activities, in plan order. */
 	activities: Activity[],
+	/**  Each part's recorded length in seconds, in plan order. */
+	lengths: number[],
 	/**  Every stream of the parts, channels first; not the moving mask. */
 	streams: MergeStream[],
 };

@@ -12,6 +12,7 @@
     skipped: "skipped for good",
     merged: "merged into another activity",
     deleted: "deleted after import",
+    unreadable: "nothing Harrier can read",
   };
 
   let options = $state<Required<AutoImport>>({ ...DEFAULTS });

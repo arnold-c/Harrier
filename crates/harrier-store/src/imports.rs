@@ -19,12 +19,16 @@ pub enum IgnoreReason {
     Merged,
     /// Its activity was imported and later deleted.
     Deleted,
+    /// It holds no activity Harrier can read. A file still being written
+    /// has other contents, so it is read again once complete.
+    Unreadable,
 }
 
 harrier_core::string_enum!(IgnoreReason, "ignore reason", {
     Skipped => "skipped",
     Merged => "merged",
     Deleted => "deleted",
+    Unreadable => "unreadable",
 });
 
 /// A file the auto-import leaves alone.

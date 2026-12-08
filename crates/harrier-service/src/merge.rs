@@ -95,6 +95,8 @@ pub struct MergeSetup {
     pub plan: MergePlan,
     /// The parts' activities, in plan order.
     pub activities: Vec<Activity>,
+    /// Each part's recorded length in seconds, in plan order.
+    pub lengths: Vec<i64>,
     /// Every stream of the parts, channels first; not the moving mask.
     pub streams: Vec<MergeStream>,
 }
@@ -159,6 +161,7 @@ impl Library {
                 parts: placed,
                 sources,
             },
+            lengths: parts.iter().map(|p| p.streams.len() as i64).collect(),
             activities: parts.into_iter().map(|p| p.activity).collect(),
             streams,
         })
@@ -1024,6 +1027,10 @@ mod tests {
 
         let setup = lib.suggest_merge(MergeMode::Join, &[ride, ski]).unwrap();
         assert_eq!(setup.activities.len(), 2);
+        assert_eq!(
+            setup.lengths[0],
+            lib.streams(ride, &[]).unwrap().len() as i64
+        );
         assert!(
             setup
                 .streams

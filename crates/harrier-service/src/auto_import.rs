@@ -93,7 +93,8 @@ impl Library {
     /// Reads a file found in a watched folder. Files in the ignore list or
     /// already read are left alone; others are staged for review, or with
     /// `review` false, imported (likely duplicates are reported, not
-    /// imported).
+    /// imported). A file with nothing readable is reported once, then
+    /// ignored.
     pub fn auto_import_file(&self, path: &Path, review: bool) -> Vec<ImportReport> {
         let shown = path.display().to_string();
         let report = |outcome| {
@@ -115,11 +116,26 @@ impl Library {
                     return Ok(report(ImportOutcome::Duplicate { existing }));
                 }
                 drop(conn);
-                if review {
+                let read = if review {
                     self.stage_bytes(&bytes, Some(&shown))
                 } else {
                     self.import_bytes(&bytes, Some(&shown), DuplicatePolicy::Ask)
+                };
+                let unreadable = match &read {
+                    Err(ServiceError::Import(_)) => true,
+                    Ok(reports) => reports.is_empty(),
+                    Err(_) => false,
+                };
+                if unreadable {
+                    imports::ignore(
+                        &self.conn(),
+                        self.athlete(),
+                        &hash,
+                        Some(&shown),
+                        IgnoreReason::Unreadable,
+                    )?;
                 }
+                read
             });
         result.unwrap_or_else(|e| {
             report(ImportOutcome::Failed {
@@ -344,6 +360,25 @@ mod tests {
         ));
         lib.unignore_file(&ignored[0].file_hash).unwrap();
         assert!(lib.ignored_files().unwrap().is_empty());
+    }
+
+    #[test]
+    fn unreadable_files_are_reported_once() {
+        let (dir, lib) = library();
+        let junk = dir.path().join("notes.txt");
+        std::fs::write(&junk, "not an activity").unwrap();
+        assert!(matches!(
+            lib.auto_import_file(&junk, true)[0].outcome,
+            ImportOutcome::Failed { .. }
+        ));
+        assert_eq!(
+            lib.auto_import_file(&junk, true)[0].outcome,
+            ImportOutcome::Ignored
+        );
+        assert_eq!(
+            lib.ignored_files().unwrap()[0].reason,
+            IgnoreReason::Unreadable
+        );
     }
 
     #[test]

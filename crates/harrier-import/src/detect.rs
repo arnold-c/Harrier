@@ -10,6 +10,7 @@ pub enum Format {
     Gpx,
     Tcx,
     Liftosaur,
+    GoldenCheetah,
 }
 
 impl Format {
@@ -19,6 +20,7 @@ impl Format {
             Format::Gpx => harrier_core::SourceFormat::Gpx,
             Format::Tcx => harrier_core::SourceFormat::Tcx,
             Format::Liftosaur => harrier_core::SourceFormat::Liftosaur,
+            Format::GoldenCheetah => harrier_core::SourceFormat::GoldenCheetah,
         }
     }
 }
@@ -27,6 +29,9 @@ impl Format {
 pub fn detect(bytes: &[u8]) -> Option<Format> {
     if bytes.len() >= 12 && &bytes[8..12] == b".FIT" {
         return Some(Format::Fit);
+    }
+    if crate::goldencheetah::looks_like(bytes) {
+        return Some(Format::GoldenCheetah);
     }
     if crate::liftosaur::looks_like(bytes) {
         return Some(Format::Liftosaur);

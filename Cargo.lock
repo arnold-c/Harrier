@@ -528,6 +528,7 @@ dependencies = [
  "proptest",
  "quick-xml",
  "serde",
+ "serde_json",
  "specta",
  "thiserror",
  "tzf-rs",

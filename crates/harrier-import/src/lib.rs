@@ -4,6 +4,7 @@
 pub mod body_csv;
 pub mod detect;
 pub mod fit;
+pub mod goldencheetah;
 pub mod gpx;
 pub mod liftosaur;
 pub mod normalise;
@@ -47,6 +48,7 @@ pub fn parse(bytes: &[u8]) -> Result<(Format, Vec<RawActivity>)> {
         Format::Gpx => vec![gpx::parse(&bytes)?],
         Format::Tcx => tcx::parse(&bytes)?,
         Format::Liftosaur => liftosaur::parse(&bytes)?,
+        Format::GoldenCheetah => vec![goldencheetah::parse(&bytes)?],
     };
     Ok((
         format,

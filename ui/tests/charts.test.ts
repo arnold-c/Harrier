@@ -74,6 +74,28 @@ describe("overview charts", () => {
   });
 });
 
+describe("activity series mounting", () => {
+  it("keeps the tile body's own positioning and skips zero-size renders", () => {
+    const el = document.createElement("div");
+    el.style.position = "absolute";
+    document.body.appendChild(el);
+    const c = chartType("activity-series")!;
+    const streams = {
+      kind: "streams" as const,
+      x_axis: "time" as const,
+      length: 3,
+      series: [{ channel: "hr" as const, x: Float32Array.from([0, 1, 2]), y: Float32Array.from([100, 110, 120]) }],
+    };
+    const chart = c.mount(el, [streams], c.defaultConfig, ctx());
+    expect(el.style.position).toBe("absolute");
+    // A collapsed tile must not draw negative sizes.
+    chart.resize(0, 0);
+    const negative = [...el.querySelectorAll("rect")].filter((r) => Number(r.getAttribute("height")) < 0);
+    expect(negative).toEqual([]);
+    chart.destroy();
+  });
+});
+
 describe("chart helpers", () => {
   it("smooths without bridging gaps", () => {
     const x = Float32Array.from([0, 1, 2, 3, 4]);

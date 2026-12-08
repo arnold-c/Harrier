@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 // MapLibre needs WebGL; only the pure helpers are tested here.
-vi.mock("maplibre-gl", () => ({ Map: class {}, Marker: class {}, LngLatBounds: class {} }));
+vi.mock("maplibre-gl", () => ({ Map: class {}, Marker: class {}, LngLatBounds: class {}, setWorkerUrl: () => {} }));
+vi.mock("maplibre-gl/dist/maplibre-gl-worker.mjs?url", () => ({ default: "worker.mjs" }));
 vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
 
 describe("route colouring", () => {

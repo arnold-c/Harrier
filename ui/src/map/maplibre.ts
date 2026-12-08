@@ -1,11 +1,17 @@
 // MapLibre wrapper: a map with a route line that can be coloured by any
 // channel, a hover marker and a highlighted selection.
 
-import { LngLatBounds, Map as MapLibre, Marker } from "maplibre-gl";
+import { LngLatBounds, Map as MapLibre, Marker, setWorkerUrl } from "maplibre-gl";
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import type { GeoJSONSource, StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import * as d3 from "d3";
 import { api, inTauri } from "../api/client";
+
+// MapLibre finds its worker next to its own module by default, which fails
+// once Vite has bundled it (and under the tauri:// scheme). Point it at the
+// worker file Vite emits instead.
+setWorkerUrl(workerUrl);
 
 /** A plain background, used when no tile style is configured. */
 const BLANK: StyleSpecification = {

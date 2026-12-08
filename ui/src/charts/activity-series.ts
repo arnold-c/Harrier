@@ -105,7 +105,9 @@ export const activitySeries: ChartType<SeriesConfig> = {
 
     el.innerHTML = "";
     el.classList.add("chart");
-    el.style.position = "relative";
+    // The tile body is already positioned; making it static or relative
+    // would collapse it to zero height, since everything inside is absolute.
+    if (getComputedStyle(el).position === "static") el.style.position = "relative";
     const canvas = document.createElement("canvas");
     canvas.style.position = "absolute";
     canvas.style.left = "0";
@@ -380,6 +382,8 @@ export const activitySeries: ChartType<SeriesConfig> = {
     }
 
     function render() {
+      // Nothing sensible fits; wait for a real size from resize().
+      if (width < MARGIN.left + MARGIN.right + 20 || height < MARGIN.top + MARGIN.bottom + 20) return;
       if (!prepare()) return;
       if (!el.contains(canvas)) {
         el.innerHTML = "";

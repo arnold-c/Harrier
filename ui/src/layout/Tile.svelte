@@ -14,6 +14,7 @@
   let loading = $state(false);
   let instance = $state.raw<ChartInstance<unknown> | null>(null);
   let mountedChart: AnyChart | null = null;
+  let mountedCtx: ChartContext | null = null;
   let lastKey = "";
   let seq = 0;
 
@@ -26,11 +27,14 @@
       const data: DataResult[] = await ctx.fetch(requests);
       if (mine !== seq || !el) return;
       error = null;
-      if (instance && mountedChart === chart) instance.update(data, config);
+      // A new context (activity, range, units, x axis) remounts the chart,
+      // since charts may keep the context they were mounted with.
+      if (instance && mountedChart === chart && mountedCtx === ctx) instance.update(data, config);
       else {
         instance?.destroy();
         instance = chart.mount(el, data, config, ctx);
         mountedChart = chart;
+        mountedCtx = ctx;
         instance.resize(el.clientWidth, el.clientHeight);
       }
       lastKey = key;
@@ -57,7 +61,7 @@
       return;
     }
     const key = JSON.stringify([tile.chart, config, requests, version]);
-    if (key !== lastKey) refresh(chart, config, key);
+    if (key !== lastKey || ctx !== mountedCtx) refresh(chart, config, key);
   });
 
   $effect(() => {

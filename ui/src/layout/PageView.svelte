@@ -13,10 +13,14 @@
   import Tile from "./Tile.svelte";
   import { COLUMNS, addTile, migratePage, moveTiles, removeTile, withDefaults } from "./page";
   import type { PageSpec, Tile as TileModel } from "./page";
+  import { get } from "svelte/store";
+  import { selectedPages } from "../state/context";
 
   let { tab, ctx, version }: { tab: "activities" | "overview"; ctx: ChartContext; version: number } = $props();
 
   let pages = $state<Page[]>([]);
+  // Remember the page per tab, so changing activity, range, units or the
+  // x axis keeps you on the page you were looking at.
   let selectedId = $state<string | null>(null);
   let spec = $state<PageSpec | null>(null);
   let editing = $state(false);
@@ -29,10 +33,26 @@
 
   const page = $derived(pages.find((p) => p.id === selectedId) ?? null);
 
+  $effect(() => {
+    const id = selectedId;
+    if (id) selectedPages.update((m) => (m[tab] === id ? m : { ...m, [tab]: id }));
+  });
+
+  /** Base row height; rows grow to fill the window when a page is short. */
+  const BASE_CELL = 56;
+
+  function fitHeight() {
+    if (!grid || !gridEl || !spec) return;
+    const rows = spec.tiles.reduce((m, t) => Math.max(m, t.y + t.h), 0);
+    if (rows === 0) return;
+    const available = window.innerHeight - gridEl.getBoundingClientRect().top - 12;
+    grid.cellHeight(Math.max(BASE_CELL, Math.floor(available / rows)));
+  }
+
   async function loadPages(select?: string) {
     try {
       pages = await api.pagesList(tab);
-      const keep = select ?? selectedId;
+      const keep = select ?? selectedId ?? get(selectedPages)[tab];
       selectedId = pages.some((p) => p.id === keep) ? keep : (pages[0]?.id ?? null);
       open();
     } catch (e) {
@@ -78,7 +98,8 @@
     if (!gridEl || key === undefined) return;
     queueMicrotask(() => {
       grid?.destroy(false);
-      grid = GridStack.init({ column: COLUMNS, cellHeight: 56, margin: 4, staticGrid: !edit, animate: false }, gridEl!);
+      grid = GridStack.init({ column: COLUMNS, cellHeight: BASE_CELL, margin: 4, staticGrid: !edit, animate: false }, gridEl!);
+      fitHeight();
       grid?.on("change", (_e, items) => {
         if (!spec) return;
         spec = moveTiles(
@@ -156,6 +177,8 @@
     dirty = true;
   }
 </script>
+
+<svelte:window onresize={fitHeight} />
 
 <div class="pages">
   <div class="bar row">

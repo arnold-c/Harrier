@@ -9,13 +9,14 @@
 
   let fitting = $state(false);
 
-  const ctx = $derived(
-    makeContext({
+  const ctx = $derived.by(() => {
+    void $units;
+    return makeContext({
       activity: null,
       range: $rangeChoice.range,
       season: $rangeChoice.type === "season" ? $rangeChoice.id : null,
-    }),
-  );
+    });
+  });
 </script>
 
 <div class="split">
@@ -25,9 +26,7 @@
       <h2 class="grow">{$rangeChoice.name}</h2>
       <span class="muted">{$rangeChoice.range.from} – {$rangeChoice.range.to}</span>
     </div>
-    {#key JSON.stringify($rangeChoice) + $units}
-      <PageView tab="overview" {ctx} version={$dataVersion} />
-    {/key}
+    <PageView tab="overview" {ctx} version={$dataVersion} />
   </section>
 </div>
 

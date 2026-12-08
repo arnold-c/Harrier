@@ -38,15 +38,18 @@
   });
 
   const activity = $derived($activityDetail?.activity ?? null);
-  const ctx = $derived(
-    activity
-      ? makeContext({
-          activity: { id: activity.id, sport: activity.sport, date: activityDate(activity.start_utc, activity.tz_offset_s) },
-          range: null,
-          season: null,
-        })
-      : null,
+  // Rebuild the chart context only when what charts see changes, not on
+  // every reload of the activity (editing notes would remount the tiles).
+  const info = $derived(
+    activity ? `${activity.id}|${activity.sport}|${activityDate(activity.start_utc, activity.tz_offset_s)}` : "",
   );
+  const ctx = $derived.by(() => {
+    void $xAxis;
+    void $units;
+    if (!info) return null;
+    const [id, sport, date] = info.split("|");
+    return makeContext({ activity: { id: Number(id), sport: sport as Sport, date }, range: null, season: null });
+  });
   const version = $derived($dataVersion);
 
   async function rename() {
@@ -101,9 +104,7 @@
         <button class="danger" onclick={remove}>Delete</button>
       </header>
       <SelectionStrip />
-      {#key activity.id + ":" + $xAxis + ":" + $units}
-        <PageView tab="activities" {ctx} {version} />
-      {/key}
+      <PageView tab="activities" {ctx} {version} />
     {:else}
       <p class="muted">Select an activity.</p>
     {/if}

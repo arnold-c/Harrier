@@ -44,6 +44,9 @@ export const hover: Writable<number | null> = writable(null);
 /** Brushed range in x-axis units. */
 export const selection: Writable<[number, number] | null> = writable(null);
 
+/** The page shown on each tab, by page id. */
+export const selectedPages: Writable<Record<string, string>> = writable({});
+
 /** Bumped when data changes (import finished, metrics recomputed). */
 export const dataVersion: Writable<number> = writable(0);
 

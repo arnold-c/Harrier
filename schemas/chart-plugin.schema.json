@@ -54,7 +54,8 @@
           "annotations",
           "laps",
           "route",
-          "segment-efforts"
+          "segment-efforts",
+          "activity-efforts"
         ]
       },
       "default": []

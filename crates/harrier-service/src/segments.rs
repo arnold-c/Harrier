@@ -61,6 +61,8 @@ fn effort_from(
         segment_id: id,
         activity_id: activity,
         date: None,
+        segment_name: None,
+        activity_name: None,
         start_s,
         end_s,
         elapsed_s: elapsed,

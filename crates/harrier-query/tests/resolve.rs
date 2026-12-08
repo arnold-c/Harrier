@@ -131,6 +131,17 @@ fn resolves_the_request_vocabulary() {
     };
     assert!(!route.coordinates.is_empty());
 
+    let seg = lib.create_segment(ride, 3600.0, 4200.0, "Climb").unwrap();
+    lib.rematch_segment(seg.id, &mut |_, _| {}).unwrap();
+    let DataResult::ActivityEfforts { efforts } = one(
+        &lib,
+        serde_json::json!({"kind": "activity-efforts", "activity": ride}),
+    ) else {
+        panic!()
+    };
+    assert_eq!(efforts.len(), 1);
+    assert_eq!(efforts[0].segment_name.as_deref(), Some("Climb"));
+
     // Bad requests fail alone.
     assert!(matches!(
         one(

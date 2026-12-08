@@ -195,6 +195,10 @@ pub enum DataRequest {
     SegmentEfforts {
         segment: i64,
     },
+    /// Segment efforts within one activity, in time order.
+    ActivityEfforts {
+        activity: ActivityId,
+    },
 }
 
 /// A built-in lens by name, or a full definition.
@@ -312,6 +316,9 @@ pub enum DataResult {
         route: Route,
     },
     SegmentEfforts {
+        efforts: Vec<SegmentEffort>,
+    },
+    ActivityEfforts {
         efforts: Vec<SegmentEffort>,
     },
     Error {

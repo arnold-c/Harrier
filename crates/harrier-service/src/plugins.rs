@@ -29,6 +29,7 @@ pub const REQUEST_KINDS: &[&str] = &[
     "laps",
     "route",
     "segment-efforts",
+    "activity-efforts",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

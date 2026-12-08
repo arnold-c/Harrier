@@ -141,6 +141,10 @@ pub struct SegmentEffort {
     pub activity_id: ActivityId,
     /// Filled when read back.
     pub date: Option<NaiveDate>,
+    /// Filled when read back.
+    pub segment_name: Option<String>,
+    /// Filled when read back.
+    pub activity_name: Option<String>,
     pub start_s: f64,
     pub end_s: f64,
     pub elapsed_s: f64,
@@ -173,7 +177,8 @@ pub fn replace_efforts(
 }
 
 const EFFORT_SQL: &str = "SELECT e.id, e.segment_id, e.activity_id, a.local_date, e.start_s, e.end_s, e.elapsed_s,
-    e.avg_speed, e.avg_power, e.avg_hr, e.vam FROM segment_effort e JOIN activity a ON a.id = e.activity_id";
+    e.avg_speed, e.avg_power, e.avg_hr, e.vam, s.name, a.name FROM segment_effort e
+    JOIN activity a ON a.id = e.activity_id JOIN segment s ON s.id = e.segment_id";
 
 fn effort_rows(
     conn: &Connection,
@@ -187,6 +192,8 @@ fn effort_rows(
             segment_id: r.get(1)?,
             activity_id: r.get(2)?,
             date: r.get::<_, String>(3)?.parse().ok(),
+            segment_name: r.get(11)?,
+            activity_name: r.get(12)?,
             start_s: r.get(4)?,
             end_s: r.get(5)?,
             elapsed_s: r.get(6)?,
@@ -263,6 +270,8 @@ mod tests {
             segment_id: s,
             activity_id: a,
             date: None,
+            segment_name: None,
+            activity_name: None,
             start_s: 100.0,
             end_s: 100.0 + elapsed,
             elapsed_s: elapsed,
@@ -275,6 +284,8 @@ mod tests {
         let e = efforts(&conn, s).unwrap();
         assert_eq!(e[0].elapsed_s, 380.0);
         assert_eq!(e[0].date, NaiveDate::from_ymd_opt(2025, 5, 1));
+        assert_eq!(e[0].segment_name.as_deref(), Some("Climb"));
+        assert!(e[0].activity_name.is_some());
         assert_eq!(effort_summary(&conn, s).unwrap(), (2, Some(380.0)));
         assert_eq!(activity_efforts(&conn, a).unwrap().len(), 2);
         rename_segment(&conn, s, "Big climb").unwrap();

@@ -255,6 +255,9 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
         DataRequest::SegmentEfforts { segment } => DataResult::SegmentEfforts {
             efforts: lib.segment_efforts(*segment)?,
         },
+        DataRequest::ActivityEfforts { activity } => DataResult::ActivityEfforts {
+            efforts: lib.activity_segment_efforts(*activity)?,
+        },
     })
 }
 

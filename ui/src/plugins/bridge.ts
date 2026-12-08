@@ -22,6 +22,7 @@ export const REQUEST_KINDS = [
   "laps",
   "route",
   "segment-efforts",
+  "activity-efforts",
 ] as const;
 
 /** What the plugin sees of the context; plain data only. */

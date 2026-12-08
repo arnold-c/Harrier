@@ -364,7 +364,9 @@ smoothing_days?: number | null } | { kind: "zones"; sport: Sport; zone_kind: Zon
 /**  Day-note tags to include; empty includes notes with any tag. */
 tags?: string[]; 
 /**  Event kinds to include; empty includes all. */
-event_kinds?: EventKind[] } | { kind: "laps"; activity: number } | { kind: "route"; activity: number; tolerance_m?: number | null } | { kind: "segment-efforts"; segment: number };
+event_kinds?: EventKind[] } | { kind: "laps"; activity: number } | { kind: "route"; activity: number; tolerance_m?: number | null } | { kind: "segment-efforts"; segment: number } | 
+/**  Segment efforts within one activity, in time order. */
+{ kind: "activity-efforts"; activity: number };
 
 /**  The result for one request, tagged with the same kind. */
 export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; length: number } | { kind: "metric-series"; metric: string; points: MetricPoint[] } | { kind: "activities"; rows: ActivityRow[] } | { kind: "pmc"; lens: string; points: PmcPoint[] } | { kind: "mean-max"; curve: MeanMaxCurve } | { kind: "cp-fit"; id: number | null; fit: CpFit | null } | { kind: "sets"; rows: SetRow[] } | { kind: "strength-progress"; exercise: string; points: StrengthPoint[] } | { kind: "body-metrics"; points: BodyPoint[] } | 
@@ -372,7 +374,7 @@ export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; len
  *  `anchor_values[i]` is the anchor threshold of `sets[i]` in effect on
  *  the request's `from` date (or the set's own date).
  */
-{ kind: "zones"; sets: ZoneSet[]; anchor_values: (number | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "error"; message: string };
+{ kind: "zones"; sets: ZoneSet[]; anchor_values: (number | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "error"; message: string };
 
 /**  Free text for a day, with tags such as `sick`, `travel`, `poor-sleep`. */
 export type DayNote = {
@@ -753,6 +755,10 @@ export type SegmentEffort = {
 	activity_id: number,
 	/**  Filled when read back. */
 	date: string | null,
+	/**  Filled when read back. */
+	segment_name: string | null,
+	/**  Filled when read back. */
+	activity_name: string | null,
 	start_s: number,
 	end_s: number,
 	elapsed_s: number,

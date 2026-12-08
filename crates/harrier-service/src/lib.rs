@@ -5,6 +5,7 @@
 
 pub mod import;
 mod library;
+pub mod load;
 pub mod metrics;
 pub mod originals;
 mod profile;

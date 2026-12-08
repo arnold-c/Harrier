@@ -5,6 +5,7 @@
 
 pub mod activities;
 pub mod codec;
+pub mod cp;
 pub mod metrics;
 mod migrations;
 pub mod profile;

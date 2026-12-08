@@ -9,7 +9,7 @@ export function fieldLabel(key: string): string;
 export function fieldColour(key: string): string;
 export function settingsSchema(
   settings?: Record<string, unknown>,
-  hints?: Record<string, { title?: string; enum?: (string | number)[]; enumTitles?: string[] }>,
+  hints?: Record<string, { title?: string; enum?: (string | number)[]; enumTitles?: string[]; format?: "colour" }>,
   groups?: Record<string, string[]>,
 ): JSONSchema;
 export function sameRequests(a: unknown, b: unknown): boolean;
@@ -18,6 +18,8 @@ export function errorLocation(err: unknown, files: [string, string][]): { file: 
 export function d3Module(d3: Record<string, unknown>): string;
 export function linkModules(modules: { token: string; path: string; source: string }[], makeUrl: (source: string) => string, linked?: Record<string, string>): [string, string][];
 export function groupKeys(value: unknown): string[];
+export type Paint = { colour?: string; stream?: string; low?: string; high?: string };
+export function paintValue(value: unknown): Paint;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function makeHelpers(labels?: Record<string, string>, colours?: Record<string, string>): Record<string, (...args: any[]) => any>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

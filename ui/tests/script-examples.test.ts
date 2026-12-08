@@ -61,8 +61,13 @@ describe("chart script examples", () => {
     expect(el.querySelectorAll('circle[fill="none"]')).toHaveLength(2);
     hover.set(null);
     expect(el.querySelectorAll('circle[fill="none"]')).toHaveLength(0);
-    expect(draw(chart, { colour: ["grade"] }).textContent).toContain("Grade:");
-    expect(draw(chart, { colour: ["Form Power"] }).textContent).toContain("has no Form Power");
+    const coloured = draw(chart, { fill: { stream: "grade", low: "#0000ff", high: "#ff0000" } });
+    expect(coloured.textContent).toContain("Grade:");
+    const fills = new Set([...coloured.querySelectorAll("circle")].map((c) => (c as SVGElement).style.fill));
+    expect(fills.size).toBeGreaterThan(10);
+    const purple = draw(chart, { fill: { colour: "purple" }, y: ["hr", "grade"] });
+    expect(new Set([...purple.querySelectorAll("circle")].map((c) => (c as SVGElement).style.fill))).toEqual(new Set(["purple"]));
+    expect(draw(chart, { fill: { stream: "Form Power" } }).textContent).toContain("has no Form Power");
   });
 
   it("the heatmap colours cells by z, or counts seconds without one", () => {

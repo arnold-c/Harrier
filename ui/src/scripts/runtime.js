@@ -23,14 +23,43 @@ export function fieldColour(key) {
 }
 
 /**
- * The settings form for a script: a stream picker per group of streams,
- * and a field per string, number or boolean setting.
+ * A colour setting's value: `{}` for each stream's own colour, `{ colour }`
+ * for one colour (any CSS colour), or `{ stream, low?, high? }` to colour by
+ * a stream, from `low` to `high` (viridis without them). A string is
+ * taken as a colour, and "" or "auto" as automatic.
+ */
+export function paintValue(v) {
+  if (typeof v === "string") return v === "" || v === "auto" ? {} : { colour: v };
+  if (!v || typeof v !== "object") return {};
+  if (typeof v.colour === "string" && v.colour) return { colour: v.colour };
+  if (typeof v.stream === "string" && v.stream) {
+    const out = { stream: v.stream };
+    if (typeof v.low === "string" && typeof v.high === "string") Object.assign(out, { low: v.low, high: v.high });
+    return out;
+  }
+  return {};
+}
+
+/** The settings a script's schema marks as colours. */
+function colourKeys(hints) {
+  return Object.entries(hints ?? {})
+    .filter(([, hint]) => hint?.format === "colour")
+    .map(([key]) => key);
+}
+
+/**
+ * The settings form for a script: a stream picker per group of streams, a
+ * colour setting per setting marked `format: "colour"`, and a field per
+ * other string, number or boolean setting.
  */
 export function settingsSchema(settings = {}, hints = {}, groups = {}) {
   const properties = {};
   const title = (key) => hints?.[key]?.title ?? fieldLabel(key);
   for (const key of Object.keys(groups ?? {})) {
     properties[key] = { type: "array", format: "streams", title: title(key), items: { type: "string" } };
+  }
+  for (const key of colourKeys(hints)) {
+    if (!(key in properties)) properties[key] = { format: "colour", title: title(key) };
   }
   for (const [key, value] of Object.entries(settings ?? {})) {
     const type = { boolean: "boolean", number: "number", string: "string" }[typeof value];
@@ -248,6 +277,34 @@ export function makeHelpers(labels = {}, colours = {}) {
       .attr("fill-opacity", 0.35);
   }
 
+  /**
+   * Colours from a colour setting: a function of a sample index and the
+   * stream being drawn. It also says its `mode` ("auto", "colour" or
+   * "stream"), and when colouring by a stream, the `stream` and its d3
+   * `scale` (for a legend), or the `missing` stream if this activity
+   * lacks it (then colours are automatic).
+   */
+  function paint(value, cols = {}) {
+    const p = paintValue(value);
+    const auto = (i, key) => (key === undefined ? "var(--accent)" : colour(key));
+    let of = auto;
+    let mode = "auto";
+    let scale = null;
+    let missing = null;
+    if (p.colour) {
+      mode = "colour";
+      of = () => p.colour;
+    } else if (p.stream && cols[p.stream]) {
+      const values = cols[p.stream];
+      mode = "stream";
+      scale = d3.scaleSequential(p.low ? d3.interpolateRgb(p.low, p.high) : d3.interpolateViridis).domain(d3.extent(values));
+      of = (i) => (Number.isFinite(values[i]) ? scale(values[i]) : "var(--muted)");
+    } else if (p.stream) {
+      missing = p.stream;
+    }
+    return Object.assign((i, key) => of(i, key), { mode, stream: scale ? p.stream : null, scale, missing });
+  }
+
   function theme() {
     const css = getComputedStyle(document.documentElement);
     const v = (name) => css.getPropertyValue(name).trim();
@@ -265,7 +322,7 @@ export function makeHelpers(labels = {}, colours = {}) {
     };
   }
 
-  return { streams, series, columns, pair, size, frame, axes, line, scatter, message, label, colour, theme };
+  return { streams, series, columns, pair, size, frame, axes, line, scatter, message, label, colour, paint, theme };
 }
 
 /**
@@ -292,8 +349,10 @@ export function fromScript(script, h) {
     requests(config, ctx) {
       const s = withGroups(config);
       if (typeof script.data === "function") return script.data(ctx, s, h);
-      // Every stream of every group, every second.
-      const keys = [...new Set(Object.keys(groups).flatMap((g) => s[g]))];
+      // Every stream of every group, and any stream a colour setting
+      // colours by, every second.
+      const painted = colourKeys(script.schema).flatMap((k) => paintValue(s[k]).stream ?? []);
+      const keys = [...new Set([...Object.keys(groups).flatMap((g) => s[g]), ...painted])];
       return ctx.activity && keys.length ? [h.streams(ctx, keys, { every: true })] : [];
     },
     mount(root, data, config, ctx) {

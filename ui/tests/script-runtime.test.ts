@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { parsePluginMessage } from "../src/plugins/bridge";
-import { d3Module, errorLocation, fieldLabel, fromScript, groupKeys, linkModules, makeHelpers, rebaseConfig, sameRequests, settingsSchema } from "../src/scripts/runtime.js";
+import {
+  d3Module,
+  errorLocation,
+  fieldLabel,
+  fromScript,
+  groupKeys,
+  linkModules,
+  makeHelpers,
+  paintValue,
+  rebaseConfig,
+  sameRequests,
+  settingsSchema,
+} from "../src/scripts/runtime.js";
 import { scriptChartId, scriptName } from "../src/scripts/host";
 
 const series = (channel: string, x: number[], y: number[]) => ({ channel, unit: null, x: Float32Array.from(x), y: Float32Array.from(y) });
@@ -110,6 +122,25 @@ describe("chart script runtime", () => {
     expect(chart.requests({ x: [], y: [], z: [] }, ctx)).toEqual([]);
     expect(chart.requests(chart.defaultConfig as Record<string, unknown>, { activity: null } as never)).toEqual([]);
     expect(groupKeys(["a", 3, ""])).toEqual(["a"]);
+  });
+
+  it("has colour settings: automatic, one colour, or by a stream it reads", () => {
+    expect(paintValue(undefined)).toEqual({});
+    expect(paintValue("auto")).toEqual({});
+    expect(paintValue("purple")).toEqual({ colour: "purple" });
+    expect(paintValue({ colour: "#ff0000", stream: "hr" })).toEqual({ colour: "#ff0000" });
+    expect(paintValue({ stream: "grade", low: "#000" })).toEqual({ stream: "grade" });
+    expect(paintValue({ stream: "grade", low: "#000", high: "#fff" })).toEqual({ stream: "grade", low: "#000", high: "#fff" });
+
+    const chart = fromScript(
+      { name: "C", streams: { x: ["speed"] }, settings: { fill: "teal" }, schema: { fill: { format: "colour", title: "Dots" } }, draw() {} },
+      makeHelpers(),
+    );
+    expect(chart.configSchema.properties?.fill).toEqual({ format: "colour", title: "Dots" });
+    const ctx = { activity: { id: 2 }, xAxis: "time" } as never;
+    // The stream colouring the dots is read with the groups.
+    expect(chart.requests({ x: ["speed"], fill: { stream: "Form Power" } }, ctx)).toMatchObject([{ channels: ["speed", "Form Power"] }]);
+    expect(chart.requests({ x: ["speed"], fill: "teal" }, ctx)).toMatchObject([{ channels: ["speed"] }]);
   });
 
   it("pairs streams by x, so gaps of different lengths do not shift them", () => {

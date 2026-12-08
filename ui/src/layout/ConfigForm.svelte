@@ -7,6 +7,7 @@
   import { metricInfos } from "../lib/metrics";
   import StreamPanels from "./StreamPanels.svelte";
   import StreamPicker from "./StreamPicker.svelte";
+  import ColourSetting from "./ColourSetting.svelte";
 
   // `ctx` lets stream pickers offer what the current activity has.
   let {
@@ -52,6 +53,11 @@
       <div class="field">
         <span>{label(key, s)}</span>
         <StreamPicker value={value[key]} onchange={(v) => set(key, v)} {ctx} label={label(key, s)} />
+      </div>
+    {:else if s.format === "colour"}
+      <div class="field">
+        <span>{label(key, s)}</span>
+        <ColourSetting value={value[key]} onchange={(v) => set(key, v)} {ctx} label={label(key, s)} />
       </div>
     {:else}
     <label class="field">

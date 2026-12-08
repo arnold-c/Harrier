@@ -113,6 +113,26 @@ export interface Frame extends Size {
  */
 export type Columns = Record<string, Float32Array>;
 
+/**
+ * A colour setting's value (a setting with `format: "colour"` in the
+ * schema): `{}` for each stream's own colour, `{ colour }` for one colour,
+ * or `{ stream, low?, high? }` to colour by a stream. As a default, a
+ * colour name or hex string works too: { fill: "purple" }.
+ */
+export type ColourSetting = {} | { colour: string } | { stream: StreamKey; low?: string; high?: string } | string;
+
+/** Colours from a colour setting, by sample index and the stream drawn. */
+export interface Paint {
+  (index: number, key?: StreamKey): string;
+  mode: "auto" | "colour" | "stream";
+  /** The stream colouring, when coloured by one this activity has. */
+  stream: StreamKey | null;
+  /** Its d3 sequential scale, for a legend. */
+  scale: any;
+  /** A stream chosen to colour by that this activity lacks (colours are then automatic). */
+  missing: StreamKey | null;
+}
+
 /** Helpers, the last argument of `data` and `draw`. */
 export interface Helpers {
   /** A streams request for the activity. `every` keeps every second, so streams pair up. */
@@ -139,6 +159,12 @@ export interface Helpers {
   label(key: StreamKey): string;
   /** The colour the activity plots use for a stream. */
   colour(key: StreamKey): string;
+  /**
+   * Colours from a colour setting: paint(i, key) for sample i of stream
+   * key. A stream it colours by is read with the chart's groups (when the
+   * chart has no `data` function), so pass the same columns.
+   */
+  paint(setting: ColourSetting | undefined, columns: Columns): Paint;
   /** The app's colours and font, for drawing on a canvas. */
   theme(): Theme;
 }
@@ -146,6 +172,8 @@ export interface Helpers {
 /** One field of the settings form, for settings a plain default cannot describe. */
 export interface SettingSchema {
   title?: string;
+  /** "colour": choose automatic, a colour (with a colour picker), or a stream. */
+  format?: "colour";
   /** Offer these values only. */
   enum?: (string | number)[];
   enumTitles?: string[];

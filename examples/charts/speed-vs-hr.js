@@ -1,7 +1,8 @@
 // Speed against heart rate (or any streams), one dot per second. Shows the
 // main pieces of a chart script: groups of streams chosen in the tile's
 // settings, plain arrays from h.columns, maths on them (unit conversion
-// and smoothing), d3 drawing, and hover shared with the other charts.
+// and smoothing), a colour setting, d3 drawing, and hover shared with the
+// other charts.
 
 /** Trailing mean over `n` samples, skipping gaps; gaps stay gaps. */
 function rolling(values, n) {
@@ -31,16 +32,16 @@ function display(key, values, imperial) {
   return { values: values.map((v) => v * k), unit: imperial ? "mph" : "km/h" };
 }
 
-/** @type {import("./harrier").Chart<{ x: string[], y: string[], colour: string[], dot: number, smooth: number }>} */
+/** @type {import("./harrier").Chart<{ x: string[], y: string[], fill: import("./harrier").ColourSetting, dot: number, smooth: number }>} */
 export default {
   name: "Speed vs heart rate",
   scope: "activity",
-  // Groups of streams, picked in the tile's settings. y may hold several;
-  // colour, if set, colours the dots by a third stream.
-  streams: { x: ["speed"], y: ["hr"], colour: [] },
-  settings: { dot: 1.5, smooth: 0 },
+  // Groups of streams, picked in the tile's settings. y may hold several.
+  streams: { x: ["speed"], y: ["hr"] },
+  // fill: automatic ({}), one colour ("purple", "#e67e22"), or by a stream.
+  settings: { fill: {}, dot: 1.5, smooth: 0 },
   schema: {
-    colour: { title: "Colour by" },
+    fill: { title: "Dot colour", format: "colour" },
     dot: { title: "Dot size" },
     smooth: { title: "Smoothing", enum: [0, 5, 15, 30, 60], enumTitles: ["None", "5 s", "15 s", "30 s", "60 s"] },
   },
@@ -48,23 +49,22 @@ export default {
   draw(el, [result], ctx, s, h) {
     const cols = h.columns(result);
     const [xKey] = s.x;
-    const [cKey] = s.colour;
     if (!xKey || s.y.length === 0) return h.message(el, "Choose streams for x and y in the tile's settings.");
-    const missing = [xKey, ...s.y, cKey].filter((key) => key && !cols[key]);
+    const paint = h.paint(s.fill, cols);
+    const missing = [xKey, ...s.y, paint.missing].filter((key) => key && !cols[key]);
     if (missing.length) return h.message(el, `This activity has no ${missing.join(" or ")}.`);
 
     // Maths on plain arrays: smooth, then convert units.
     const imperial = ctx.units === "imperial";
     const xs = display(xKey, rolling(cols[xKey], s.smooth), imperial);
     const ys = s.y.map((key) => ({ key, ...display(key, rolling(cols[key], s.smooth), imperial) }));
-    const shade = cKey ? cols[cKey] : null;
 
-    // One point per second and y stream that has every value.
+    // One point per second and y stream that has both values.
     const points = ys.flatMap(({ key, values }) =>
       d3
         .range(values.length)
-        .filter((i) => Number.isFinite(xs.values[i] + values[i] + (shade ? shade[i] : 0)))
-        .map((i) => ({ i, key, x: xs.values[i], y: values[i], c: shade ? shade[i] : null })),
+        .filter((i) => Number.isFinite(xs.values[i] + values[i]))
+        .map((i) => ({ i, key, x: xs.values[i], y: values[i] })),
     );
     if (points.length === 0) return h.message(el, "No seconds have all the values.");
 
@@ -74,7 +74,6 @@ export default {
     const withUnit = (key, unit) => (unit ? `${h.label(key)} (${unit})` : h.label(key));
     h.axes(f, x, y, { x: withUnit(xKey, xs.unit), y: ys.map((v) => withUnit(v.key, v.unit)).join(", ") });
 
-    const colourBy = shade ? d3.scaleSequential(d3.interpolateViridis).domain(d3.extent(points, (p) => p.c)) : null;
     f.g.append("g")
       .selectAll("circle")
       .data(points)
@@ -82,15 +81,18 @@ export default {
       .attr("cx", (p) => x(p.x))
       .attr("cy", (p) => y(p.y))
       .attr("r", s.dot)
-      .style("fill", (p) => (colourBy ? colourBy(p.c) : h.colour(p.key)))
+      .style("fill", (p) => paint(p.i, p.key))
       .attr("fill-opacity", 0.4);
 
-    // Legend, top right: the y streams, or the colour scale's range.
-    const legend = colourBy
-      ? [[`${h.label(cKey)}: ${d3.format(".3~r")(colourBy.domain()[0])} → ${d3.format(".3~r")(colourBy.domain()[1])}`, "var(--muted)"]]
-      : ys.length > 1
-        ? ys.map((v) => [h.label(v.key), h.colour(v.key)])
-        : [];
+    // Legend, top right: the colouring stream's range, or the y streams
+    // when each has its own colour.
+    const [lo, hi] = paint.scale ? paint.scale.domain().map(d3.format(".3~r")) : [];
+    const legend =
+      paint.mode === "stream"
+        ? [[`${h.label(paint.stream)}: ${lo} → ${hi}`, "var(--muted)"]]
+        : paint.mode === "auto" && ys.length > 1
+          ? ys.map((v) => [h.label(v.key), h.colour(v.key)])
+          : [];
     legend.forEach(([text, colour], k) => {
       f.g.append("text").attr("x", f.width).attr("y", 12 + k * 14).attr("text-anchor", "end").style("fill", colour).text(text);
     });

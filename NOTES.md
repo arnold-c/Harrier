@@ -199,6 +199,12 @@ cannot be finished from the sandbox.
   missing), usable by Arquero as is. Helpers throw on anything that is not
   a stream name. Errors are located in whichever module failed; the
   quickfix file tags each line with the chart that ran it.
+- Colour settings: a script setting with `format: "colour"` in its
+  `schema` is chosen as automatic, one colour (a colour picker), or by a
+  stream (with optional low and high colours; viridis otherwise). Values
+  are `{}`, `{ colour }` or `{ stream, low?, high? }`; a string default
+  is a colour. A stream chosen this way is read with the groups, and
+  `h.paint(setting, columns)` turns the setting into colours.
 - Renaming a chart (tile bar "Aa") writes `<slug>.js` with its `name:`
   line set; the `chart_rename` setting picks copy (default: the tile uses
   the copy) or move (old file deleted, every user page's tiles updated;

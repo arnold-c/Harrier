@@ -25,9 +25,10 @@ export type JSONSchema = {
   properties?: Record<string, JSONSchema>;
   /**
    * Hint for the form: offer the metric list, exercise list, channels, an
-   * activity plot's panels, or any number of the activity's streams.
+   * activity plot's panels, any number of the activity's streams, or a
+   * colour (automatic, picked, or by a stream).
    */
-  format?: "metric" | "exercise" | "channel" | "channel-groups" | "streams";
+  format?: "metric" | "exercise" | "channel" | "channel-groups" | "streams" | "colour";
 };
 
 export type Theme = "light" | "dark";

@@ -1,0 +1,307 @@
+<script lang="ts">
+  // Pages of a tab: page switcher, the tile grid, and the editor (add, move,
+  // resize, configure and remove tiles; rename, save, reset, delete, export).
+  import { onDestroy } from "svelte";
+  import { GridStack } from "gridstack";
+  import "gridstack/dist/gridstack.min.css";
+  import { api, errorMessage } from "../api/client";
+  import type { JsonValue, Page } from "../api/client";
+  import { chartType, chartVersion, chartsFor } from "../charts/registry";
+  import type { ChartContext } from "../charts/types";
+  import { saveFile } from "../lib/dialog";
+  import ConfigForm from "./ConfigForm.svelte";
+  import Tile from "./Tile.svelte";
+  import { COLUMNS, addTile, migratePage, moveTiles, removeTile, withDefaults } from "./page";
+  import type { PageSpec, Tile as TileModel } from "./page";
+
+  let { tab, ctx, version }: { tab: "activities" | "overview"; ctx: ChartContext; version: number } = $props();
+
+  let pages = $state<Page[]>([]);
+  let selectedId = $state<string | null>(null);
+  let spec = $state<PageSpec | null>(null);
+  let editing = $state(false);
+  let dirty = $state(false);
+  let configuring = $state<TileModel | null>(null);
+  let picking = $state(false);
+  let error = $state<string | null>(null);
+  let gridEl: HTMLDivElement | undefined = $state();
+  let grid: GridStack | null = null;
+
+  const page = $derived(pages.find((p) => p.id === selectedId) ?? null);
+
+  async function loadPages(select?: string) {
+    try {
+      pages = await api.pagesList(tab);
+      const keep = select ?? selectedId;
+      selectedId = pages.some((p) => p.id === keep) ? keep : (pages[0]?.id ?? null);
+      open();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  function open() {
+    const p = pages.find((x) => x.id === selectedId);
+    dirty = false;
+    try {
+      spec = p ? migratePage(p.spec) : null;
+      error = null;
+    } catch (e) {
+      spec = null;
+      error = `This page cannot be shown: ${errorMessage(e)}`;
+    }
+  }
+
+  $effect(() => {
+    void tab;
+    loadPages();
+  });
+
+  /** Sets gridstack's gs-* attributes, which Svelte's typings do not know. */
+  function gs(node: HTMLElement, t: TileModel) {
+    const apply = (t: TileModel) => {
+      node.setAttribute("gs-id", t.id);
+      node.setAttribute("gs-x", String(t.x));
+      node.setAttribute("gs-y", String(t.y));
+      node.setAttribute("gs-w", String(t.w));
+      node.setAttribute("gs-h", String(t.h));
+    };
+    apply(t);
+    return { update: apply };
+  }
+
+  // Re-initialise the grid whenever the set of tiles or the edit mode
+  // changes; gridstack picks up the rendered items.
+  $effect(() => {
+    const key = spec?.tiles.map((t) => t.id).join(",");
+    const edit = editing;
+    if (!gridEl || key === undefined) return;
+    queueMicrotask(() => {
+      grid?.destroy(false);
+      grid = GridStack.init({ column: COLUMNS, cellHeight: 56, margin: 4, staticGrid: !edit, animate: false }, gridEl!);
+      grid?.on("change", (_e, items) => {
+        if (!spec) return;
+        spec = moveTiles(
+          spec,
+          items.map((i) => ({ id: String(i.id), x: i.x ?? 0, y: i.y ?? 0, w: i.w ?? 1, h: i.h ?? 1 })),
+        );
+        dirty = true;
+      });
+    });
+  });
+
+  onDestroy(() => grid?.destroy(false));
+
+  async function save() {
+    if (!spec || !page) return;
+    try {
+      const saved = await api.pagesSave(page.id, page.ord, spec as unknown as JsonValue);
+      editing = false;
+      await loadPages(saved.id);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  async function newPage() {
+    const name = prompt("Name of the new page", "My page");
+    if (!name) return;
+    const blank: PageSpec = { schema: 1, tab, name, tiles: [] };
+    try {
+      const saved = await api.pagesSave(null, null, blank as unknown as JsonValue);
+      await loadPages(saved.id);
+      editing = true;
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  async function resetOrDelete() {
+    if (!page) return;
+    const reset = page.base_id !== null;
+    if (!confirm(reset ? "Reset this page to the built-in layout?" : `Delete the page “${page.name}”?`)) return;
+    try {
+      await api.pagesDelete(page.id);
+      editing = false;
+      await loadPages(page.base_id ?? undefined);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  async function exportPage() {
+    if (!page) return;
+    const path = await saveFile("Harrier page", ["harrierpage"], `${page.name}.harrierpage`);
+    if (path) await api.pagesExport(page.id, path).catch((e) => (error = errorMessage(e)));
+  }
+
+  function cancel() {
+    editing = false;
+    open();
+  }
+
+  function rename() {
+    if (!spec) return;
+    const name = prompt("Page name", spec.name);
+    if (name) {
+      spec = { ...spec, name };
+      dirty = true;
+    }
+  }
+
+  function updateTileConfig(id: string, config: Record<string, unknown>) {
+    if (!spec) return;
+    spec = { ...spec, tiles: spec.tiles.map((t) => (t.id === id ? { ...t, config } : t)) };
+    configuring = spec.tiles.find((t) => t.id === id) ?? null;
+    dirty = true;
+  }
+</script>
+
+<div class="pages">
+  <div class="bar row">
+    {#each pages as p (p.id)}
+      <button
+        class:active={p.id === selectedId}
+        onclick={() => {
+          if (dirty && !confirm("Discard changes to this page?")) return;
+          selectedId = p.id;
+          editing = false;
+          open();
+        }}>{p.name}</button
+      >
+    {/each}
+    <button onclick={newPage} title="New page">＋</button>
+    <span class="grow"></span>
+    {#if editing}
+      <button onclick={() => (picking = true)}>Add tile</button>
+      <button onclick={rename}>Rename</button>
+      {#if page && (page.base_id || !page.builtin)}
+        <button class="danger" onclick={resetOrDelete}>{page.base_id ? "Reset to default" : "Delete page"}</button>
+      {/if}
+      <button onclick={cancel}>Cancel</button>
+      <button class="primary" onclick={save} disabled={!dirty}>Save</button>
+    {:else}
+      <button onclick={exportPage} disabled={!page}>Export</button>
+      <button onclick={() => (editing = true)} disabled={!spec}>Edit page</button>
+    {/if}
+  </div>
+
+  {#if error}<p class="error">{error}</p>{/if}
+
+  {#if spec}
+    {#key $chartVersion}
+      <div class="grid-stack" class:editing bind:this={gridEl}>
+        {#each spec.tiles as t (t.id)}
+          <div class="grid-stack-item" use:gs={t}>
+            <div class="grid-stack-item-content panel">
+              {#if editing}
+                <div class="tile-bar row">
+                  <span class="grow">{chartType(t.chart)?.name ?? t.chart}</span>
+                  <button onclick={() => (configuring = t)} title="Settings">⚙</button>
+                  <button
+                    onclick={() => {
+                      spec = removeTile(spec!, t.id);
+                      dirty = true;
+                    }}
+                    title="Remove">✕</button
+                  >
+                </div>
+              {/if}
+              <div class="tile-inner" class:with-bar={editing}>
+                <Tile tile={t} {ctx} {version} />
+              </div>
+            </div>
+          </div>
+        {/each}
+      </div>
+    {/key}
+    {#if spec.tiles.length === 0}
+      <p class="muted">This page is empty. Choose “Edit page”, then “Add tile”.</p>
+    {/if}
+  {/if}
+</div>
+
+{#if picking}
+  <div class="modal-backdrop">
+    <div class="modal">
+      <h3>Add a tile</h3>
+      {#each chartsFor(tab) as c (c.id)}
+        <div class="row pick">
+          <span class="grow">{c.name} <span class="muted">{c.id}</span></span>
+          <button
+            onclick={() => {
+              spec = addTile(spec!, c);
+              dirty = true;
+              picking = false;
+            }}>Add</button
+          >
+        </div>
+      {/each}
+      <div class="row"><span class="grow"></span><button onclick={() => (picking = false)}>Close</button></div>
+    </div>
+  </div>
+{/if}
+
+{#if configuring}
+  {@const chart = chartType(configuring.chart)}
+  <div class="modal-backdrop">
+    <div class="modal">
+      <h3>{chart?.name ?? configuring.chart}</h3>
+      {#if chart}
+        <ConfigForm
+          schema={chart.configSchema}
+          value={withDefaults<Record<string, unknown>>(chart, configuring.config)}
+          onchange={(v) => updateTileConfig(configuring!.id, v)}
+        />
+      {/if}
+      <div class="row" style="margin-top: 12px"><span class="grow"></span><button onclick={() => (configuring = null)}>Done</button></div>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .pages {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .bar button {
+    border-color: transparent;
+  }
+  .bar button.active {
+    border-color: var(--border);
+    background: var(--panel);
+    font-weight: 600;
+  }
+  .grid-stack-item-content {
+    overflow: hidden;
+  }
+  .tile-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 26px;
+    padding: 2px 6px;
+    background: var(--panel-2);
+    border-bottom: 1px solid var(--border);
+    cursor: move;
+    z-index: 2;
+  }
+  .tile-bar button {
+    padding: 0 6px;
+  }
+  .tile-inner {
+    position: absolute;
+    inset: 0;
+  }
+  .tile-inner.with-bar {
+    top: 26px;
+  }
+  .grid-stack.editing :global(.grid-stack-item-content) {
+    outline: 1px dashed var(--accent);
+  }
+  .pick {
+    padding: 4px 0;
+  }
+</style>

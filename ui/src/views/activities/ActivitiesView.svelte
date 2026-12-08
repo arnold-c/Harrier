@@ -1,9 +1,22 @@
 <script lang="ts">
-  // Activities tab: the list on the left, the selected activity on the right.
+  // Activities tab: the list on the left, the selected activity's pages on
+  // the right (Summary, Plots, Laps, Sets, Map, plus user pages).
   import { api, errorMessage } from "../../api/client";
-  import { SPORT_COLOURS, SPORT_LABELS, activityTime } from "../../lib/format";
-  import { activityDetail, clearActivitySelection, dataVersion, selectedActivity } from "../../state/context";
+  import type { Sport } from "../../api/client";
+  import { SPORT_COLOURS, SPORT_LABELS, activityDate, activityTime } from "../../lib/format";
+  import { makeContext } from "../../layout/context";
+  import PageView from "../../layout/PageView.svelte";
+  import {
+    activityDetail,
+    bumpData,
+    clearActivitySelection,
+    dataVersion,
+    selectedActivity,
+    units,
+    xAxis,
+  } from "../../state/context";
   import ActivityList from "./ActivityList.svelte";
+  import SelectionStrip from "./SelectionStrip.svelte";
 
   let error = $state<string | null>(null);
 
@@ -23,19 +36,74 @@
       })
       .catch((e) => (error = errorMessage(e)));
   });
+
+  const activity = $derived($activityDetail?.activity ?? null);
+  const ctx = $derived(
+    activity
+      ? makeContext({
+          activity: { id: activity.id, sport: activity.sport, date: activityDate(activity.start_utc, activity.tz_offset_s) },
+          range: null,
+          season: null,
+        })
+      : null,
+  );
+  const version = $derived($dataVersion);
+
+  async function rename() {
+    if (!activity) return;
+    const name = prompt("Activity name", activity.name);
+    if (name && name !== activity.name) {
+      await api.updateActivity(activity.id, { name });
+      bumpData();
+    }
+  }
+
+  async function changeSport(sport: Sport) {
+    if (!activity) return;
+    await api.updateActivity(activity.id, { sport });
+    bumpData();
+  }
+
+  async function remove() {
+    if (!activity || !confirm(`Delete “${activity.name}”? The original file stays in the library.`)) return;
+    await api.deleteActivity(activity.id);
+    selectedActivity.set(null);
+    bumpData();
+  }
 </script>
 
 <div class="split">
   <aside class="panel"><ActivityList /></aside>
   <section class="main">
     {#if error}<p class="error">{error}</p>{/if}
-    {#if $activityDetail}
-      {@const a = $activityDetail.activity}
+    {#if activity && ctx}
       <header class="row">
-        <span class="chip" style:background={SPORT_COLOURS[a.sport]}>{SPORT_LABELS[a.sport]}</span>
-        <h2 class="grow">{a.name}</h2>
-        <span class="muted">{activityTime(a.start_utc, a.tz_offset_s)}</span>
+        <select
+          class="sport"
+          style:background={SPORT_COLOURS[activity.sport]}
+          value={activity.sport}
+          onchange={(e) => changeSport((e.target as HTMLSelectElement).value as Sport)}
+        >
+          {#each Object.entries(SPORT_LABELS) as [key, label] (key)}
+            <option value={key}>{label}</option>
+          {/each}
+        </select>
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+        <h2 class="grow" title="Click to rename" onclick={rename}>{activity.name}</h2>
+        <span class="muted">{activityTime(activity.start_utc, activity.tz_offset_s)}</span>
+        <label class="muted">
+          x
+          <select bind:value={$xAxis}>
+            <option value="time">time</option>
+            <option value="distance">distance</option>
+          </select>
+        </label>
+        <button class="danger" onclick={remove}>Delete</button>
       </header>
+      <SelectionStrip />
+      {#key activity.id + ":" + $xAxis + ":" + $units}
+        <PageView tab="activities" {ctx} {version} />
+      {/key}
     {:else}
       <p class="muted">Select an activity.</p>
     {/if}
@@ -59,12 +127,20 @@
     min-width: 0;
     min-height: 0;
     overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
   h2 {
     margin: 0;
     font-size: 17px;
+    cursor: text;
   }
   header {
-    padding: 4px 4px 8px;
+    padding: 4px 4px 0;
+  }
+  .sport {
+    color: #fff;
+    border: none;
   }
 </style>

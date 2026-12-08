@@ -1,0 +1,128 @@
+// The page model. A page is a JSON document: the tab, a name and a grid of
+// tiles, each with a chart type, its config and a grid position. Built-in
+// pages are the same JSON. Every page carries a schema version, upgraded
+// here before use.
+
+import type { JsonValue } from "../api/bindings";
+import type { AnyChart, JSONSchema } from "../charts/types";
+
+export const PAGE_SCHEMA = 1;
+export const COLUMNS = 12;
+
+export type Tile = {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  chart: string;
+  config: Record<string, unknown>;
+};
+
+export type PageSpec = {
+  schema: number;
+  tab: "activities" | "overview";
+  name: string;
+  tiles: Tile[];
+};
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** Problems with a page document, empty when it is valid. */
+export function validatePage(spec: unknown): string[] {
+  if (!isObject(spec)) return ["page must be an object"];
+  const errors: string[] = [];
+  if (spec.schema !== PAGE_SCHEMA) errors.push(`page schema must be ${PAGE_SCHEMA}`);
+  if (spec.tab !== "activities" && spec.tab !== "overview") errors.push("tab must be activities or overview");
+  if (typeof spec.name !== "string" || !spec.name.trim()) errors.push("page needs a name");
+  if (!Array.isArray(spec.tiles)) return [...errors, "page needs tiles"];
+  spec.tiles.forEach((t, i) => {
+    if (!isObject(t)) return errors.push(`tile ${i} must be an object`);
+    if (typeof t.chart !== "string") errors.push(`tile ${i} needs a chart`);
+    for (const [k, min] of [["x", 0], ["y", 0], ["w", 1], ["h", 1]] as const) {
+      const v = t[k];
+      if (typeof v !== "number" || !Number.isInteger(v) || v < min) errors.push(`tile ${i} needs integer ${k} ≥ ${min}`);
+    }
+    if (typeof t.x === "number" && typeof t.w === "number" && t.x + t.w > COLUMNS) errors.push(`tile ${i} is wider than the grid`);
+    if (t.config !== undefined && !isObject(t.config)) errors.push(`tile ${i} config must be an object`);
+  });
+  return errors;
+}
+
+let counter = 0;
+export function tileId(): string {
+  return `t${Date.now().toString(36)}${(counter++).toString(36)}`;
+}
+
+/**
+ * Upgrades an older page document to the current schema and fills in
+ * defaults (tile ids, empty configs). Throws when it cannot be read.
+ */
+export function migratePage(raw: JsonValue | unknown): PageSpec {
+  if (!isObject(raw)) throw new Error("page must be an object");
+  const spec = structuredClone(raw) as Record<string, unknown>;
+  if (spec.schema === undefined) spec.schema = 1;
+  if (typeof spec.schema === "number" && spec.schema > PAGE_SCHEMA) {
+    throw new Error(`page schema ${spec.schema} is newer than this app understands (${PAGE_SCHEMA})`);
+  }
+  // Schema 1 is the first; later versions add upgrade steps here.
+  const tiles = Array.isArray(spec.tiles) ? spec.tiles : [];
+  spec.tiles = tiles.map((t) => (isObject(t) ? { config: {}, id: tileId(), ...t } : t));
+  const errors = validatePage(spec);
+  if (errors.length) throw new Error(errors.join("; "));
+  return spec as unknown as PageSpec;
+}
+
+/** A chart's default config with the tile's values on top. */
+export function withDefaults<C>(chart: AnyChart, config: Record<string, unknown>): C {
+  return { ...(chart.defaultConfig as object), ...config } as C;
+}
+
+/** Adds a tile below the existing ones. */
+export function addTile(spec: PageSpec, chart: AnyChart, w = 6, h = 4): PageSpec {
+  const y = spec.tiles.reduce((m, t) => Math.max(m, t.y + t.h), 0);
+  const tile: Tile = { id: tileId(), x: 0, y, w, h, chart: chart.id, config: structuredClone(chart.defaultConfig) as Record<string, unknown> };
+  return { ...spec, tiles: [...spec.tiles, tile] };
+}
+
+export function removeTile(spec: PageSpec, id: string): PageSpec {
+  return { ...spec, tiles: spec.tiles.filter((t) => t.id !== id) };
+}
+
+/** Applies grid positions reported by the grid editor. */
+export function moveTiles(spec: PageSpec, moves: { id: string; x: number; y: number; w: number; h: number }[]): PageSpec {
+  const byId = new Map(moves.map((m) => [m.id, m]));
+  return {
+    ...spec,
+    tiles: spec.tiles.map((t) => {
+      const m = byId.get(t.id);
+      return m ? { ...t, x: m.x, y: m.y, w: m.w, h: m.h } : t;
+    }),
+  };
+}
+
+/** A config value checked against a schema; returns problems. */
+export function checkConfig(schema: JSONSchema, value: unknown, path = "config"): string[] {
+  if (value === undefined || value === null) return [];
+  switch (schema.type) {
+    case "object": {
+      if (!isObject(value)) return [`${path} must be an object`];
+      return Object.entries(schema.properties ?? {}).flatMap(([k, s]) => checkConfig(s, value[k], `${path}.${k}`));
+    }
+    case "array":
+      return Array.isArray(value) ? value.flatMap((v, i) => (schema.items ? checkConfig(schema.items, v, `${path}[${i}]`) : [])) : [`${path} must be a list`];
+    case "string":
+      if (typeof value !== "string") return [`${path} must be text`];
+      return schema.enum && !schema.enum.includes(value) ? [`${path} must be one of ${schema.enum.join(", ")}`] : [];
+    case "number":
+    case "integer":
+      if (typeof value !== "number") return [`${path} must be a number`];
+      return schema.enum && !schema.enum.includes(value) ? [`${path} must be one of ${schema.enum.join(", ")}`] : [];
+    case "boolean":
+      return typeof value === "boolean" ? [] : [`${path} must be true or false`];
+    default:
+      return [];
+  }
+}

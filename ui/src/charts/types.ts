@@ -1,0 +1,83 @@
+// The chart contract. Built-in charts implement the same interface as
+// plugins, so user charts are first-class: a chart declares data requests,
+// the host resolves them in one batch, then mounts or updates the chart.
+
+import type { Readable } from "svelte/store";
+import type { ActivityDetail, ActivityPatch, DataRequest, Sport, TestInterval, XAxis } from "../api/bindings";
+import type { DecodedResult } from "../api/raw";
+import type { Units } from "../lib/format";
+
+export type { DecodedResult as DataResult } from "../api/raw";
+
+/** The subset of JSON Schema that drives chart settings forms. */
+export type JSONSchema = {
+  type?: "object" | "string" | "number" | "integer" | "boolean" | "array";
+  title?: string;
+  description?: string;
+  enum?: (string | number)[];
+  enumTitles?: string[];
+  default?: unknown;
+  minimum?: number;
+  maximum?: number;
+  items?: JSONSchema;
+  properties?: Record<string, JSONSchema>;
+  /** Hint for the form: offer the metric list, exercise list or channels. */
+  format?: "metric" | "exercise" | "channel" | "channel-groups";
+};
+
+export type Theme = "light" | "dark";
+
+/** The activity a chart on an activity page shows. */
+export type ActivityInfo = { id: number; sport: Sport; date: string };
+
+/** Writes only built-in charts may perform; plugins never get these. */
+export interface HostActions {
+  detail: Readable<ActivityDetail | null>;
+  updateActivity(patch: ActivityPatch): Promise<void>;
+  addTestIntervalRange(startS: number, endS: number): Promise<TestInterval>;
+  addTestIntervalLap(lap: number): Promise<TestInterval>;
+  deleteTestInterval(id: number): Promise<void>;
+}
+
+export interface ChartContext {
+  units: Units;
+  theme: Theme;
+  /** Shared x axis mode of activity plots, when the chart was asked for data. */
+  xAxis: XAxis;
+  /** Hover position in x-axis units, shared across charts. */
+  hover: Readable<number | null>;
+  selection: Readable<[number, number] | null>;
+  setHover(x: number | null): void;
+  setSelection(range: [number, number] | null): void;
+  setXAxis(mode: XAxis): void;
+  openActivity(id: number): void;
+  /** Set on activity pages. */
+  activity: ActivityInfo | null;
+  /** Set on overview pages: the selected season or rolling range. */
+  range: { from: string; to: string } | null;
+  season: number | null;
+  /** Extra data requests (zoomed windows, drill-downs). Read-only. */
+  fetch(requests: DataRequest[]): Promise<DecodedResult[]>;
+  /** Present for built-in charts only. */
+  actions?: HostActions;
+}
+
+export interface ChartInstance<C> {
+  update(data: DecodedResult[], config: C): void;
+  resize(width: number, height: number): void;
+  destroy(): void;
+}
+
+export interface ChartType<C> {
+  /** "activity-series", "pmc", "plugin:me.hrv-trend" */
+  id: string;
+  name: string;
+  scope: "activity" | "overview" | "both";
+  configSchema: JSONSchema;
+  defaultConfig: C;
+  requests(config: C, ctx: ChartContext): DataRequest[];
+  mount(el: HTMLElement, data: DecodedResult[], config: C, ctx: ChartContext): ChartInstance<C>;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type AnyChart = ChartType<any>;

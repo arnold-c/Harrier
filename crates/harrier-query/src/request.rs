@@ -272,8 +272,11 @@ pub enum DataResult {
     BodyMetrics {
         points: Vec<BodyPoint>,
     },
+    /// `anchor_values[i]` is the anchor threshold of `sets[i]` in effect on
+    /// the request's `from` date (or the set's own date).
     Zones {
         sets: Vec<ZoneSet>,
+        anchor_values: Vec<Option<f64>>,
     },
     Annotations {
         events: Vec<Event>,

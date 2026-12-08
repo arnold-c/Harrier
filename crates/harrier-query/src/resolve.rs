@@ -198,7 +198,15 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
                     .max();
                 sets.retain(|z| z.valid_from >= in_effect.unwrap_or(*f));
             }
-            DataResult::Zones { sets }
+            let profile = lib.profile()?;
+            let anchor_values = sets
+                .iter()
+                .map(|z| {
+                    let on = from.map_or(z.valid_from, |f| f.max(z.valid_from));
+                    profile.threshold_value(z.anchor, *sport, z.sub_sport.as_deref(), on)
+                })
+                .collect();
+            DataResult::Zones { sets, anchor_values }
         }
         DataRequest::Annotations {
             from,

@@ -1,0 +1,75 @@
+import { readable } from "svelte/store";
+import { describe, expect, it } from "vitest";
+import { chartType } from "../src/charts/registry";
+import type { ChartContext } from "../src/charts/types";
+import { nearestIndex, smooth, zoneBands } from "../src/charts/util";
+
+function ctx(over: Partial<ChartContext> = {}): ChartContext {
+  return {
+    units: "metric",
+    theme: "light",
+    xAxis: "time",
+    hover: readable(null),
+    selection: readable(null),
+    setHover() {},
+    setSelection() {},
+    setXAxis() {},
+    openActivity() {},
+    activity: { id: 7, sport: "bike", date: "2025-06-01" },
+    range: { from: "2025-01-01", to: "2025-06-30" },
+    season: null,
+    fetch: async () => [],
+    ...over,
+  };
+}
+
+describe("chart requests", () => {
+  it("activity series asks for streams, laps and zones", () => {
+    const c = chartType("activity-series")!;
+    const reqs = c.requests({ ...c.defaultConfig, panels: [["hr"], ["power", "speed"]] }, ctx());
+    expect(reqs.map((r) => r.kind)).toEqual(["streams", "laps", "zones", "zones"]);
+    expect(reqs[0]).toMatchObject({ kind: "streams", activity: 7, channels: ["hr", "power", "speed"], max_points: 3000 });
+  });
+
+  it("smoothing requests every sample", () => {
+    const c = chartType("activity-series")!;
+    const [streams] = c.requests({ ...c.defaultConfig, smoothing: 30 }, ctx());
+    expect(streams).toMatchObject({ max_points: 200000 });
+  });
+
+  it("activity charts ask for nothing without an activity", () => {
+    for (const id of ["activity-series", "laps-table", "sets-table"]) {
+      expect(chartType(id)!.requests(chartType(id)!.defaultConfig, ctx({ activity: null }))).toEqual([]);
+    }
+  });
+
+  it("mean-max uses the season when chosen", () => {
+    const c = chartType("mean-max")!;
+    const [req] = c.requests({ ...c.defaultConfig, scope: "season", show_cp: false }, ctx({ season: 3 }));
+    expect(req).toMatchObject({ kind: "mean-max", scope: { type: "season", season: 3 } });
+  });
+});
+
+describe("chart helpers", () => {
+  it("smooths without bridging gaps", () => {
+    const x = Float32Array.from([0, 1, 2, 3, 4]);
+    const y = Float32Array.from([10, 20, NaN, 30, 40]);
+    const s = smooth(x, y, 2);
+    expect(Array.from(s.slice(0, 2))).toEqual([10, 15]);
+    expect(Number.isNaN(s[2])).toBe(true);
+    expect(s[4]).toBe(35);
+  });
+
+  it("finds the nearest sample", () => {
+    expect(nearestIndex([0, 10, 20], 14)).toBe(1);
+    expect(nearestIndex([0, 10, 20], 16)).toBe(2);
+  });
+
+  it("turns zone bounds into absolute bands", () => {
+    const bands = zoneBands(
+      { id: null, sport: null, sub_sport: null, kind: "power", anchor: "cp", bounds: [0, 55, 75], names: ["Z1", "Z2", "Z3"], valid_from: "2025-01-01", source: "" },
+      300,
+    );
+    expect(bands.map((b) => [b.from, b.to])).toEqual([[0, 165], [165, 225], [225, Infinity]]);
+  });
+});

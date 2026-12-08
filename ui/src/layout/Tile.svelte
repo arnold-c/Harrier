@@ -1,0 +1,98 @@
+<script lang="ts">
+  // Hosts one chart: asks it for requests, resolves them in one batch, then
+  // mounts or updates it, and keeps it sized to the tile.
+  import { onDestroy } from "svelte";
+  import { chartType, chartVersion } from "../charts/registry";
+  import type { AnyChart, ChartContext, ChartInstance, DataResult } from "../charts/types";
+  import { withDefaults } from "./page";
+  import type { Tile } from "./page";
+
+  let { tile, ctx, version }: { tile: Tile; ctx: ChartContext; version: number } = $props();
+
+  let el: HTMLDivElement | undefined = $state();
+  let error = $state<string | null>(null);
+  let loading = $state(false);
+  let instance = $state.raw<ChartInstance<unknown> | null>(null);
+  let mountedChart: AnyChart | null = null;
+  let lastKey = "";
+  let seq = 0;
+
+  async function refresh(chart: AnyChart, config: unknown, key: string) {
+    if (!el) return;
+    const mine = ++seq;
+    loading = true;
+    try {
+      const requests = chart.requests(config, ctx);
+      const data: DataResult[] = await ctx.fetch(requests);
+      if (mine !== seq || !el) return;
+      error = null;
+      if (instance && mountedChart === chart) instance.update(data, config);
+      else {
+        instance?.destroy();
+        instance = chart.mount(el, data, config, ctx);
+        mountedChart = chart;
+        instance.resize(el.clientWidth, el.clientHeight);
+      }
+      lastKey = key;
+    } catch (e) {
+      if (mine === seq) error = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (mine === seq) loading = false;
+    }
+  }
+
+  $effect(() => {
+    void $chartVersion;
+    const chart = chartType(tile.chart);
+    if (!chart) {
+      error = `Unknown chart type “${tile.chart}”. Is its plugin installed and enabled?`;
+      return;
+    }
+    const config = withDefaults(chart, tile.config);
+    let requests: unknown;
+    try {
+      requests = chart.requests(config, ctx);
+    } catch (e) {
+      error = e instanceof Error ? e.message : String(e);
+      return;
+    }
+    const key = JSON.stringify([tile.chart, config, requests, version]);
+    if (key !== lastKey) refresh(chart, config, key);
+  });
+
+  $effect(() => {
+    if (!el) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      if (width > 0 && height > 0) instance?.resize(width, height);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
+
+  onDestroy(() => {
+    seq++;
+    instance?.destroy();
+  });
+</script>
+
+<div class="tile-body" bind:this={el}></div>
+{#if error}
+  <div class="overlay error">{error}</div>
+{:else if loading && !instance}
+  <div class="overlay muted">Loading…</div>
+{/if}
+
+<style>
+  .tile-body {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+  .overlay {
+    position: absolute;
+    inset: 0;
+    padding: 8px;
+    pointer-events: none;
+  }
+</style>

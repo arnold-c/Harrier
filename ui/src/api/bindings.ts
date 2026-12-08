@@ -649,7 +649,7 @@ export type DataResult =
   | { kind: "sets"; rows: SetRow[] }
   | { kind: "strength-progress"; exercise: string; points: StrengthPoint[] }
   | { kind: "body-metrics"; points: BodyPoint[] }
-  | { kind: "zones"; sets: ZoneSet[] }
+  | { kind: "zones"; sets: ZoneSet[]; anchor_values: (number | null)[] }
   | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] }
   | { kind: "laps"; laps: Lap[] }
   | { kind: "route"; route: Route }

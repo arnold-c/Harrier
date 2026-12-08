@@ -1,0 +1,79 @@
+// Builds the ChartContext handed to every tile from the shared stores.
+
+import { get } from "svelte/store";
+import { api, inTauri, resolve } from "../api/client";
+import type { ActivityPatch, XAxis } from "../api/client";
+import type { ActivityInfo, ChartContext, HostActions } from "../charts/types";
+import {
+  activityDetail,
+  bumpData,
+  hover,
+  selectedActivity,
+  selection,
+  tab,
+  theme,
+  units,
+  xAxis,
+} from "../state/context";
+
+export type ContextScope = {
+  activity: ActivityInfo | null;
+  range: { from: string; to: string } | null;
+  season: number | null;
+};
+
+export function openActivity(id: number): void {
+  selectedActivity.set(id);
+  tab.set("activities");
+}
+
+/** Writes for built-in charts on the activity page. */
+export function activityActions(id: number): HostActions {
+  const reload = async () => {
+    activityDetail.set(await api.getActivity(id));
+  };
+  return {
+    detail: activityDetail,
+    async updateActivity(patch: ActivityPatch) {
+      await api.updateActivity(id, patch);
+      await reload();
+      if (patch.name !== undefined || patch.sport !== undefined || patch.is_test !== undefined) bumpData();
+    },
+    async addTestIntervalRange(startS, endS) {
+      const t = await api.testIntervalAddRange(id, startS, endS);
+      await reload();
+      return t;
+    },
+    async addTestIntervalLap(lap) {
+      const t = await api.testIntervalAddLap(id, lap);
+      await reload();
+      return t;
+    },
+    async deleteTestInterval(intervalId) {
+      await api.testIntervalDelete(intervalId);
+      await reload();
+    },
+  };
+}
+
+export function makeContext(scope: ContextScope, opts: { builtin: boolean } = { builtin: true }): ChartContext {
+  return {
+    units: get(units),
+    theme: get(theme),
+    xAxis: get(xAxis),
+    hover,
+    selection,
+    setHover: (x) => hover.set(x),
+    setSelection: (r) => selection.set(r),
+    setXAxis: (m: XAxis) => {
+      selection.set(null);
+      xAxis.set(m);
+    },
+    openActivity,
+    activity: scope.activity,
+    range: scope.range,
+    season: scope.season,
+    fetch: (requests) => (inTauri() ? resolve(requests) : Promise.resolve(requests.map(() => ({ kind: "error" as const, message: "Not running in the app" })))),
+    actions: opts.builtin && scope.activity ? activityActions(scope.activity.id) : undefined,
+  };
+}

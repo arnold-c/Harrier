@@ -5,7 +5,8 @@
   import { api, inTauri, onMenu } from "../api/client";
   import { exportLibraryDialog } from "./library";
   import { importFilesDialog, importFolderDialog, importPaths } from "./import";
-  import { selectedActivity, tab, units } from "../state/context";
+  import { dataVersion, selectedActivity, tab, units } from "../state/context";
+  import { metricInfos } from "../lib/metrics";
   import type { Tab } from "../state/context";
   import Jobs from "./Jobs.svelte";
   import SearchPalette from "./SearchPalette.svelte";
@@ -54,6 +55,11 @@
       }
     }
   }
+
+  $effect(() => {
+    void $dataVersion;
+    if (inTauri()) api.metricInfos().then((m) => metricInfos.set(m));
+  });
 
   onMount(() => {
     if (!inTauri()) return;

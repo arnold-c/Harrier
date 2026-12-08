@@ -1,0 +1,126 @@
+<script lang="ts">
+  // A settings form generated from a chart's config schema.
+  import { onMount } from "svelte";
+  import { api, inTauri } from "../api/client";
+  import type { Exercise } from "../api/client";
+  import type { JSONSchema } from "../charts/types";
+  import { metricInfos } from "../lib/metrics";
+
+  let {
+    schema,
+    value,
+    onchange,
+  }: { schema: JSONSchema; value: Record<string, unknown>; onchange: (v: Record<string, unknown>) => void } = $props();
+
+  let exercises = $state<Exercise[]>([]);
+  onMount(() => {
+    if (inTauri() && Object.values(schema.properties ?? {}).some((p) => p.format === "exercise")) {
+      api.exercisesList().then((e) => (exercises = e));
+    }
+  });
+
+  function set(key: string, v: unknown) {
+    onchange({ ...value, [key]: v });
+  }
+
+  function toggle(key: string, item: string | number, on: boolean) {
+    const list = Array.isArray(value[key]) ? (value[key] as (string | number)[]) : [];
+    set(key, on ? [...new Set([...list, item])] : list.filter((x) => x !== item));
+  }
+
+  /** "hr,power | speed" ↔ [["hr","power"],["speed"]] */
+  function groupsText(v: unknown): string {
+    return Array.isArray(v) ? v.map((g) => (Array.isArray(g) ? g.join(",") : "")).join(" | ") : "";
+  }
+  function parseGroups(s: string): string[][] {
+    return s
+      .split("|")
+      .map((g) => g.split(",").map((c) => c.trim()).filter(Boolean))
+      .filter((g) => g.length > 0);
+  }
+
+  const label = (key: string, s: JSONSchema) => s.title ?? key;
+</script>
+
+<div class="form">
+  {#each Object.entries(schema.properties ?? {}) as [key, s] (key)}
+    <label class="field">
+      <span>{label(key, s)}</span>
+      {#if s.format === "channel-groups"}
+        <input
+          value={groupsText(value[key])}
+          onchange={(e) => set(key, parseGroups((e.target as HTMLInputElement).value))}
+          title="Channels per panel, comma-separated; panels separated by |"
+        />
+      {:else if s.type === "boolean"}
+        <input type="checkbox" checked={Boolean(value[key])} onchange={(e) => set(key, (e.target as HTMLInputElement).checked)} />
+      {:else if s.format === "metric" && s.type === "array"}
+        <select multiple size="6" onchange={(e) => set(key, [...(e.target as HTMLSelectElement).selectedOptions].map((o) => o.value))}>
+          {#each $metricInfos as m (m.key)}
+            <option value={m.key} selected={Array.isArray(value[key]) && (value[key] as string[]).includes(m.key)}>{m.name}</option>
+          {/each}
+        </select>
+      {:else if s.format === "metric"}
+        <select value={value[key]} onchange={(e) => set(key, (e.target as HTMLSelectElement).value)}>
+          {#if key === "sort"}<option value="date">Date</option>{/if}
+          {#each $metricInfos as m (m.key)}
+            <option value={m.key}>{m.name} ({m.group})</option>
+          {/each}
+        </select>
+      {:else if s.format === "exercise"}
+        <select value={value[key]} onchange={(e) => set(key, (e.target as HTMLSelectElement).value)}>
+          {#each exercises as ex (ex.key)}
+            <option value={ex.key}>{ex.name}</option>
+          {/each}
+        </select>
+      {:else if s.type === "array" && s.items?.enum}
+        <span class="checks">
+          {#each s.items.enum as item (item)}
+            <label class="muted">
+              <input
+                type="checkbox"
+                checked={Array.isArray(value[key]) && (value[key] as unknown[]).includes(item)}
+                onchange={(e) => toggle(key, item, (e.target as HTMLInputElement).checked)}
+              />
+              {item}
+            </label>
+          {/each}
+        </span>
+      {:else if s.enum}
+        <select
+          value={String(value[key])}
+          onchange={(e) => {
+            const raw = (e.target as HTMLSelectElement).value;
+            set(key, s.type === "number" || s.type === "integer" ? Number(raw) : raw);
+          }}
+        >
+          {#each s.enum as option, i (option)}
+            <option value={String(option)}>{s.enumTitles?.[i] ?? option}</option>
+          {/each}
+        </select>
+      {:else if s.type === "number" || s.type === "integer"}
+        <input type="number" value={value[key] as number} onchange={(e) => set(key, Number((e.target as HTMLInputElement).value))} />
+      {:else}
+        <input value={(value[key] as string) ?? ""} onchange={(e) => set(key, (e.target as HTMLInputElement).value)} />
+      {/if}
+    </label>
+  {/each}
+</div>
+
+<style>
+  .form {
+    display: grid;
+    gap: 8px;
+  }
+  .field {
+    display: grid;
+    grid-template-columns: 140px 1fr;
+    gap: 8px;
+    align-items: center;
+  }
+  .checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+</style>

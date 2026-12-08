@@ -20,7 +20,9 @@
   import type { EffortFilter } from "../lib/efforts";
   import { distance, duration } from "../lib/format";
   import { RouteLayer, createMap, mapStyle } from "./maplibre";
-  import { cumulative, effortProgress, fractionAt, passesNear, pointAlong, routeSlice } from "./replay";
+  import { createClock } from "../lib/clock";
+  import ReplayControls from "./ReplayControls.svelte";
+  import { cumulative, effortRequest, fractionAt, passesNear, pointAlong, progressFrom, routeSlice } from "./replay";
   import type { LngLat, Progress } from "./replay";
 
   let { input, ctx }: { input: Readable<{ data: DataResult[]; config: MapConfig }>; ctx: ChartContext } = $props();
@@ -127,16 +129,10 @@
   let racers = $state.raw<Racer[]>([]);
   let path: LngLat[] = [];
   let pathCum: number[] = [];
-  let t = $state(0);
-  let rate = $state(10);
-  let playing = $state(false);
+  // The chart remounts with a new context, so its first clock is the one.
+  const clock = untrack(() => ctx.replay) ?? createClock();
   let loading = $state(false);
   let replayError = $state<string | null>(null);
-  let raf = 0;
-  let last = 0;
-  const total = $derived(racers.reduce((m, r) => Math.max(m, r.progress.elapsed), 0));
-
-  const sampleWindow = (e: SegmentEffort): [number, number] => [Math.floor(e.start_s) - 1, Math.ceil(e.end_s) + 1];
 
   /** The replay path: this activity's own track through the segment. */
   function pathFrom(result: DataResult | undefined, f: SegmentEffort): LngLat[] {
@@ -163,7 +159,7 @@
     const field = racing;
     const requests: DataRequest[] = [
       { kind: "streams", activity: f.activity_id, channels: ["lat", "lon"], window: [Math.floor(f.start_s), Math.ceil(f.end_s)], max_points: 1_000_000 },
-      ...field.map((e): DataRequest => ({ kind: "streams", activity: e.activity_id, channels: ["distance"], window: sampleWindow(e), max_points: 1_000_000 })),
+      ...field.map((e) => effortRequest(e)),
     ];
     try {
       const [ref, ...results] = await ctx.fetch(requests);
@@ -171,57 +167,36 @@
       path = pathFrom(ref, f);
       pathCum = cumulative(path);
       racers = field.flatMap((e, i) => {
-        const r = results[i];
-        const d = r?.kind === "streams" ? r.series.find((s) => s.channel === "distance") : undefined;
-        const progress = d ? effortProgress(d.x, d.y, e.start_s, e.end_s) : null;
+        const progress = progressFrom(results[i], e);
         const length = (e.avg_speed ?? 0) * e.elapsed_s;
         return progress ? [{ effort: e, colour: colourFor(e), progress, length }] : [];
       });
       if (path.length < 2 || racers.length === 0) replayError = "No distance data to replay these efforts.";
-      else play();
+      else {
+        clock.setTotal(racers.reduce((m, r) => Math.max(m, r.progress.elapsed), 0));
+        clock.play();
+      }
     } finally {
       loading = false;
     }
   }
 
-  function tick(now: number) {
-    if (!playing) return;
-    t = Math.min(total, t + ((now - last) / 1000) * rate);
-    last = now;
-    if (t >= total) playing = false;
-    else raf = requestAnimationFrame(tick);
-  }
-
-  function play() {
-    if (t >= total) t = 0;
-    playing = true;
-    last = performance.now();
-    cancelAnimationFrame(raf);
-    raf = requestAnimationFrame(tick);
-  }
-
-  function pause() {
-    playing = false;
-    cancelAnimationFrame(raf);
-  }
-
   function stopReplay() {
-    pause();
+    clock.setTotal(0);
     racers = [];
-    t = 0;
     layer?.ride([]);
   }
 
   /** Racers by position: finishers by time, then the rest by distance covered. */
   const standings = $derived(
     racers
-      .map((r) => ({ ...r, f: fractionAt(r.progress, t), done: r.progress.elapsed <= t }))
+      .map((r) => ({ ...r, f: fractionAt(r.progress, $clock.t), done: r.progress.elapsed <= $clock.t }))
       .sort((a, b) => (a.done && b.done ? a.progress.elapsed - b.progress.elapsed : a.done ? -1 : b.done ? 1 : b.f - a.f)),
   );
 
   // Riders on the map, and this activity's crosshair on the plots.
   $effect(() => {
-    const time = t;
+    const time = $clock.t;
     const rs = racers;
     if (!layer || rs.length === 0 || path.length < 2) return;
     layer.ride(rs.map((r) => ({ coord: pointAlong(path, pathCum, fractionAt(r.progress, time)), colour: r.colour })));
@@ -336,7 +311,7 @@
     });
     return () => {
       destroyed = true;
-      pause();
+      clock.pause();
       unsubs.forEach((u) => u());
       if (chosen.length > 0) ctx.setZoom?.(null);
       map?.remove();
@@ -394,18 +369,10 @@
           <button class="primary" onclick={startReplay} disabled={loading || racing.length === 0}>
             {loading ? "Loading…" : `Replay ${racing.length}`}
           </button>
-          {#if racers.length > 0}
-            <button onclick={() => (playing ? pause() : play())}>{playing ? "Pause" : "Play"}</button>
-            <select bind:value={rate} title="Replay speed">
-              {#each [1, 2, 5, 10, 30, 60] as r (r)}<option value={r}>{r}×</option>{/each}
-            </select>
-            <button onclick={stopReplay} title="Stop the replay">✕</button>
-          {/if}
         </div>
         {#if replayError}<p class="error note">{replayError}</p>{/if}
         {#if racers.length > 0}
-          <input class="scrub" type="range" min="0" max={total} step="0.1" bind:value={t} oninput={pause} />
-          <div class="muted note">{duration(t)} / {duration(total)}</div>
+          <ReplayControls {clock} onstop={stopReplay} />
           <ol class="standings">
             {#each standings as s, i (s.effort.id)}
               <li>
@@ -507,9 +474,6 @@
   .controls {
     flex-wrap: wrap;
     margin: 6px 0 4px;
-  }
-  .scrub {
-    width: 100%;
   }
   .standings {
     list-style: none;

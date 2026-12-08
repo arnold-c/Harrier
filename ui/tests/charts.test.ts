@@ -57,7 +57,10 @@ describe("segment charts", () => {
     expect(ids).toEqual(["segment-map", "segment-progression", "segment-efforts", "segment-overlay"]);
     expect(chartsFor("activities").some((c) => c.id.startsWith("segment-"))).toBe(false);
     const seg = ctx({ activity: null, segment: { id: 4, sport: "bike" } });
-    expect(chartType("segment-map")!.requests({}, seg)).toEqual([{ kind: "segment", segment: 4 }]);
+    expect(chartType("segment-map")!.requests({}, seg)).toEqual([
+      { kind: "segment", segment: 4 },
+      { kind: "segment-efforts", segment: 4 },
+    ]);
     expect(chartType("segment-progression")!.requests({}, seg).map((r) => r.kind)).toEqual(["segment-efforts", "annotations"]);
     for (const id of ids) expect(chartType(id)!.requests(chartType(id)!.defaultConfig, ctx())).toEqual([]);
   });

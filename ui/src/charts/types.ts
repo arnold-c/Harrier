@@ -3,6 +3,7 @@
 // the host resolves them in one batch, then mounts or updates the chart.
 
 import type { Readable, Writable } from "svelte/store";
+import type { ReplayClock } from "../lib/clock";
 import type { EffortChoice } from "../lib/efforts";
 import type { ActivityDetail, ActivityPatch, DataRequest, Sport, TestInterval, XAxis } from "../api/bindings";
 import type { DecodedResult } from "../api/raw";
@@ -76,6 +77,8 @@ export interface ChartContext {
    * segment charts. Built-in charts only.
    */
   effortChoice?: Writable<EffortChoice>;
+  /** The page's replay clock, shared by the tiles showing a replay. Built-in charts only. */
+  replay?: ReplayClock;
   /** Set on overview pages: the selected season or rolling range. */
   range: { from: string; to: string } | null;
   season: number | null;

@@ -1,20 +1,25 @@
 // Charts for the Segments tab: the segment's map, its progression, the
-// efforts table and an overlay of the ticked efforts. The table's filter
-// and ticks are shared through `ctx.effortChoice`, so the progression and
-// the overlay follow it.
+// efforts table and an overlay of the ticked efforts. The table's filter,
+// ticks and anchor are shared through `ctx.effortChoice`, and the map and
+// overlay replay the ticked efforts on the shared clock `ctx.replay`.
 
 import * as d3 from "d3";
 import { mount, unmount } from "svelte";
 import { get, writable } from "svelte/store";
 import type { Map as MapLibre } from "maplibre-gl";
-import type { StreamChannel as Channel, SegmentEffort } from "../api/bindings";
+import type { StreamChannel as Channel, Season, SegmentEffort } from "../api/bindings";
+import { createClock } from "../lib/clock";
+import type { ReplayClock } from "../lib/clock";
 import { NO_CHOICE, chooseEfforts, effortColour } from "../lib/efforts";
 import type { EffortChoice } from "../lib/efforts";
-import { distance, duration, parseDate } from "../lib/format";
+import { distance, duration, parseDate, signedDuration } from "../lib/format";
 import { RouteLayer, createMap, mapStyle } from "../map/maplibre";
+import ReplayControls from "../map/ReplayControls.svelte";
+import { cumulative, effortRequest, fractionAt, pointAlong, progressFrom, timeAt } from "../map/replay";
+import type { LngLat, Progress } from "../map/replay";
 import SegmentEfforts from "./SegmentEfforts.svelte";
 import type { ChartContext, ChartType, DataResult } from "./types";
-import { CHANNEL_LABELS, channelDisplay, errors, frame, message, pick } from "./util";
+import { CHANNEL_LABELS, channelDisplay, errors, frame, message, nearestIndex, pick } from "./util";
 
 type NoConfig = Record<string, never>;
 
@@ -25,39 +30,107 @@ function choiceOf(ctx: ChartContext) {
   return ctx.effortChoice ?? writable<EffortChoice>(NO_CHOICE);
 }
 
+/** The shared replay clock, or a private one. */
+function clockOf(ctx: ChartContext): ReplayClock {
+  return ctx.replay ?? createClock();
+}
+
+/** Sets the replay's length to the slowest ticked effort, so it can play. */
+function timeReplay(clock: ReplayClock, ticked: SegmentEffort[]): void {
+  clock.setTotal(ticked.reduce((m, e) => Math.max(m, e.elapsed_s), 0));
+}
+
+/** Whether a replay is under way, so its markers should show. */
+const replaying = (clock: ReplayClock) => {
+  const s = get(clock);
+  return s.playing || s.t > 0;
+};
+
+/** A box of replay controls in a tile's corner. */
+function controlsBox(el: HTMLElement, clock: ReplayClock) {
+  const box = document.createElement("div");
+  box.style.cssText =
+    "position:absolute;top:6px;left:6px;z-index:2;width:220px;padding:4px 6px;background:var(--panel);border:1px solid var(--border);border-radius:6px";
+  el.appendChild(box);
+  const view = mount(ReplayControls, { target: box, props: { clock } });
+  return () => unmount(view);
+}
+
 export const segmentMap: ChartType<NoConfig> = {
   id: "segment-map",
   name: "Segment map",
   scope: "segment",
   configSchema: { type: "object", properties: {} },
   defaultConfig: {},
-  requests: (_c, ctx) => (ctx.segment ? [{ kind: "segment", segment: ctx.segment.id }] : []),
-  mount(el, data) {
-    const coords = (d: DataResult[]) => (pick(d, "segment")?.segment.geometry.polyline ?? []).map(([lat, lon]) => [lon, lat] as [number, number]);
+  requests: (_c, ctx) => (ctx.segment ? [{ kind: "segment", segment: ctx.segment.id }, { kind: "segment-efforts", segment: ctx.segment.id }] : []),
+  mount(el, data, _config, ctx) {
+    const coords = (d: DataResult[]): LngLat[] => (pick(d, "segment")?.segment.geometry.polyline ?? []).map(([lat, lon]) => [lon, lat]);
+    const clock = clockOf(ctx);
+    const choice = choiceOf(ctx);
     let current = data;
+    let path = coords(data);
+    let cum = cumulative(path);
+    // Replay riders, loaded when a replay starts for the ticked efforts.
+    let riders: { colour: string; progress: Progress }[] = [];
+    let ridersFor = "";
+    let seq = 0;
     let map: MapLibre | null = null;
     let layer: RouteLayer | null = null;
     let destroyed = false;
+
     el.innerHTML = "";
     const container = document.createElement("div");
     container.style.cssText = "position:absolute;inset:0";
     el.appendChild(container);
+    const removeControls = controlsBox(el, clock);
     mapStyle().then((style) => {
       if (destroyed) return;
       map = createMap(container, style);
       layer = new RouteLayer(map);
-      layer.show(coords(current), null);
+      layer.show(path, null);
     });
+
+    function ride() {
+      const t = get(clock).t;
+      layer?.ride(replaying(clock) && path.length >= 2 ? riders.map((r) => ({ coord: pointAlong(path, cum, fractionAt(r.progress, t)), colour: r.colour })) : []);
+    }
+
+    async function loadRiders() {
+      const { shown, ticked } = chooseEfforts(effortsOf(current), get(choice));
+      const key = ticked.map((e) => e.id).join(",");
+      if (key === ridersFor) return ride();
+      ridersFor = key;
+      const mine = ++seq;
+      const results = await ctx.fetch(ticked.map((e) => effortRequest(e)));
+      if (mine !== seq) return;
+      riders = ticked.flatMap((e, i) => {
+        const progress = progressFrom(results[i], e);
+        return progress ? [{ colour: effortColour(shown.indexOf(e)), progress }] : [];
+      });
+      ride();
+    }
+
+    const unsubs = [
+      choice.subscribe((c) => timeReplay(clock, chooseEfforts(effortsOf(current), c).ticked)),
+      clock.subscribe(() => (replaying(clock) ? loadRiders() : ride())),
+    ];
     return {
       update(d) {
         current = d;
-        layer?.show(coords(d), null, false);
+        path = coords(d);
+        cum = cumulative(path);
+        ridersFor = "";
+        timeReplay(clock, chooseEfforts(effortsOf(d), get(choice)).ticked);
+        layer?.show(path, null, false);
       },
       resize() {
         map?.resize();
       },
       destroy() {
         destroyed = true;
+        seq++;
+        unsubs.forEach((u) => u());
+        removeControls();
         map?.remove();
         el.innerHTML = "";
       },
@@ -71,13 +144,18 @@ export const segmentEfforts: ChartType<NoConfig> = {
   scope: "segment",
   configSchema: { type: "object", properties: {} },
   defaultConfig: {},
-  requests: (_c, ctx) => (ctx.segment ? [{ kind: "segment-efforts", segment: ctx.segment.id }] : []),
+  requests: (_c, ctx) => (ctx.segment ? [{ kind: "segment-efforts", segment: ctx.segment.id }, { kind: "annotations" }] : []),
   mount(el, data, _config, ctx) {
+    const seasonsOf = (d: DataResult[]): Season[] => pick(d, "annotations")?.seasons ?? [];
     const efforts = writable(effortsOf(data));
+    const seasons = writable(seasonsOf(data));
     el.innerHTML = "";
-    const view = mount(SegmentEfforts, { target: el, props: { efforts, choice: choiceOf(ctx), ctx } });
+    const view = mount(SegmentEfforts, { target: el, props: { efforts, seasons, choice: choiceOf(ctx), ctx } });
     return {
-      update: (d) => efforts.set(effortsOf(d)),
+      update(d) {
+        efforts.set(effortsOf(d));
+        seasons.set(seasonsOf(d));
+      },
       resize() {},
       destroy() {
         unmount(view);
@@ -161,8 +239,49 @@ export const segmentProgression: ChartType<NoConfig> = {
 
 const OVERLAY_CHANNELS: Channel[] = ["power", "hr", "speed", "cadence", "alt"];
 
-type OverlayConfig = { channel: Channel; along: "distance" | "time" };
-type Line = { colour: string; title: string; pts: [number, number][] };
+/** A channel, or "gap": time behind (+) or ahead of (−) the anchor effort at each point along the segment. */
+type OverlayChannel = Channel | "gap";
+type OverlayConfig = { channel: OverlayChannel; along: "distance" | "time" };
+/** One effort's line; `ts[i]` is the time into the effort of `pts[i]`, for replay markers. */
+type Line = { colour: string; title: string; pts: [number, number][]; ts: number[]; anchor: boolean };
+
+const GAP_STEPS = 200;
+
+const channelLabel = (c: OverlayChannel) => (c === "gap" ? "Time gap" : (CHANNEL_LABELS[c] ?? c));
+
+/** An effort's samples of a channel along the segment, by distance from its start or time into it. */
+function channelLine(r: DataResult | undefined, e: SegmentEffort, channel: Channel, along: OverlayConfig["along"], scale: (v: number) => number) {
+  if (r?.kind !== "streams") return null;
+  const dist = r.series.find((s) => s.channel === "distance");
+  const s = r.series.find((s) => s.channel === channel);
+  if (!dist || !s) return null;
+  const pts: [number, number][] = [];
+  const ts: number[] = [];
+  let d0: number | null = null;
+  s.y.forEach((v, i) => {
+    const t = s.x[i] - e.start_s;
+    if (t < 0 || t > e.elapsed_s + 0.5) return;
+    if (d0 === null && Number.isFinite(dist.y[i])) d0 = dist.y[i];
+    const x = along === "distance" ? dist.y[i] - (d0 ?? dist.y[i]) : t;
+    if (!Number.isFinite(v) || !Number.isFinite(x)) return;
+    pts.push([x, scale(v)]);
+    ts.push(t);
+  });
+  return pts.length > 1 ? { pts, ts } : null;
+}
+
+/** An effort's time gap to the anchor at even fractions of the segment, against distance along the anchor. */
+function gapLine(p: Progress, anchor: Progress, length: number) {
+  const pts: [number, number][] = [];
+  const ts: number[] = [];
+  for (let i = 0; i <= GAP_STEPS; i++) {
+    const f = i / GAP_STEPS;
+    const t = timeAt(p, f);
+    pts.push([f * length, t - timeAt(anchor, f)]);
+    ts.push(t);
+  }
+  return { pts, ts };
+}
 
 export const segmentOverlay: ChartType<OverlayConfig> = {
   id: "segment-overlay",
@@ -171,7 +290,12 @@ export const segmentOverlay: ChartType<OverlayConfig> = {
   configSchema: {
     type: "object",
     properties: {
-      channel: { type: "string", title: "Channel", enum: OVERLAY_CHANNELS, enumTitles: OVERLAY_CHANNELS.map((c) => CHANNEL_LABELS[c] ?? c) },
+      channel: {
+        type: "string",
+        title: "Channel",
+        enum: ["gap", ...OVERLAY_CHANNELS],
+        enumTitles: ["Time gap to the anchor", ...OVERLAY_CHANNELS.map((c) => CHANNEL_LABELS[c] ?? c)],
+      },
       along: { type: "string", title: "Along", enum: ["distance", "time"], enumTitles: ["Distance", "Time"] },
     },
   },
@@ -186,14 +310,22 @@ export const segmentOverlay: ChartType<OverlayConfig> = {
     let width = el.clientWidth || 500;
     let height = el.clientHeight || 260;
     let lines: Line[] = [];
+    let anchorLabel = "";
+    let loading = false;
     let seq = 0;
+    let scales: { x: d3.ScaleLinear<number, number>; y: d3.ScaleLinear<number, number>; g: d3.Selection<SVGGElement, unknown, null, undefined> } | null = null;
     const choice = choiceOf(ctx);
+    const clock = clockOf(ctx);
 
     el.innerHTML = "";
     el.classList.add("chart");
+    const plot = document.createElement("div");
+    plot.style.cssText = "position:absolute;inset:0";
     const bar = document.createElement("div");
     bar.className = "row";
-    bar.style.cssText = "position:absolute;top:4px;right:8px;z-index:1";
+    bar.style.cssText = "position:absolute;top:6px;right:8px;z-index:1";
+    el.append(plot, bar);
+    const removeControls = controlsBox(el, clock);
     const select = (options: [string, string][], value: string, onchange: (v: string) => void) => {
       const s = document.createElement("select");
       for (const [v, label] of options) s.add(new Option(label, v, false, v === value));
@@ -202,10 +334,11 @@ export const segmentOverlay: ChartType<OverlayConfig> = {
       return s;
     };
     const channelSelect = select(
-      OVERLAY_CHANNELS.map((c) => [c, CHANNEL_LABELS[c] ?? c]),
+      [["gap", "Time gap"], ...OVERLAY_CHANNELS.map((c): [string, string] => [c, channelLabel(c)])],
       channel,
       (v) => {
-        channel = v as Channel;
+        channel = v as OverlayChannel;
+        alongSelect.disabled = channel === "gap";
         load();
       },
     );
@@ -220,80 +353,109 @@ export const segmentOverlay: ChartType<OverlayConfig> = {
         load();
       },
     );
-    const plot = document.createElement("div");
-    plot.style.cssText = "position:absolute;inset:0";
-    el.append(plot, bar);
+    alongSelect.disabled = channel === "gap";
 
     function draw() {
+      scales = null;
       if (lines.length === 0) {
         const { ticked } = chooseEfforts(efforts, get(choice));
-        return message(plot, ticked.length ? `No ${CHANNEL_LABELS[channel] ?? channel} data for the ticked efforts.` : "Tick efforts to overlay them.");
+        const text = !ticked.length ? "Tick efforts to overlay them." : loading ? "Loading…" : `No ${channelLabel(channel)} data for the ticked efforts.`;
+        return message(plot, text);
       }
-      const disp = channelDisplay(channel, ctx.units);
-      const { svg, g, margin } = frame(plot, { top: 34, right: 14, bottom: 24, left: 48 });
+      const gap = channel === "gap";
+      const unit = gap ? "s" : channelDisplay(channel as Channel, ctx.units).unit;
+      const { svg, g, margin } = frame(plot, { top: 70, right: 14, bottom: 24, left: 52 });
       const w = Math.max(10, width - margin.left - margin.right);
       const h = Math.max(10, height - margin.top - margin.bottom);
       svg.attr("width", width).attr("height", height);
       const all = lines.flatMap((l) => l.pts);
       const x = d3.scaleLinear().domain([0, d3.max(all, (p) => p[0]) ?? 1]).range([0, w]);
       const [lo, hi] = d3.extent(all, (p) => p[1]) as [number, number];
-      const y = d3.scaleLinear().domain([channel === "alt" ? lo : Math.min(0, lo), hi]).nice().range([h, 0]);
-      const fx = (v: number) => (along === "distance" ? distance(v, ctx.units, 1) : duration(v));
+      const y = d3.scaleLinear().domain([channel === "alt" || gap ? lo : Math.min(0, lo), hi]).nice().range([h, 0]);
+      const fx = (v: number) => (gap || along === "distance" ? distance(v, ctx.units, 1) : duration(v));
       g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(w / 80))).tickFormat((v) => fx(Number(v))));
-      g.append("g").call(d3.axisLeft(y).ticks(Math.max(2, Math.floor(h / 30))));
-      svg.append("text").attr("x", 8).attr("y", 18).text(`${CHANNEL_LABELS[channel] ?? channel} (${disp.unit})`);
+      g.append("g").call(
+        d3
+          .axisLeft(y)
+          .ticks(Math.max(2, Math.floor(h / 30)))
+          .tickFormat((v) => (gap ? signedDuration(Number(v)) : d3.format("~r")(Number(v)))),
+      );
+      if (gap) g.append("line").attr("x1", 0).attr("x2", w).attr("y1", y(0)).attr("y2", y(0)).attr("stroke", "var(--border)");
+      svg
+        .append("text")
+        .attr("x", margin.left)
+        .attr("y", margin.top - 6)
+        .text(gap ? `Time gap to ${anchorLabel} (behind +, ahead −)` : `${channelLabel(channel)} (${unit})`);
       for (const l of lines) {
         g.append("path")
           .datum(l.pts)
           .attr("fill", "none")
           .attr("stroke", l.colour)
-          .attr("stroke-width", 1.4)
+          .attr("stroke-width", l.anchor ? 2.5 : 1.4)
           .attr("stroke-opacity", 0.85)
           .attr("d", d3.line().x((p) => x(p[0])).y((p) => y(p[1])))
           .append("title")
           .text(l.title);
       }
+      scales = { x, y, g: g.append("g").style("pointer-events", "none") };
+      drawMarkers();
     }
 
-    /** Fetches the ticked efforts' samples, then draws them. */
+    /** Each effort's position at the replay clock's time. */
+    function drawMarkers() {
+      if (!scales) return;
+      const { x, y, g } = scales;
+      g.selectAll("*").remove();
+      if (!replaying(clock)) return;
+      const t = get(clock).t;
+      for (const l of lines) {
+        const [px, py] = l.pts[nearestIndex(l.ts, Math.min(t, l.ts[l.ts.length - 1]))];
+        g.append("circle").attr("cx", x(px)).attr("cy", y(py)).attr("r", 5).attr("fill", l.colour).attr("stroke", "var(--panel)").attr("stroke-width", 1.5);
+      }
+    }
+
+    /** Fetches the ticked efforts' samples (and the anchor's), then draws them. */
     async function load() {
       const mine = ++seq;
-      const { shown, ticked } = chooseEfforts(efforts, get(choice));
+      const { shown, ticked, anchor } = chooseEfforts(efforts, get(choice));
+      timeReplay(clock, ticked);
       if (ticked.length === 0) {
         lines = [];
         return draw();
       }
-      const results = await ctx.fetch(
-        ticked.map((e) => ({
-          kind: "streams" as const,
-          activity: e.activity_id,
-          channels: ["distance", channel] as Channel[],
-          window: [Math.floor(e.start_s), Math.ceil(e.end_s)] as [number, number],
-          max_points: 5000,
-        })),
-      );
+      const gap = channel === "gap";
+      const wanted = gap && anchor && !ticked.includes(anchor) ? [...ticked, anchor] : ticked;
+      loading = true;
+      const results = await ctx.fetch(wanted.map((e) => effortRequest(e, gap ? [] : [channel as Channel]))).finally(() => {
+        if (mine === seq) loading = false;
+      });
       if (mine !== seq) return;
-      const disp = channelDisplay(channel, ctx.units);
-      lines = results.flatMap((r, k) => {
-        if (r.kind !== "streams") return [];
-        const e = ticked[k];
-        const dist = r.series.find((s) => s.channel === "distance");
-        const s = r.series.find((s) => s.channel === channel);
-        if (!dist || !s) return [];
-        const d0 = dist.y.find(Number.isFinite) ?? 0;
-        const pts = Array.from(s.y, (v, i) => [along === "distance" ? dist.y[i] - d0 : s.x[i] - e.start_s, disp.scale(v)] as [number, number]).filter(
-          ([a, b]) => Number.isFinite(a) && Number.isFinite(b) && a >= 0,
-        );
-        return pts.length > 1 ? [{ colour: effortColour(shown.indexOf(e)), title: `${e.date} · ${duration(e.elapsed_s)}`, pts }] : [];
+      const anchorProgress = anchor ? progressFrom(results[wanted.indexOf(anchor)], anchor) : null;
+      const anchorLength = anchor ? (anchor.avg_speed ?? 0) * anchor.elapsed_s : 0;
+      anchorLabel = anchor ? `${anchor.date} (${duration(anchor.elapsed_s)})` : "";
+      const scale = gap ? (v: number) => v : channelDisplay(channel as Channel, ctx.units).scale;
+      lines = ticked.flatMap((e, k) => {
+        let line: { pts: [number, number][]; ts: number[] } | null = null;
+        if (gap) {
+          const p = progressFrom(results[k], e);
+          line = p && anchorProgress && anchorLength > 0 ? gapLine(p, anchorProgress, anchorLength) : null;
+        } else {
+          line = channelLine(results[k], e, channel as Channel, along, scale);
+        }
+        const title = `${e.date} · ${duration(e.elapsed_s)}${e === anchor ? " (anchor)" : ""}`;
+        return line ? [{ ...line, colour: effortColour(shown.indexOf(e)), title, anchor: e === anchor }] : [];
       });
       draw();
     }
 
-    const unsub = choice.subscribe(() => load());
+    const unsubs = [choice.subscribe(() => load()), clock.subscribe(() => drawMarkers())];
     return {
       update(d, c) {
         efforts = effortsOf(d);
-        if (c.channel !== cfg.channel) channel = channelSelect.value = c.channel;
+        if (c.channel !== cfg.channel) {
+          channel = channelSelect.value = c.channel;
+          alongSelect.disabled = channel === "gap";
+        }
         if (c.along !== cfg.along) along = alongSelect.value = c.along;
         cfg = c;
         load();
@@ -305,7 +467,8 @@ export const segmentOverlay: ChartType<OverlayConfig> = {
       },
       destroy() {
         seq++;
-        unsub();
+        unsubs.forEach((u) => u());
+        removeControls();
         el.innerHTML = "";
       },
     };

@@ -2,6 +2,7 @@
 
 import { get } from "svelte/store";
 import { api, inTauri, resolve } from "../api/client";
+import { createClock } from "../lib/clock";
 import type { ActivityPatch, XAxis } from "../api/client";
 import type { ActivityInfo, ChartContext, HostActions, SegmentScope } from "../charts/types";
 import {
@@ -82,6 +83,7 @@ export function makeContext(scope: ContextScope, opts: { builtin: boolean } = { 
     activity: scope.activity,
     segment: scope.segment ?? null,
     effortChoice: opts.builtin ? effortChoice : undefined,
+    replay: opts.builtin ? createClock() : undefined,
     range: scope.range,
     season: scope.season,
     fetch: (requests) => (inTauri() ? resolve(requests) : Promise.resolve(requests.map(() => ({ kind: "error" as const, message: "Not running in the app" })))),

@@ -19,6 +19,14 @@ export function duration(seconds: number | null | undefined): string {
   return h > 0 ? `${h}:${mm}:${String(sec).padStart(2, "0")}` : `${mm}:${String(sec).padStart(2, "0")}`;
 }
 
+/** A time difference with its sign: "+4.2 s", "−1:05". */
+export function signedDuration(seconds: number | null | undefined): string {
+  if (seconds == null || !isFinite(seconds)) return dash;
+  const sign = seconds > 0 ? "+" : seconds < 0 ? "−" : "";
+  const abs = Math.abs(seconds);
+  return abs < 60 ? `${sign}${abs.toFixed(1)} s` : `${sign}${duration(abs)}`;
+}
+
 export function distance(metres: number | null | undefined, units: Units, digits = 1): string {
   if (metres == null || !isFinite(metres)) return dash;
   return units === "imperial"

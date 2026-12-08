@@ -3,7 +3,8 @@
 // fraction of its own distance covered, so every effort starts together and
 // reaches the end of the path exactly when its elapsed time runs out.
 
-import type { Route } from "../api/bindings";
+import type { StreamChannel as Channel, DataRequest, Route, SegmentEffort } from "../api/bindings";
+import type { DecodedResult } from "../api/raw";
 
 export type LngLat = [number, number];
 
@@ -87,6 +88,34 @@ export function effortProgress(x: ArrayLike<number>, d: ArrayLike<number>, start
   t.push(endS - startS);
   f.push(1);
   return { t, f, elapsed: endS - startS };
+}
+
+/** Samples of an effort's distance (and other channels), a second either side. */
+export function effortRequest(e: SegmentEffort, channels: Channel[] = []): DataRequest {
+  return {
+    kind: "streams",
+    activity: e.activity_id,
+    channels: ["distance", ...channels.filter((c) => c !== "distance")],
+    window: [Math.floor(e.start_s) - 1, Math.ceil(e.end_s) + 1],
+    max_points: 1_000_000,
+  };
+}
+
+/** An effort's progress from the result of its `effortRequest`. */
+export function progressFrom(r: DecodedResult | undefined, e: SegmentEffort): Progress | null {
+  const d = r?.kind === "streams" ? r.series.find((s) => s.channel === "distance") : undefined;
+  return d ? effortProgress(d.x, d.y, e.start_s, e.end_s) : null;
+}
+
+/** The time at which a fraction of the distance was first covered. */
+export function timeAt(p: Progress, f: number): number {
+  if (f <= 0) return 0;
+  if (f >= 1) return p.elapsed;
+  let i = 1;
+  while (i < p.f.length - 1 && p.f[i] < f) i++;
+  const span = p.f[i] - p.f[i - 1];
+  const k = span > 0 ? (f - p.f[i - 1]) / span : 0;
+  return p.t[i - 1] + (p.t[i] - p.t[i - 1]) * k;
 }
 
 /** Fraction covered `t` seconds after the start; 1 once finished. */

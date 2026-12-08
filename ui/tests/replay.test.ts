@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundsOf, cumulative, effortProgress, fractionAt, passesNear, pointAlong, routeSlice } from "../src/map/replay";
+import { boundsOf, cumulative, effortProgress, fractionAt, passesNear, pointAlong, routeSlice, timeAt } from "../src/map/replay";
 import type { LngLat } from "../src/map/replay";
 
 describe("route slices", () => {
@@ -69,6 +69,15 @@ describe("effort progress", () => {
     expect(fractionAt(p, 1.5)).toBeCloseTo(15 / 50);
     // Standing still during the pause.
     expect(fractionAt(p, 3.5)).toBeCloseTo(fractionAt(p, 4.5));
+  });
+
+  it("inverts to the time a fraction was reached", () => {
+    const p = effortProgress(x, d, 100.5, 107.5)!;
+    expect(timeAt(p, 0)).toBe(0);
+    expect(timeAt(p, 1)).toBe(7);
+    for (const t of [0.7, 1.5, 2.2, 5.9]) expect(timeAt(p, fractionAt(p, t))).toBeCloseTo(t);
+    // During the pause, the first time that distance was reached.
+    expect(timeAt(p, fractionAt(p, 4))).toBeCloseTo(2.5);
   });
 
   it("skips gaps and needs distance covered", () => {

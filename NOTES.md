@@ -176,8 +176,21 @@ cannot be finished from the sandbox.
   `segment` and `segment-efforts` requests, and share the table's date and
   fastest-N filter and ticks through `ctx.effortChoice` (built-in only;
   plugins cannot target segment pages yet). The overlay shows any number
-  of ticked efforts for one channel by distance or time. The Laps page
-  lists segment efforts under the laps with the same summary columns.
+  of ticked efforts for one channel by distance or time, or the time gap
+  to an anchor effort (the fastest ticked unless one is chosen in the
+  table) at even fractions of the segment, plotted against the anchor's
+  distance. The table filters by season or dates, average HR and power
+  ranges and fastest N, and sorts by any column. The Laps page lists
+  segment efforts under the laps with the same summary columns.
+- Replays run on a clock per page context (`lib/clock.ts`,
+  `ctx.replay`): the activity map's panel, and on the Segments tab the
+  map (riders) and the overlay (a marker on each effort's line) share it,
+  with play, pause, speed and seek.
+- Hovering the activity map marks every pass of the hovered spot on the
+  plots (`hoverMarks`), so laps and out-and-backs show as separate points.
+- Tile settings can be kept per sport or sport and sub-sport
+  (`layout/tile-defaults.ts`, setting `tile_defaults`), chosen with
+  "Settings for" in a tile's settings while editing an activity page.
 - Tauri event names come from tauri-specta (`jobs-progress`,
   `menu-action`) rather than the plan's `jobs://progress`.
 

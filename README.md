@@ -34,7 +34,7 @@ activities/         real activity files used as test fixtures
 ```sh
 cargo test                 # all crates except the Tauri shell
 yarn install && yarn test  # svelte-check, vitest, production build
-just icons                 # once, on macOS: generate app icons
+just icons                 # once: generate app icons (Tauri CLI via yarn)
 just dev                   # run the app (macOS)
 just bundle                # universal .app and .dmg (macOS)
 ```

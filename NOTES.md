@@ -8,8 +8,9 @@ cannot be finished from the sandbox.
 
 1. **Build the app on macOS.** The Tauri crate (`app/src-tauri`) needs
    WebKit, so it was written but never compiled here. On a Mac:
-   - `just icons` (or `cd app/src-tauri && cargo tauri icon icons/icon.svg`)
-     to generate the PNG/ICNS/ICO icons the bundle config lists.
+   - `yarn install` on the Mac (the Tauri CLI is a dev dependency, so no
+     `cargo install tauri-cli` is needed), then `just icons` to generate
+     the PNG/ICNS/ICO icons the bundle config lists.
    - `cargo test -p harrier-app` to compile it and regenerate
      `ui/src/api/bindings.ts`, then `yarn test` to type-check the UI
      against the real bindings. The committed `bindings.ts` was written by

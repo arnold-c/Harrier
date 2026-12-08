@@ -9,6 +9,10 @@
   "scripts": {
     "test": "yarn workspace harrier-ui test",
     "dev": "yarn workspace harrier-ui dev",
-    "build": "yarn workspace harrier-ui build"
+    "build": "yarn workspace harrier-ui build",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0"
   }
 }

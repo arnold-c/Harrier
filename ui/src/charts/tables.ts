@@ -2,7 +2,7 @@
 // activity table for date ranges.
 
 import { get } from "svelte/store";
-import type { Channel, Lap } from "../api/bindings";
+import type { StreamChannel as Channel, Lap } from "../api/bindings";
 import { nameOf, unitOf } from "../lib/metrics";
 import type { DecodedSeries } from "../api/raw";
 import { activityTime, distance, duration, metric, speed, weight } from "../lib/format";

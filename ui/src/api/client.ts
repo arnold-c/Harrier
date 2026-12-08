@@ -3,7 +3,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { commands, events } from "./bindings";
-import type { Channel, DataRequest, JobProgress, RequestEnvelope } from "./bindings";
+import type { StreamChannel as Channel, DataRequest, JobProgress, RequestEnvelope } from "./bindings";
 import { decodeResults, decodeStreams } from "./raw";
 import type { DecodedResult, Streams } from "./raw";
 

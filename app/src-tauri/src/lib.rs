@@ -103,6 +103,12 @@ fn specta_builder() -> Builder<tauri::Wry> {
         .dangerously_cast_bigints_to_number()
         // One TypeScript type per Rust type, so names stay stable.
         .disable_serde_phases()
+        // Floats as `number`, not `number | null`: JSON values are finite;
+        // gaps travel in the binary envelope. Keep in step with
+        // crates/harrier-query/tests/ipc_types.rs.
+        .semantic_types(
+            specta_typescript::semantic::Configuration::empty().enable_lossless_floats(),
+        )
 }
 
 /// Writes `ui/src/api/bindings.ts`. Runs on every debug build start.

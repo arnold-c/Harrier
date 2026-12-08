@@ -56,7 +56,7 @@
       {#each plugins as p (p.manifest.id)}
         <tr>
           <td><b>{p.manifest.name}</b> <span class="muted">{p.manifest.id} {p.manifest.version}</span></td>
-          <td class="muted">{p.manifest.requests.join(", ")}</td>
+          <td class="muted">{(p.manifest.requests ?? []).join(", ")}</td>
           <td>
             <label><input type="checkbox" checked={p.enabled} onchange={async (e) => { await api.pluginsSetEnabled(p.manifest.id, (e.target as HTMLInputElement).checked); refresh(); }} /> enabled</label>
           </td>
@@ -76,7 +76,7 @@
       <h3>Install {pending.manifest.name}?</h3>
       <p><b>{pending.manifest.id}</b> version {pending.manifest.version}, for {pending.manifest.scope} pages.</p>
       {#if pending.manifest.description}<p>{pending.manifest.description}</p>{/if}
-      <p>It will be able to read: {pending.manifest.requests.join(", ") || "nothing"}.</p>
+      <p>It will be able to read: {(pending.manifest.requests ?? []).join(", ") || "nothing"}.</p>
       <div class="row"><span class="grow"></span><button onclick={() => (pending = null)}>Cancel</button><button class="primary" onclick={install}>Install</button></div>
     </div>
   </div>

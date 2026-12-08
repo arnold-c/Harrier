@@ -2,7 +2,7 @@
 // a histogram of a channel).
 
 import * as d3 from "d3";
-import type { Channel, DataRequest, PowerUnits, Sport, ZoneKind } from "../api/bindings";
+import type { StreamChannel as Channel, DataRequest, PowerUnits, Sport, ZoneKind } from "../api/bindings";
 import { duration } from "../lib/format";
 import type { ChartContext, ChartType, DataResult } from "./types";
 import { CHANNEL_COLOURS, ZONE_COLOURS, channelDisplay, errors, frame, message, pick, zoneBands } from "./util";

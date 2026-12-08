@@ -1728,6 +1728,8 @@ dependencies = [
  "serde_json",
  "specta",
  "specta-serde",
+ "specta-typescript",
+ "specta-util",
  "tempfile",
 ]
 

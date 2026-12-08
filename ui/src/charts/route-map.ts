@@ -2,7 +2,7 @@
 // plots through the shared hover and selection.
 
 import type { Map as MapLibre } from "maplibre-gl";
-import type { Channel, DataRequest } from "../api/bindings";
+import type { StreamChannel as Channel, DataRequest } from "../api/bindings";
 import { RouteLayer, createMap, mapStyle } from "../map/maplibre";
 import type { ChartType, DataResult } from "./types";
 import { message, nearestIndex, pick } from "./util";

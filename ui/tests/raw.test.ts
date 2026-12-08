@@ -47,7 +47,8 @@ describe("binary result envelope", () => {
   it("turns JSON nulls into NaN gaps", () => {
     const env = fromJson({
       id: "x",
-      result: { kind: "streams", x_axis: "time", length: 2, series: [{ channel: "hr", x: [0, 1], y: [null, 3] }] },
+      result: { kind: "streams", x_axis: "time", length: 2, // JSON carries NaN as null even though the type says number.
+      series: [{ channel: "hr", x: [0, 1], y: [null as unknown as number, 3] }] },
     });
     if (env.result.kind !== "streams") throw new Error("expected streams");
     expect(Number.isNaN(env.result.series[0].y[0])).toBe(true);

@@ -20,5 +20,7 @@ specta.workspace = true
 [dev-dependencies]
 harrier-import.workspace = true
 specta-serde.workspace = true
+specta-typescript.workspace = true
+specta-util.workspace = true
 proptest.workspace = true
 tempfile.workspace = true

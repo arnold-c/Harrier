@@ -3,7 +3,7 @@
 // pages are the same JSON. Every page carries a schema version, upgraded
 // here before use.
 
-import type { JsonValue } from "../api/bindings";
+import type { Value } from "../api/bindings";
 import type { AnyChart, JSONSchema } from "../charts/types";
 
 export const PAGE_SCHEMA = 1;
@@ -60,7 +60,7 @@ export function tileId(): string {
  * Upgrades an older page document to the current schema and fills in
  * defaults (tile ids, empty configs). Throws when it cannot be read.
  */
-export function migratePage(raw: JsonValue | unknown): PageSpec {
+export function migratePage(raw: Value | unknown): PageSpec {
   if (!isObject(raw)) throw new Error("page must be an object");
   const spec = structuredClone(raw) as Record<string, unknown>;
   if (spec.schema === undefined) spec.schema = 1;

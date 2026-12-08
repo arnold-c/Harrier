@@ -1,7 +1,7 @@
 // Helpers shared by the built-in charts.
 
 import * as d3 from "d3";
-import type { Channel, XAxis, ZoneSet } from "../api/bindings";
+import type { StreamChannel as Channel, XAxis, ZoneSet } from "../api/bindings";
 import type { DataResult } from "./types";
 import type { Units } from "../lib/format";
 

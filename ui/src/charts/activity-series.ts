@@ -5,7 +5,7 @@
 
 import * as d3 from "d3";
 import type { Unsubscriber } from "svelte/store";
-import type { Channel, DataRequest, PowerUnits, ZoneKind } from "../api/bindings";
+import type { StreamChannel as Channel, DataRequest, PowerUnits, ZoneKind } from "../api/bindings";
 import type { DecodedSeries } from "../api/raw";
 import type { ChartContext, ChartType, DataResult } from "./types";
 import {

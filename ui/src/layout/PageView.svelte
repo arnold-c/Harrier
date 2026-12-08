@@ -5,7 +5,7 @@
   import { GridStack } from "gridstack";
   import "gridstack/dist/gridstack.min.css";
   import { api, errorMessage } from "../api/client";
-  import type { JsonValue, Page } from "../api/client";
+  import type { Value, Page } from "../api/client";
   import { chartType, chartVersion, chartsFor } from "../charts/registry";
   import type { ChartContext } from "../charts/types";
   import { saveFile } from "../lib/dialog";
@@ -95,7 +95,7 @@
   async function save() {
     if (!spec || !page) return;
     try {
-      const saved = await api.pagesSave(page.id, page.ord, spec as unknown as JsonValue);
+      const saved = await api.pagesSave(page.id, page.ord, spec as unknown as Value);
       editing = false;
       await loadPages(saved.id);
     } catch (e) {
@@ -108,7 +108,7 @@
     if (!name) return;
     const blank: PageSpec = { schema: 1, tab, name, tiles: [] };
     try {
-      const saved = await api.pagesSave(null, null, blank as unknown as JsonValue);
+      const saved = await api.pagesSave(null, null, blank as unknown as Value);
       await loadPages(saved.id);
       editing = true;
     } catch (e) {

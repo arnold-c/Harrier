@@ -82,7 +82,9 @@ pub enum DataRequest {
         channels: Vec<Channel>,
         #[serde(default)]
         x_axis: XAxis,
+        #[serde(default)]
         window: Option<[f64; 2]>,
+        #[serde(default)]
         max_points: Option<u32>,
         #[serde(default)]
         units: PowerUnits,
@@ -95,7 +97,9 @@ pub enum DataRequest {
         stat: Stat,
         #[serde(default)]
         sports: Vec<Sport>,
+        #[serde(default)]
         from: Option<NaiveDate>,
+        #[serde(default)]
         to: Option<NaiveDate>,
     },
     Activities {
@@ -109,8 +113,10 @@ pub enum DataRequest {
         lens: LensSpec,
         from: NaiveDate,
         to: NaiveDate,
+        #[serde(default)]
         constants: Option<PmcConstants>,
         /// Scale for session-RPE in built-in lenses; default 1.
+        #[serde(default)]
         lift_scale: Option<f64>,
     },
     MeanMax {
@@ -122,39 +128,54 @@ pub enum DataRequest {
         units: PowerUnits,
     },
     CpFit {
+        #[serde(default)]
         fit: Option<i64>,
         /// The latest fit for this sport when `fit` is unset.
+        #[serde(default)]
         sport: Option<Sport>,
     },
     Sets {
+        #[serde(default)]
         exercise: Option<String>,
+        #[serde(default)]
         from: Option<NaiveDate>,
+        #[serde(default)]
         to: Option<NaiveDate>,
         /// Only this activity's sets.
+        #[serde(default)]
         activity: Option<ActivityId>,
     },
     StrengthProgress {
         exercise: String,
         measure: StrengthMeasure,
+        #[serde(default)]
         from: Option<NaiveDate>,
+        #[serde(default)]
         to: Option<NaiveDate>,
     },
     BodyMetrics {
         #[serde(default)]
         kinds: Vec<String>,
+        #[serde(default)]
         from: Option<NaiveDate>,
+        #[serde(default)]
         to: Option<NaiveDate>,
         /// Trailing average window in days; 0 or unset for none.
+        #[serde(default)]
         smoothing_days: Option<u32>,
     },
     Zones {
         sport: Sport,
         zone_kind: ZoneKind,
+        #[serde(default)]
         from: Option<NaiveDate>,
+        #[serde(default)]
         to: Option<NaiveDate>,
     },
     Annotations {
+        #[serde(default)]
         from: Option<NaiveDate>,
+        #[serde(default)]
         to: Option<NaiveDate>,
         /// Day-note tags to include; empty includes notes with any tag.
         #[serde(default)]
@@ -168,6 +189,7 @@ pub enum DataRequest {
     },
     Route {
         activity: ActivityId,
+        #[serde(default)]
         tolerance_m: Option<f64>,
     },
     SegmentEfforts {

@@ -2,7 +2,7 @@
 // JSON: `resolve_requests_raw` (see crates/harrier-query/src/binary.rs) and
 // `get_streams` (see app/src-tauri/src/commands/activity.rs).
 
-import type { Channel, DataResult, ResultEnvelope, Series } from "./bindings";
+import type { StreamChannel as Channel, DataResult, ResultEnvelope, Series } from "./bindings";
 
 /** A streams series with typed arrays; `NaN` in `y` marks a gap. */
 export type DecodedSeries = Omit<Series, "x" | "y"> & { x: Float32Array; y: Float32Array };

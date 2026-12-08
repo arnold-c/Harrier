@@ -88,7 +88,7 @@ export function checkRequests(manifest: Pick<PluginManifest, "requests">, reques
     }
     const kind = (r as { kind: string }).kind;
     if (!(REQUEST_KINDS as readonly string[]).includes(kind)) return `unknown request kind ${kind}`;
-    if (!manifest.requests.includes(kind)) return `the manifest does not declare ${kind}`;
+    if (!(manifest.requests ?? []).includes(kind)) return `the manifest does not declare ${kind}`;
   }
   return requests as DataRequest[];
 }

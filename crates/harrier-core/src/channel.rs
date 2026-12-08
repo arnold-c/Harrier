@@ -11,6 +11,9 @@ use specta::Type;
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Type,
 )]
 #[serde(rename_all = "lowercase")]
+// `Channel` is reserved by the tauri-specta runtime in TypeScript. The
+// container name does not appear in JSON, so this only renames the type.
+#[serde(rename = "StreamChannel")]
 pub enum Channel {
     Distance,
     Lat,

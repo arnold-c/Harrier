@@ -13,9 +13,9 @@ cannot be finished from the sandbox.
      the PNG/ICNS/ICO icons the bundle config lists.
    - `cargo test -p harrier-app` to compile it and regenerate
      `ui/src/api/bindings.ts`, then `yarn test` to type-check the UI
-     against the real bindings. The committed `bindings.ts` was written by
-     hand in the tauri-specta shape; small differences (optional fields,
-     type names) may surface as type errors, all behind `api/client.ts`.
+     against them. Done: the committed bindings are now generated.
+     `crates/harrier-query/tests/ipc_types.rs` repeats tauri-specta's type
+     export so most binding problems also show up in plain `cargo test`.
    - `just dev` to run it.
 2. **Signing, notarisation and updates.** `.github/workflows/release.yml`
    lists the secrets it needs (Developer ID certificate, App Store Connect

@@ -1,17 +1,58 @@
-//! Every type that crosses IPC must be exportable by tauri-specta, which
-//! rejects serde attributes that change the wire type without a specta
-//! override. The Tauri crate only builds on macOS, so this runs the same
-//! serde check on the types it uses, anywhere.
+//! Every type that crosses IPC must export through tauri-specta. The Tauri
+//! crate only builds on macOS, so this test repeats its TypeScript export
+//! path on the same types anywhere: the reserved-name check, unified serde
+//! handling, bigints as numbers, and the specta-typescript exporter.
 
-use specta::{Format as _, Types};
+use std::borrow::Cow;
 
-#[test]
-fn ipc_types_pass_the_specta_serde_check() {
+use specta::datatype::DataType;
+use specta::{Format, FormatError, Types};
+use specta_typescript::Typescript;
+use specta_util::Remapper;
+
+/// Names the tauri-specta TypeScript runtime declares itself.
+const RESERVED: &[&str] = &[
+    "Channel",
+    "__TAURI_EVENT",
+    "__TAURI_INVOKE",
+    "typedError",
+    "makeEvent",
+    "mapChannel",
+    "EventEmit",
+    "EventEmitTo",
+    "InvokeOptions",
+    "InvokeArgs",
+];
+
+/// tauri-specta's format with `disable_serde_phases`, lossless floats and
+/// `dangerously_cast_bigints_to_number`, as the app configures it.
+struct TauriSpecta(Remapper);
+
+/// Floats exported as `number`, not `number | null`: values crossing IPC
+/// as JSON are finite (gaps travel in the binary envelope).
+fn semantic() -> specta_typescript::semantic::Configuration {
+    specta_typescript::semantic::Configuration::empty().enable_lossless_floats()
+}
+
+impl Format for TauriSpecta {
+    fn map_types(&'_ self, types: &Types) -> Result<Cow<'_, Types>, FormatError> {
+        let t = specta_serde::Format.map_types(types)?;
+        let t = semantic().apply_types(&t).into_owned();
+        Ok(Cow::Owned(self.0.remap_types(t)))
+    }
+
+    fn map_type(&'_ self, types: &Types, dt: &DataType) -> Result<Cow<'_, DataType>, FormatError> {
+        let d = specta_serde::Format.map_type(types, dt)?;
+        Ok(Cow::Owned(self.0.remap_dt(d.into_owned())))
+    }
+}
+
+fn ipc_types() -> Types {
     use harrier_core::calendar::{DayNote, Event, Season};
     use harrier_core::strength::{Exercise, StrengthSet};
     use harrier_core::{Activity, Athlete, BodyMetric, Channel, Lap, Sport, Threshold, ZoneSet};
 
-    let types = Types::default()
+    Types::default()
         .register::<Activity>()
         .register::<Lap>()
         .register::<Channel>()
@@ -53,9 +94,31 @@ fn ipc_types_pass_the_specta_serde_check() {
         .register::<harrier_service::plugins::PluginRecord>()
         .register::<harrier_query::RangeStats>()
         .register::<harrier_query::RequestEnvelope>()
-        .register::<harrier_query::ResultEnvelope>();
+        .register::<harrier_query::ResultEnvelope>()
+}
 
-    if let Err(e) = specta_serde::Format.map_types(&types) {
-        panic!("{e}");
-    }
+#[test]
+fn ipc_type_names_do_not_clash_with_the_tauri_specta_runtime() {
+    // tauri-specta checks names after the serde format has applied renames.
+    let format = TauriSpecta(Remapper::new().dangerous_bigints_as_number());
+    let types = ipc_types();
+    let mapped = format.map_types(&types).unwrap_or_else(|e| panic!("{e}"));
+    let clashes: Vec<String> = mapped
+        .into_unsorted_iter()
+        .filter(|ndt| RESERVED.contains(&ndt.name.as_ref()))
+        .map(|ndt| format!("{} ({})", ndt.name, ndt.location))
+        .collect();
+    assert!(clashes.is_empty(), "rename for TypeScript: {clashes:?}");
+}
+
+#[test]
+fn ipc_types_export_to_typescript() {
+    let format = TauriSpecta(Remapper::new().dangerous_bigints_as_number());
+    let ts = Typescript::default()
+        .export(&ipc_types(), format)
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(ts.contains("ActivityPatch"));
+    // For comparing with ui/src/api/bindings.ts by eye.
+    let out = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("ipc-types.ts");
+    std::fs::write(out, ts).unwrap();
 }

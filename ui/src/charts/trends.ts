@@ -1,0 +1,406 @@
+// Date-range charts: PMC, metric trend, scatter, weight trend and strength
+// progression. All draw events and tagged day notes from the annotations
+// request.
+
+import * as d3 from "d3";
+import type { Aggregation, DataRequest, Sport, Stat, StrengthMeasure } from "../api/bindings";
+import { SPORT_COLOURS, metric, parseDate, weight } from "../lib/format";
+import { nameOf, unitOf } from "../lib/metrics";
+import type { ChartContext, ChartType, DataResult } from "./types";
+import { drawAnnotations, errors, frame, message, pick } from "./util";
+
+const SPORTS: Sport[] = ["bike", "run", "swim", "walk", "hike", "row", "ski", "strength", "other"];
+
+function annotationsRequest(ctx: ChartContext): DataRequest {
+  return { kind: "annotations", from: ctx.range?.from ?? null, to: ctx.range?.to ?? null };
+}
+
+/** Shared mount scaffolding: keeps data, config and size, re-renders. */
+function chart<C>(
+  el: HTMLElement,
+  data: DataResult[],
+  config: C,
+  draw: (state: { data: DataResult[]; config: C; width: number; height: number }) => void,
+) {
+  const state = { data, config, width: el.clientWidth || 500, height: el.clientHeight || 240 };
+  draw(state);
+  return {
+    update(d: DataResult[], c: C) {
+      state.data = d;
+      state.config = c;
+      draw(state);
+    },
+    resize(w: number, h: number) {
+      state.width = w;
+      state.height = h;
+      draw(state);
+    },
+    destroy() {
+      el.innerHTML = "";
+    },
+  };
+}
+
+function timeScale(ctx: ChartContext, dates: Date[], width: number): d3.ScaleTime<number, number> {
+  const domain: [Date, Date] = ctx.range
+    ? [parseDate(ctx.range.from), parseDate(ctx.range.to)]
+    : (d3.extent(dates) as [Date, Date]);
+  return d3.scaleTime().domain(domain).range([0, width]);
+}
+
+// ---- PMC -------------------------------------------------------------------
+
+type PmcConfig = { lenses: string[]; show_annotations: boolean; ctl_days: number; atl_days: number; lift_scale: number };
+
+const LENS_COLOURS: Record<string, string> = { combined: "var(--ctl)", bike: "#4e79a7", run: "#e15759", lift: "#f28e2b" };
+
+export const pmc: ChartType<PmcConfig> = {
+  id: "pmc",
+  name: "Performance management (PMC)",
+  scope: "overview",
+  configSchema: {
+    type: "object",
+    properties: {
+      lenses: { type: "array", title: "Lenses", items: { type: "string", enum: ["combined", "bike", "run", "lift"] } },
+      show_annotations: { type: "boolean", title: "Show events and notes" },
+      ctl_days: { type: "number", title: "Fitness τ (days)" },
+      atl_days: { type: "number", title: "Fatigue τ (days)" },
+      lift_scale: { type: "number", title: "Lifting load scale" },
+    },
+  },
+  defaultConfig: { lenses: ["combined"], show_annotations: true, ctl_days: 42, atl_days: 7, lift_scale: 1 },
+  requests(c, ctx) {
+    if (!ctx.range) return [];
+    const reqs: DataRequest[] = c.lenses.map((lens) => ({
+      kind: "pmc" as const,
+      lens,
+      from: ctx.range!.from,
+      to: ctx.range!.to,
+      constants: { ctl_days: c.ctl_days, atl_days: c.atl_days },
+      lift_scale: c.lift_scale,
+    }));
+    if (c.show_annotations) reqs.push(annotationsRequest(ctx));
+    return reqs;
+  },
+  mount(el, data, config, ctx) {
+    return chart(el, data, config, ({ data, config, width, height }) => {
+      const series = data.filter((d): d is Extract<DataResult, { kind: "pmc" }> => d.kind === "pmc");
+      if (series.length === 0 || series[0].points.length === 0) return message(el, errors(data)[0] ?? "No load in this range.");
+      const { svg, g, margin } = frame(el);
+      const w = width - margin.left - margin.right;
+      const h = height - margin.top - margin.bottom;
+      svg.attr("width", width).attr("height", height);
+      const dates = series[0].points.map((p) => parseDate(p.date));
+      const x = timeScale(ctx, dates, w);
+      const all = series.flatMap((s) => s.points);
+      const y = d3.scaleLinear().domain([Math.min(0, d3.min(all, (p) => p.tsb) ?? 0), Math.max(10, d3.max(all, (p) => Math.max(p.ctl, p.atl, p.load)) ?? 10)]).nice().range([h, 0]);
+      g.append("g").attr("class", "grid").call(d3.axisLeft(y).tickSize(-w).tickFormat(() => ""));
+      g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(Math.max(2, w / 90)));
+      g.append("g").call(d3.axisLeft(y).ticks(5));
+      // Daily load as bars for the first lens.
+      const bw = Math.max(1, w / Math.max(1, dates.length) - 1);
+      g.selectAll("rect.load")
+        .data(series[0].points.filter((p) => p.load > 0))
+        .join("rect")
+        .attr("class", "load")
+        .attr("x", (p) => x(parseDate(p.date)) - bw / 2)
+        .attr("width", bw)
+        .attr("y", (p) => y(p.load))
+        .attr("height", (p) => y(0) - y(p.load))
+        .attr("fill", "var(--grid)");
+      const line = (key: "ctl" | "atl" | "tsb") =>
+        d3.line<(typeof all)[0]>().x((p) => x(parseDate(p.date))).y((p) => y(p[key]));
+      series.forEach((s) => {
+        const colour = LENS_COLOURS[s.lens] ?? "var(--ctl)";
+        g.append("path").datum(s.points).attr("fill", "none").attr("stroke", colour).attr("stroke-width", 2).attr("d", line("ctl"));
+        g.append("path").datum(s.points).attr("fill", "none").attr("stroke", "var(--atl)").attr("stroke-opacity", 0.7).attr("d", line("atl"));
+        g.append("path").datum(s.points).attr("fill", "none").attr("stroke", "var(--tsb)").attr("stroke-dasharray", "3 2").attr("d", line("tsb"));
+      });
+      const last = series.map((s) => ({ lens: s.lens, p: s.points[s.points.length - 1] }));
+      g.append("text")
+        .attr("x", 4)
+        .attr("y", 10)
+        .text(last.map(({ lens, p }) => `${lens}: fitness ${Math.round(p.ctl)} · fatigue ${Math.round(p.atl)} · form ${Math.round(p.tsb)}`).join("   "));
+      if (config.show_annotations) drawAnnotations(g, x, h, pick(data, "annotations"));
+    });
+  },
+};
+
+// ---- Metric trend ------------------------------------------------------------
+
+type TrendConfig = {
+  metric: string;
+  aggregation: Aggregation;
+  stat: Stat;
+  sports: Sport[];
+  rolling: number;
+  style: "bar" | "line" | "points";
+};
+
+/** Trailing mean over `days` days of dated values. */
+export function rollingMean(points: { date: Date; value: number }[], days: number): { date: Date; value: number }[] {
+  if (days <= 0) return [];
+  return points.map((p, i) => {
+    const start = p.date.getTime() - (days - 1) * 86400_000;
+    let sum = 0;
+    let n = 0;
+    for (let j = i; j >= 0 && points[j].date.getTime() >= start; j--) {
+      sum += points[j].value;
+      n++;
+    }
+    return { date: p.date, value: sum / n };
+  });
+}
+
+export const metricTrend: ChartType<TrendConfig> = {
+  id: "metric-trend",
+  name: "Metric trend",
+  scope: "overview",
+  configSchema: {
+    type: "object",
+    properties: {
+      metric: { type: "string", title: "Metric", format: "metric" },
+      aggregation: { type: "string", title: "Group by", enum: ["none", "day", "week", "month"], enumTitles: ["Activity", "Day", "Week", "Month"] },
+      stat: { type: "string", title: "Statistic", enum: ["sum", "mean", "max", "min"] },
+      sports: { type: "array", title: "Sports", items: { type: "string", enum: SPORTS } },
+      rolling: { type: "integer", title: "Rolling average (days)" },
+      style: { type: "string", title: "Style", enum: ["bar", "line", "points"] },
+    },
+  },
+  defaultConfig: { metric: "load", aggregation: "week", stat: "sum", sports: [], rolling: 0, style: "bar" },
+  requests: (c, ctx) => [
+    {
+      kind: "metric-series",
+      metric: c.metric,
+      aggregation: c.aggregation,
+      stat: c.stat,
+      sports: c.sports,
+      from: ctx.range?.from ?? null,
+      to: ctx.range?.to ?? null,
+    },
+    annotationsRequest(ctx),
+  ],
+  mount(el, data, config, ctx) {
+    return chart(el, data, config, ({ data, config, width, height }) => {
+      const s = pick(data, "metric-series");
+      if (!s || s.points.length === 0) return message(el, errors(data)[0] ?? `No ${nameOf(config.metric)} values in this range.`);
+      const { svg, g, margin } = frame(el);
+      const w = width - margin.left - margin.right;
+      const h = height - margin.top - margin.bottom;
+      svg.attr("width", width).attr("height", height);
+      const pts = s.points.map((p) => ({ ...p, d: parseDate(p.date) }));
+      const x = timeScale(ctx, pts.map((p) => p.d), w);
+      const [lo, hi] = d3.extent(pts, (p) => p.value) as [number, number];
+      const y = d3.scaleLinear().domain(config.style === "bar" ? [Math.min(0, lo), hi] : [lo - (hi - lo) * 0.05, hi + (hi - lo) * 0.05 || hi + 1]).nice().range([h, 0]);
+      const unit = unitOf(config.metric);
+      g.append("g").attr("class", "grid").call(d3.axisLeft(y).tickSize(-w).tickFormat(() => ""));
+      g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(Math.max(2, w / 90)));
+      g.append("g").call(d3.axisLeft(y).ticks(5).tickFormat((v) => metric(Number(v), unit, ctx.units)));
+      const colour = (p: (typeof pts)[0]) => (p.sport ? SPORT_COLOURS[p.sport] : "var(--accent)");
+      if (config.style === "bar") {
+        const period = config.aggregation === "month" ? 28 : config.aggregation === "week" ? 7 : 1;
+        const bw = Math.max(2, (x(new Date(2020, 0, 1 + period)) - x(new Date(2020, 0, 1))) * 0.8);
+        g.selectAll("rect")
+          .data(pts)
+          .join("rect")
+          .attr("x", (p) => x(p.d))
+          .attr("width", bw)
+          .attr("y", (p) => y(Math.max(0, p.value)))
+          .attr("height", (p) => Math.abs(y(p.value) - y(0)))
+          .attr("fill", colour)
+          .append("title")
+          .text((p) => `${p.date}: ${metric(p.value, unit, ctx.units)}${p.count > 1 ? ` (${p.count})` : ""}`);
+      } else {
+        if (config.style === "line") {
+          g.append("path").datum(pts).attr("fill", "none").attr("stroke", "var(--accent)").attr("d", d3.line<(typeof pts)[0]>().x((p) => x(p.d)).y((p) => y(p.value)));
+        }
+        g.selectAll("circle")
+          .data(pts)
+          .join("circle")
+          .attr("cx", (p) => x(p.d))
+          .attr("cy", (p) => y(p.value))
+          .attr("r", 3)
+          .attr("fill", colour)
+          .style("cursor", (p) => (p.activity_id ? "pointer" : "default"))
+          .on("click", (_e, p) => p.activity_id && ctx.openActivity(p.activity_id))
+          .append("title")
+          .text((p) => `${p.date}: ${metric(p.value, unit, ctx.units)}`);
+      }
+      const roll = rollingMean(pts.map((p) => ({ date: p.d, value: p.value })), config.rolling);
+      if (roll.length) {
+        g.append("path").datum(roll).attr("fill", "none").attr("stroke", "var(--fg)").attr("stroke-width", 1.5).attr("d", d3.line<(typeof roll)[0]>().x((p) => x(p.date)).y((p) => y(p.value)));
+      }
+      g.append("text").attr("x", 4).attr("y", 10).text(`${nameOf(config.metric)} (${config.stat}${config.aggregation === "none" ? "" : ` per ${config.aggregation}`})`);
+      drawAnnotations(g, x, h, pick(data, "annotations"));
+    });
+  },
+};
+
+// ---- Scatter -------------------------------------------------------------------
+
+type ScatterConfig = { x_metric: string; y_metric: string; colour_by: "sport" | "date"; sports: Sport[] };
+
+export const scatter: ChartType<ScatterConfig> = {
+  id: "scatter",
+  name: "Scatter",
+  scope: "overview",
+  configSchema: {
+    type: "object",
+    properties: {
+      x_metric: { type: "string", title: "X", format: "metric" },
+      y_metric: { type: "string", title: "Y", format: "metric" },
+      colour_by: { type: "string", title: "Colour by", enum: ["sport", "date"] },
+      sports: { type: "array", title: "Sports", items: { type: "string", enum: SPORTS } },
+    },
+  },
+  defaultConfig: { x_metric: "np", y_metric: "avg_hr", colour_by: "date", sports: [] },
+  requests: (c, ctx) => [
+    {
+      kind: "activities",
+      filter: { from: ctx.range?.from ?? null, to: ctx.range?.to ?? null, sports: c.sports },
+      metrics: [c.x_metric, c.y_metric],
+    },
+  ],
+  mount(el, data, config, ctx) {
+    return chart(el, data, config, ({ data, config, width, height }) => {
+      const rows = (pick(data, "activities")?.rows ?? []).filter((r) => r.metrics[config.x_metric] !== undefined && r.metrics[config.y_metric] !== undefined);
+      if (rows.length === 0) return message(el, errors(data)[0] ?? "No activities with both metrics in this range.");
+      const { svg, g, margin } = frame(el, { top: 10, right: 20, bottom: 32, left: 54 });
+      const w = width - margin.left - margin.right;
+      const h = height - margin.top - margin.bottom;
+      svg.attr("width", width).attr("height", height);
+      const xv = (r: (typeof rows)[0]) => r.metrics[config.x_metric];
+      const yv = (r: (typeof rows)[0]) => r.metrics[config.y_metric];
+      const x = d3.scaleLinear().domain(d3.extent(rows, xv) as [number, number]).nice().range([0, w]);
+      const y = d3.scaleLinear().domain(d3.extent(rows, yv) as [number, number]).nice().range([h, 0]);
+      const [ux, uy] = [unitOf(config.x_metric), unitOf(config.y_metric)];
+      g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(5).tickFormat((v) => metric(Number(v), ux, ctx.units)));
+      g.append("g").call(d3.axisLeft(y).ticks(5).tickFormat((v) => metric(Number(v), uy, ctx.units)));
+      g.append("text").attr("x", w).attr("y", h + 28).attr("text-anchor", "end").text(nameOf(config.x_metric));
+      g.append("text").attr("x", 4).attr("y", 8).text(nameOf(config.y_metric));
+      const times = rows.map((r) => new Date(r.activity.start_utc).getTime());
+      const byDate = d3.scaleSequential(d3.interpolateViridis).domain(d3.extent(times) as [number, number]);
+      g.selectAll("circle")
+        .data(rows)
+        .join("circle")
+        .attr("cx", (r) => x(xv(r)))
+        .attr("cy", (r) => y(yv(r)))
+        .attr("r", 4)
+        .attr("fill", (r) => (config.colour_by === "sport" ? SPORT_COLOURS[r.activity.sport] : byDate(new Date(r.activity.start_utc).getTime())))
+        .style("cursor", "pointer")
+        .on("click", (_e, r) => ctx.openActivity(r.activity.id))
+        .append("title")
+        .text((r) => `${r.activity.name}: ${metric(xv(r), ux, ctx.units)}, ${metric(yv(r), uy, ctx.units)}`);
+    });
+  },
+};
+
+// ---- Weight trend ------------------------------------------------------------
+
+type WeightConfig = { kind: string; smoothing_days: number };
+
+export const weightTrend: ChartType<WeightConfig> = {
+  id: "weight-trend",
+  name: "Body metric trend",
+  scope: "overview",
+  configSchema: {
+    type: "object",
+    properties: {
+      kind: { type: "string", title: "Kind", enum: ["weight", "body_fat", "resting_hr", "hrv", "sleep_h"] },
+      smoothing_days: { type: "integer", title: "Average over (days)" },
+    },
+  },
+  defaultConfig: { kind: "weight", smoothing_days: 7 },
+  requests: (c, ctx) => [
+    { kind: "body-metrics", kinds: [c.kind], from: ctx.range?.from ?? null, to: ctx.range?.to ?? null, smoothing_days: c.smoothing_days },
+    annotationsRequest(ctx),
+  ],
+  mount(el, data, config, ctx) {
+    return chart(el, data, config, ({ data, config, width, height }) => {
+      const pts = (pick(data, "body-metrics")?.points ?? []).map((p) => ({ ...p, d: parseDate(p.date) }));
+      if (pts.length === 0) return message(el, errors(data)[0] ?? `No ${config.kind.replace("_", " ")} entries in this range.`);
+      const { svg, g, margin } = frame(el);
+      const w = width - margin.left - margin.right;
+      const h = height - margin.top - margin.bottom;
+      svg.attr("width", width).attr("height", height);
+      const x = timeScale(ctx, pts.map((p) => p.d), w);
+      const [lo, hi] = d3.extent(pts, (p) => p.value) as [number, number];
+      const pad = (hi - lo) * 0.1 || 1;
+      const y = d3.scaleLinear().domain([lo - pad, hi + pad]).nice().range([h, 0]);
+      const fmt = (v: number) => (config.kind === "weight" ? weight(v, ctx.units) : d3.format(",.1f")(v));
+      g.append("g").attr("class", "grid").call(d3.axisLeft(y).tickSize(-w).tickFormat(() => ""));
+      g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(Math.max(2, w / 90)));
+      g.append("g").call(d3.axisLeft(y).ticks(5).tickFormat((v) => fmt(Number(v))));
+      g.selectAll("circle")
+        .data(pts)
+        .join("circle")
+        .attr("cx", (p) => x(p.d))
+        .attr("cy", (p) => y(p.value))
+        .attr("r", 2.5)
+        .attr("fill", "var(--muted)")
+        .append("title")
+        .text((p) => `${p.date}: ${fmt(p.value)}`);
+      const smoothed = pts.filter((p) => p.smoothed !== null);
+      if (smoothed.length) {
+        g.append("path").datum(smoothed).attr("fill", "none").attr("stroke", "var(--accent)").attr("stroke-width", 2).attr("d", d3.line<(typeof smoothed)[0]>().x((p) => x(p.d)).y((p) => y(p.smoothed!)));
+      }
+      drawAnnotations(g, x, h, pick(data, "annotations"));
+    });
+  },
+};
+
+// ---- Strength progression ------------------------------------------------------
+
+type StrengthConfig = { exercise: string; measure: StrengthMeasure };
+
+export const strengthProgress: ChartType<StrengthConfig> = {
+  id: "strength-progress",
+  name: "Strength progression",
+  scope: "overview",
+  configSchema: {
+    type: "object",
+    properties: {
+      exercise: { type: "string", title: "Exercise", format: "exercise" },
+      measure: {
+        type: "string",
+        title: "Measure",
+        enum: ["e1rm", "e1rm_ratio", "top_load", "volume"],
+        enumTitles: ["Estimated 1RM", "e1RM ÷ body weight", "Top set load", "Volume"],
+      },
+    },
+  },
+  defaultConfig: { exercise: "back-squat", measure: "e1rm" },
+  requests: (c, ctx) => [
+    { kind: "strength-progress", exercise: c.exercise, measure: c.measure, from: ctx.range?.from ?? null, to: ctx.range?.to ?? null },
+    annotationsRequest(ctx),
+  ],
+  mount(el, data, config, ctx) {
+    return chart(el, data, config, ({ data, config, width, height }) => {
+      const pts = (pick(data, "strength-progress")?.points ?? []).map((p) => ({ ...p, d: parseDate(p.date) }));
+      if (pts.length === 0) return message(el, errors(data)[0] ?? `No ${config.exercise} sessions in this range.`);
+      const { svg, g, margin } = frame(el);
+      const w = width - margin.left - margin.right;
+      const h = height - margin.top - margin.bottom;
+      svg.attr("width", width).attr("height", height);
+      const x = timeScale(ctx, pts.map((p) => p.d), w);
+      const y = d3.scaleLinear().domain([0, (d3.max(pts, (p) => p.value) ?? 1) * 1.1]).nice().range([h, 0]);
+      const fmt = (v: number) => (config.measure === "e1rm_ratio" ? `${v.toFixed(2)}×` : weight(v, ctx.units, 0));
+      g.append("g").attr("class", "grid").call(d3.axisLeft(y).tickSize(-w).tickFormat(() => ""));
+      g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(Math.max(2, w / 90)));
+      g.append("g").call(d3.axisLeft(y).ticks(5).tickFormat((v) => fmt(Number(v))));
+      g.append("path").datum(pts).attr("fill", "none").attr("stroke", SPORT_COLOURS.strength).attr("stroke-width", 2).attr("d", d3.line<(typeof pts)[0]>().x((p) => x(p.d)).y((p) => y(p.value)));
+      g.selectAll("circle")
+        .data(pts)
+        .join("circle")
+        .attr("cx", (p) => x(p.d))
+        .attr("cy", (p) => y(p.value))
+        .attr("r", 3.5)
+        .attr("fill", SPORT_COLOURS.strength)
+        .style("cursor", "pointer")
+        .on("click", (_e, p) => ctx.openActivity(p.activity_id))
+        .append("title")
+        .text((p) => `${p.date}: ${fmt(p.value)}`);
+      drawAnnotations(g, x, h, pick(data, "annotations"));
+    });
+  },
+};

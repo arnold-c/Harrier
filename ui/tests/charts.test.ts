@@ -50,6 +50,30 @@ describe("chart requests", () => {
   });
 });
 
+describe("overview charts", () => {
+  it("pmc asks for each lens and annotations in the range", () => {
+    const c = chartType("pmc")!;
+    const reqs = c.requests({ ...c.defaultConfig, lenses: ["bike", "lift"] }, ctx());
+    expect(reqs.map((r) => r.kind)).toEqual(["pmc", "pmc", "annotations"]);
+    expect(reqs[1]).toMatchObject({ lens: "lift", from: "2025-01-01", to: "2025-06-30" });
+  });
+
+  it("every built-in chart's default config fits its schema", async () => {
+    const { checkConfig } = await import("../src/layout/page");
+    for (const id of ["pmc", "metric-trend", "scatter", "weight-trend", "strength-progress"]) {
+      const c = chartType(id)!;
+      expect(checkConfig(c.configSchema, c.defaultConfig), id).toEqual([]);
+    }
+  });
+
+  it("rolling means look back over days", async () => {
+    const { rollingMean } = await import("../src/charts/trends");
+    const d = (n: number) => new Date(2025, 0, n);
+    const r = rollingMean([{ date: d(1), value: 10 }, { date: d(2), value: 20 }, { date: d(10), value: 30 }], 3);
+    expect(r.map((p) => p.value)).toEqual([10, 15, 30]);
+  });
+});
+
 describe("chart helpers", () => {
   it("smooths without bridging gaps", () => {
     const x = Float32Array.from([0, 1, 2, 3, 4]);

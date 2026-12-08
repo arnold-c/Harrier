@@ -6,9 +6,23 @@ import { activitySeries } from "./activity-series";
 import { activitySummary } from "./activity-summary";
 import { distribution, meanMax } from "./curves";
 import { activityTable, lapsTable, setsTable } from "./tables";
+import { metricTrend, pmc, scatter, strengthProgress, weightTrend } from "./trends";
 import type { AnyChart } from "./types";
 
-const builtins: AnyChart[] = [activitySeries, activitySummary, lapsTable, setsTable, activityTable, distribution, meanMax];
+const builtins: AnyChart[] = [
+  activitySeries,
+  activitySummary,
+  lapsTable,
+  setsTable,
+  activityTable,
+  distribution,
+  meanMax,
+  pmc,
+  metricTrend,
+  scatter,
+  weightTrend,
+  strengthProgress,
+];
 
 const charts = new Map<string, AnyChart>(builtins.map((c) => [c.id, c]));
 

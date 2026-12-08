@@ -19,6 +19,7 @@
   import { NO_FILTER, effortColour, filterEfforts } from "../lib/efforts";
   import type { EffortFilter } from "../lib/efforts";
   import { distance, duration } from "../lib/format";
+  import { clickSelect, modifiersOf } from "../lib/selection";
   import { RouteLayer, createMap, mapStyle } from "./maplibre";
   import { createClock } from "../lib/clock";
   import ReplayControls from "./ReplayControls.svelte";
@@ -58,6 +59,8 @@
 
   /** Keys of the chosen items, in the order chosen; that order sets their colours. */
   let chosen = $state<string[]>([]);
+  /** The item shift-click ranges start from. */
+  let anchor: string | null = null;
   const chosenItems = $derived(chosen.map((k) => [...intervals, ...segments].find((i) => i.key === k)).filter((i): i is Item => !!i));
   /** The last chosen segment effort, whose other efforts are listed. */
   const focus = $derived([...chosenItems].reverse().find((i) => i.effort)?.effort ?? null);
@@ -90,13 +93,17 @@
     if (route) layer?.fit(items.flatMap((i) => routeSlice(route, i.start_s, i.end_s)));
   }
 
-  function toggle(key: string) {
-    chosen = chosen.includes(key) ? chosen.filter((k) => k !== key) : [...chosen, key];
+  /** Plain click selects only `key`, shift-click the range from the anchor within `group`, cmd/ctrl-click toggles. */
+  function choose(key: string, group: Item[], e: MouseEvent) {
+    const sel = clickSelect({ chosen, anchor }, group.map((i) => i.key), key, modifiersOf(e));
+    chosen = sel.chosen;
+    anchor = sel.anchor;
     frame();
   }
 
   function clearChosen() {
     chosen = [];
+    anchor = null;
     frame();
   }
 
@@ -334,7 +341,12 @@
       {#each [{ name: "Intervals", items: intervals, empty: "No laps." }, { name: "Segments", items: segments, empty: "No segments on this activity." }] as group (group.name)}
         <h5>{group.name}</h5>
         {#each group.items as it (it.key)}
-          <button class="item" class:on={chosen.includes(it.key)} onclick={() => toggle(it.key)} title="Show on the map and plots">
+          <button
+            class="item"
+            class:on={chosen.includes(it.key)}
+            onclick={(e) => choose(it.key, group.items, e)}
+            title="Show on the map and plots (shift-click for a range, ⌘/ctrl-click to add)"
+          >
             <span class="swatch" style:background={chosen.includes(it.key) ? colourOf(it.key) : "transparent"}></span>
             <span class="grow label">{it.label}</span>
             <span class="muted">{duration(it.end_s - it.start_s)}</span>
@@ -439,6 +451,7 @@
     text-align: left;
     font: inherit;
     cursor: pointer;
+    user-select: none;
   }
   .item.on {
     background: var(--selection);

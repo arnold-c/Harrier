@@ -1,0 +1,9 @@
+[package]
+name = "harrier-import"
+description = "FIT, GPX, TCX, Liftosaur, body-metric CSV and GoldenCheetah importers for Harrier."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

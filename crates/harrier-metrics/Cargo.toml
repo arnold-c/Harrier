@@ -1,0 +1,9 @@
+[package]
+name = "harrier-metrics"
+description = "Metric registry, built-in metrics, mean-max, PMC, CP fitting and custom Rhai metrics for Harrier."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

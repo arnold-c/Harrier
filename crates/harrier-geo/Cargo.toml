@@ -1,0 +1,9 @@
+[package]
+name = "harrier-geo"
+description = "Route simplification, bounds and segment matching for Harrier."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

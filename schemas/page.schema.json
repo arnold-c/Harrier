@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harrier.app/schemas/page.schema.json",
+  "title": "Harrier page",
+  "description": "A page: the tab, a name and a 12-column grid of tiles. Built-in pages use the same format. Chart configs are validated by each chart type's own configSchema.",
+  "type": "object",
+  "required": [
+    "schema",
+    "tab",
+    "name",
+    "tiles"
+  ],
+  "properties": {
+    "schema": {
+      "const": 1
+    },
+    "tab": {
+      "enum": [
+        "activities",
+        "overview"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h",
+          "chart"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable tile id; filled in when missing."
+          },
+          "x": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 11
+          },
+          "y": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "w": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "h": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "chart": {
+            "type": "string",
+            "description": "A built-in chart id, or plugin:<id>.",
+            "examples": [
+              "activity-series",
+              "pmc",
+              "metric-trend",
+              "plugin:me.hrv-trend"
+            ]
+          },
+          "config": {
+            "type": "object",
+            "default": {}
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "bundle": {
+      "title": "Harrier page bundle (.harrierpage)",
+      "type": "object",
+      "required": [
+        "format",
+        "schema",
+        "page",
+        "custom_metrics",
+        "plugins"
+      ],
+      "properties": {
+        "format": {
+          "const": "harrier-page"
+        },
+        "schema": {
+          "const": 1
+        },
+        "page": {
+          "$ref": "#"
+        },
+        "custom_metrics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "key",
+              "name",
+              "unit",
+              "sports",
+              "script",
+              "version"
+            ]
+          }
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

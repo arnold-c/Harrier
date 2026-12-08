@@ -66,4 +66,3 @@ tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 insta = { version = "1", features = ["yaml", "json"] }
 proptest = "1"
 tempfile = "3"
-approx = "0.5"

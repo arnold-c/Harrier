@@ -1,35 +1,164 @@
 # Implementation notes
 
-Decisions made while building from `plan.md`, for review. Each entry says
-what was decided and why. Items marked **Review** are the ones most worth a
-second look.
+Decisions made while building from `plan.md`, for review. Items marked
+**Review** are the ones most worth a second look; **Needs you** items
+cannot be finished from the sandbox.
+
+## Needs you
+
+1. **Build the app on macOS.** The Tauri crate (`app/src-tauri`) needs
+   WebKit, so it was written but never compiled here. On a Mac:
+   - `just icons` (or `cd app/src-tauri && cargo tauri icon icons/icon.svg`)
+     to generate the PNG/ICNS/ICO icons the bundle config lists.
+   - `cargo test -p harrier-app` to compile it and regenerate
+     `ui/src/api/bindings.ts`, then `yarn test` to type-check the UI
+     against the real bindings. The committed `bindings.ts` was written by
+     hand in the tauri-specta shape; small differences (optional fields,
+     type names) may surface as type errors, all behind `api/client.ts`.
+   - `just dev` to run it.
+2. **Signing, notarisation and updates.** `.github/workflows/release.yml`
+   lists the secrets it needs (Developer ID certificate, App Store Connect
+   key, updater signing key). The updater plugin is not wired in yet
+   because it needs your public key in `tauri.conf.json`
+   (`cargo tauri signer generate`).
+3. **Licence text.** Add `LICENSE` (`curl -o LICENSE
+   https://www.gnu.org/licenses/gpl-3.0.txt`); the sandbox could not fetch it
+   verbatim. Metadata already says GPL-3.0-or-later.
+4. **Fixtures.** Drop GPX and TCX files into `activities/` and run
+   `cargo test -p harrier-import --config 'env.INSTA_UPDATE="always"'` to
+   record their snapshots; review the new `.snap` files.
+5. **GoldenCheetah cross-check.** The plan's NP/TSS/hrTSS comparison
+   against GC needs GC's exported metrics for the same files. The ski file
+   already matches Garmin's own NP (113 W) and TSS (137.6) within the test
+   tolerance.
+6. **jj housekeeping.** Concurrent jj operations between the sandbox and
+   the host left some debris: empty revisions and two stale divergent
+   copies of the GPX/TCX revision (the main line keeps `97a27daf`). Run
+   `jj abandon rsuswlwy zwzmrywt srustlnu 60a653ba 313de026`.
+   Also run `jj file untrack .pi/sessions` so session logs stop landing in
+   revisions (`.gitignore` now lists them).
 
 ## Layout and naming
 
-- The repo root is the Cargo workspace. Crates are named `harrier-*`
-  instead of the plan's `tl-*`: `harrier-core`, `harrier-import`,
-  `harrier-store`, `harrier-metrics`, `harrier-geo`, `harrier-query`, plus
-  `harrier-cli` (binary `harrier`).
-- **Added crate `harrier-service`.** The plan has the Tauri crate as a thin
-  layer over the domain crates. The import pipeline, calendar assembly and
-  similar orchestration need the store, importers and metrics together, and
-  both the CLI and the app need them. `harrier-service` holds that
-  orchestration so the CLI and the Tauri commands share it, and so it can be
-  tested without Tauri.
-- `app/src-tauri` is a workspace member but not a default member: it needs
-  WebKit and is built on macOS with `cargo tauri dev` / `cargo tauri build`.
-  `cargo test` covers every other crate.
-- Real activity fixtures live in `activities/` (the user's own files), not
-  `fixtures/`. Synthetic fixtures generated in tests stay inside the tests.
-- Licence: GPL-3.0-or-later, set in the workspace manifest. **Review:** add
-  the full licence text as `LICENSE` (`curl -o LICENSE
-  https://www.gnu.org/licenses/gpl-3.0.txt`); the sandbox could not fetch it
-  verbatim.
+- The repo root is the Cargo workspace and a yarn workspace (`ui/`).
+  Crates are `harrier-*`: `core`, `import`, `store`, `metrics`, `geo`,
+  `query`, `service`, `cli` (binary `harrier`), and `app/src-tauri`
+  (`harrier-app`, not a default member).
+- **Added `harrier-service`** (Review): orchestration the CLI and the app
+  share (import pipeline, library, metrics cache, calendar, CP fitting,
+  jobs, watcher, pages, plugins, backups), testable without Tauri.
+  `harrier-query` depends on it, unlike the plan's diagram.
+- Real fixtures live in `activities/` (your files); synthetic ones are
+  built inside tests.
+- `justfile` replaces the plan's `xtask/` (bindings, icons, dev, bundle,
+  seed, perf).
+- Bundle id `io.github.arnold-c.harrier`; data in
+  `~/Library/Application Support/io.github.arnold-c.harrier/`. The chosen
+  library folder is stored outside the library (app config dir), so it can
+  be moved from Settings.
 
-## Housekeeping for the user
+## Import and normalising
 
-- `.pi/sessions/` was tracked by jj before it was added to `.gitignore`.
-  Run `jj file untrack .pi/sessions` on the host so session logs stop
-  appearing in revisions.
-- A stray empty revision (`rsuswlwy`) was created by a concurrent jj
-  operation while starting; it can be abandoned.
+- Format detection by content: FIT magic, XML root (`gpx`,
+  `TrainingCenterDatabase`), Liftosaur header, GoldenCheetah `RIDE` JSON;
+  gzip is unwrapped first.
+- Resampling to 1 Hz interpolates across gaps up to **15 s**; longer gaps
+  (pauses, dropouts) become `NaN` and `moving = 0`. Distance is carried
+  across gaps. (Review the 15 s.)
+- Spike limits: HR 25–250 bpm, power ≤ 3000 W, cadence ≤ 300, GPS jumps
+  faster than 1.5× a per-sport maximum speed are dropped.
+- Moving time comes from the speed channel (sport thresholds: bike 1 m/s,
+  swim 0.1, others 0.5); without speed, recorded time counts as moving.
+- Summary distance and ascent prefer the file's own totals; otherwise
+  derived (ascent with 3 m hysteresis).
+- FIT: the `sport_profile_name` is a watch profile, not a title, so FIT
+  activities get "Morning ride"-style names. `training` maps to Strength
+  only with `strength_training`; yoga etc. are Other with the sub-sport
+  kept. Running cadence is stored as the file gives it (per leg).
+- FIT `local_timestamp` is read back exactly despite fitparser converting
+  it through the host time zone. GPX/TCX get the offset from the first
+  GPS fix's time zone (`tzf-rs`); otherwise the computer's zone.
+- Lat/lon are stored as `f32` (~0.5 m precision), like other channels.
+- Multi-activity files (TCX, Liftosaur) get per-activity hashes
+  `<hash>#<i>`.
+- Liftosaur: workouts grouped by start time; duration from the last set
+  time + 60 s, or 150 s per set when absent. Unknown exercise names create
+  new exercises; seeded aliases cover common lifts.
+- GoldenCheetah: intervals become laps; GC's `PTEST` intervals are not yet
+  turned into test intervals.
+- Duplicate policy "merge" keeps the stored activity and adds channels it
+  lacks, aligned by start time.
+
+## Metrics
+
+- TSS uses recorded seconds with power (pauses excluded). Bike uses FTP,
+  falling back to CP; running uses run CP first. Power metrics apply to
+  any sport with power (your skiing has power).
+- hrTSS = TRIMP ÷ (an hour at LTHR) × 100, Banister TRIMP with male or
+  female constants from the profile; needs LTHR, max and resting HR.
+- NGP uses Minetti's cost of running on grade; rTSS uses threshold pace
+  stored as speed (m/s), entered as min/km.
+- `load` = TSS, else rTSS, else hrTSS. Strength sessions feed the lifting
+  lens through `session_rpe_load` × a scale (default 1) set per PMC tile.
+- **PMC is computed on demand** from cached per-activity loads, not stored
+  as a daily series (Review): five years take ~1 ms, so caching was not
+  worth the invalidation logic.
+- Metric caches are invalidated by a registry signature (keys and
+  versions) and by profile edits from their date onward; recompute runs as
+  a background job.
+- Mean-max curves are stored on a fixed ~400-point duration grid (1 s to
+  12 h) so range curves combine by maximum. Power gaps count as zero;
+  other channels skip windows with gaps.
+- CP candidates from "all activities" use the range curve at 1–60 min
+  durations within the window; the 3-parameter model is fitted by
+  Levenberg–Marquardt from the 2-parameter fit.
+- Zone templates are code for now (bike 5-zone Coggan, run 5-zone Stryd,
+  HR 5-zone %LTHR); users edit proposals before saving. Check the Stryd
+  percentages before release, as the plan says.
+- Custom Rhai metrics run after all built-ins and can read them with
+  `metric()`. `channel()` returns recorded samples (gaps left out) so the
+  plan's example works on activities with pauses; `channel_raw()` keeps
+  one value per second with `()` for gaps. No clock, file or network;
+  20 M operation limit.
+
+## Data path and UI
+
+- Charts get data only through data requests. The batch is resolved by
+  `resolve_requests_raw`, which returns a binary envelope (JSON header +
+  raw `f32` arrays) instead of JSON. Streams are downsampled with a
+  gap-aware LTTB that always keeps first, last, min and max points.
+- `ChartContext` adds `fetch` (extra read-only requests, used for zoomed
+  windows) and, for built-in charts only, `actions` (notes, RPE, test
+  intervals). Plugins never get actions.
+- The selection strip calls `range_stats` (a command, not a request) and
+  offers "Add as test interval" and "Create segment".
+- Hover and selection are shared in x-axis units; distance selections are
+  mapped back to seconds through the distance stream.
+- Pages share as `.harrierpage` **JSON bundles**, not zips (Review): a
+  page, the custom metrics it uses and the plugin ids it needs.
+- Backups are a **folder** (database via `VACUUM INTO`, originals,
+  plugins), not a zip; restore replaces the library and restarts.
+- **Plugins** (Review): sandboxed `srcdoc` iframes (`allow-scripts` only,
+  CSP `default-src 'none'`), d3 injected as text, a checked postMessage
+  protocol limited to the manifest's request kinds. Because a `srcdoc`
+  frame inherits the app's CSP, the app CSP allows `'unsafe-inline'` and
+  `blob:` scripts and Tauri's CSP script hashing is disabled
+  (`dangerousDisableAssetCspModification: ["script-src"]`). A custom URI
+  scheme serving the frame would let the app CSP stay strict; worth doing
+  before opening plugins to others.
+- Maps: a configured MapLibre style URL and key, or a plain background.
+- Tauri event names come from tauri-specta (`jobs-progress`,
+  `menu-action`) rather than the plan's `jobs://progress`.
+
+## Testing
+
+- `cargo test` covers every crate but the app; `yarn test` runs
+  svelte-check, vitest and a production build.
+- Snapshot tests over `activities/`; property tests for the stream codec,
+  resampling, LTTB and the PMC; synthetic tests for CP fitting, segments
+  (clean pass, reversed, shortcut, partial, dropout, laps) and body CSV.
+- Performance budgets (`just perf`), measured here in release mode:
+  1000 one-hour files imported with metrics in ~13 s; a 6-hour ride's plot
+  data in < 1 ms; a 5-year PMC in ~1 ms.
+- Not done: WebdriverIO end-to-end tests (need the macOS app) and
+  component tests for MapLibre/gridstack (need WebGL and layout).

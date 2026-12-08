@@ -1,31 +1,52 @@
 # Harrier
 
 A macOS desktop training log for mixed endurance and strength training,
-built with Rust and Tauri. See `plan.md` for the design and `NOTES.md` for
-implementation decisions.
+built with Rust and Tauri: FIT/GPX/TCX/Liftosaur/GoldenCheetah import,
+linked activity plots and maps, dated thresholds and zones, PMC, mean-max
+and CP fitting, seasons and events, a calendar, body metrics, strength
+progression, segments, custom Rhai metrics, and user-editable pages with
+sandboxed chart plugins.
+
+See `plan.md` for the design and `NOTES.md` for implementation decisions
+and what still needs doing on a Mac.
 
 ## Layout
 
 ```text
 crates/
-  harrier-core      domain types, units, ids, streams, errors
-  harrier-import    FIT, GPX, TCX, Liftosaur, CSV and GoldenCheetah readers
-  harrier-store     SQLite migrations, repositories, stream codec
-  harrier-metrics   metric registry, built-ins, mean-max, PMC, CP, Rhai
-  harrier-geo       simplification, bounds, segment matching
-  harrier-query     data-request resolver used by every chart
-  harrier-service   orchestration shared by the CLI and the app
+  harrier-core      domain types, units, ids, streams, profile rules
+  harrier-import    FIT, GPX, TCX, Liftosaur, body CSV, GoldenCheetah readers; 1 Hz normaliser
+  harrier-store     SQLite migrations, repositories, stream codec (zstd f32)
+  harrier-metrics   metric registry, built-ins, mean-max, PMC, CP fitting, zones, Rhai
+  harrier-geo       route simplification, bounds index, segment matching
+  harrier-service   library, import pipeline, jobs, watcher, pages, plugins, backups
+  harrier-query     data-request resolver used by every chart; LTTB; binary envelope
   harrier-cli       `harrier` command-line tool
 app/src-tauri       Tauri 2 shell (macOS)
 ui/                 Svelte 5 + TypeScript + d3 frontend
-schemas/            JSON schemas for pages, plugins and data requests
+schemas/            JSON schemas for pages, plugin manifests and data requests
+examples/plugins/   an example chart plugin
 activities/         real activity files used as test fixtures
 ```
 
 ## Development
 
 ```sh
-cargo test                 # all domain crates
-cd ui && yarn install && yarn test
-cargo tauri dev            # on macOS, from app/src-tauri
+cargo test                 # all crates except the Tauri shell
+yarn install && yarn test  # svelte-check, vitest, production build
+just icons                 # once, on macOS: generate app icons
+just dev                   # run the app (macOS)
+just bundle                # universal .app and .dmg (macOS)
 ```
+
+The CLI works on any platform:
+
+```sh
+cargo run -p harrier-cli -- --library /tmp/lib import activities/
+cargo run -p harrier-cli -- --library /tmp/lib list
+cargo run -p harrier-cli -- --library /tmp/lib show 1
+```
+
+## Licence
+
+GPL-3.0-or-later.

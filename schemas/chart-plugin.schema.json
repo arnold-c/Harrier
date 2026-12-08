@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harrier.app/schemas/chart-plugin.schema.json",
+  "title": "Harrier chart plugin manifest",
+  "description": "manifest.json in a plugin folder. The entry is an ES module whose default export is a ChartType (see ui/src/charts/types.ts). The plugin runs in a sandboxed iframe with no network access and can only make the data requests it declares.",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "version",
+    "apiVersion",
+    "scope",
+    "entry"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$"
+    },
+    "name": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "apiVersion": {
+      "const": 1
+    },
+    "scope": {
+      "enum": [
+        "activity",
+        "overview",
+        "both"
+      ]
+    },
+    "entry": {
+      "type": "string",
+      "pattern": "^[^.][^/]*(/[^/.][^/]*)*\\.js$"
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "streams",
+          "metric-series",
+          "activities",
+          "pmc",
+          "mean-max",
+          "cp-fit",
+          "sets",
+          "strength-progress",
+          "body-metrics",
+          "zones",
+          "annotations",
+          "laps",
+          "route",
+          "segment-efforts"
+        ]
+      },
+      "default": []
+    },
+    "description": {
+      "type": "string"
+    }
+  }
+}

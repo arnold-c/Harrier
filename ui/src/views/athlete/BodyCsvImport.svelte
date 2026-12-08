@@ -126,6 +126,6 @@
     margin: 8px 0;
   }
   th select {
-    font-size: 11px;
+    font-size: calc(11px * var(--font-scale, 1));
   }
 </style>

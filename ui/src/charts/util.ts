@@ -4,6 +4,7 @@ import * as d3 from "d3";
 import type { StreamChannel as Channel, XAxis, ZoneSet } from "../api/bindings";
 import type { DataResult } from "./types";
 import type { Units } from "../lib/format";
+import { currentFontScale } from "../lib/display";
 
 export const CHANNEL_COLOURS: Partial<Record<Channel, string>> = {
   hr: "#d1495b",
@@ -128,7 +129,10 @@ export function errors(data: DataResult[]): string[] {
 }
 
 /** An SVG sized to its container, with a margin convention. */
-export function frame(el: HTMLElement, margin = { top: 10, right: 40, bottom: 22, left: 44 }) {
+export function frame(el: HTMLElement, base = { top: 10, right: 40, bottom: 22, left: 44 }) {
+  // Axis labels grow with the text size, so the margins do too.
+  const k = currentFontScale();
+  const margin = { top: base.top * k, right: base.right * k, bottom: base.bottom * k, left: base.left * k };
   el.innerHTML = "";
   el.classList.add("chart");
   const svg = d3.select(el).append("svg").style("display", "block");

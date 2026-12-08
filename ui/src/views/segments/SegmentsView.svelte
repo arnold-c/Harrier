@@ -265,7 +265,7 @@
   }
   h2 {
     margin: 0;
-    font-size: 17px;
+    font-size: calc(17px * var(--font-scale, 1));
   }
   h4 {
     margin: 6px 8px;

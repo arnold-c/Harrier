@@ -126,7 +126,7 @@ p.filter(|w| w > 0.9 * ftp).len().to_float() / 60.0`;
   textarea {
     width: 100%;
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
     margin: 8px 0;
   }
   .form {

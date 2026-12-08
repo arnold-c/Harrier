@@ -176,7 +176,7 @@ export function srcdoc(themeCss: string, d3Source: string): string {
   const safe = (s: string) => s.replace(/<\/script/gi, "<\\/script");
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
-<style>:root{${themeCss}} html,body{margin:0;height:100%;overflow:hidden;background:transparent;color:var(--fg);font:12px var(--font)} #root{position:absolute;inset:0}</style>
+<style>:root{${themeCss}} html,body{margin:0;height:100%;overflow:hidden;background:transparent;color:var(--fg);font:calc(12px * var(--font-scale, 1)) var(--font)} #root{position:absolute;inset:0}</style>
 <script>${safe(d3Source)}</script>
 <script>${safe(BOOTSTRAP)}</script>
 </head><body><div id="root"></div></body></html>`;

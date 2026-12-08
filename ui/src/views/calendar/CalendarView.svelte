@@ -140,7 +140,7 @@
   }
   h2 {
     margin: 0;
-    font-size: 17px;
+    font-size: calc(17px * var(--font-scale, 1));
   }
   .grid {
     display: grid;
@@ -176,21 +176,21 @@
     font-weight: 600;
   }
   .small {
-    font-size: 11px;
+    font-size: calc(11px * var(--font-scale, 1));
   }
   .chip-btn {
     color: #fff;
     border: none;
     border-radius: 4px;
     padding: 0 5px;
-    font-size: 11px;
+    font-size: calc(11px * var(--font-scale, 1));
     text-align: left;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
   .event {
-    font-size: 11px;
+    font-size: calc(11px * var(--font-scale, 1));
     border-left: 3px solid var(--muted);
     padding-left: 3px;
   }
@@ -210,6 +210,6 @@
     background: var(--panel-2);
     border-radius: 6px;
     padding: 4px;
-    font-size: 12px;
+    font-size: calc(12px * var(--font-scale, 1));
   }
 </style>

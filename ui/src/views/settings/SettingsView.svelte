@@ -7,7 +7,7 @@
   import { exportLibraryDialog } from "../../app/library";
   import { pickFile, pickFolder } from "../../lib/dialog";
   import { bumpData, units } from "../../state/context";
-  import { ZOOM_STEPS, setZoom, zoom } from "../../lib/zoom";
+  import { FONT_STEPS, ZOOM_STEPS, fontScale, setFontScale, setZoom, zoom } from "../../lib/display";
   import CustomMetrics from "./CustomMetrics.svelte";
   import Plugins from "./Plugins.svelte";
 
@@ -79,9 +79,14 @@
           <option value="imperial">Imperial</option>
         </select>
       </label>
-      <label>Interface size
-        <select value={$zoom} onchange={(e) => setZoom(Number((e.target as HTMLSelectElement).value))} title="⌘+ and ⌘− also change it; ⌘0 resets">
+      <label>Zoom
+        <select value={$zoom} onchange={(e) => setZoom(Number((e.target as HTMLSelectElement).value))} title="Scales everything. ⌘+ and ⌘− also change it; ⌘0 resets">
           {#each ZOOM_STEPS as z (z)}<option value={z}>{Math.round(z * 100)}%</option>{/each}
+        </select>
+      </label>
+      <label>Text size
+        <select value={$fontScale} onchange={(e) => setFontScale(Number((e.target as HTMLSelectElement).value))} title="Scales text only. ⌥⌘+ and ⌥⌘− also change it; ⌥⌘0 resets">
+          {#each FONT_STEPS as f (f)}<option value={f}>{Math.round(f * 100)}%</option>{/each}
         </select>
       </label>
       <label>Weeks start on

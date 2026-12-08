@@ -73,7 +73,7 @@
   }
   input {
     width: 100%;
-    font-size: 15px;
+    font-size: calc(15px * var(--font-scale, 1));
     padding: 6px 8px;
   }
   ul {

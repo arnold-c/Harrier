@@ -21,6 +21,7 @@ import {
   smooth,
   zoneBands,
 } from "./util";
+import { currentFontScale } from "../lib/display";
 
 export type SeriesConfig = {
   panels: Channel[][];
@@ -31,7 +32,7 @@ export type SeriesConfig = {
 };
 
 const PLOT_CHANNELS: Channel[] = ["hr", "power", "speed", "alt", "cadence", "temp", "grade"];
-const MARGIN = { left: 48, right: 48, top: 6, bottom: 22 };
+const BASE_MARGIN = { left: 48, right: 48, top: 6, bottom: 22 };
 const PANEL_GAP = 8;
 
 function channels(c: SeriesConfig): Channel[] {
@@ -93,6 +94,8 @@ export const activitySeries: ChartType<SeriesConfig> = {
   },
 
   mount(el, data, config, ctx) {
+    // Axis labels grow with the text size, so the margins do too.
+    let MARGIN = { ...BASE_MARGIN };
     let cfg = config;
     let results = data;
     let width = el.clientWidth || 600;
@@ -122,7 +125,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
       border: "1px solid var(--border)",
       borderRadius: "6px",
       padding: "3px 6px",
-      fontSize: "11px",
+      fontSize: "calc(11px * var(--font-scale, 1))",
       display: "none",
       whiteSpace: "nowrap",
     });
@@ -382,6 +385,8 @@ export const activitySeries: ChartType<SeriesConfig> = {
     }
 
     function render() {
+      const k = currentFontScale();
+      MARGIN = { left: BASE_MARGIN.left * k, right: BASE_MARGIN.right * k, top: BASE_MARGIN.top, bottom: BASE_MARGIN.bottom * k };
       // Nothing sensible fits; wait for a real size from resize().
       if (width < MARGIN.left + MARGIN.right + 20 || height < MARGIN.top + MARGIN.bottom + 20) return;
       if (!prepare()) return;

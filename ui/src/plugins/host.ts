@@ -10,7 +10,7 @@ import { plain } from "../layout/page";
 import { checkRequests, isNumber, isRange, parsePluginMessage, PLUGIN_API, srcdoc } from "./bridge";
 import type { ContextSnapshot, HostMessage, PluginMeta } from "./bridge";
 
-const THEME_VARS = ["--bg", "--panel", "--panel-2", "--fg", "--muted", "--border", "--accent", "--grid", "--hover-line", "--selection", "--font"];
+const THEME_VARS = ["--bg", "--panel", "--panel-2", "--fg", "--muted", "--border", "--accent", "--grid", "--hover-line", "--selection", "--font", "--font-scale"];
 
 function themeCss(): string {
   const style = getComputedStyle(document.documentElement);

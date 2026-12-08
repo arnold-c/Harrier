@@ -8,7 +8,7 @@
   import { dataVersion, selectedActivity, tab, units } from "../state/context";
   import { metricInfos } from "../lib/metrics";
   import { loadPlugins } from "../plugins/host";
-  import { restoreZoom, setZoom, stepFrom, zoom } from "../lib/zoom";
+  import { FONT_STEPS, fontScale, restoreDisplay, setFontScale, setZoom, stepFrom, zoom } from "../lib/display";
   import { get } from "svelte/store";
   import type { Tab } from "../state/context";
   import Jobs from "./Jobs.svelte";
@@ -50,9 +50,12 @@
     if (e.key === "k") {
       searching = true;
       e.preventDefault();
-    } else if (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "0") {
-      // ⌘+ / ⌘- / ⌘0: interface size.
-      setZoom(e.key === "0" ? 1 : stepFrom(get(zoom), e.key === "-" ? -1 : 1));
+    } else if (["=", "+", "-", "0", "≠", "–", "º"].includes(e.key) || ["Equal", "Minus", "Digit0"].includes(e.code)) {
+      // ⌘+ / ⌘- / ⌘0: zoom. With ⌥ (which changes e.key on macOS, so
+      // match e.code too): text size only.
+      const by = e.code === "Digit0" ? 0 : e.code === "Minus" ? -1 : 1;
+      if (e.altKey) setFontScale(by === 0 ? 1 : stepFrom(get(fontScale), by, FONT_STEPS));
+      else setZoom(by === 0 ? 1 : stepFrom(get(zoom), by));
       e.preventDefault();
     } else {
       const t = TABS.find((t) => t.key === e.key);
@@ -72,7 +75,7 @@
     if (!inTauri()) return;
     api.settingsGet("units").then((u) => (u === "imperial" || u === "metric") && units.set(u));
     loadPlugins().catch(() => {});
-    restoreZoom().catch(() => {});
+    restoreDisplay().catch(() => {});
     const unMenu = onMenu(menu);
     const unDrop = getCurrentWebview().onDragDropEvent((e) => {
       if (e.payload.type === "enter" || e.payload.type === "over") dropping = true;
@@ -173,7 +176,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 22px;
+    font-size: calc(22px * var(--font-scale, 1));
     pointer-events: none;
   }
 </style>

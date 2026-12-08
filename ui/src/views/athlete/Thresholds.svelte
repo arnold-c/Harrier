@@ -126,7 +126,7 @@
   }
   .mini {
     padding: 0 5px;
-    font-size: 11px;
+    font-size: calc(11px * var(--font-scale, 1));
   }
   .form label {
     display: grid;

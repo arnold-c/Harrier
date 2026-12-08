@@ -132,7 +132,7 @@ export const activitySummary: ChartType<Config> = {
       .summary { padding: 8px; overflow: auto; height: 100%; }
       .summary .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px 12px; }
       .summary .stats div { display: flex; flex-direction: column; }
-      .summary .stats b { font-size: 15px; font-variant-numeric: tabular-nums; }
+      .summary .stats b { font-size: calc(15px * var(--font-scale, 1)); font-variant-numeric: tabular-nums; }
       .summary .controls { margin: 10px 0; }
       .summary .notes { margin-top: 8px; }`;
     const unsub: Unsubscriber = actions.detail.subscribe((d) => {

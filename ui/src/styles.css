@@ -17,6 +17,8 @@
   --ctl: #2f6fb0;
   --atl: #d1495b;
   --tsb: #edae49;
+  /* Text size, independent of the interface zoom. */
+  --font-scale: 1;
   --font: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   color-scheme: light dark;
@@ -48,7 +50,7 @@ body,
   height: 100%;
   background: var(--bg);
   color: var(--fg);
-  font: 13px/1.4 var(--font);
+  font: calc(13px * var(--font-scale, 1)) / 1.4 var(--font);
 }
 
 button,
@@ -148,7 +150,7 @@ th.num {
   display: inline-block;
   border-radius: 4px;
   padding: 0 6px;
-  font-size: 11px;
+  font-size: calc(11px * var(--font-scale, 1));
   color: #fff;
 }
 
@@ -177,7 +179,7 @@ th.num {
 
 .chart svg text {
   fill: var(--muted);
-  font-size: 10px;
+  font-size: calc(10px * var(--font-scale, 1));
 }
 
 .chart .domain,

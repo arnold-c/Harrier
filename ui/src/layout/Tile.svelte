@@ -3,6 +3,7 @@
   // mounts or updates it, and keeps it sized to the tile.
   import { onDestroy } from "svelte";
   import { chartType, chartVersion } from "../charts/registry";
+  import { fontScale } from "../lib/display";
   import type { AnyChart, ChartContext, ChartInstance, DataResult } from "../charts/types";
   import { withDefaults } from "./page";
   import type { Tile } from "./page";
@@ -60,7 +61,8 @@
       error = e instanceof Error ? e.message : String(e);
       return;
     }
-    const key = JSON.stringify([tile.chart, config, requests, version]);
+    // Text size changes chart margins, so it redraws too.
+    const key = JSON.stringify([tile.chart, config, requests, version, $fontScale]);
     if (key !== lastKey || ctx !== mountedCtx) refresh(chart, config, key);
   });
 

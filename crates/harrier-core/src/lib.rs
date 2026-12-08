@@ -6,6 +6,7 @@
 pub mod activity;
 pub mod channel;
 pub mod geo;
+pub mod profile;
 pub mod raw;
 pub mod sport;
 pub mod streams;
@@ -13,6 +14,7 @@ pub mod units;
 
 pub use activity::{Activity, ActivityId, AthleteId, Lap, NewActivity};
 pub use channel::Channel;
+pub use profile::{Athlete, BodyMetric, Profile, Threshold, ThresholdKind, ZoneKind, ZoneSet};
 pub use raw::{RawActivity, RawLap, RawSample, RawSet, RawTotals, SourceFormat};
 pub use sport::Sport;
 pub use streams::Streams;

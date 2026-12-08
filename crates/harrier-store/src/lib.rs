@@ -6,6 +6,7 @@
 pub mod activities;
 pub mod codec;
 mod migrations;
+pub mod profile;
 pub mod streams;
 
 use std::path::Path;

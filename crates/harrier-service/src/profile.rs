@@ -1,0 +1,184 @@
+//! Athlete profile operations: settings, body metrics, thresholds, zones.
+
+use chrono::NaiveDate;
+use harrier_core::{Athlete, BodyMetric, Profile, Threshold, ZoneSet};
+use harrier_store::profile as repo;
+
+use crate::{Library, Result};
+
+impl Library {
+    pub fn athlete_settings(&self) -> Result<Athlete> {
+        Ok(repo::athlete(&self.conn(), self.athlete())?)
+    }
+
+    pub fn update_athlete_settings(&self, a: &Athlete) -> Result<Athlete> {
+        let a = Athlete {
+            id: self.athlete(),
+            ..a.clone()
+        };
+        repo::update_athlete(&self.conn(), &a)?;
+        self.profile_changed(None)?;
+        Ok(a)
+    }
+
+    /// Everything dated about the athlete, for metric computation.
+    pub fn profile(&self) -> Result<Profile> {
+        Ok(repo::load_profile(&self.conn(), self.athlete())?)
+    }
+
+    pub fn body_metrics(
+        &self,
+        kinds: &[String],
+        from: Option<NaiveDate>,
+        to: Option<NaiveDate>,
+    ) -> Result<Vec<BodyMetric>> {
+        Ok(repo::body_metrics(
+            &self.conn(),
+            self.athlete(),
+            kinds,
+            from,
+            to,
+        )?)
+    }
+
+    /// Saves a body metric, replacing any value of the same kind that day.
+    pub fn upsert_body_metric(&self, m: &BodyMetric) -> Result<BodyMetric> {
+        let id = match repo::upsert_body_metric(&self.conn(), self.athlete(), m, true)? {
+            repo::Upsert::Added(id) | repo::Upsert::Overwritten(id) | repo::Upsert::Skipped(id) => {
+                id
+            }
+        };
+        if m.kind == "weight" {
+            self.profile_changed(Some(m.date))?;
+        }
+        Ok(BodyMetric {
+            id: Some(id),
+            ..m.clone()
+        })
+    }
+
+    pub fn delete_body_metric(&self, id: i64) -> Result<()> {
+        let conn = self.conn();
+        let date: Option<String> = conn
+            .query_row(
+                "SELECT local_date FROM body_metric WHERE id = ?1 AND kind = 'weight'",
+                [id],
+                |r| r.get(0),
+            )
+            .ok();
+        repo::delete_body_metric(&conn, id)?;
+        drop(conn);
+        if let Some(d) = date.and_then(|d| d.parse().ok()) {
+            self.profile_changed(Some(d))?;
+        }
+        Ok(())
+    }
+
+    pub fn thresholds(&self) -> Result<Vec<Threshold>> {
+        Ok(repo::thresholds(&self.conn(), self.athlete())?)
+    }
+
+    pub fn upsert_threshold(&self, t: &Threshold) -> Result<Threshold> {
+        let conn = self.conn();
+        let before = t.id.and_then(|id| {
+            repo::thresholds(&conn, self.athlete())
+                .ok()?
+                .into_iter()
+                .find(|x| x.id == Some(id))
+        });
+        let id = repo::upsert_threshold(&conn, self.athlete(), t)?;
+        drop(conn);
+        self.profile_changed(Some(earliest(t.valid_from, before.map(|b| b.valid_from))))?;
+        Ok(Threshold {
+            id: Some(id),
+            ..t.clone()
+        })
+    }
+
+    pub fn delete_threshold(&self, id: i64) -> Result<()> {
+        let removed = repo::delete_threshold(&self.conn(), id)?;
+        if let Some(t) = removed {
+            self.profile_changed(Some(t.valid_from))?;
+        }
+        Ok(())
+    }
+
+    pub fn zone_sets(&self) -> Result<Vec<ZoneSet>> {
+        Ok(repo::zone_sets(&self.conn(), self.athlete())?)
+    }
+
+    pub fn upsert_zone_set(&self, z: &ZoneSet) -> Result<ZoneSet> {
+        let id = repo::upsert_zone_set(&self.conn(), self.athlete(), z)?;
+        self.profile_changed(Some(z.valid_from))?;
+        Ok(ZoneSet {
+            id: Some(id),
+            ..z.clone()
+        })
+    }
+
+    pub fn delete_zone_set(&self, id: i64) -> Result<()> {
+        repo::delete_zone_set(&self.conn(), id)?;
+        self.profile_changed(None)?;
+        Ok(())
+    }
+
+    /// Called after any dated profile value changes. `from` is the first
+    /// date affected, or `None` for everything. Metric recomputation hooks
+    /// in here.
+    pub(crate) fn profile_changed(&self, from: Option<NaiveDate>) -> Result<()> {
+        let _ = from;
+        Ok(())
+    }
+}
+
+fn earliest(a: NaiveDate, b: Option<NaiveDate>) -> NaiveDate {
+    b.map_or(a, |b| a.min(b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use harrier_core::{Sport, ThresholdKind};
+
+    #[test]
+    fn profile_operations() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let mut a = lib.athlete_settings().unwrap();
+        a.default_weight_kg = Some(70.0);
+        lib.update_athlete_settings(&a).unwrap();
+
+        let d = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
+        let w = BodyMetric {
+            id: None,
+            date: d,
+            time: None,
+            kind: "weight".into(),
+            value: 71.0,
+            unit: "kg".into(),
+            source: "manual".into(),
+        };
+        let saved = lib.upsert_body_metric(&w).unwrap();
+        lib.upsert_body_metric(&BodyMetric { value: 72.0, ..w })
+            .unwrap();
+        assert_eq!(lib.body_metrics(&[], None, None).unwrap().len(), 1);
+        assert_eq!(lib.profile().unwrap().weight(d).unwrap().kg, 72.0);
+        lib.delete_body_metric(saved.id.unwrap()).unwrap();
+        assert_eq!(lib.profile().unwrap().weight(d).unwrap().kg, 70.0);
+
+        let t = lib
+            .upsert_threshold(&Threshold {
+                id: None,
+                sport: Some(Sport::Bike),
+                sub_sport: None,
+                kind: ThresholdKind::Ftp,
+                value: 250.0,
+                valid_from: d,
+                source: "manual".into(),
+            })
+            .unwrap();
+        assert_eq!(lib.thresholds().unwrap().len(), 1);
+        lib.delete_threshold(t.id.unwrap()).unwrap();
+        assert!(lib.thresholds().unwrap().is_empty());
+    }
+}

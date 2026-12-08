@@ -3,5 +3,8 @@ use rusqlite_migration::{M, Migrations};
 /// Every schema change, in order. Never edit a migration once released; add a
 /// new one.
 pub fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(include_str!("migrations/001_activities.sql"))])
+    Migrations::new(vec![
+        M::up(include_str!("migrations/001_activities.sql")),
+        M::up(include_str!("migrations/002_profile.sql")),
+    ])
 }

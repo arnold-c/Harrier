@@ -6,6 +6,7 @@
 pub mod import;
 mod library;
 pub mod originals;
+mod profile;
 
 pub use import::{DuplicatePolicy, ImportOutcome, ImportReport};
 pub use library::{BUNDLE_ID, DATABASE_FILE, Library, default_library_dir};

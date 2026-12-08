@@ -1,0 +1,216 @@
+// Merge labels and plan edits. In the import review, activities to merge
+// are labelled with a group letter and a position, "A1", "A2", "B1", … so
+// several merges can be set up in one session. For Combine, position 1 is
+// the base (name, sport, laps); for Join, positions give the order.
+
+import type { Activity, Alignment, MergeMode, MergePlan } from "../api/bindings";
+
+export type MergeLabel = { group: string; order: number | null };
+export type MergeGroup = { group: string; ids: number[] };
+
+/** "a2" → { group: "A", order: 2 }; "B" → { group: "B", order: null }; else null. */
+export function parseLabel(text: string): MergeLabel | null {
+  const m = /^\s*([A-Za-z]{1,3})\s*(\d{1,3})?\s*$/.exec(text);
+  return m ? { group: m[1].toUpperCase(), order: m[2] ? Number(m[2]) : null } : null;
+}
+
+/** A label tidied for display: " a2 " → "A2"; unreadable text is kept. */
+export function tidyLabel(text: string): string {
+  const l = parseLabel(text);
+  return l ? `${l.group}${l.order ?? ""}` : text.trim();
+}
+
+/**
+ * Groups of two or more labelled activities, by letter. Each group lists
+ * its activities by position, then unnumbered ones in `order`.
+ */
+export function mergeGroups(labels: Record<number, string>, order: number[]): MergeGroup[] {
+  const byGroup = new Map<string, { id: number; order: number | null; index: number }[]>();
+  order.forEach((id, index) => {
+    const l = parseLabel(labels[id] ?? "");
+    if (!l) return;
+    byGroup.set(l.group, [...(byGroup.get(l.group) ?? []), { id, order: l.order, index }]);
+  });
+  const rank = (o: number | null) => o ?? Number.POSITIVE_INFINITY;
+  return [...byGroup.entries()]
+    .filter(([, members]) => members.length >= 2)
+    .sort(([a], [b]) => a.length - b.length || a.localeCompare(b))
+    .map(([group, members]) => ({
+      group,
+      ids: [...members].sort((a, b) => rank(a.order) - rank(b.order) || a.index - b.index).map((m) => m.id),
+    }));
+}
+
+/** Problems worth showing: a label used twice, a group of one, unreadable text. */
+export function labelProblems(labels: Record<number, string>): string[] {
+  const parsed = Object.values(labels)
+    .filter((t) => t.trim())
+    .map((t) => [t, parseLabel(t)] as const);
+  const problems: string[] = parsed.filter(([, l]) => !l).map(([t]) => `“${t.trim()}” is not a label like A1`);
+  const seen = new Map<string, number>();
+  const groups = new Map<string, number>();
+  for (const [, l] of parsed) {
+    if (!l) continue;
+    groups.set(l.group, (groups.get(l.group) ?? 0) + 1);
+    if (l.order !== null) seen.set(`${l.group}${l.order}`, (seen.get(`${l.group}${l.order}`) ?? 0) + 1);
+  }
+  for (const [label, n] of seen) if (n > 1) problems.push(`${label} is used ${n} times`);
+  for (const [group, n] of groups) if (n === 1) problems.push(`${group} has only one activity`);
+  return problems;
+}
+
+/** Group letters in order: A … Z, AA, AB, … */
+function letters(i: number): string {
+  return i < 26 ? String.fromCharCode(65 + i) : letters(Math.floor(i / 26) - 1) + letters(i % 26);
+}
+
+/** The first group letter no label uses. */
+export function nextGroup(labels: Record<number, string>): string {
+  const used = new Set(Object.values(labels).map((t) => parseLabel(t)?.group));
+  let i = 0;
+  while (used.has(letters(i))) i++;
+  return letters(i);
+}
+
+/** Labels `ids` as the next free group, numbered in the order given. */
+export function labelAsGroup(labels: Record<number, string>, ids: number[]): Record<number, string> {
+  const group = nextGroup(labels);
+  return { ...labels, ...Object.fromEntries(ids.map((id, i) => [id, `${group}${i + 1}`])) };
+}
+
+function span(a: Activity): [number, number] {
+  const start = new Date(a.start_utc).getTime() / 1000;
+  return [start, start + a.duration_s];
+}
+
+/** Recordings further apart than this are not suggested as one session. */
+export const SESSION_GAP_S = 15 * 60;
+
+/**
+ * Labels unlabelled activities that look like one session as merge
+ * groups: the same sport, each overlapping the one before or starting
+ * within {@link SESSION_GAP_S} of its end. Numbered in time order.
+ */
+export function suggestGroups(activities: Activity[], labels: Record<number, string>): Record<number, string> {
+  const free = byStart(activities.filter((a) => !parseLabel(labels[a.id] ?? "")));
+  const sessions: Activity[][] = [];
+  for (const a of free) {
+    const open = sessions.find((s) => {
+      const last = s[s.length - 1];
+      return last.sport === a.sport && span(a)[0] <= Math.max(...s.map((x) => span(x)[1])) + SESSION_GAP_S;
+    });
+    if (open) open.push(a);
+    else sessions.push([a]);
+  }
+  return sessions
+    .filter((s) => s.length > 1)
+    .reduce(
+      (out, s) =>
+        labelAsGroup(
+          out,
+          s.map((a) => a.id),
+        ),
+      labels,
+    );
+}
+
+/** Combine when any two recordings overlap in time, else Join. */
+export function guessMode(activities: Activity[]): MergeMode {
+  const spans = activities.map(span);
+  const overlap = spans.some(([s1, e1], i) => spans.some(([s2, e2], j) => i < j && s1 < e2 && s2 < e1));
+  return overlap ? "combine" : "join";
+}
+
+/** Activities sorted by start time. */
+export function byStart<T extends { start_utc: string }>(activities: T[]): T[] {
+  return [...activities].sort((a, b) => new Date(a.start_utc).getTime() - new Date(b.start_utc).getTime());
+}
+
+const CHANNEL_NAMES: Record<string, string> = {
+  power: "power",
+  hr: "heart rate",
+  cadence: "cadence",
+  speed: "speed",
+  alt: "altitude",
+};
+
+/** How a part was placed, in words. */
+export function alignmentText(a: Alignment): string {
+  switch (a.by) {
+    case "first":
+      return "first part";
+    case "clock":
+      return "by start time";
+    case "streams":
+      return `matched on ${a.keys.map((k) => CHANNEL_NAMES[k] ?? k).join(", ")} (r = ${a.score.toFixed(2)})`;
+    case "sequence":
+      return "straight after the part before";
+    case "unaligned":
+      return "placed at the start: nothing matched; check it";
+    case "manual":
+      return "moved by hand";
+  }
+}
+
+/** Seconds from the first part's start to each part's start. */
+export function relativeOffsets(plan: MergePlan): number[] {
+  const first = plan.parts[0]?.offset_s ?? 0;
+  return plan.parts.map((p) => p.offset_s - first);
+}
+
+/** Moves one part to start `offset` seconds after the first part's start. */
+export function setRelativeOffset(plan: MergePlan, index: number, offset: number): MergePlan {
+  const first = plan.parts[0].offset_s;
+  return {
+    ...plan,
+    parts: plan.parts.map((p, i) => (i === index ? { ...p, offset_s: first + Math.round(offset), alignment: { by: "manual" } } : p)),
+  };
+}
+
+/** In a Join, the seconds between each part and the one before (0 for the first). */
+export function joinGaps(plan: MergePlan, lengths: number[]): number[] {
+  return plan.parts.map((p, i) => (i === 0 ? 0 : p.offset_s - (plan.parts[i - 1].offset_s + lengths[i - 1])));
+}
+
+/** Sets the gap before one part of a Join; the parts after it move with it. */
+export function setJoinGap(plan: MergePlan, lengths: number[], index: number, gap: number): MergePlan {
+  const delta = Math.max(0, Math.round(gap)) - joinGaps(plan, lengths)[index];
+  return {
+    ...plan,
+    parts: plan.parts.map((p, i) =>
+      i < index ? p : { ...p, offset_s: p.offset_s + delta, alignment: i === index ? { by: "manual" } : p.alignment },
+    ),
+  };
+}
+
+/**
+ * Means over `buckets` even slices of the seconds `from` to `to`, where
+ * sample `i` of `values` falls at second `i + shift`; null where nothing
+ * was recorded. Draws a recording placed in a merge.
+ */
+export function traceMeans(values: ArrayLike<number>, shift: number, from: number, to: number, buckets: number): (number | null)[] {
+  const width = (to - from) / buckets;
+  return Array.from({ length: buckets }, (_, b) => {
+    const lo = Math.max(0, Math.ceil(from + b * width - shift));
+    const hi = Math.min(values.length, Math.ceil(from + (b + 1) * width - shift));
+    let sum = 0;
+    let n = 0;
+    for (let i = lo; i < hi; i++) {
+      if (Number.isFinite(values[i])) {
+        sum += values[i];
+        n++;
+      }
+    }
+    return n ? sum / n : null;
+  });
+}
+
+/** `items` with the one at `index` moved by `by` places. */
+export function moved<T>(items: T[], index: number, by: number): T[] {
+  const to = index + by;
+  if (to < 0 || to >= items.length) return items;
+  const out = [...items];
+  const [item] = out.splice(index, 1);
+  out.splice(to, 0, item);
+  return out;
+}

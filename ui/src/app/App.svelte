@@ -1,6 +1,7 @@
 <script lang="ts">
   // The shell: tabs, the app-wide actions (from key bindings and the menu),
-  // drag-and-drop import.
+  // drag-and-drop import, and the full-screen import review and merge views,
+  // which replace the tabs while open.
   import { onMount } from "svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { api, errorMessage, inTauri, onMenu } from "../api/client";
@@ -19,6 +20,10 @@
   import type { Tab } from "../state/context";
   import Dialogs from "./Dialogs.svelte";
   import Jobs from "./Jobs.svelte";
+  import ReviewDialog from "./ReviewDialog.svelte";
+  import ReviewView from "./ReviewView.svelte";
+  import { fullScreen, openReview, staged } from "./review";
+  import MergeScreen from "../views/merge/MergeScreen.svelte";
   import SearchPalette from "./SearchPalette.svelte";
   import ActivitiesView from "../views/activities/ActivitiesView.svelte";
   import OverviewView from "../views/overview/OverviewView.svelte";
@@ -59,6 +64,7 @@
       search: () => (searching = true),
       "import-files": importFilesDialog,
       "import-folder": importFolderDialog,
+      "import-review": openReview,
       "export-library": exportLibraryDialog,
       "recompute-metrics": () =>
         api
@@ -89,6 +95,8 @@
     restoreDisplay().catch(() => {});
     loadTileDefaults().catch(() => {});
     loadBindings().catch(() => {});
+    // Activities left waiting for review by an earlier session.
+    openReview().catch(() => {});
     const unMenu = onMenu(runAction);
     const unDrop = getCurrentWebview().onDragDropEvent((e) => {
       if (e.payload.type === "enter" || e.payload.type === "over") dropping = true;
@@ -108,31 +116,40 @@
 
 <svelte:window onkeydown={handleKey} />
 
-<div class="shell" class:dropping>
-  <nav>
-    {#each TABS as t (t.id)}
-      <button class:active={$tab === t.id} onclick={() => tab.set(t.id)} title={shortcutHint($bindings, t.action).trim()}>{t.label}</button>
-    {/each}
-    <span class="grow"></span>
-    <button onclick={() => (searching = true)} title={shortcutHint($bindings, "search").trim()}>Search</button>
-    <button class="primary" onclick={importFilesDialog}>Import…</button>
-  </nav>
-  <main>
-    {#if $tab === "activities"}
-      <ActivitiesView />
-    {:else if $tab === "overview"}
-      <OverviewView />
-    {:else if $tab === "calendar"}
-      <CalendarView focus={calendarDate} />
-    {:else if $tab === "segments"}
-      <SegmentsView />
-    {:else if $tab === "athlete"}
-      <AthleteView />
-    {:else}
-      <SettingsView />
-    {/if}
-  </main>
-</div>
+{#if $fullScreen?.kind === "review"}
+  <ReviewView ids={$fullScreen.ids} />
+{:else if $fullScreen?.kind === "merge"}
+  <MergeScreen queue={$fullScreen.queue} />
+{:else}
+  <div class="shell" class:dropping>
+    <nav>
+      {#each TABS as t (t.id)}
+        <button class:active={$tab === t.id} onclick={() => tab.set(t.id)} title={shortcutHint($bindings, t.action).trim()}>{t.label}</button>
+      {/each}
+      <span class="grow"></span>
+      {#if $staged.length > 0}
+        <button onclick={openReview} title="New activities from the watched folders wait for review">Review ({$staged.length})</button>
+      {/if}
+      <button onclick={() => (searching = true)} title={shortcutHint($bindings, "search").trim()}>Search</button>
+      <button class="primary" onclick={importFilesDialog}>Import…</button>
+    </nav>
+    <main>
+      {#if $tab === "activities"}
+        <ActivitiesView />
+      {:else if $tab === "overview"}
+        <OverviewView />
+      {:else if $tab === "calendar"}
+        <CalendarView focus={calendarDate} />
+      {:else if $tab === "segments"}
+        <SegmentsView />
+      {:else if $tab === "athlete"}
+        <AthleteView />
+      {:else}
+        <SettingsView />
+      {/if}
+    </main>
+  </div>
+{/if}
 
 {#if dropping}
   <div class="drop">Drop to import</div>
@@ -149,6 +166,7 @@
   />
 {/if}
 
+<ReviewDialog />
 <Jobs />
 <Dialogs />
 

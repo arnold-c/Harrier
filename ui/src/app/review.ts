@@ -1,0 +1,69 @@
+// The auto-import review and merges: what waits for review, the merge
+// labels given to it in this session, and the full-screen view (review or
+// merge) that replaces the tabs while open. Only one activity pane is
+// mounted at a time, so the tabs are hidden while a full-screen view shows.
+
+import { get, writable } from "svelte/store";
+import { api, inTauri } from "../api/client";
+import type { MergeMode, StagedActivity } from "../api/client";
+import { bumpData } from "../state/context";
+
+/** One merge to set up: the activities in order (the first is the base for Combine). */
+export type MergeRequest = { ids: number[]; mode: MergeMode; label: string | null };
+
+export type FullScreen =
+  | { kind: "review"; ids: number[] }
+  /** Merges in turn; `from` is where to go back to after the last. */
+  | { kind: "merge"; queue: MergeRequest[]; from: "review" | "library" };
+
+export const fullScreen = writable<FullScreen | null>(null);
+/** The review list (a dialog over the tabs). */
+export const reviewOpen = writable(false);
+/** Activities waiting for review, oldest first. */
+export const staged = writable<StagedActivity[]>([]);
+/** Merge labels such as "A1" given in the review, by activity id. */
+export const mergeLabels = writable<Record<number, string>>({});
+
+export async function loadStaged(): Promise<StagedActivity[]> {
+  if (!inTauri()) return [];
+  const list = await api.stagedList();
+  staged.set(list);
+  const ids = new Set(list.map((s) => s.activity.id));
+  mergeLabels.update((labels) => Object.fromEntries(Object.entries(labels).filter(([id]) => ids.has(Number(id)))));
+  return list;
+}
+
+/** Shows the review list when anything waits and no full-screen view is open. */
+export async function openReview(): Promise<void> {
+  const list = await loadStaged();
+  if (list.length > 0 && get(fullScreen) === null) reviewOpen.set(true);
+}
+
+/** Moves staged activities into the library. */
+export async function acceptStaged(ids: number[]): Promise<void> {
+  if (ids.length === 0) return;
+  await api.stagedAccept(ids);
+  await loadStaged();
+  bumpData();
+}
+
+/** Drops staged activities, for now or for good. */
+export async function skipStaged(ids: number[], forever: boolean): Promise<void> {
+  if (ids.length === 0) return;
+  await api.stagedSkip(ids, forever);
+  await loadStaged();
+  bumpData();
+}
+
+export function showFullScreen(view: FullScreen): void {
+  reviewOpen.set(false);
+  fullScreen.set(view);
+}
+
+/** Closes the full-screen view, back to the review list if it came from there. */
+export function closeFullScreen(): void {
+  const was = get(fullScreen);
+  fullScreen.set(null);
+  bumpData();
+  if (was?.kind === "review" || (was?.kind === "merge" && was.from === "review")) void openReview();
+}

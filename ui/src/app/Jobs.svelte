@@ -6,6 +6,7 @@
   import { notices } from "../lib/ask";
   import { bumpData } from "../state/context";
   import { autoImportNews, importError, importPaths, needsDecision, summarise } from "./import";
+  import { openReview } from "./review";
 
   let running = $state<Record<number, JobProgress>>({});
   let messages = $state<{ id: number; text: string; error: boolean }[]>([]);
@@ -33,6 +34,7 @@
           note(`${r.path}: ${r.outcome.status === "failed" ? r.outcome.error : ""}`, true);
         }
         pending = [...pending, ...needsDecision(p.reports)];
+        if (p.reports.some((r) => r.outcome.status === "staged")) openReview().catch(() => {});
       }
     });
     const unsub = importError.subscribe((e) => e && note(e, true));

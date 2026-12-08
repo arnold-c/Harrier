@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest";
+import type { Activity, MergePlan } from "../src/api/bindings";
+import {
+  alignmentText,
+  guessMode,
+  joinGaps,
+  labelAsGroup,
+  labelProblems,
+  mergeGroups,
+  moved,
+  nextGroup,
+  parseLabel,
+  relativeOffsets,
+  setJoinGap,
+  setRelativeOffset,
+  suggestGroups,
+  tidyLabel,
+  traceMeans,
+} from "../src/lib/merge";
+
+function activity(id: number, start: string, duration_s: number): Activity {
+  return {
+    id,
+    athlete_id: 1,
+    start_utc: start,
+    tz_offset_s: 0,
+    sport: "bike",
+    sub_sport: null,
+    name: `Ride ${id}`,
+    duration_s,
+    moving_s: duration_s,
+    distance_m: null,
+    ascent_m: null,
+    device: null,
+    format: "fit",
+    file_hash: null,
+    source_path: null,
+    rpe: null,
+    workout_zone: null,
+    workout_code: null,
+    places: [],
+    notes_md: "",
+    manual: false,
+    is_test: false,
+  };
+}
+
+describe("merge labels", () => {
+  it("reads labels like A1", () => {
+    expect(parseLabel(" a2 ")).toEqual({ group: "A", order: 2 });
+    expect(parseLabel("B")).toEqual({ group: "B", order: null });
+    expect(parseLabel("1A")).toBeNull();
+    expect(parseLabel("")).toBeNull();
+    expect(tidyLabel(" b 3")).toBe("B3");
+    expect(tidyLabel(" ?? ")).toBe("??");
+  });
+
+  it("groups labelled activities by letter and position", () => {
+    const labels = { 10: "B2", 11: "a2", 12: "A1", 13: "B1", 14: "C1", 15: "", 16: "a" };
+    expect(mergeGroups(labels, [10, 11, 12, 13, 14, 15, 16])).toEqual([
+      { group: "A", ids: [12, 11, 16] },
+      { group: "B", ids: [13, 10] },
+    ]);
+  });
+
+  it("points out labels that cannot work", () => {
+    expect(labelProblems({ 1: "A1", 2: "a1", 3: "B1", 4: "x?" })).toEqual([
+      "“x?” is not a label like A1",
+      "A1 is used 2 times",
+      "B has only one activity",
+    ]);
+    expect(labelProblems({ 1: "A1", 2: "A2", 3: "" })).toEqual([]);
+  });
+
+  it("suggests groups for recordings that look like one session", () => {
+    const watch = activity(1, "2025-06-01T08:00:00Z", 3600);
+    const edge = activity(2, "2025-06-01T08:00:20Z", 3550);
+    const secondHalf = activity(3, "2025-06-01T09:10:00Z", 1800);
+    const evening = activity(4, "2025-06-01T18:00:00Z", 1800);
+    const run = { ...activity(5, "2025-06-01T08:05:00Z", 600), sport: "run" as const };
+    expect(suggestGroups([evening, secondHalf, edge, watch, run], {})).toEqual({ 1: "A1", 2: "A2", 3: "A3" });
+    // Labelled activities stay as they are.
+    expect(suggestGroups([watch, edge, secondHalf], { 1: "A1" })).toEqual({ 1: "A1", 2: "B1", 3: "B2" });
+  });
+
+  it("labels a selection as the next free group", () => {
+    expect(nextGroup({})).toBe("A");
+    expect(nextGroup({ 1: "A1", 2: "C1" })).toBe("B");
+    expect(labelAsGroup({ 1: "A1", 2: "A2" }, [5, 3])).toEqual({ 1: "A1", 2: "A2", 5: "B1", 3: "B2" });
+    const all = Object.fromEntries(Array.from({ length: 26 }, (_, i) => [i, `${String.fromCharCode(65 + i)}1`]));
+    expect(nextGroup(all)).toBe("AA");
+  });
+});
+
+describe("merge plans", () => {
+  it("guesses Combine for overlapping recordings and Join otherwise", () => {
+    const a = activity(1, "2025-06-01T08:00:00Z", 3600);
+    expect(guessMode([a, activity(2, "2025-06-01T08:00:30Z", 3500)])).toBe("combine");
+    expect(guessMode([a, activity(3, "2025-06-01T09:10:00Z", 1800)])).toBe("join");
+  });
+
+  const plan: MergePlan = {
+    mode: "join",
+    parts: [
+      { activity: 1, offset_s: 0, alignment: { by: "first" } },
+      { activity: 2, offset_s: 160, alignment: { by: "clock" } },
+      { activity: 3, offset_s: 210, alignment: { by: "sequence" } },
+    ],
+    sources: {},
+  };
+  const lengths = [100, 50, 30];
+
+  it("edits the gaps of a Join, moving later parts along", () => {
+    expect(joinGaps(plan, lengths)).toEqual([0, 60, 0]);
+    const closer = setJoinGap(plan, lengths, 1, 10);
+    expect(closer.parts.map((p) => p.offset_s)).toEqual([0, 110, 160]);
+    expect(closer.parts[1].alignment).toEqual({ by: "manual" });
+    expect(closer.parts[2].alignment).toEqual({ by: "sequence" });
+    expect(setJoinGap(plan, lengths, 2, -5).parts[2].offset_s).toBe(210);
+  });
+
+  it("moves a Combine part relative to the first", () => {
+    const combine: MergePlan = { ...plan, mode: "combine", parts: plan.parts.map((p, i) => ({ ...p, offset_s: [30, 0, 45][i] })) };
+    expect(relativeOffsets(combine)).toEqual([0, -30, 15]);
+    const shifted = setRelativeOffset(combine, 1, -20.4);
+    expect(relativeOffsets(shifted)).toEqual([0, -20, 15]);
+    expect(shifted.parts[1].alignment).toEqual({ by: "manual" });
+  });
+
+  it("traces a placed recording in buckets", () => {
+    const v = [1, 2, 3, NaN, 5, 6];
+    // Placed 2 s in, over seconds 0–8 in four buckets of 2 s.
+    expect(traceMeans(v, 2, 0, 8, 4)).toEqual([null, 1.5, 3, 5.5]);
+  });
+
+  it("reorders parts", () => {
+    expect(moved([1, 2, 3], 2, -2)).toEqual([3, 1, 2]);
+    expect(moved([1, 2, 3], 0, -1)).toEqual([1, 2, 3]);
+  });
+
+  it("describes alignments", () => {
+    expect(alignmentText({ by: "streams", keys: ["hr", "power"], score: 0.934 })).toBe("matched on heart rate, power (r = 0.93)");
+    expect(alignmentText({ by: "clock" })).toBe("by start time");
+  });
+});

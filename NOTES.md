@@ -96,7 +96,35 @@ cannot be finished from the sandbox.
 - GoldenCheetah: intervals become laps; GC's `PTEST` intervals are not yet
   turned into test intervals.
 - Duplicate policy "merge" keeps the stored activity and adds channels
-  and fields it lacks, aligned by start time.
+  and fields it lacks, aligned by start time. (The duplicates prompt of a
+  manual import still uses it; the merge view below is not offered there
+  yet.)
+- **Auto-import** (Review): Settings → Auto-import watches any number of
+  folders (recursively; setting `auto_import`). With review on (the
+  default) new files are **staged**: stored as activities with
+  `activity.staged = 1`, metrics computed, so the regular pages show
+  them, but every listing, the calendar, search, trends, PMC loads,
+  curves, CP test efforts, strength progressions and the segment index
+  leave them out (filters in `harrier-store`; an activity's own curve
+  still loads). A review dialog pops up when an auto-import job stages
+  anything, and at start-up if activities wait (a "Review (n)" button
+  brings it back). Accept moves them into the library and queues segment
+  matching; "Skip once" drops them (offered again when the file is next
+  seen); "Skip for good" puts the file's hash in `import_ignore`.
+  "View and edit…" shows the chosen ones full screen in the activity
+  pane, in place of the tabs. With review off, files are imported at once
+  (the old watched folder's behaviour; an old `watch_folder` setting is
+  read as that).
+- The auto-import skips files already read (by whole-file hash, staged
+  or not) and files in the ignore list, which also gets the files of
+  deleted library activities and of merged-away activities, so "look for
+  files added while Harrier was closed" (a scan of the folders at
+  start-up and when the options change, on by default) does not bring
+  them back. Importing by hand ignores the list; Settings lists it with
+  "Offer again". A file found while scanning is read in full only when
+  its hash is new. A file with nothing readable is reported once and
+  listed as "unreadable" (by content, so a half-synced file is read again
+  once complete).
 - **Fields** (Review): FIT `record` fields with no channel are kept under
   the file's names and units (`stance_time` ms, `vertical_oscillation`
   mm, `enhanced_respiration_rate`, Connect IQ fields such as Stryd's
@@ -113,6 +141,47 @@ cannot be finished from the sandbox.
   so edits survive; added channels make metrics stale. Only FIT gained
   fields so far; GoldenCheetah's extra series (`RCON`, `RVERT`, ...) and
   TCX extensions are still dropped.
+
+## Merging
+
+- **Merge** (Review): `harrier_service::merge`, from an activity's
+  Merge… button (picker of activities within a day, week or month) or
+  the review (labelled groups, or "Merge with it" on a staged activity
+  that looks like a library one). Two modes:
+  - **Combine**: recordings of one session side by side. Each part is
+    aligned to the first by correlating up to three shared channels
+    (power, HR, cadence, speed, altitude): every lag at 5 s blocks, then
+    to the second within ±10 s, at least half the shorter recording
+    overlapping (30–600 s of pairs), mean Pearson r ≥ 0.6; a match within
+    2 min of the start times' offset wins over one up to 0.05 better
+    elsewhere (repeated intervals look alike). Otherwise by start times,
+    or at the start when those are over 48 h apart. Each stream comes from
+    one part (the first that has it unless chosen); laps and sets from the
+    first part with any; summary distance and ascent from the parts that
+    give distance and altitude.
+  - **Join**: parts one after another in the chosen order, keeping the
+    clock gap when a part starts after the previous ends (else straight
+    after it); distance carries on; each part's laps (or one lap per
+    part); distance and ascent summed.
+  - Moving is the union of the parts' masks. Name, sport, RPE, notes and
+    workout come from the first part (notes joined). Test intervals and
+    segment efforts are not carried; efforts are matched after commit.
+- Merges are previewed as staged activities (`staged = 2`) so every page
+  and the map can check them; the side panel edits offsets (Combine:
+  start relative to the base; Join: gap before each part) with nudges,
+  draws the shared stream of the base and the focused part where they
+  are placed, and picks each stream's source. Rebuilding a preview keeps
+  edits made on it. Previews are discarded on cancel and at start-up.
+- Committing drops staged parts (files go in the ignore list as
+  "merged"); library parts are kept as copies (default, setting
+  `merge_delete_sources`) or deleted, per merge. Kept copies count twice
+  in the PMC until deleted; a toast says so.
+- Merge labels in the review are a group letter and a position (A1, A2,
+  B1; `lib/merge.ts`): for Combine, 1 is the base; for Join, the order.
+  "Label as a group" numbers the selection by start time; "Suggest
+  groups" labels unlabelled activities of one sport that overlap or start
+  within 15 min of the previous one's end. Each group's mode is guessed
+  (overlapping times → Combine) and can be switched.
 
 ## Metrics
 
@@ -310,6 +379,12 @@ cannot be finished from the sandbox.
   in text fields. `src/menu.rs` was written without compiling here
   (needs WebKit); `bindings.ts` was edited by hand to match, so
   regenerate it on the Mac.
+- The auto-import, review and merge commands (`commands/review.rs`,
+  `commands/merge.rs`, `auto_import_get/set` replacing
+  `set_watch_folder`) were written without compiling the Tauri crate;
+  `bindings.ts` was edited by hand from the types
+  `crates/harrier-query/tests/ipc_types.rs` exports, so regenerate it on
+  the Mac.
 
 ## Testing
 

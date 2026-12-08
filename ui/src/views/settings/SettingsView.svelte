@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Settings: units, calendar, library location, backups, auto-import, map
-  // tiles, page import, custom metrics, chart scripts, plugins and keyboard
-  // shortcuts.
+  // Settings: units, calendar, library location, backups, auto-import,
+  // merging, map tiles, page import, custom metrics, chart scripts, plugins
+  // and keyboard shortcuts.
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { BundlePreview } from "../../api/client";
@@ -20,6 +20,7 @@
   let location = $state("");
   let mapStyle = $state("");
   let mapKey = $state("");
+  let mergeDeletes = $state(false);
   let message = $state<string | null>(null);
   let error = $state<string | null>(null);
   let bundle = $state<{ path: string; preview: BundlePreview } | null>(null);
@@ -30,6 +31,7 @@
     weekStart = ((await get("week_start")) as string) ?? "mon";
     mapStyle = ((await get("map_style_url")) as string) ?? "";
     mapKey = ((await get("map_api_key")) as string) ?? "";
+    mergeDeletes = (await get("merge_delete_sources")) === true;
     location = await api.libraryLocation();
   });
 
@@ -107,6 +109,29 @@
   </section>
 
   <section class="panel"><AutoImportSettings /></section>
+
+  <section class="panel">
+    <h3>Merging</h3>
+    <p class="muted">
+      Merge activities from an activity's Merge… button or the import review. New activities from the review are always
+      replaced by the merge; this sets what happens to activities already in the library (you can change it for each
+      merge).
+    </p>
+    <div class="form">
+      <label>Library activities merged
+        <select
+          value={mergeDeletes ? "delete" : "keep"}
+          onchange={(e) => {
+            mergeDeletes = (e.target as HTMLSelectElement).value === "delete";
+            run(() => api.settingsSet("merge_delete_sources", mergeDeletes), "Saved.");
+          }}
+        >
+          <option value="keep">Kept as copies for me to delete</option>
+          <option value="delete">Deleted</option>
+        </select>
+      </label>
+    </div>
+  </section>
 
   <section class="panel">
     <h3>Maps</h3>

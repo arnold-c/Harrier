@@ -2,7 +2,8 @@
 
 A macOS desktop training log for mixed endurance and strength training,
 built with Rust and Tauri: FIT/GPX/TCX/Liftosaur/GoldenCheetah import,
-linked activity plots and maps, dated thresholds and zones, PMC, mean-max
+auto-import from watched folders with a review step, merging recordings
+of a session, linked activity plots and maps, dated thresholds and zones, PMC, mean-max
 and CP fitting, seasons and events, a calendar, body metrics, strength
 progression, segments, custom Rhai metrics, and user-editable pages with
 sandboxed chart plugins.
@@ -19,7 +20,7 @@ crates/
   harrier-store     SQLite migrations, repositories, stream codec (zstd f32)
   harrier-metrics   metric registry, built-ins, mean-max, PMC, CP fitting, zones, Rhai
   harrier-geo       route simplification, bounds index, segment matching, offline place names
-  harrier-service   library, import pipeline, jobs, watcher, pages, plugins, backups
+  harrier-service   library, import pipeline, auto-import review, merging, jobs, watcher, pages, plugins, backups
   harrier-query     data-request resolver used by every chart; LTTB; binary envelope
   harrier-cli       `harrier` command-line tool
 app/src-tauri       Tauri 2 shell (macOS)

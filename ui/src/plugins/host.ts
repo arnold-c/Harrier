@@ -6,6 +6,7 @@ import { api } from "../api/client";
 import type { PluginRecord } from "../api/client";
 import { registerChart, unregisterChart } from "../charts/registry";
 import type { AnyChart, ChartContext, ChartInstance, JSONSchema } from "../charts/types";
+import { plain } from "../layout/page";
 import { checkRequests, isNumber, isRange, parsePluginMessage, PLUGIN_API, srcdoc } from "./bridge";
 import type { ContextSnapshot, HostMessage, PluginMeta } from "./bridge";
 
@@ -21,8 +22,8 @@ function snapshot(ctx: ChartContext): ContextSnapshot {
     units: ctx.units,
     theme: ctx.theme,
     xAxis: ctx.xAxis,
-    activity: ctx.activity,
-    range: ctx.range,
+    activity: plain(ctx.activity),
+    range: plain(ctx.range),
     season: ctx.season,
     apiVersion: PLUGIN_API,
   };
@@ -93,7 +94,7 @@ function pluginChart(record: PluginRecord, source: string, meta: PluginMeta): An
         if (!m) return;
         switch (m.type) {
           case "boot":
-            send({ type: "init", source, config: cfg, context: snapshot(ctx), mount: true });
+            send({ type: "init", source, config: plain(cfg), context: snapshot(ctx), mount: true });
             break;
           case "requests": {
             const checked = checkRequests(manifest, m.requests);
@@ -132,7 +133,7 @@ function pluginChart(record: PluginRecord, source: string, meta: PluginMeta): An
         update(_d, next) {
           cfg = next;
           error.remove();
-          send({ type: "update", config: cfg, context: snapshot(ctx) });
+          send({ type: "update", config: plain(cfg), context: snapshot(ctx) });
         },
         resize(width, height) {
           send({ type: "resize", width, height });

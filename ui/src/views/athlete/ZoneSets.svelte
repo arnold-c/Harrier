@@ -82,7 +82,7 @@
           <td>{z.sport ? SPORT_LABELS[z.sport] : "All"}{z.sub_sport ? ` · ${z.sub_sport}` : ""}</td>
           <td>{z.kind} / {z.anchor}</td>
           <td class="muted">{z.names.map((n, i) => `${n} ≥${z.bounds[i]}`).join(", ")}</td>
-          <td><button onclick={() => (editing = structuredClone($state.snapshot(z)))}>Edit</button> <button class="danger" onclick={() => remove(z)}>✕</button></td>
+          <td><button onclick={() => (editing = $state.snapshot(z))}>Edit</button> <button class="danger" onclick={() => remove(z)}>✕</button></td>
         </tr>
       {:else}
         <tr><td colspan="5" class="muted">No zone sets yet.</td></tr>

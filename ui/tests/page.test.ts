@@ -28,6 +28,13 @@ describe("page documents", () => {
     expect(() => migratePage({ schema: 99, tab: "overview", name: "x", tiles: [] })).toThrow(/newer/);
   });
 
+  it("reads pages held in Svelte state proxies", () => {
+    // $state wraps objects in proxies, which structuredClone rejects.
+    const proxied = new Proxy({ schema: 1, tab: "overview", name: "x", tiles: [new Proxy({ x: 0, y: 0, w: 2, h: 2, chart: "pmc" }, {})] }, {});
+    expect(() => structuredClone(proxied)).toThrow();
+    expect(migratePage(proxied).tiles[0].chart).toBe("pmc");
+  });
+
   it("adds, moves and removes tiles", () => {
     const series = chartType("activity-series")!;
     let p = migratePage({ schema: 1, tab: "activities", name: "x", tiles: [] });

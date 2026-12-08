@@ -29,7 +29,7 @@
     if (!path) return;
     try {
       preview = await api.bodyCsvPreview(path);
-      mapping = structuredClone(preview.saved ?? preview.preview.guess);
+      mapping = $state.snapshot(preview.saved ?? preview.preview.guess);
       result = null;
       error = null;
     } catch (e) {

@@ -51,6 +51,14 @@ export function validatePage(spec: unknown): string[] {
   return errors;
 }
 
+/**
+ * A deep copy of plain JSON data. Unlike `structuredClone`, this also
+ * works on Svelte `$state` proxies, which cannot be cloned.
+ */
+export function plain<T>(value: T): T {
+  return value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T);
+}
+
 let counter = 0;
 export function tileId(): string {
   return `t${Date.now().toString(36)}${(counter++).toString(36)}`;
@@ -62,7 +70,7 @@ export function tileId(): string {
  */
 export function migratePage(raw: Value | unknown): PageSpec {
   if (!isObject(raw)) throw new Error("page must be an object");
-  const spec = structuredClone(raw) as Record<string, unknown>;
+  const spec = plain(raw) as Record<string, unknown>;
   if (spec.schema === undefined) spec.schema = 1;
   if (typeof spec.schema === "number" && spec.schema > PAGE_SCHEMA) {
     throw new Error(`page schema ${spec.schema} is newer than this app understands (${PAGE_SCHEMA})`);
@@ -83,7 +91,7 @@ export function withDefaults<C>(chart: AnyChart, config: Record<string, unknown>
 /** Adds a tile below the existing ones. */
 export function addTile(spec: PageSpec, chart: AnyChart, w = 6, h = 4): PageSpec {
   const y = spec.tiles.reduce((m, t) => Math.max(m, t.y + t.h), 0);
-  const tile: Tile = { id: tileId(), x: 0, y, w, h, chart: chart.id, config: structuredClone(chart.defaultConfig) as Record<string, unknown> };
+  const tile: Tile = { id: tileId(), x: 0, y, w, h, chart: chart.id, config: plain(chart.defaultConfig) as Record<string, unknown> };
   return { ...spec, tiles: [...spec.tiles, tile] };
 }
 

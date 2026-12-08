@@ -18,7 +18,7 @@ crates/
   harrier-import    FIT, GPX, TCX, Liftosaur, body CSV, GoldenCheetah readers; 1 Hz normaliser
   harrier-store     SQLite migrations, repositories, stream codec (zstd f32)
   harrier-metrics   metric registry, built-ins, mean-max, PMC, CP fitting, zones, Rhai
-  harrier-geo       route simplification, bounds index, segment matching
+  harrier-geo       route simplification, bounds index, segment matching, offline place names
   harrier-service   library, import pipeline, jobs, watcher, pages, plugins, backups
   harrier-query     data-request resolver used by every chart; LTTB; binary envelope
   harrier-cli       `harrier` command-line tool
@@ -51,3 +51,6 @@ cargo run -p harrier-cli -- --library /tmp/lib show 1
 ## Licence
 
 GPL-3.0-or-later.
+
+Place names come from [GeoNames](https://www.geonames.org/) (CC BY 4.0),
+bundled by the `reverse_geocoder` crate.

@@ -102,6 +102,39 @@ export function removeTile(spec: PageSpec, id: string): PageSpec {
   return { ...spec, tiles: spec.tiles.filter((t) => t.id !== id) };
 }
 
+export type Rect = { x: number; y: number; w: number; h: number };
+
+/** Rows the page's tiles use. */
+export function pageRows(tiles: Rect[]): number {
+  return tiles.reduce((m, t) => Math.max(m, t.y + t.h), 0);
+}
+
+/**
+ * The largest empty rectangle that contains the tile, within the grid's
+ * columns and `rows`: where the tile grows to fill the space around it.
+ * The tile's own rectangle when no other tile leaves room.
+ */
+export function fillSpace(tiles: (Rect & { id: string })[], id: string, rows: number, columns = COLUMNS): Rect | null {
+  const t = tiles.find((x) => x.id === id);
+  if (!t) return null;
+  const others = tiles.filter((x) => x.id !== id);
+  const free = (x0: number, x1: number, y0: number, y1: number) =>
+    others.every((o) => o.x >= x1 || o.x + o.w <= x0 || o.y >= y1 || o.y + o.h <= y0);
+  const bottom = Math.max(rows, t.y + t.h);
+  let best: Rect = { x: t.x, y: t.y, w: t.w, h: t.h };
+  // Every span of columns around the tile, each grown up and down as far as it is free.
+  for (let x0 = t.x; x0 >= 0 && free(x0, t.x + t.w, t.y, t.y + t.h); x0--) {
+    for (let x1 = t.x + t.w; x1 <= columns && free(x0, x1, t.y, t.y + t.h); x1++) {
+      let y0 = t.y;
+      while (y0 > 0 && free(x0, x1, y0 - 1, y0)) y0--;
+      let y1 = t.y + t.h;
+      while (y1 < bottom && free(x0, x1, y1, y1 + 1)) y1++;
+      if ((x1 - x0) * (y1 - y0) > best.w * best.h) best = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
+  }
+  return best;
+}
+
 /** Applies grid positions reported by the grid editor. */
 export function moveTiles(spec: PageSpec, moves: { id: string; x: number; y: number; w: number; h: number }[]): PageSpec {
   const byId = new Map(moves.map((m) => [m.id, m]));

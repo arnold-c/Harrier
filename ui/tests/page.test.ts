@@ -1,8 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { addTile, checkConfig, migratePage, moveTiles, removeTile, validatePage } from "../src/layout/page";
+import { addTile, checkConfig, fillSpace, migratePage, moveTiles, pageRows, removeTile, validatePage } from "../src/layout/page";
 import { chartType } from "../src/charts/registry";
 import builtinPlots from "../../crates/harrier-service/pages/activity-plots.json";
 import builtinLoad from "../../crates/harrier-service/pages/overview-load.json";
+
+describe("fillSpace", () => {
+  const tile = (id: string, x: number, y: number, w: number, h: number) => ({ id, x, y, w, h });
+
+  it("grows a lone tile to the whole page", () => {
+    const tiles = [tile("a", 3, 2, 2, 2), tile("b", 0, 8, 1, 2)];
+    expect(pageRows(tiles)).toBe(10);
+    expect(fillSpace([tiles[0]], "a", 10)).toEqual({ x: 0, y: 0, w: 12, h: 10 });
+  });
+
+  it("stops at other tiles and the page's rows", () => {
+    // a b b
+    // a . .     b grows down into the gap; a and c have no room.
+    // c c c
+    const tiles = [tile("a", 0, 0, 4, 4), tile("b", 4, 0, 8, 2), tile("c", 0, 4, 12, 3)];
+    const rows = pageRows(tiles);
+    expect(fillSpace(tiles, "b", rows)).toEqual({ x: 4, y: 0, w: 8, h: 4 });
+    expect(fillSpace(tiles, "a", rows)).toEqual({ x: 0, y: 0, w: 4, h: 4 });
+    expect(fillSpace(tiles, "c", rows)).toEqual({ x: 0, y: 4, w: 12, h: 3 });
+  });
+
+  it("chooses the larger of the ways to grow", () => {
+    // . . a . .     a can grow along its row, or down between b and c;
+    // b b . c c     on a tall page the column is larger, on a page of
+    // b b . c c     one row only the row is left.
+    const tiles = [tile("a", 4, 0, 2, 1), tile("b", 0, 1, 4, 7), tile("c", 6, 1, 6, 7)];
+    expect(fillSpace(tiles, "a", 8)).toEqual({ x: 4, y: 0, w: 2, h: 8 });
+    expect(fillSpace(tiles, "a", 1)).toEqual({ x: 0, y: 0, w: 12, h: 1 });
+    expect(fillSpace(tiles, "missing", 8)).toBeNull();
+  });
+});
 
 describe("page documents", () => {
   it("accepts the built-in pages", () => {

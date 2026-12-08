@@ -1,6 +1,9 @@
 <script lang="ts">
   // Pages of a tab: page switcher, the tile grid, and the editor (add, move,
   // resize, configure and remove tiles; rename, save, reset, delete, export).
+  // While editing, a tile resizes from any edge or corner with the opposite
+  // edges pinned, and double-clicking its bar fills the free space around it
+  // (again to restore it).
   import { onDestroy } from "svelte";
   import { GridStack } from "gridstack";
   import "gridstack/dist/gridstack.min.css";
@@ -12,8 +15,8 @@
   import { saveFile } from "../lib/dialog";
   import ConfigForm from "./ConfigForm.svelte";
   import Tile from "./Tile.svelte";
-  import { COLUMNS, addTile, migratePage, moveTiles, removeTile, withDefaults } from "./page";
-  import type { PageSpec, Tile as TileModel } from "./page";
+  import { COLUMNS, addTile, fillSpace, migratePage, moveTiles, pageRows, removeTile, withDefaults } from "./page";
+  import type { PageSpec, Rect, Tile as TileModel } from "./page";
   import { get } from "svelte/store";
   import { selectedPages } from "../state/context";
   import type { PageTab } from "../state/context";
@@ -59,7 +62,7 @@
 
   function fitHeight() {
     if (!grid || !wrapEl || !spec) return;
-    const rows = spec.tiles.reduce((m, t) => Math.max(m, t.y + t.h), 0);
+    const rows = pageRows(spec.tiles);
     if (rows === 0) return;
     const fitted = Math.floor((wrapEl.clientHeight - 2) / rows);
     const next = fitsWindow ? Math.max(MIN_CELL, fitted) : Math.max(BASE_CELL, fitted);
@@ -126,7 +129,20 @@
     if (!gridEl || key === undefined) return;
     queueMicrotask(() => {
       grid?.destroy(false);
-      grid = GridStack.init({ column: COLUMNS, cellHeight: cell > 0 ? cell : BASE_CELL, margin: 4, staticGrid: !edit, animate: false }, gridEl!);
+      grid = GridStack.init(
+        {
+          column: COLUMNS,
+          cellHeight: cell > 0 ? cell : BASE_CELL,
+          margin: 4,
+          staticGrid: !edit,
+          animate: false,
+          // Tiles stay where they are put rather than floating up, so a
+          // tile resized from its top edge keeps its bottom edge.
+          mode: "float",
+          resizable: { handles: "n,ne,e,se,s,sw,w,nw" },
+        },
+        gridEl!,
+      );
       cell = -1;
       fitHeight();
       grid?.on("change", (_e, items) => {
@@ -143,6 +159,30 @@
   });
 
   onDestroy(() => grid?.destroy(false));
+
+  /** Each filled tile's rectangle before filling, so a second double-click restores it. */
+  const beforeFill = new Map<string, Rect>();
+  const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+
+  function toggleFill(id: string, e: MouseEvent) {
+    if (!spec || !grid || !gridEl || (e.target as HTMLElement).closest("button")) return;
+    const tile = spec.tiles.find((t) => t.id === id);
+    const filled = fillSpace(spec.tiles, id, pageRows(spec.tiles));
+    if (!tile || !filled) return;
+    const now: Rect = { x: tile.x, y: tile.y, w: tile.w, h: tile.h };
+    const before = beforeFill.get(id);
+    let next: Rect;
+    if (!sameRect(filled, now)) {
+      beforeFill.set(id, now);
+      next = filled;
+    } else if (before) {
+      beforeFill.delete(id);
+      next = before;
+    } else return;
+    const el = gridEl.querySelector<HTMLElement>(`.grid-stack-item[gs-id="${CSS.escape(id)}"]`);
+    // Reported back through the grid's change event, like a drag.
+    if (el) grid.update(el, next);
+  }
 
   async function save() {
     if (!spec || !page) return;
@@ -278,7 +318,8 @@
           <div class="grid-stack-item" use:gs={t}>
             <div class="grid-stack-item-content panel">
               {#if editing}
-                <div class="tile-bar row">
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div class="tile-bar row" ondblclick={(e) => toggleFill(t.id, e)} title="Drag to move; double-click to fill the space around it">
                   <span class="grow">{chartType(t.chart)?.name ?? t.chart}</span>
                   <button onclick={() => configure(t)} title="Settings">⚙</button>
                   <button

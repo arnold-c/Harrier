@@ -193,6 +193,36 @@ cannot be finished from the sandbox.
   "Settings for" in a tile's settings while editing an activity page.
 - Tauri event names come from tauri-specta (`jobs-progress`,
   `menu-action`) rather than the plan's `jobs://progress`.
+- **Places** (Review): offline reverse geocoding (`harrier_geo::place`)
+  with the GeoNames places of 1000+ people that `reverse_geocoder`
+  bundles (~7 MB in the binary; its index builds in well under a second
+  on first use). Each activity stores the distinct nearest places at its
+  start, end and every minute (`places_json`; NULL until looked up, so
+  the Recompute job queued at start-up fills in older activities). The
+  list's search matches them. Limits: this is the nearest populated
+  place, not the municipality containing the point, so boroughs
+  GeoNames lists separately (North York, Scarborough) keep their own
+  names, rural routes take the nearest town's name, and countries are
+  ISO codes ("CA"), so "canada" finds nothing. City boundaries would
+  need an online geocoder such as Nominatim, which sends locations off
+  the computer. GeoNames data is CC BY 4.0, credited in the README;
+  credit it in an About box too before release.
+- Workout zone (1–5) and a one-line workout code are set on the Summary
+  tile. Zone labels are generic (`WORKOUT_ZONES`: Z1 Recovery … Z5
+  VO2max), not the athlete's zone-set names. Codes are suggested
+  fuzzily as you type (`lib/fuzzy.ts`, `lib/autocomplete.ts`); filtering
+  is SQL `LIKE`, so every word of the code filter (or the search) must
+  appear. The RPE filter matches the rounded RPE. GoldenCheetah's
+  "Workout Code" tag is imported.
+- Sidebars (Activities, Overview, Segments; `layout/SplitView.svelte`)
+  resize and collapse; their state is kept in `localStorage`, so per
+  computer rather than in the library.
+- Page grids use gridstack's `float` mode: tiles stay where they are put
+  instead of floating up, so a tile resized from its top or left edge
+  keeps its bottom or right edge (handles on every edge and corner).
+  Gaps left by moving a tile are no longer closed automatically.
+  Double-clicking a tile's bar fills the largest free rectangle around
+  it (`fillSpace`), and again restores it.
 
 ## Testing
 

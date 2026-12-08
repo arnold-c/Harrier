@@ -3,21 +3,15 @@
 
 mod commands;
 mod error;
+mod menu;
 mod state;
 
-use serde::{Deserialize, Serialize};
-use specta::Type;
 use tauri::Manager;
-use tauri::menu::{Menu, MenuItemBuilder, SubmenuBuilder};
-use tauri_specta::{Builder, Event, collect_commands, collect_events};
+use tauri_specta::{Builder, collect_commands, collect_events};
 
 use commands::*;
+use menu::MenuAction;
 use state::{AppState, ChartScriptChanged, JobsProgress};
-
-/// A menu item was chosen; the UI acts on its id ("import-files",
-/// "import-folder", "export-library", "search", "settings").
-#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
-pub struct MenuAction(pub String);
 
 /// Commands with typed bindings. `get_streams` and `resolve_requests_raw`
 /// return raw bytes and are registered separately.
@@ -107,6 +101,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             scripts::chart_scripts_create,
             scripts::chart_scripts_open,
             scripts::chart_scripts_report_error,
+            menu::set_menu_shortcuts,
         ])
         .events(collect_events![
             JobsProgress,
@@ -131,37 +126,6 @@ pub fn export_bindings() {
     specta_builder()
         .export(specta_typescript::Typescript::default(), &path)
         .expect("failed to export TypeScript bindings");
-}
-
-fn file_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
-    let item = |id: &str, text: &str, accel: Option<&str>| {
-        let b = MenuItemBuilder::with_id(id, text);
-        match accel {
-            Some(a) => b.accelerator(a),
-            None => b,
-        }
-        .build(app)
-    };
-    let file = SubmenuBuilder::new(app, "File")
-        .item(&item("import-files", "Import Files…", Some("CmdOrCtrl+O"))?)
-        .item(&item(
-            "import-folder",
-            "Import Folder…",
-            Some("CmdOrCtrl+Shift+O"),
-        )?)
-        .separator()
-        .item(&item("search", "Search…", Some("CmdOrCtrl+K"))?)
-        .separator()
-        .item(&item("export-library", "Export Library…", None)?)
-        .build()?;
-    let menu = Menu::default(app)?;
-    // After the app menu, before Edit.
-    menu.insert(&file, 1)?;
-    app.set_menu(menu)?;
-    app.on_menu_event(|app, event| {
-        let _ = MenuAction(event.id().0.clone()).emit(app);
-    });
-    Ok(())
 }
 
 /// The raw-byte commands. The return type pins the closure's runtime, which
@@ -190,7 +154,7 @@ pub fn run() {
             let state = AppState::open(app.handle())
                 .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
             app.manage(state);
-            file_menu(app.handle())?;
+            menu::install(app.handle())?;
             Ok(())
         })
         .run(tauri::generate_context!())

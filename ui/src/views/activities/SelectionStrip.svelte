@@ -1,7 +1,9 @@
 <script lang="ts">
   // Numbers for the brushed range, and actions on it: add as a test
   // interval, create a segment.
+  import { onMount } from "svelte";
   import { api, errorMessage, getStreams } from "../../api/client";
+  import { onActions } from "../../app/actions";
   import type { RangeStats } from "../../api/client";
   import { nearestIndex } from "../../charts/util";
   import { distance, duration, elevation, speed } from "../../lib/format";
@@ -66,6 +68,14 @@
       error = errorMessage(e);
     }
   }
+
+  onMount(() =>
+    onActions({
+      "selection-clear": () => selection.set(null),
+      "selection-segment": () => $activityDetail?.channels.includes("lat") && createSegment(),
+      "selection-test": () => $activityDetail?.activity.is_test && addTest(),
+    }),
+  );
 </script>
 
 {#if stats && $activityDetail}

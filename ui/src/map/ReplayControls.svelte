@@ -1,10 +1,14 @@
 <script lang="ts">
   // Play, pause, speed and a scrubber for a replay clock.
+  import { onMount } from "svelte";
+  import { onActions } from "../app/actions";
   import { RATES } from "../lib/clock";
   import type { ReplayClock } from "../lib/clock";
   import { duration } from "../lib/format";
 
   let { clock, onstop }: { clock: ReplayClock; onstop?: () => void } = $props();
+
+  onMount(() => onActions({ "replay-toggle": () => clock.toggle() }));
 </script>
 
 <div class="replay">

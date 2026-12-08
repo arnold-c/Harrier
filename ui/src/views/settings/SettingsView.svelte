@@ -1,6 +1,7 @@
 <script lang="ts">
   // Settings: units, calendar, library location, watched folder, backups,
-  // map tiles, page import, custom metrics, chart scripts and plugins.
+  // map tiles, page import, custom metrics, chart scripts, plugins and
+  // keyboard shortcuts.
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { BundlePreview } from "../../api/client";
@@ -8,9 +9,10 @@
   import { askConfirm } from "../../lib/ask";
   import { pickFile, pickFolder } from "../../lib/dialog";
   import { bumpData, units } from "../../state/context";
-  import { FONT_STEPS, ZOOM_STEPS, fontScale, setFontScale, setZoom, zoom } from "../../lib/display";
+  import { FONT_STEPS, ZOOM_STEPS, fontScale, setFontScale, setUnits, setZoom, zoom } from "../../lib/display";
   import ChartScripts from "./ChartScripts.svelte";
   import CustomMetrics from "./CustomMetrics.svelte";
+  import Keybindings from "./Keybindings.svelte";
   import Plugins from "./Plugins.svelte";
 
   let weekStart = $state("mon");
@@ -42,11 +44,6 @@
     }
   }
 
-  async function setUnits(u: "metric" | "imperial") {
-    units.set(u);
-    await run(() => api.settingsSet("units", u));
-  }
-
   async function chooseWatch() {
     const f = await pickFolder("Folder to watch for new activity files");
     if (f) await run(() => api.setWatchFolder(f), "Watching for new files.").then(() => (watchFolder = f));
@@ -76,18 +73,18 @@
     <h3>General</h3>
     <div class="form">
       <label>Units
-        <select value={$units} onchange={(e) => setUnits((e.target as HTMLSelectElement).value as "metric" | "imperial")}>
+        <select value={$units} onchange={(e) => run(() => setUnits((e.target as HTMLSelectElement).value as "metric" | "imperial"))}>
           <option value="metric">Metric</option>
           <option value="imperial">Imperial</option>
         </select>
       </label>
       <label>Zoom
-        <select value={$zoom} onchange={(e) => setZoom(Number((e.target as HTMLSelectElement).value))} title="Scales everything. ⌘+ and ⌘− also change it; ⌘0 resets">
+        <select value={$zoom} onchange={(e) => setZoom(Number((e.target as HTMLSelectElement).value))} title="Scales everything. Its keyboard shortcuts are below">
           {#each ZOOM_STEPS as z (z)}<option value={z}>{Math.round(z * 100)}%</option>{/each}
         </select>
       </label>
       <label>Text size
-        <select value={$fontScale} onchange={(e) => setFontScale(Number((e.target as HTMLSelectElement).value))} title="Scales text only. ⌥⌘+ and ⌥⌘− also change it; ⌥⌘0 resets">
+        <select value={$fontScale} onchange={(e) => setFontScale(Number((e.target as HTMLSelectElement).value))} title="Scales text only. Its keyboard shortcuts are below">
           {#each FONT_STEPS as f (f)}<option value={f}>{Math.round(f * 100)}%</option>{/each}
         </select>
       </label>
@@ -144,6 +141,7 @@
   <section class="panel"><CustomMetrics /></section>
   <section class="panel"><ChartScripts /></section>
   <section class="panel"><Plugins /></section>
+  <section class="panel"><Keybindings /></section>
 </div>
 
 {#if bundle}

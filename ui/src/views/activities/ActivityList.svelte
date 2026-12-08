@@ -2,8 +2,10 @@
   // The activity list, newest first. Search matches names, notes, workout
   // codes and the places routes pass; filters narrow by sport or sub-sport,
   // RPE, workout zone, workout code and test efforts.
+  import { onMount } from "svelte";
   import { api, errorMessage } from "../../api/client";
   import type { Activity, Sport } from "../../api/client";
+  import { onActions } from "../../app/actions";
   import { autocomplete } from "../../lib/autocomplete";
   import {
     SPORT_COLOURS,
@@ -65,18 +67,35 @@
     [text, kind, rpe, zone, code, testsOnly] = ["", "", "", "", "", false];
   }
 
-  function keydown(e: KeyboardEvent) {
-    const i = activities.findIndex((a) => a.id === $selectedActivity);
-    if (e.key === "ArrowDown" && i < activities.length - 1) selectedActivity.set(activities[i + 1].id);
-    else if (e.key === "ArrowUp" && i > 0) selectedActivity.set(activities[i - 1].id);
-    else return;
-    e.preventDefault();
+  /** Selects the activity `by` places down the list; false at either end. */
+  function step(by: number): boolean {
+    const next = activities[activities.findIndex((a) => a.id === $selectedActivity) + by];
+    if (next) selectedActivity.set(next.id);
+    return !!next;
   }
+
+  function keydown(e: KeyboardEvent) {
+    if ((e.key === "ArrowDown" && step(1)) || (e.key === "ArrowUp" && step(-1))) e.preventDefault();
+  }
+
+  let searchEl: HTMLInputElement | undefined = $state();
+
+  onMount(() =>
+    onActions({
+      "activity-next": () => step(1),
+      "activity-previous": () => step(-1),
+      "activity-find": () => {
+        searchEl?.focus();
+        searchEl?.select();
+      },
+      "activity-filters-clear": clearFilters,
+    }),
+  );
 </script>
 
 <div class="list">
   <div class="filters">
-    <input class="wide" type="search" placeholder="Search names, notes, places, workouts" bind:value={text} />
+    <input class="wide" type="search" placeholder="Search names, notes, places, workouts" bind:value={text} bind:this={searchEl} />
     <div class="row choices">
       <select bind:value={kind} title="Sport">
         <option value="">All sports</option>

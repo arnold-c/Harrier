@@ -119,6 +119,8 @@ export const commands = {
 	chartScriptsOpen: (name: string, line: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("chart_scripts_open", { name, line }, options),
 	/**  Records a script's error for the editor's quickfix list, or clears it. */
 	chartScriptsReportError: (name: string, error: ChartScriptError | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("chart_scripts_report_error", { name, error }, options),
+	/**  Sets the accelerators shown on (and handled by) the menu items. */
+	setMenuShortcuts: (shortcuts: MenuShortcut[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_menu_shortcuts", { shortcuts }, options),
 };
 
 /** Events */
@@ -607,10 +609,17 @@ export type MeanMaxCurve = {
 };
 
 /**
- *  A menu item was chosen; the UI acts on its id ("import-files",
- *  "import-folder", "export-library", "search", "settings").
+ *  A menu item was chosen; the UI runs the action with that id
+ *  ("import-files", "import-folder", "export-library", "search",
+ *  "settings").
  */
 export type MenuAction = string;
+
+/**  The accelerator for one menu item, such as "Cmd+Shift+O", or none. */
+export type MenuShortcut = {
+	id: string,
+	accelerator: string | null,
+};
 
 /**  One column holding a metric. */
 export type MetricColumn = {

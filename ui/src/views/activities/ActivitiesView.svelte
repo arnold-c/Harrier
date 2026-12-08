@@ -1,8 +1,10 @@
 <script lang="ts">
   // Activities tab: the list on the left, the selected activity's pages on
   // the right (Summary, Plots, Laps, Sets, Map, plus user pages).
+  import { onMount } from "svelte";
   import { api, errorMessage } from "../../api/client";
   import type { Sport } from "../../api/client";
+  import { onActions } from "../../app/actions";
   import {
     SPORT_COLOURS,
     SPORT_LABELS,
@@ -113,6 +115,14 @@
     selectedActivity.set(null);
     bumpData();
   }
+
+  onMount(() =>
+    onActions({
+      "activity-rename": rename,
+      "activity-delete": remove,
+      "x-axis-toggle": () => xAxis.update((x) => (x === "time" ? "distance" : "time")),
+    }),
+  );
 </script>
 
 <SplitView name="activities" width={320}>

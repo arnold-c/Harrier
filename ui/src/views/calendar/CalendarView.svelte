@@ -3,6 +3,7 @@
   // sport, daily load bars, events, note markers and weekly totals.
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
+  import { onActions } from "../../app/actions";
   import type { CalendarDay, CalendarView, SportTotal } from "../../api/client";
   import { monthRange, monthTitle, shift, weekRange, weekdayNames } from "../../lib/calendar";
   import type { WeekStart } from "../../lib/calendar";
@@ -27,6 +28,15 @@
   $effect(() => {
     if (focus) anchor = focus;
   });
+
+  onMount(() =>
+    onActions({
+      "calendar-previous": () => (anchor = shift(anchor, mode, -1)),
+      "calendar-next": () => (anchor = shift(anchor, mode, 1)),
+      "calendar-today": () => (anchor = isoDate(new Date())),
+      "calendar-mode": () => (mode = mode === "month" ? "week" : "month"),
+    }),
+  );
 
   const span = $derived(mode === "month" ? monthRange(anchor, weekStart) : weekRange(anchor, weekStart));
 

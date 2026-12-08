@@ -2,7 +2,9 @@
   // Segments tab: the list on the left, and the selected segment's pages on
   // the right (its map, progression, efforts and overlay by default, as
   // resizable tiles like the activity pages).
+  import { onMount } from "svelte";
   import { api, errorMessage } from "../../api/client";
+  import { onActions } from "../../app/actions";
   import type { SegmentInfo, Sport } from "../../api/client";
   import { askConfirm, askText } from "../../lib/ask";
   import { NO_CHOICE } from "../../lib/efforts";
@@ -59,6 +61,26 @@
     selectedSegment.set(null);
     bumpData();
   }
+
+  function rematch() {
+    if (selected) api.segmentsRematch(selected.id).catch((e) => (error = errorMessage(e)));
+  }
+
+  /** Selects the segment `by` places down the list. */
+  function step(by: number) {
+    const next = segments[segments.findIndex((s) => s.id === $selectedSegment) + by];
+    if (next) selectedSegment.set(next.id);
+  }
+
+  onMount(() =>
+    onActions({
+      "segment-next": () => step(1),
+      "segment-previous": () => step(-1),
+      "segment-rename": rename,
+      "segment-rematch": rematch,
+      "segment-delete": remove,
+    }),
+  );
 </script>
 
 <SplitView name="segments" width={300}>
@@ -89,7 +111,7 @@
           {SPORT_LABELS[selected.sport]} · {distance(selected.length_m, $units, 2)} · ↑ {elevation(selected.gain_m, $units)} · {selected.avg_grade.toFixed(1)}%
         </span>
         <button onclick={rename}>Rename</button>
-        <button onclick={() => api.segmentsRematch(selected.id).catch((e) => (error = errorMessage(e)))}>Rematch</button>
+        <button onclick={rematch}>Rematch</button>
         <button class="danger" onclick={remove}>Delete</button>
       </header>
       <PageView tab="segments" {ctx} version={$dataVersion} />

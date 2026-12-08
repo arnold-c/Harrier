@@ -4,13 +4,14 @@
   // While editing, a tile resizes from any edge or corner with the opposite
   // edges pinned, and double-clicking its bar fills the free space around it
   // (again to restore it).
-  import { onDestroy } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { GridStack } from "gridstack";
   import "gridstack/dist/gridstack.min.css";
   import { api, errorMessage } from "../api/client";
   import type { Value, Page } from "../api/client";
   import { chartType, chartVersion, chartsFor } from "../charts/registry";
   import type { ChartContext } from "../charts/types";
+  import { onActions } from "../app/actions";
   import { askConfirm, askText } from "../lib/ask";
   import { createChartScript, openChartScript, scriptName } from "../scripts/host";
   import { saveFile } from "../lib/dialog";
@@ -233,6 +234,58 @@
     open();
   }
 
+  /** Whether unsaved changes may be dropped, asking if there are any. */
+  async function mayDiscard(): Promise<boolean> {
+    return !dirty || (await askConfirm("Discard changes to this page?", { action: "Discard", danger: true }));
+  }
+
+  async function choosePage(id: string) {
+    if (!(await mayDiscard())) return;
+    selectedId = id;
+    editing = false;
+    open();
+  }
+
+  /** Shows another page; the shown one stays as it is. */
+  function goTo(p: Page | undefined) {
+    if (p && p.id !== selectedId) choosePage(p.id);
+  }
+
+  /** The page `by` places from the shown one, wrapping around. */
+  function stepPage(by: number) {
+    const i = pages.findIndex((p) => p.id === selectedId);
+    goTo(pages[(i + by + pages.length) % pages.length]);
+  }
+
+  async function toggleEditing() {
+    if (!editing) editing = !!spec;
+    else if (await mayDiscard()) cancel();
+  }
+
+  /** Runs `f` in edit mode, entering it first. */
+  function edit(f: () => void) {
+    if (!spec) return;
+    editing = true;
+    f();
+  }
+
+  onMount(() =>
+    onActions({
+      "page-next": () => stepPage(1),
+      "page-previous": () => stepPage(-1),
+      ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`page-${n}`, () => goTo(pages[n - 1])])),
+      "page-edit": toggleEditing,
+      "page-add-tile": () => edit(() => (picking = true)),
+      "page-new-chart-script": () => edit(newScript),
+      "page-save": () => editing && dirty && save(),
+      "page-cancel": () => editing && cancel(),
+      "page-new": newPage,
+      "page-rename": () => edit(rename),
+      "page-export": exportPage,
+      "page-reset": () => page && (page.base_id || !page.builtin) && resetOrDelete(),
+    }),
+  );
+
   async function rename() {
     if (!spec) return;
     const name = await askText("Page name", spec.name);
@@ -299,15 +352,7 @@
 <div class="pages">
   <div class="bar row">
     {#each pages as p (p.id)}
-      <button
-        class:active={p.id === selectedId}
-        onclick={async () => {
-          if (dirty && !(await askConfirm("Discard changes to this page?", { action: "Discard", danger: true }))) return;
-          selectedId = p.id;
-          editing = false;
-          open();
-        }}>{p.name}</button
-      >
+      <button class:active={p.id === selectedId} onclick={() => choosePage(p.id)}>{p.name}</button>
     {/each}
     <button onclick={newPage} title="New page">＋</button>
     <span class="grow"></span>

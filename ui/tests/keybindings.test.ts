@@ -1,0 +1,156 @@
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  ACTIONS,
+  DEFAULT_BINDINGS,
+  actionFor,
+  assign,
+  bindings,
+  handleKey,
+  isDefault,
+  onActions,
+  overrides,
+  runAction,
+  setRecording,
+  unassign,
+  withOverrides,
+} from "../src/app/actions";
+import { SYSTEM_CHORDS, actsInFields, chordOf, formatChord } from "../src/lib/keys";
+
+const key = (code: string, mods: Partial<Record<"ctrlKey" | "altKey" | "shiftKey" | "metaKey", boolean>> = {}, key = "") => ({
+  code,
+  key,
+  ctrlKey: false,
+  altKey: false,
+  shiftKey: false,
+  metaKey: false,
+  ...mods,
+});
+
+describe("key chords", () => {
+  it("names physical keys with modifiers in macOS order", () => {
+    expect(chordOf(key("KeyK", { metaKey: true }))).toBe("Cmd+K");
+    expect(chordOf(key("Digit1", { metaKey: true, shiftKey: true }))).toBe("Shift+Cmd+1");
+    // ⌥ changes e.key on macOS, not e.code.
+    expect(chordOf(key("Equal", { altKey: true, metaKey: true }, "≠"))).toBe("Alt+Cmd+Equal");
+    expect(chordOf(key("Comma", { ctrlKey: true }))).toBe("Ctrl+Comma");
+    expect(chordOf(key("ArrowLeft"))).toBe("ArrowLeft");
+  });
+
+  it("ignores modifiers pressed on their own", () => {
+    expect(chordOf(key("MetaLeft", { metaKey: true }))).toBeNull();
+    expect(chordOf(key("ShiftRight", { shiftKey: true }))).toBeNull();
+  });
+
+  it("falls back to the key when there is no code", () => {
+    expect(chordOf(key("", { metaKey: true }, "k"))).toBe("Cmd+K");
+  });
+
+  it("formats chords with macOS symbols", () => {
+    expect(formatChord("Shift+Cmd+O")).toBe("⇧⌘O");
+    expect(formatChord("Cmd+Comma")).toBe("⌘,");
+    expect(formatChord("Alt+Cmd+Equal")).toBe("⌥⌘=");
+    expect(formatChord("ArrowDown")).toBe("↓");
+  });
+
+  it("acts in text fields only with ⌘ or ⌃ and not on caret keys", () => {
+    expect(actsInFields("Cmd+K")).toBe(true);
+    expect(actsInFields("Ctrl+E")).toBe(true);
+    expect(actsInFields("E")).toBe(false);
+    expect(actsInFields("Alt+E")).toBe(false);
+    expect(actsInFields("Cmd+ArrowLeft")).toBe(false);
+  });
+});
+
+describe("action catalogue", () => {
+  it("has unique ids, and no chord on two actions", () => {
+    const ids = ACTIONS.map((a) => a.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const chords = ACTIONS.flatMap((a) => a.keys);
+    expect(new Set(chords).size).toBe(chords.length);
+  });
+
+  it("opens settings with ⌘, and leaves page and view actions unbound", () => {
+    expect(actionFor(DEFAULT_BINDINGS, "Cmd+Comma")).toBe("settings");
+    for (const a of ACTIONS.filter((a) => ["Pages", "Activities", "Calendar", "Overview", "Segments"].includes(a.group))) {
+      expect(a.keys, a.id).toEqual([]);
+    }
+  });
+
+  it("never binds a menu-bar chord by default", () => {
+    for (const c of ACTIONS.flatMap((a) => a.keys)) expect(SYSTEM_CHORDS[c], c).toBeUndefined();
+  });
+});
+
+describe("bindings", () => {
+  it("overlays saved changes on the defaults, ignoring unknown actions", () => {
+    const b = withOverrides({ "page-edit": ["E"], search: [], gone: ["Cmd+G"], "zoom-in": "Cmd+I" });
+    expect(b["page-edit"]).toEqual(["E"]);
+    expect(b.search).toEqual([]);
+    expect(b).not.toHaveProperty("gone");
+    expect(b["zoom-in"]).toEqual(DEFAULT_BINDINGS["zoom-in"]);
+    expect(withOverrides(null)).toEqual(DEFAULT_BINDINGS);
+  });
+
+  it("saves only what differs from the defaults", () => {
+    const b = { ...DEFAULT_BINDINGS, "page-edit": ["E"] };
+    expect(overrides(b)).toEqual({ "page-edit": ["E"] });
+    expect(overrides(DEFAULT_BINDINGS)).toEqual({});
+  });
+
+  it("moves a chord from its old action", () => {
+    const b = assign(DEFAULT_BINDINGS, "page-edit", "Cmd+K");
+    expect(b["page-edit"]).toEqual(["Cmd+K"]);
+    expect(b.search).toEqual([]);
+    expect(actionFor(b, "Cmd+K")).toBe("page-edit");
+    expect(isDefault(b, "search")).toBe(false);
+  });
+
+  it("removes one chord", () => {
+    const b = unassign(DEFAULT_BINDINGS, "settings", "Cmd+6");
+    expect(b.settings).toEqual(["Cmd+Comma"]);
+  });
+});
+
+describe("running actions", () => {
+  afterEach(() => {
+    bindings.set(DEFAULT_BINDINGS);
+    setRecording(false);
+  });
+
+  it("runs the latest handler and stops when it unregisters", () => {
+    const calls: string[] = [];
+    const offA = onActions({ "page-next": () => calls.push("a") });
+    const offB = onActions({ "page-next": () => calls.push("b") });
+    expect(runAction("page-next")).toBe(true);
+    offB();
+    runAction("page-next");
+    offA();
+    expect(runAction("page-next")).toBe(false);
+    expect(calls).toEqual(["b", "a"]);
+  });
+
+  it("runs the bound action on a key press", () => {
+    let edits = 0;
+    const off = onActions({ "page-edit": () => edits++ });
+    bindings.set(assign(DEFAULT_BINDINGS, "page-edit", "E"));
+    const press = (target: EventTarget = document.body) => {
+      const e = new KeyboardEvent("keydown", { code: "KeyE", key: "e", cancelable: true });
+      Object.defineProperty(e, "target", { value: target });
+      handleKey(e);
+      return e;
+    };
+    expect(press().defaultPrevented).toBe(true);
+    // Not while typing, nor while recording a shortcut.
+    press(document.createElement("input"));
+    setRecording(true);
+    press();
+    expect(edits).toBe(1);
+    off();
+  });
+
+  it("leaves unbound and unhandled keys alone", () => {
+    const e = new KeyboardEvent("keydown", { code: "KeyJ", key: "j", metaKey: true, cancelable: true });
+    handleKey(e);
+    expect(e.defaultPrevented).toBe(false);
+  });
+});

@@ -1,7 +1,9 @@
 <script lang="ts">
   // Season pane: rolling ranges and seasons (selecting one sets the shared
   // range), events, and the entry point to CP fitting.
+  import { onMount } from "svelte";
   import { api, errorMessage } from "../../api/client";
+  import { onActions } from "../../app/actions";
   import type { Event, EventKind, Priority, Season, SeasonKind, Sport } from "../../api/client";
   import { askConfirm } from "../../lib/ask";
   import { SPORT_LABELS, isoDate } from "../../lib/format";
@@ -86,6 +88,8 @@
     await api.eventsDelete(e.id);
     bumpData();
   }
+
+  onMount(() => onActions({ "season-new": () => newSeason(), "event-new": newEvent }));
 
   const KINDS: SeasonKind[] = ["season", "block", "phase"];
   const EVENT_KINDS: EventKind[] = ["race", "target", "test", "illness", "travel", "other"];

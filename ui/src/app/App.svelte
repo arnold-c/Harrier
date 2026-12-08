@@ -1,16 +1,20 @@
 <script lang="ts">
-  // The shell: tabs, keyboard shortcuts, menu actions, drag-and-drop import.
+  // The shell: tabs, the app-wide actions (from key bindings and the menu),
+  // drag-and-drop import.
   import { onMount } from "svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
-  import { api, inTauri, onMenu } from "../api/client";
+  import { api, errorMessage, inTauri, onMenu } from "../api/client";
   import { exportLibraryDialog } from "./library";
   import { importFilesDialog, importFolderDialog, importPaths } from "./import";
+  import { bindings, handleKey, loadBindings, onActions, runAction, shortcutHint } from "./actions";
+  import type { ActionId } from "./actions";
   import { dataVersion, selectedActivity, tab, units } from "../state/context";
   import { metricInfos } from "../lib/metrics";
+  import { notify } from "../lib/ask";
   import { loadPlugins } from "../plugins/host";
   import { loadChartScripts, watchChartScripts } from "../scripts/host";
   import { loadTileDefaults } from "../layout/tile-defaults";
-  import { FONT_STEPS, fontScale, restoreDisplay, setFontScale, setZoom, stepFrom, zoom } from "../lib/display";
+  import { FONT_STEPS, fontScale, restoreDisplay, setFontScale, setUnits, setZoom, stepFrom, zoom } from "../lib/display";
   import { get } from "svelte/store";
   import type { Tab } from "../state/context";
   import Dialogs from "./Dialogs.svelte";
@@ -23,13 +27,13 @@
   import AthleteView from "../views/athlete/AthleteView.svelte";
   import SettingsView from "../views/settings/SettingsView.svelte";
 
-  const TABS: { id: Tab; label: string; key: string }[] = [
-    { id: "activities", label: "Activities", key: "1" },
-    { id: "overview", label: "Overview", key: "2" },
-    { id: "calendar", label: "Calendar", key: "3" },
-    { id: "segments", label: "Segments", key: "4" },
-    { id: "athlete", label: "Athlete", key: "5" },
-    { id: "settings", label: "Settings", key: "6" },
+  const TABS: { id: Tab; label: string; action: ActionId }[] = [
+    { id: "activities", label: "Activities", action: "tab-activities" },
+    { id: "overview", label: "Overview", action: "tab-overview" },
+    { id: "calendar", label: "Calendar", action: "tab-calendar" },
+    { id: "segments", label: "Segments", action: "tab-segments" },
+    { id: "athlete", label: "Athlete", action: "tab-athlete" },
+    { id: "settings", label: "Settings", action: "settings" },
   ];
 
   let searching = $state(false);
@@ -41,33 +45,35 @@
     tab.set("activities");
   }
 
-  function menu(action: string) {
-    if (action === "import-files") importFilesDialog();
-    else if (action === "import-folder") importFolderDialog();
-    else if (action === "search") searching = true;
-    else if (action === "export-library") exportLibraryDialog();
+  /** The tab `by` places along, wrapping around. */
+  function stepTab(by: number) {
+    const i = TABS.findIndex((t) => t.id === get(tab));
+    tab.set(TABS[(i + by + TABS.length) % TABS.length].id);
   }
 
-  function keydown(e: KeyboardEvent) {
-    if (!(e.metaKey || e.ctrlKey)) return;
-    if (e.key === "k") {
-      searching = true;
-      e.preventDefault();
-    } else if (["=", "+", "-", "0", "≠", "–", "º"].includes(e.key) || ["Equal", "Minus", "Digit0"].includes(e.code)) {
-      // ⌘+ / ⌘- / ⌘0: zoom. With ⌥ (which changes e.key on macOS, so
-      // match e.code too): text size only.
-      const by = e.code === "Digit0" ? 0 : e.code === "Minus" ? -1 : 1;
-      if (e.altKey) setFontScale(by === 0 ? 1 : stepFrom(get(fontScale), by, FONT_STEPS));
-      else setZoom(by === 0 ? 1 : stepFrom(get(zoom), by));
-      e.preventDefault();
-    } else {
-      const t = TABS.find((t) => t.key === e.key);
-      if (t) {
-        tab.set(t.id);
-        e.preventDefault();
-      }
-    }
-  }
+  onMount(() =>
+    onActions({
+      ...Object.fromEntries(TABS.map((t) => [t.action, () => tab.set(t.id)])),
+      "tab-next": () => stepTab(1),
+      "tab-previous": () => stepTab(-1),
+      search: () => (searching = true),
+      "import-files": importFilesDialog,
+      "import-folder": importFolderDialog,
+      "export-library": exportLibraryDialog,
+      "recompute-metrics": () =>
+        api
+          .recomputeMetrics()
+          .then(() => notify("Recomputing stale metrics in the background."))
+          .catch((e) => notify(errorMessage(e))),
+      "zoom-in": () => setZoom(stepFrom(get(zoom), 1)),
+      "zoom-out": () => setZoom(stepFrom(get(zoom), -1)),
+      "zoom-reset": () => setZoom(1),
+      "text-larger": () => setFontScale(stepFrom(get(fontScale), 1, FONT_STEPS)),
+      "text-smaller": () => setFontScale(stepFrom(get(fontScale), -1, FONT_STEPS)),
+      "text-reset": () => setFontScale(1),
+      "units-toggle": () => setUnits(get(units) === "metric" ? "imperial" : "metric"),
+    }),
+  );
 
   $effect(() => {
     void $dataVersion;
@@ -82,7 +88,8 @@
     const unScripts = watchChartScripts();
     restoreDisplay().catch(() => {});
     loadTileDefaults().catch(() => {});
-    const unMenu = onMenu(menu);
+    loadBindings().catch(() => {});
+    const unMenu = onMenu(runAction);
     const unDrop = getCurrentWebview().onDragDropEvent((e) => {
       if (e.payload.type === "enter" || e.payload.type === "over") dropping = true;
       else if (e.payload.type === "leave") dropping = false;
@@ -99,15 +106,15 @@
   });
 </script>
 
-<svelte:window onkeydown={keydown} />
+<svelte:window onkeydown={handleKey} />
 
 <div class="shell" class:dropping>
   <nav>
     {#each TABS as t (t.id)}
-      <button class:active={$tab === t.id} onclick={() => tab.set(t.id)} title={`⌘${t.key}`}>{t.label}</button>
+      <button class:active={$tab === t.id} onclick={() => tab.set(t.id)} title={shortcutHint($bindings, t.action).trim()}>{t.label}</button>
     {/each}
     <span class="grow"></span>
-    <button onclick={() => (searching = true)} title="⌘K">Search</button>
+    <button onclick={() => (searching = true)} title={shortcutHint($bindings, "search").trim()}>Search</button>
     <button class="primary" onclick={importFilesDialog}>Import…</button>
   </nav>
   <main>

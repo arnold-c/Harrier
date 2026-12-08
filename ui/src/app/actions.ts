@@ -1,0 +1,203 @@
+// Actions and their key bindings. Every command a user can run has an id
+// here. The component that can run it registers a handler while mounted
+// (`onActions`); key presses and menu items run it through `runAction`.
+// Bindings are the defaults overlaid with the user's changes, which are
+// saved as the `keybindings` setting. Menu items take the first chord of
+// their action as their accelerator, and the menu handles that chord.
+
+import { get, writable } from "svelte/store";
+import { api, inTauri } from "../api/client";
+import { actsInFields, chordOf, formatChord, isTextEntry } from "../lib/keys";
+
+export const GROUPS = ["Go", "File", "View", "Pages", "Activities", "Calendar", "Overview", "Segments"] as const;
+export type Group = (typeof GROUPS)[number];
+
+const action = <const I extends string>(id: I, label: string, group: Group, keys: string[] = [], menu = false) => ({ id, label, group, keys, menu });
+
+const PAGE_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
+
+export const ACTIONS = [
+  action("tab-activities", "Activities tab", "Go", ["Cmd+1"]),
+  action("tab-overview", "Overview tab", "Go", ["Cmd+2"]),
+  action("tab-calendar", "Calendar tab", "Go", ["Cmd+3"]),
+  action("tab-segments", "Segments tab", "Go", ["Cmd+4"]),
+  action("tab-athlete", "Athlete tab", "Go", ["Cmd+5"]),
+  action("settings", "Settings tab", "Go", ["Cmd+Comma", "Cmd+6"], true),
+  action("tab-next", "Next tab", "Go"),
+  action("tab-previous", "Previous tab", "Go"),
+  action("search", "Search…", "Go", ["Cmd+K"], true),
+  action("sidebar-toggle", "Show or hide the sidebar", "Go"),
+
+  action("import-files", "Import files…", "File", ["Cmd+O"], true),
+  action("import-folder", "Import folder…", "File", ["Shift+Cmd+O"], true),
+  action("export-library", "Export library…", "File", [], true),
+  action("recompute-metrics", "Recompute stale metrics", "File"),
+
+  action("zoom-in", "Zoom in", "View", ["Cmd+Equal", "Shift+Cmd+Equal"]),
+  action("zoom-out", "Zoom out", "View", ["Cmd+Minus"]),
+  action("zoom-reset", "Actual size", "View", ["Cmd+0"]),
+  action("text-larger", "Larger text", "View", ["Alt+Cmd+Equal", "Alt+Shift+Cmd+Equal"]),
+  action("text-smaller", "Smaller text", "View", ["Alt+Cmd+Minus"]),
+  action("text-reset", "Default text size", "View", ["Alt+Cmd+0"]),
+  action("units-toggle", "Switch metric and imperial units", "View"),
+
+  action("page-next", "Next page", "Pages"),
+  action("page-previous", "Previous page", "Pages"),
+  ...PAGE_NUMBERS.map((n) => action(`page-${n}`, `Page ${n}`, "Pages")),
+  action("page-edit", "Edit page, or stop editing", "Pages"),
+  action("page-add-tile", "Add tile…", "Pages"),
+  action("page-new-chart-script", "New chart script…", "Pages"),
+  action("page-save", "Save page", "Pages"),
+  action("page-cancel", "Discard page changes", "Pages"),
+  action("page-new", "New page…", "Pages"),
+  action("page-rename", "Rename page…", "Pages"),
+  action("page-export", "Export page…", "Pages"),
+  action("page-reset", "Reset or delete page…", "Pages"),
+
+  action("activity-next", "Next activity", "Activities"),
+  action("activity-previous", "Previous activity", "Activities"),
+  action("activity-find", "Search the activity list", "Activities"),
+  action("activity-filters-clear", "Clear the list's search and filters", "Activities"),
+  action("activity-rename", "Rename activity…", "Activities"),
+  action("activity-delete", "Delete activity…", "Activities"),
+  action("x-axis-toggle", "Switch the x axis between time and distance", "Activities"),
+  action("selection-clear", "Clear the selection", "Activities"),
+  action("selection-segment", "Create a segment from the selection…", "Activities"),
+  action("selection-test", "Add the selection as a test interval", "Activities"),
+  action("replay-toggle", "Play or pause the replay", "Activities"),
+
+  action("calendar-previous", "Previous month or week", "Calendar"),
+  action("calendar-next", "Next month or week", "Calendar"),
+  action("calendar-today", "Today", "Calendar"),
+  action("calendar-mode", "Switch between month and week", "Calendar"),
+
+  action("season-new", "New season…", "Overview"),
+  action("event-new", "New event…", "Overview"),
+  action("fit-cp", "Fit critical power…", "Overview"),
+
+  action("segment-next", "Next segment", "Segments"),
+  action("segment-previous", "Previous segment", "Segments"),
+  action("segment-rename", "Rename segment…", "Segments"),
+  action("segment-rematch", "Rematch segment", "Segments"),
+  action("segment-delete", "Delete segment…", "Segments"),
+];
+
+export type ActionId = (typeof ACTIONS)[number]["id"];
+export type ActionDef = (typeof ACTIONS)[number];
+/** Chords per action. */
+export type Bindings = Record<string, string[]>;
+
+const BY_ID = new Map<string, ActionDef>(ACTIONS.map((a) => [a.id, a]));
+const MENU_IDS = ACTIONS.filter((a) => a.menu).map((a) => a.id);
+
+export const DEFAULT_BINDINGS: Bindings = Object.fromEntries(ACTIONS.map((a) => [a.id, a.keys]));
+
+export function actionLabel(id: string): string {
+  return BY_ID.get(id)?.label ?? id;
+}
+
+const sameChords = (a: string[], b: string[]) => a.length === b.length && a.every((c, i) => c === b[i]);
+
+/** The defaults with saved changes applied; unknown actions and malformed entries are ignored. */
+export function withOverrides(saved: unknown, defaults: Bindings = DEFAULT_BINDINGS): Bindings {
+  const out = { ...defaults };
+  if (!saved || typeof saved !== "object") return out;
+  for (const [id, chords] of Object.entries(saved)) {
+    if (id in defaults && Array.isArray(chords)) out[id] = chords.filter((c): c is string => typeof c === "string");
+  }
+  return out;
+}
+
+/** The actions whose chords differ from the defaults, to save. */
+export function overrides(bindings: Bindings, defaults: Bindings = DEFAULT_BINDINGS): Bindings {
+  return Object.fromEntries(Object.entries(bindings).filter(([id, chords]) => !sameChords(chords, defaults[id] ?? [])));
+}
+
+export function isDefault(bindings: Bindings, id: string, defaults: Bindings = DEFAULT_BINDINGS): boolean {
+  return sameChords(bindings[id] ?? [], defaults[id] ?? []);
+}
+
+/** The action a chord runs, if any. */
+export function actionFor(bindings: Bindings, chord: string): string | null {
+  return Object.keys(bindings).find((id) => bindings[id].includes(chord)) ?? null;
+}
+
+/** Binds a chord to an action, taking it from any other action. */
+export function assign(bindings: Bindings, id: string, chord: string): Bindings {
+  const out = Object.fromEntries(Object.entries(bindings).map(([k, chords]) => [k, chords.filter((c) => c !== chord)]));
+  out[id] = [...(out[id] ?? []), chord];
+  return out;
+}
+
+export function unassign(bindings: Bindings, id: string, chord: string): Bindings {
+  return { ...bindings, [id]: (bindings[id] ?? []).filter((c) => c !== chord) };
+}
+
+/** A hint for a button's title, such as " (⌘K)", from the action's first chord. */
+export function shortcutHint(bindings: Bindings, id: ActionId): string {
+  const chord = bindings[id]?.[0];
+  return chord ? ` (${formatChord(chord)})` : "";
+}
+
+export const bindings = writable<Bindings>(DEFAULT_BINDINGS);
+
+export async function loadBindings(): Promise<void> {
+  const next = withOverrides(inTauri() ? await api.settingsGet("keybindings") : null);
+  bindings.set(next);
+  await syncMenu(next);
+}
+
+export async function saveBindings(next: Bindings): Promise<void> {
+  bindings.set(next);
+  if (!inTauri()) return;
+  await api.settingsSet("keybindings", overrides(next));
+  await syncMenu(next);
+}
+
+async function syncMenu(b: Bindings): Promise<void> {
+  if (!inTauri()) return;
+  await api.setMenuShortcuts(MENU_IDS.map((id) => ({ id, accelerator: b[id]?.[0] ?? null })));
+}
+
+type Handler = () => unknown;
+const handlers = new Map<string, Handler[]>();
+
+/**
+ * Registers handlers while a component can run them; returns the
+ * unregistering function. The most recent handler for an action wins.
+ */
+export function onActions(map: Partial<Record<ActionId, Handler>>): () => void {
+  const entries = Object.entries(map) as [string, Handler][];
+  for (const [id, h] of entries) handlers.set(id, [...(handlers.get(id) ?? []), h]);
+  return () => {
+    for (const [id, h] of entries) handlers.set(id, (handlers.get(id) ?? []).filter((x) => x !== h));
+  };
+}
+
+/** Runs an action; false when nothing on screen can run it. */
+export function runAction(id: string): boolean {
+  const h = handlers.get(id)?.at(-1);
+  if (!h) return false;
+  h();
+  return true;
+}
+
+let recording = false;
+
+/** While recording a new chord, key presses run nothing. */
+export function setRecording(on: boolean): void {
+  recording = on;
+}
+
+/** The window's key handler: runs the action bound to the chord pressed. */
+export function handleKey(e: KeyboardEvent): void {
+  if (recording || e.defaultPrevented || e.isComposing) return;
+  const chord = chordOf(e);
+  if (!chord || (isTextEntry(e.target) && !actsInFields(chord))) return;
+  const b = get(bindings);
+  const id = actionFor(b, chord);
+  if (!id) return;
+  // The menu item has this chord as its accelerator and runs it.
+  if (inTauri() && BY_ID.get(id)?.menu && b[id][0] === chord) return;
+  if (runAction(id)) e.preventDefault();
+}

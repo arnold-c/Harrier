@@ -1,12 +1,15 @@
-// Two independent display settings:
+// Display settings:
 // - zoom scales the whole webview (text, charts and tiles together), saved
 //   as `ui_zoom`;
 // - text size scales only text, through the `--font-scale` CSS variable,
-//   saved as `ui_font_scale`.
+//   saved as `ui_font_scale`;
+// - units, metric or imperial, saved as `units`.
 
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { writable } from "svelte/store";
 import { api, inTauri } from "../api/client";
+import { units } from "../state/context";
+import type { Units } from "./format";
 
 export const ZOOM_STEPS = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 export const FONT_STEPS = [0.85, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.75];
@@ -38,6 +41,11 @@ export async function setFontScale(s: number, save = true): Promise<void> {
   fontScale.set(step);
   document.documentElement.style.setProperty("--font-scale", String(step));
   if (save && inTauri()) await api.settingsSet("ui_font_scale", step);
+}
+
+export async function setUnits(u: Units): Promise<void> {
+  units.set(u);
+  if (inTauri()) await api.settingsSet("units", u);
 }
 
 export async function restoreDisplay(): Promise<void> {

@@ -1,6 +1,8 @@
 <script lang="ts">
   // Overview tab: the season pane on the left and date-range pages on the
   // right. Choosing a season or rolling range filters every tile.
+  import { onMount } from "svelte";
+  import { onActions } from "../../app/actions";
   import { makeContext } from "../../layout/context";
   import PageView from "../../layout/PageView.svelte";
   import SplitView from "../../layout/SplitView.svelte";
@@ -9,6 +11,8 @@
   import SeasonPane from "./SeasonPane.svelte";
 
   let fitting = $state(false);
+
+  onMount(() => onActions({ "fit-cp": () => (fitting = true) }));
 
   const ctx = $derived.by(() => {
     void $units;

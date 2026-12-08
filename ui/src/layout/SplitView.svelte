@@ -4,8 +4,9 @@
   // focused divider) to collapse and expand it. The width and whether it is
   // collapsed are remembered per `name`. A collapsed sidebar stays mounted,
   // so its search and filters survive.
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import type { Snippet } from "svelte";
+  import { onActions } from "../app/actions";
   import { clampWidth, loadSidebar, saveSidebar } from "./sidebar";
 
   let {
@@ -30,6 +31,8 @@
     collapsed = !collapsed;
     save();
   }
+
+  onMount(() => onActions({ "sidebar-toggle": toggle }));
 
   function down(e: PointerEvent) {
     if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;

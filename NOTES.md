@@ -265,6 +265,20 @@ cannot be finished from the sandbox.
   Gaps left by moving a tile are no longer closed automatically.
   Double-clicking a tile's bar fills the largest free rectangle around
   it (`fillSpace`), and again restores it.
+- **Keyboard shortcuts** (Review): every command is an action in
+  `app/actions.ts`; the component that can run it registers a handler
+  while mounted (`onActions`), so page actions act on the shown tab's
+  pages. Settings → Keyboard shortcuts binds any number of chords per
+  action; changes from the defaults are saved as `keybindings`. Chords
+  are physical keys (`KeyboardEvent.code`, e.g. `Shift+Cmd+O`), which
+  is also the Tauri accelerator syntax: menu items (ids = action ids)
+  start without accelerators and the UI sets each to its action's
+  first chord (`set_menu_shortcuts`); the key handler leaves that chord
+  to the menu. Only the tabs, Settings (⌘, and ⌘6), search, import,
+  zoom and text size have defaults. Chords without ⌘ or ⌃ do nothing
+  in text fields. `src/menu.rs` was written without compiling here
+  (needs WebKit); `bindings.ts` was edited by hand to match, so
+  regenerate it on the Mac.
 
 ## Testing
 

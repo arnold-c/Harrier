@@ -4,6 +4,7 @@
 //! import, so sample `i` of every channel is `i` seconds after the start.
 
 pub mod activity;
+pub mod calendar;
 pub mod channel;
 pub mod geo;
 pub mod profile;

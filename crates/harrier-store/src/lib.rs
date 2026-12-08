@@ -4,6 +4,7 @@
 //! transaction (`Transaction` derefs to `Connection`) and outside one.
 
 pub mod activities;
+pub mod calendar;
 pub mod codec;
 pub mod cp;
 pub mod metrics;

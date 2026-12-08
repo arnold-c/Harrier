@@ -3,10 +3,11 @@
 import { get } from "svelte/store";
 import { api, inTauri, resolve } from "../api/client";
 import type { ActivityPatch, XAxis } from "../api/client";
-import type { ActivityInfo, ChartContext, HostActions } from "../charts/types";
+import type { ActivityInfo, ChartContext, HostActions, SegmentScope } from "../charts/types";
 import {
   activityDetail,
   bumpData,
+  effortChoice,
   hover,
   selectedActivity,
   selection,
@@ -21,6 +22,7 @@ export type ContextScope = {
   activity: ActivityInfo | null;
   range: { from: string; to: string } | null;
   season: number | null;
+  segment?: SegmentScope | null;
 };
 
 export function openActivity(id: number): void {
@@ -75,6 +77,8 @@ export function makeContext(scope: ContextScope, opts: { builtin: boolean } = { 
     setZoom: (r) => zoomRange.set(r),
     openActivity,
     activity: scope.activity,
+    segment: scope.segment ?? null,
+    effortChoice: opts.builtin ? effortChoice : undefined,
     range: scope.range,
     season: scope.season,
     fetch: (requests) => (inTauri() ? resolve(requests) : Promise.resolve(requests.map(() => ({ kind: "error" as const, message: "Not running in the app" })))),

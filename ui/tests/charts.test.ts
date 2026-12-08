@@ -50,6 +50,19 @@ describe("chart requests", () => {
   });
 });
 
+describe("segment charts", () => {
+  it("are offered only on segment pages and ask about the segment", async () => {
+    const { chartsFor } = await import("../src/charts/registry");
+    const ids = chartsFor("segments").map((c) => c.id);
+    expect(ids).toEqual(["segment-map", "segment-progression", "segment-efforts", "segment-overlay"]);
+    expect(chartsFor("activities").some((c) => c.id.startsWith("segment-"))).toBe(false);
+    const seg = ctx({ activity: null, segment: { id: 4, sport: "bike" } });
+    expect(chartType("segment-map")!.requests({}, seg)).toEqual([{ kind: "segment", segment: 4 }]);
+    expect(chartType("segment-progression")!.requests({}, seg).map((r) => r.kind)).toEqual(["segment-efforts", "annotations"]);
+    for (const id of ids) expect(chartType(id)!.requests(chartType(id)!.defaultConfig, ctx())).toEqual([]);
+  });
+});
+
 describe("overview charts", () => {
   it("pmc asks for each lens and annotations in the range", () => {
     const c = chartType("pmc")!;

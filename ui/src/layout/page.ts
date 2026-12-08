@@ -5,6 +5,9 @@
 
 import type { Value } from "../api/bindings";
 import type { AnyChart, JSONSchema } from "../charts/types";
+import type { PageTab } from "../state/context";
+
+export const PAGE_TABS: PageTab[] = ["activities", "overview", "segments"];
 
 export const PAGE_SCHEMA = 1;
 export const COLUMNS = 12;
@@ -21,7 +24,7 @@ export type Tile = {
 
 export type PageSpec = {
   schema: number;
-  tab: "activities" | "overview";
+  tab: PageTab;
   name: string;
   tiles: Tile[];
 };
@@ -35,7 +38,7 @@ export function validatePage(spec: unknown): string[] {
   if (!isObject(spec)) return ["page must be an object"];
   const errors: string[] = [];
   if (spec.schema !== PAGE_SCHEMA) errors.push(`page schema must be ${PAGE_SCHEMA}`);
-  if (spec.tab !== "activities" && spec.tab !== "overview") errors.push("tab must be activities or overview");
+  if (!PAGE_TABS.includes(spec.tab as PageTab)) errors.push(`tab must be one of ${PAGE_TABS.join(", ")}`);
   if (typeof spec.name !== "string" || !spec.name.trim()) errors.push("page needs a name");
   if (!Array.isArray(spec.tiles)) return [...errors, "page needs tiles"];
   spec.tiles.forEach((t, i) => {

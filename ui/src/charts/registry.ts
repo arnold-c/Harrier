@@ -6,8 +6,10 @@ import { activitySeries } from "./activity-series";
 import { activitySummary } from "./activity-summary";
 import { distribution, meanMax } from "./curves";
 import { routeMap } from "./route-map";
+import { segmentEfforts, segmentMap, segmentOverlay, segmentProgression } from "./segment";
 import { activityTable, lapsTable, setsTable } from "./tables";
 import { metricTrend, pmc, scatter, strengthProgress, weightTrend } from "./trends";
+import type { PageTab } from "../state/context";
 import type { AnyChart } from "./types";
 
 const builtins: AnyChart[] = [
@@ -24,6 +26,10 @@ const builtins: AnyChart[] = [
   weightTrend,
   strengthProgress,
   routeMap,
+  segmentMap,
+  segmentProgression,
+  segmentEfforts,
+  segmentOverlay,
 ];
 
 const charts = new Map<string, AnyChart>(builtins.map((c) => [c.id, c]));
@@ -46,7 +52,8 @@ export function unregisterChart(id: string): void {
 }
 
 /** Chart types usable on a tab. */
-export function chartsFor(tab: "activities" | "overview"): AnyChart[] {
+export function chartsFor(tab: PageTab): AnyChart[] {
+  if (tab === "segments") return [...charts.values()].filter((c) => c.scope === "segment");
   const scope = tab === "activities" ? "activity" : "overview";
   return [...charts.values()].filter((c) => c.scope === "both" || c.scope === scope);
 }

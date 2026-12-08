@@ -17,7 +17,8 @@
     "tab": {
       "enum": [
         "activities",
-        "overview"
+        "overview",
+        "segments"
       ]
     },
     "name": {

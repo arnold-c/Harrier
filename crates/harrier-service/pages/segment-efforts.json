@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "tab": "segments",
+  "name": "Efforts",
+  "tiles": [
+    {
+      "id": "map",
+      "x": 0,
+      "y": 0,
+      "w": 6,
+      "h": 5,
+      "chart": "segment-map",
+      "config": {}
+    },
+    {
+      "id": "progression",
+      "x": 6,
+      "y": 0,
+      "w": 6,
+      "h": 5,
+      "chart": "segment-progression",
+      "config": {}
+    },
+    {
+      "id": "efforts",
+      "x": 0,
+      "y": 5,
+      "w": 7,
+      "h": 6,
+      "chart": "segment-efforts",
+      "config": {}
+    },
+    {
+      "id": "overlay",
+      "x": 7,
+      "y": 5,
+      "w": 5,
+      "h": 6,
+      "chart": "segment-overlay",
+      "config": {
+        "channel": "power",
+        "along": "distance"
+      }
+    }
+  ]
+}

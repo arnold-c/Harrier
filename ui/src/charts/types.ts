@@ -2,7 +2,8 @@
 // plugins, so user charts are first-class: a chart declares data requests,
 // the host resolves them in one batch, then mounts or updates the chart.
 
-import type { Readable } from "svelte/store";
+import type { Readable, Writable } from "svelte/store";
+import type { EffortChoice } from "../lib/efforts";
 import type { ActivityDetail, ActivityPatch, DataRequest, Sport, TestInterval, XAxis } from "../api/bindings";
 import type { DecodedResult } from "../api/raw";
 import type { Units } from "../lib/format";
@@ -29,6 +30,9 @@ export type Theme = "light" | "dark";
 
 /** The activity a chart on an activity page shows. */
 export type ActivityInfo = { id: number; sport: Sport; date: string };
+
+/** The segment a chart on a segment page shows. */
+export type SegmentScope = { id: number; sport: Sport };
 
 /** Writes only built-in charts may perform; plugins never get these. */
 export interface HostActions {
@@ -59,6 +63,13 @@ export interface ChartContext {
   openActivity(id: number): void;
   /** Set on activity pages. */
   activity: ActivityInfo | null;
+  /** Set on segment pages. */
+  segment?: SegmentScope | null;
+  /**
+   * Which of the segment's efforts are shown and ticked, shared by the
+   * segment charts. Built-in charts only.
+   */
+  effortChoice?: Writable<EffortChoice>;
   /** Set on overview pages: the selected season or rolling range. */
   range: { from: string; to: string } | null;
   season: number | null;
@@ -78,7 +89,8 @@ export interface ChartType<C> {
   /** "activity-series", "pmc", "plugin:me.hrv-trend" */
   id: string;
   name: string;
-  scope: "activity" | "overview" | "both";
+  /** "both" is activity and overview pages; "segment" is segment pages only. */
+  scope: "activity" | "overview" | "both" | "segment";
   configSchema: JSONSchema;
   defaultConfig: C;
   requests(config: C, ctx: ChartContext): DataRequest[];

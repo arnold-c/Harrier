@@ -16,8 +16,9 @@
   import type { PageSpec, Tile as TileModel } from "./page";
   import { get } from "svelte/store";
   import { selectedPages } from "../state/context";
+  import type { PageTab } from "../state/context";
 
-  let { tab, ctx, version }: { tab: "activities" | "overview"; ctx: ChartContext; version: number } = $props();
+  let { tab, ctx, version }: { tab: PageTab; ctx: ChartContext; version: number } = $props();
 
   let pages = $state<Page[]>([]);
   // Remember the page per tab, so changing activity, range, units or the
@@ -41,13 +42,14 @@
   });
 
   /**
-   * Row height. Activity pages always fit the space below the page bar, so
-   * tiles keep their proportions whatever the window or header size. Overview
-   * pages grow to fill short pages but keep this minimum and scroll.
+   * Row height. Activity and segment pages always fit the space below the
+   * page bar, so tiles keep their proportions whatever the window or header
+   * size. Overview pages grow to fill short pages but keep this minimum and
+   * scroll.
    */
   const BASE_CELL = 56;
   const MIN_CELL = 12;
-  const fitsWindow = $derived(tab === "activities");
+  const fitsWindow = $derived(tab !== "overview");
   let cell = BASE_CELL;
 
   function fitHeight() {

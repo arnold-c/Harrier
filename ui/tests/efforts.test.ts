@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SegmentEffort } from "../src/api/bindings";
-import { NO_FILTER, effortLabel, filterEfforts } from "../src/lib/efforts";
+import { NO_FILTER, chooseEfforts, effortLabel, filterEfforts } from "../src/lib/efforts";
 
 function effort(id: number, date: string, elapsed_s: number): SegmentEffort {
   return {
@@ -30,6 +30,12 @@ describe("effort filters", () => {
   it("filters by inclusive dates, then keeps the fastest N", () => {
     expect(filterEfforts(efforts, { from: "2025-01-05", to: "2025-06-10", top: null }).map((e) => e.id)).toEqual([2, 3, 1]);
     expect(filterEfforts(efforts, { from: "2025-02-01", to: null, top: 2 }).map((e) => e.id)).toEqual([2, 3]);
+  });
+
+  it("ticks every shown effort but the dropped ones", () => {
+    const { shown, ticked } = chooseEfforts(efforts, { filter: { from: null, to: null, top: 3 }, dropped: [3] });
+    expect(shown.map((e) => e.id)).toEqual([2, 3, 1]);
+    expect(ticked.map((e) => e.id)).toEqual([2, 1]);
   });
 
   it("labels an effort by date and activity", () => {

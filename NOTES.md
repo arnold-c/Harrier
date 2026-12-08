@@ -169,8 +169,14 @@ cannot be finished from the sandbox.
   is placed on this activity's track through the segment by the fraction
   of its own distance covered, so each reaches the end exactly at its
   elapsed time.
-- The Segments tab overlays any number of ticked efforts (filtered by
-  dates and fastest N) for one channel by distance or time; the Laps page
+- The Segments tab is a page tab like Activities and Overview (tab
+  `segments`, built-in page `segment-efforts.json`), so its tiles resize,
+  fit the window and can be rearranged. Charts with scope `segment`
+  (map, progression, efforts table, overlay) get `ctx.segment` and the
+  `segment` and `segment-efforts` requests, and share the table's date and
+  fastest-N filter and ticks through `ctx.effortChoice` (built-in only;
+  plugins cannot target segment pages yet). The overlay shows any number
+  of ticked efforts for one channel by distance or time. The Laps page
   lists segment efforts under the laps with the same summary columns.
 - Tauri event names come from tauri-specta (`jobs-progress`,
   `menu-action`) rather than the plan's `jobs://progress`.

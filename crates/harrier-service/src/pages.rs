@@ -31,9 +31,13 @@ const BUILTIN: &[(&str, &str)] = &[
         include_str!("../pages/overview-strength.json"),
     ),
     ("overview-body", include_str!("../pages/overview-body.json")),
+    (
+        "segment-efforts",
+        include_str!("../pages/segment-efforts.json"),
+    ),
 ];
 
-pub const TABS: &[&str] = &["activities", "overview"];
+pub const TABS: &[&str] = &["activities", "overview", "segments"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct Page {
@@ -361,6 +365,7 @@ mod tests {
             .collect();
         assert_eq!(names, ["Summary", "Plots", "Laps", "Sets", "Map"]);
         assert_eq!(lib.pages("overview").unwrap().len(), 3);
+        assert_eq!(lib.pages("segments").unwrap().len(), 1);
     }
 
     #[test]

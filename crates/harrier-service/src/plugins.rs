@@ -30,6 +30,7 @@ pub const REQUEST_KINDS: &[&str] = &[
     "route",
     "segment-efforts",
     "activity-efforts",
+    "segment",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

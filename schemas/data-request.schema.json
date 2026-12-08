@@ -194,6 +194,10 @@
         {
           "properties": { "kind": { "const": "activity-efforts" }, "activity": { "type": "integer" } },
           "required": ["kind", "activity"]
+        },
+        {
+          "properties": { "kind": { "const": "segment" }, "segment": { "type": "integer" } },
+          "required": ["kind", "segment"]
         }
       ]
     }

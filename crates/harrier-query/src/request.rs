@@ -9,6 +9,7 @@ use harrier_geo::Route;
 use harrier_metrics::cp::CpFit;
 use harrier_metrics::pmc::{Lens, PmcConstants, PmcPoint};
 use harrier_service::load::MeanMaxCurve;
+use harrier_service::segments::SegmentInfo;
 use harrier_service::strength::{StrengthMeasure, StrengthPoint};
 use harrier_store::activities::ActivityFilter;
 use harrier_store::segments::SegmentEffort;
@@ -199,6 +200,10 @@ pub enum DataRequest {
     ActivityEfforts {
         activity: ActivityId,
     },
+    /// A segment's geometry and summary.
+    Segment {
+        segment: i64,
+    },
 }
 
 /// A built-in lens by name, or a full definition.
@@ -320,6 +325,9 @@ pub enum DataResult {
     },
     ActivityEfforts {
         efforts: Vec<SegmentEffort>,
+    },
+    Segment {
+        segment: SegmentInfo,
     },
     Error {
         message: String,

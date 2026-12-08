@@ -4,10 +4,14 @@
 import { derived, get, writable } from "svelte/store";
 import type { Readable, Writable } from "svelte/store";
 import type { ActivityDetail, Sport, XAxis } from "../api/bindings";
+import { NO_CHOICE } from "../lib/efforts";
+import type { EffortChoice } from "../lib/efforts";
 import { addDays, isoDate } from "../lib/format";
 import type { Units } from "../lib/format";
 
 export type Tab = "activities" | "overview" | "calendar" | "segments" | "athlete" | "settings";
+/** Tabs whose right side is a page of tiles. */
+export type PageTab = "activities" | "overview" | "segments";
 export type Theme = "light" | "dark";
 export type DateRange = { from: string; to: string };
 
@@ -45,6 +49,11 @@ export const hover: Writable<number | null> = writable(null);
 export const selection: Writable<[number, number] | null> = writable(null);
 /** Range the activity plots zoom to, in x-axis units (the map sets it). */
 export const zoomRange: Writable<[number, number] | null> = writable(null);
+
+/** The segment shown on the Segments tab. */
+export const selectedSegment: Writable<number | null> = writable(null);
+/** Which of that segment's efforts are shown and ticked. */
+export const effortChoice: Writable<EffortChoice> = writable(NO_CHOICE);
 
 /** The page shown on each tab, by page id. */
 export const selectedPages: Writable<Record<string, string>> = writable({});

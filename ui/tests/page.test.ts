@@ -12,7 +12,7 @@ describe("page documents", () => {
 
   it("rejects malformed pages", () => {
     expect(validatePage({ schema: 1, tab: "x", name: "", tiles: [{ chart: 1, x: -1, y: 0, w: 13, h: 0 }] })).toEqual([
-      "tab must be activities or overview",
+      "tab must be one of activities, overview, segments",
       "page needs a name",
       "tile 0 needs a chart",
       "tile 0 needs integer x ≥ 0",

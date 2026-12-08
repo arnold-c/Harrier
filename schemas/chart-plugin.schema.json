@@ -55,7 +55,8 @@
           "laps",
           "route",
           "segment-efforts",
-          "activity-efforts"
+          "activity-efforts",
+          "segment"
         ]
       },
       "default": []

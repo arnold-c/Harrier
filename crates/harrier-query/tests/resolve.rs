@@ -141,6 +141,13 @@ fn resolves_the_request_vocabulary() {
     };
     assert_eq!(efforts.len(), 1);
     assert_eq!(efforts[0].segment_name.as_deref(), Some("Climb"));
+    let DataResult::Segment { segment } = one(
+        &lib,
+        serde_json::json!({"kind": "segment", "segment": seg.id}),
+    ) else {
+        panic!()
+    };
+    assert_eq!((segment.name.as_str(), segment.effort_count), ("Climb", 1));
 
     // Bad requests fail alone.
     assert!(matches!(

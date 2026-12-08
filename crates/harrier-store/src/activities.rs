@@ -16,6 +16,8 @@ pub struct ActivityFilter {
     /// Matched against the name and notes.
     pub text: Option<String>,
     pub sports: Vec<Sport>,
+    /// Sub-sports by their FIT names, such as `road` or `commuting`.
+    pub sub_sports: Vec<String>,
     /// Inclusive local dates.
     pub from: Option<NaiveDate>,
     pub to: Option<NaiveDate>,
@@ -195,6 +197,11 @@ pub fn list(conn: &Connection, athlete: AthleteId, f: &ActivityFilter) -> Result
         sql.push_str(&format!(" AND sport IN ({marks})"));
         args.extend(f.sports.iter().map(|s| s.as_str().to_string().into()));
     }
+    if !f.sub_sports.is_empty() {
+        let marks = vec!["?"; f.sub_sports.len()].join(", ");
+        sql.push_str(&format!(" AND sub_sport IN ({marks})"));
+        args.extend(f.sub_sports.iter().map(|s| s.clone().into()));
+    }
     if let Some(from) = f.from {
         sql.push_str(" AND local_date >= ?");
         args.push(from.to_string().into());
@@ -323,7 +330,9 @@ pub(crate) mod tests {
         let mut run = sample(at(2, 8), Sport::Run);
         run.name = "Tempo run".into();
         insert(&conn, &run).unwrap();
-        insert(&conn, &sample(at(3, 8), Sport::Bike)).unwrap();
+        let mut commute = sample(at(3, 8), Sport::Bike);
+        commute.sub_sport = Some("commuting".into());
+        insert(&conn, &commute).unwrap();
 
         let all = list(&conn, 1, &ActivityFilter::default()).unwrap();
         assert_eq!(all.len(), 3);
@@ -334,6 +343,15 @@ pub(crate) mod tests {
             ..Default::default()
         };
         assert_eq!(list(&conn, 1, &bikes).unwrap().len(), 2);
+
+        let commutes = ActivityFilter {
+            sports: vec![Sport::Bike],
+            sub_sports: vec!["commuting".into()],
+            ..Default::default()
+        };
+        let found = list(&conn, 1, &commutes).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].fields.sub_sport.as_deref(), Some("commuting"));
 
         let text = ActivityFilter {
             text: Some("tempo".into()),

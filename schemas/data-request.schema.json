@@ -52,6 +52,7 @@
               "properties": {
                 "text": { "type": ["string", "null"] },
                 "sports": { "$ref": "#/$defs/sports" },
+                "sub_sports": { "type": "array", "items": { "type": "string" }, "default": [] },
                 "from": { "$ref": "#/$defs/date" },
                 "to": { "$ref": "#/$defs/date" },
                 "limit": { "type": ["integer", "null"] },

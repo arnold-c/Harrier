@@ -107,6 +107,53 @@ export const SPORT_LABELS: Record<Sport, string> = {
   other: "Other",
 };
 
+/**
+ * Common sub-sports per sport, by their FIT names so they match imported
+ * files and sub-sport thresholds and zones. Any other name is allowed too.
+ */
+export const SUB_SPORTS: Record<Sport, string[]> = {
+  bike: [
+    "road",
+    "mountain",
+    "gravel_cycling",
+    "commuting",
+    "indoor_cycling",
+    "virtual_activity",
+    "cyclocross",
+    "track_cycling",
+    "downhill",
+    "e_bike_fitness",
+    "e_bike_mountain",
+  ],
+  run: ["street", "trail", "track", "treadmill", "indoor_running", "virtual_activity"],
+  swim: ["lap_swimming", "open_water"],
+  walk: ["casual_walking", "speed_walking", "indoor_walking"],
+  hike: [],
+  row: ["indoor_rowing"],
+  ski: ["skate_skiing", "backcountry", "resort", "indoor_skiing"],
+  strength: ["strength_training", "cardio_training", "flexibility_training"],
+  other: ["yoga", "pilates", "elliptical", "stair_climbing"],
+};
+
+const SUB_SPORT_LABELS: Record<string, string> = {
+  mountain: "Mountain bike",
+  gravel_cycling: "Gravel",
+  e_bike_fitness: "E-bike",
+  e_bike_mountain: "E-MTB",
+  virtual_activity: "Virtual",
+};
+
+/** A readable name for a FIT-style sub-sport: `open_water` → “Open water”. */
+export function subSportLabel(sub: string): string {
+  const words = sub.replace(/_/g, " ").trim();
+  return SUB_SPORT_LABELS[sub] ?? words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** Stores a typed sub-sport the way FIT names them: `Open water` → `open_water`. */
+export function subSportKey(text: string): string {
+  return text.trim().toLowerCase().replace(/[\s-]+/g, "_");
+}
+
 export const SPORT_COLOURS: Record<Sport, string> = {
   bike: "#4e79a7",
   run: "#e15759",

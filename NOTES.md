@@ -79,6 +79,11 @@ cannot be finished from the sandbox.
   activities get "Morning ride"-style names. `training` maps to Strength
   only with `strength_training`; yoga etc. are Other with the sub-sport
   kept. Running cadence is stored as the file gives it (per leg).
+- Sub-sports stay FIT names (`road`, `mountain`, `commuting`, ...) so
+  edited, imported and threshold/zone sub-sports match. The activity
+  header offers common ones per sport (`SUB_SPORTS` in `lib/format.ts`)
+  plus "Other…" for any name; the list filters by them. Changing the
+  sport clears a sub-sport the new sport does not list.
 - FIT `local_timestamp` is read back exactly despite fitparser converting
   it through the host time zone. GPX/TCX get the offset from the first
   GPS fix's time zone (`tzf-rs`); otherwise the computer's zone.

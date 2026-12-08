@@ -1,12 +1,23 @@
 <script lang="ts">
-  // The activity list: search, sport filter, newest first.
+  // The activity list: search, sport and sub-sport filter, newest first.
   import { api, errorMessage } from "../../api/client";
   import type { Activity, Sport } from "../../api/client";
-  import { SPORT_COLOURS, SPORT_LABELS, activityTime, distance, duration } from "../../lib/format";
+  import {
+    SPORT_COLOURS,
+    SPORT_LABELS,
+    SUB_SPORTS,
+    activityTime,
+    distance,
+    duration,
+    subSportLabel,
+  } from "../../lib/format";
   import { dataVersion, selectedActivity, units } from "../../state/context";
 
   let text = $state("");
-  let sport = $state<Sport | "">("");
+  // "" for all, "bike" for a sport, "bike/road" for one of its sub-sports.
+  let kind = $state("");
+  const sport = $derived(kind.split("/")[0] as Sport | "");
+  const subSport = $derived(kind.split("/")[1] ?? null);
   let testsOnly = $state(false);
   let activities = $state<Activity[]>([]);
   let error = $state<string | null>(null);
@@ -17,6 +28,7 @@
       activities = await api.listActivities({
         text: text.trim() || null,
         sports: sport ? [sport] : [],
+        sub_sports: subSport ? [subSport] : [],
         from: null,
         to: null,
         limit,
@@ -32,7 +44,7 @@
 
   $effect(() => {
     // Reload when filters or data change.
-    void [text, sport, testsOnly, limit, $dataVersion];
+    void [text, kind, testsOnly, limit, $dataVersion];
     load();
   });
 
@@ -48,10 +60,20 @@
 <div class="list">
   <div class="filters">
     <input class="grow" placeholder="Search" bind:value={text} />
-    <select bind:value={sport}>
+    <select bind:value={kind}>
       <option value="">All sports</option>
       {#each Object.entries(SPORT_LABELS) as [key, label] (key)}
-        <option value={key}>{label}</option>
+        {@const subs = SUB_SPORTS[key as Sport]}
+        {#if subs.length}
+          <optgroup {label}>
+            <option value={key}>All {label.toLowerCase()}</option>
+            {#each subs as sub (sub)}
+              <option value={`${key}/${sub}`}>{subSportLabel(sub)}</option>
+            {/each}
+          </optgroup>
+        {:else}
+          <option value={key}>{label}</option>
+        {/if}
       {/each}
     </select>
     <label class="muted" title="Only activities marked as tests"><input type="checkbox" bind:checked={testsOnly} /> Tests</label>
@@ -66,6 +88,7 @@
         <div class="grow">
           <div class="row">
             <strong class="grow name">{a.name}</strong>
+            {#if a.sub_sport}<span class="muted sub">{subSportLabel(a.sub_sport)}</span>{/if}
             {#if a.is_test}<span class="chip" style:background="var(--accent)">test</span>{/if}
           </div>
           <div class="muted row">
@@ -122,6 +145,9 @@
   .name {
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sub {
     white-space: nowrap;
   }
   .empty {

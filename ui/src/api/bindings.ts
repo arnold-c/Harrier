@@ -127,6 +127,8 @@ export type ActivityFilter = {
 	/**  Matched against the name and notes. */
 	text?: string | null,
 	sports?: Sport[],
+	/**  Sub-sports by their FIT names, such as `road` or `commuting`. */
+	sub_sports?: string[],
 	/**  Inclusive local dates. */
 	from?: string | null,
 	to?: string | null,

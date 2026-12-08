@@ -3,7 +3,15 @@
   // the right (Summary, Plots, Laps, Sets, Map, plus user pages).
   import { api, errorMessage } from "../../api/client";
   import type { Sport } from "../../api/client";
-  import { SPORT_COLOURS, SPORT_LABELS, activityDate, activityTime } from "../../lib/format";
+  import {
+    SPORT_COLOURS,
+    SPORT_LABELS,
+    SUB_SPORTS,
+    activityDate,
+    activityTime,
+    subSportKey,
+    subSportLabel,
+  } from "../../lib/format";
   import { makeContext } from "../../layout/context";
   import PageView from "../../layout/PageView.svelte";
   import {
@@ -61,9 +69,39 @@
     }
   }
 
+  // The sport's common sub-sports, plus the activity's own if it is another.
+  const subSports = $derived.by(() => {
+    if (!activity) return [];
+    const common = SUB_SPORTS[activity.sport];
+    const own = activity.sub_sport;
+    return own && !common.includes(own) ? [...common, own] : common;
+  });
+
   async function changeSport(sport: Sport) {
     if (!activity) return;
-    await api.updateActivity(activity.id, { sport });
+    // A sub-sport only carries over when the new sport has it too.
+    const sub = activity.sub_sport;
+    const keep = sub !== null && SUB_SPORTS[sport].includes(sub);
+    await api.updateActivity(activity.id, { sport, sub_sport: keep ? sub : null });
+    bumpData();
+  }
+
+  // Option value that asks for a sub-sport name; not a valid FIT name.
+  const OTHER_SUB_SPORT = "*other";
+
+  async function changeSubSport(select: HTMLSelectElement) {
+    if (!activity) return;
+    const current = activity.sub_sport;
+    let sub: string | null = select.value || null;
+    if (sub === OTHER_SUB_SPORT) {
+      const typed = prompt("Sub-sport, e.g. commuting", "")?.trim();
+      sub = typed ? subSportKey(typed) : current;
+    }
+    if (sub === current) {
+      select.value = current ?? "";
+      return;
+    }
+    await api.updateActivity(activity.id, { sub_sport: sub });
     bumpData();
   }
 
@@ -90,6 +128,17 @@
           {#each Object.entries(SPORT_LABELS) as [key, label] (key)}
             <option value={key}>{label}</option>
           {/each}
+        </select>
+        <select
+          title="Sub-sport"
+          value={activity.sub_sport ?? ""}
+          onchange={(e) => changeSubSport(e.target as HTMLSelectElement)}
+        >
+          <option value="">No sub-sport</option>
+          {#each subSports as sub (sub)}
+            <option value={sub}>{subSportLabel(sub)}</option>
+          {/each}
+          <option value={OTHER_SUB_SPORT}>Other…</option>
         </select>
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
         <h2 class="grow" title="Click to rename" onclick={rename}>{activity.name}</h2>

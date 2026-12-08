@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, distance, duration, metric, speed, weight } from "../src/lib/format";
+import { addDays, distance, duration, metric, speed, subSportKey, subSportLabel, weight } from "../src/lib/format";
 import { summarise } from "../src/app/import";
 import { rolling } from "../src/state/context";
 
@@ -22,6 +22,13 @@ describe("formatting", () => {
     expect(metric(250.4, "watts", "metric")).toBe("250 W");
     expect(metric(3.456, "watts_per_kg", "metric")).toBe("3.46 W/kg");
     expect(metric(0.85, "ratio", "metric")).toBe("0.85");
+  });
+
+  it("names sub-sports both ways", () => {
+    expect(subSportLabel("open_water")).toBe("Open water");
+    expect(subSportLabel("mountain")).toBe("Mountain bike");
+    expect(subSportKey(" Bike packing ")).toBe("bike_packing");
+    expect(subSportKey("E-bike")).toBe("e_bike");
   });
 
   it("does date arithmetic on local dates", () => {

@@ -62,6 +62,7 @@ notify = "9"
 clap = { version = "4", features = ["derive", "env"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive", "chrono", "serde_json"] }
 specta-typescript = "=0.0.15"
+specta-serde = "=0.0.15"
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 insta = { version = "1", features = ["yaml", "json"] }
 proptest = "1"

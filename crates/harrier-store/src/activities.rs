@@ -34,9 +34,11 @@ pub struct ActivityPatch {
     pub sport: Option<Sport>,
     /// `null` clears the sub-sport; leaving it out keeps it.
     #[serde(deserialize_with = "double_option")]
+    #[specta(type = Option<String>, optional)]
     pub sub_sport: Option<Option<String>>,
     /// `null` clears the RPE; leaving it out keeps it.
     #[serde(deserialize_with = "double_option")]
+    #[specta(type = Option<f64>, optional)]
     pub rpe: Option<Option<f64>>,
     pub notes_md: Option<String>,
     pub is_test: Option<bool>,

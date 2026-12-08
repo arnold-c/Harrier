@@ -1,0 +1,124 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+use crate::Sport;
+
+/// The file format an activity was read from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum SourceFormat {
+    Fit,
+    Gpx,
+    Tcx,
+    Liftosaur,
+    GoldenCheetah,
+    Manual,
+}
+
+crate::string_enum!(SourceFormat, "source format", {
+    Fit => "fit",
+    Gpx => "gpx",
+    Tcx => "tcx",
+    Liftosaur => "liftosaur",
+    GoldenCheetah => "goldencheetah",
+    Manual => "manual",
+});
+
+impl SourceFormat {
+    /// File extension used in the originals store.
+    pub fn extension(self) -> &'static str {
+        match self {
+            SourceFormat::GoldenCheetah => "json",
+            SourceFormat::Liftosaur => "csv",
+            other => other.as_str(),
+        }
+    }
+}
+
+/// One sample as read from a file, before resampling. `t` is seconds after
+/// [`RawActivity::start_utc`]; every channel is optional.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RawSample {
+    pub t: f64,
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+    pub alt: Option<f64>,
+    pub distance: Option<f64>,
+    pub hr: Option<f64>,
+    pub speed: Option<f64>,
+    pub power: Option<f64>,
+    pub cadence: Option<f64>,
+    pub temp: Option<f64>,
+}
+
+/// A lap boundary in seconds after the activity start.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RawLap {
+    pub start_s: f64,
+    pub end_s: f64,
+    pub trigger: Option<String>,
+}
+
+/// One strength set, from a watch file or a lifting app.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RawSet {
+    pub exercise: String,
+    pub set_idx: u32,
+    pub reps: Option<u32>,
+    pub load_kg: Option<f64>,
+    pub rpe: Option<f64>,
+    pub rir: Option<f64>,
+    pub warmup: bool,
+    pub duration_s: Option<f64>,
+}
+
+/// Totals a file reports for itself, used when there are no samples to
+/// derive them from.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RawTotals {
+    pub elapsed_s: Option<f64>,
+    pub moving_s: Option<f64>,
+    pub distance_m: Option<f64>,
+    pub ascent_m: Option<f64>,
+}
+
+/// Every importer produces this, so normalising, deduplication and storage
+/// are written once.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RawActivity {
+    pub format: SourceFormat,
+    pub start_utc: DateTime<Utc>,
+    /// Local time minus UTC in seconds, when the file says.
+    pub tz_offset_s: Option<i32>,
+    pub sport: Sport,
+    pub sub_sport: Option<String>,
+    pub name: Option<String>,
+    pub device: Option<String>,
+    pub notes: Option<String>,
+    pub rpe: Option<f64>,
+    pub samples: Vec<RawSample>,
+    pub laps: Vec<RawLap>,
+    pub sets: Vec<RawSet>,
+    pub totals: RawTotals,
+}
+
+impl RawActivity {
+    pub fn new(format: SourceFormat, start_utc: DateTime<Utc>, sport: Sport) -> Self {
+        Self {
+            format,
+            start_utc,
+            tz_offset_s: None,
+            sport,
+            sub_sport: None,
+            name: None,
+            device: None,
+            notes: None,
+            rpe: None,
+            samples: Vec::new(),
+            laps: Vec::new(),
+            sets: Vec::new(),
+            totals: RawTotals::default(),
+        }
+    }
+}

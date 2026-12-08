@@ -299,7 +299,7 @@ export const segmentOverlay: ChartType<OverlayConfig> = {
       along: { type: "string", title: "Along", enum: ["distance", "time"], enumTitles: ["Distance", "Time"] },
     },
   },
-  defaultConfig: { channel: "power", along: "distance" },
+  defaultConfig: { channel: "gap", along: "distance" },
   requests: (_c, ctx) => (ctx.segment ? [{ kind: "segment-efforts", segment: ctx.segment.id }] : []),
   mount(el, data, config, ctx) {
     let efforts = effortsOf(data);

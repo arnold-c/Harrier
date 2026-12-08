@@ -38,7 +38,7 @@
       "h": 6,
       "chart": "segment-overlay",
       "config": {
-        "channel": "power",
+        "channel": "gap",
         "along": "distance"
       }
     }

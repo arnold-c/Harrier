@@ -63,6 +63,7 @@ describe("segment charts", () => {
     ]);
     expect(chartType("segment-progression")!.requests({}, seg).map((r) => r.kind)).toEqual(["segment-efforts", "annotations"]);
     for (const id of ids) expect(chartType(id)!.requests(chartType(id)!.defaultConfig, ctx())).toEqual([]);
+    expect(chartType("segment-overlay")!.defaultConfig).toMatchObject({ channel: "gap" });
   });
 });
 

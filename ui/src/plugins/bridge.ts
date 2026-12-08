@@ -38,8 +38,14 @@ export type ContextSnapshot = {
   apiVersion: number;
 };
 
+/** Extra `init` fields for chart scripts: the file name (for error
+ * locations), the runtime's source, and channel labels and colours for
+ * the helpers. */
+export type ScriptInit = { name: string; runtime: string; labels: Record<string, string>; colours: Record<string, string> };
+
 export type HostMessage =
-  | { type: "init"; source: string; config: unknown; context: ContextSnapshot; mount: boolean }
+  | ({ type: "init"; source: string; config: unknown; context: ContextSnapshot; mount: boolean } & Partial<ScriptInit>)
+  | { type: "reload"; source: string }
   | { type: "update"; config: unknown; context: ContextSnapshot }
   | { type: "resize"; width: number; height: number }
   | { type: "data"; id: number; results?: unknown[]; error?: string }
@@ -55,7 +61,8 @@ export type PluginMessage =
   | { type: "hover"; x: unknown }
   | { type: "selection"; range: unknown }
   | { type: "open-activity"; id: unknown }
-  | { type: "error"; message: unknown };
+  | { type: "drawn" }
+  | { type: "error"; message: unknown; line?: unknown; column?: unknown };
 
 /** Narrows an untrusted message from an iframe; `null` when malformed. */
 export function parsePluginMessage(data: unknown): PluginMessage | null {
@@ -64,6 +71,8 @@ export function parsePluginMessage(data: unknown): PluginMessage | null {
   switch (m.type) {
     case "boot":
       return { type: "boot" };
+    case "drawn":
+      return { type: "drawn" };
     case "ready":
       return typeof m.meta === "object" && m.meta !== null ? (m as PluginMessage) : null;
     case "requests":
@@ -104,15 +113,22 @@ export function isRange(v: unknown): v is [number, number] | null {
   return v === null || (Array.isArray(v) && v.length === 2 && isNumber(v[0]) && isNumber(v[1]));
 }
 
-/** The iframe's bootstrap: loads the plugin module from a blob URL and
- * runs it against a context proxied over postMessage. */
+/** The iframe's bootstrap: loads the chart module from a blob URL and
+ * runs it against a context proxied over postMessage. With the script
+ * runtime, a module whose default export has `draw` (a chart script) is
+ * adapted to a chart type, and `reload` swaps in a new version, reusing
+ * the data when its requests are unchanged. Each mount gets its own holder,
+ * which replaces the shown one only once it mounted. */
 export const BOOTSTRAP = `(() => {
-  let chart = null, instance = null, config = null, snapshot = null, seq = 0, renderSeq = 0;
+  let chart = null, instance = null, mounted = null, holder = null, config = null, snapshot = null;
+  let rt = null, h = null, name = "chart.js", url = null, lastRequests = null, lastData = null;
+  let seq = 0, renderSeq = 0;
   const pending = new Map();
   const values = { hover: null, selection: null };
   const subs = { hover: new Set(), selection: new Set() };
   const post = (m) => parent.postMessage(m, "*");
   const store = (key) => ({ subscribe(fn) { fn(values[key]); subs[key].add(fn); return () => subs[key].delete(fn); } });
+  const blob = (text) => URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
   function fetchData(requests) {
     const id = ++seq;
     post({ type: "requests", id, requests });
@@ -129,14 +145,42 @@ export const BOOTSTRAP = `(() => {
       fetch: fetchData,
     });
   }
-  async function render() {
+  async function load(source) {
+    url = blob(source + "\\n//# sourceURL=" + name);
+    const def = (await import(url)).default;
+    if (rt && def && typeof def.draw === "function" && typeof def.mount !== "function") return rt.fromScript(def, h);
+    return def;
+  }
+  const meta = () => ({ name: chart.name, configSchema: chart.configSchema, defaultConfig: chart.defaultConfig, scope: chart.scope });
+  async function render(reuse) {
     const mine = ++renderSeq;
     const ctx = context();
-    const data = await fetchData(chart.requests(config, ctx));
+    const requests = chart.requests(config, ctx);
+    const data = reuse && lastData && rt && rt.sameRequests(requests, lastRequests) ? lastData : await fetchData(requests);
     if (mine !== renderSeq) return;
-    if (instance) instance.update(data, config);
-    else instance = chart.mount(document.getElementById("root"), data, config, ctx);
+    lastRequests = requests;
+    lastData = data;
+    if (instance && mounted === chart) {
+      instance.update(data, config);
+    } else {
+      const next = document.createElement("div");
+      next.style.cssText = "position:absolute;inset:0";
+      document.getElementById("root").appendChild(next);
+      let made;
+      try {
+        made = chart.mount(next, data, config, ctx);
+      } catch (err) {
+        next.remove();
+        throw err;
+      }
+      if (instance) instance.destroy();
+      if (holder) holder.remove();
+      instance = made;
+      mounted = chart;
+      holder = next;
+    }
     instance.resize(innerWidth, innerHeight);
+    post({ type: "drawn" });
   }
   addEventListener("message", async (event) => {
     if (event.source !== parent) return;
@@ -144,15 +188,31 @@ export const BOOTSTRAP = `(() => {
     try {
       if (m.type === "init") {
         snapshot = m.context;
-        const url = URL.createObjectURL(new Blob([m.source], { type: "text/javascript" }));
-        chart = (await import(url)).default;
+        if (m.name) name = m.name;
+        if (m.runtime) {
+          rt = await import(blob(m.runtime));
+          h = rt.makeHelpers(m.labels || {}, m.colours || {});
+        }
+        config = Object.assign({}, m.config);
+        chart = await load(m.source);
         config = Object.assign({}, chart.defaultConfig, m.config);
-        post({ type: "ready", meta: { name: chart.name, configSchema: chart.configSchema, defaultConfig: chart.defaultConfig, scope: chart.scope } });
-        if (m.mount) await render();
+        post({ type: "ready", meta: meta() });
+        if (m.mount) await render(false);
+      } else if (m.type === "reload") {
+        const oldDefaults = (chart && chart.defaultConfig) || {};
+        chart = await load(m.source);
+        config = rt ? rt.rebaseConfig(config || {}, oldDefaults, chart.defaultConfig || {}) : Object.assign({}, chart.defaultConfig, config);
+        post({ type: "ready", meta: meta() });
+        await render(true);
       } else if (m.type === "update") {
         snapshot = m.context;
+        // A script that has not loaded yet draws once a reload fixes it.
+        if (!chart) {
+          config = Object.assign({}, m.config);
+          return;
+        }
         config = Object.assign({}, chart.defaultConfig, m.config);
-        await render();
+        await render(false);
       } else if (m.type === "resize") {
         if (instance) instance.resize(m.width, m.height);
       } else if (m.type === "data") {
@@ -165,7 +225,8 @@ export const BOOTSTRAP = `(() => {
         subs[key].forEach((fn) => fn(values[key]));
       }
     } catch (err) {
-      post({ type: "error", message: String((err && err.message) || err) });
+      const at = rt ? rt.errorLocation(err, [url, name]) : null;
+      post(Object.assign({ type: "error", message: String((err && err.message) || err) }, at || {}));
     }
   });
   post({ type: "boot" });

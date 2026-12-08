@@ -1,6 +1,6 @@
 <script lang="ts">
   // Settings: units, calendar, library location, watched folder, backups,
-  // map tiles, page import, custom metrics and plugins.
+  // map tiles, page import, custom metrics, chart scripts and plugins.
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { BundlePreview } from "../../api/client";
@@ -9,6 +9,7 @@
   import { pickFile, pickFolder } from "../../lib/dialog";
   import { bumpData, units } from "../../state/context";
   import { FONT_STEPS, ZOOM_STEPS, fontScale, setFontScale, setZoom, zoom } from "../../lib/display";
+  import ChartScripts from "./ChartScripts.svelte";
   import CustomMetrics from "./CustomMetrics.svelte";
   import Plugins from "./Plugins.svelte";
 
@@ -141,6 +142,7 @@
   </section>
 
   <section class="panel"><CustomMetrics /></section>
+  <section class="panel"><ChartScripts /></section>
   <section class="panel"><Plugins /></section>
 </div>
 

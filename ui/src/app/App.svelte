@@ -8,6 +8,7 @@
   import { dataVersion, selectedActivity, tab, units } from "../state/context";
   import { metricInfos } from "../lib/metrics";
   import { loadPlugins } from "../plugins/host";
+  import { loadChartScripts, watchChartScripts } from "../scripts/host";
   import { loadTileDefaults } from "../layout/tile-defaults";
   import { FONT_STEPS, fontScale, restoreDisplay, setFontScale, setZoom, stepFrom, zoom } from "../lib/display";
   import { get } from "svelte/store";
@@ -77,6 +78,8 @@
     if (!inTauri()) return;
     api.settingsGet("units").then((u) => (u === "imperial" || u === "metric") && units.set(u));
     loadPlugins().catch(() => {});
+    loadChartScripts().catch(() => {});
+    const unScripts = watchChartScripts();
     restoreDisplay().catch(() => {});
     loadTileDefaults().catch(() => {});
     const unMenu = onMenu(menu);
@@ -91,6 +94,7 @@
     return () => {
       unMenu.then((f) => f());
       unDrop.then((f) => f());
+      unScripts.then((f) => f());
     };
   });
 </script>

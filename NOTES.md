@@ -157,6 +157,27 @@ cannot be finished from the sandbox.
   their unit. `stream-info` lists an activity's channels and fields. The
   plot settings' panel editor (`StreamPanels.svelte`) offers them, with
   "Show all" adding a panel per stream not shown.
+- **Chart scripts** (Review): `.js` files in a folder the user chooses
+  (setting `charts_folder`, default `<library>/charts`), each a chart
+  type `script:<file name>`. A script's default export is
+  `{ name, scope, settings, schema, data(ctx, s, h), draw(el, data, ctx, s, h) }`
+  (`chart_scripts/harrier.d.ts`); `ui/src/scripts/runtime.js` adapts it
+  to a chart type inside the frame, builds the settings form from
+  `settings`, and provides the helpers `h`. The folder is watched
+  (`ScriptWatcher`, 80 ms settle); a save sends the source to the
+  script's tiles, which re-import it and redraw in place, reusing their
+  data when `data()` asks for the same requests, and carry over settings
+  still at their old defaults. A failing draw keeps the last good
+  drawing, shows `file:line:col` (clickable: opens the editor there) and
+  writes `.harrier-errors` for `:cfile`. Scripts are sandboxed like
+  plugins but may make any read-only request. New scripts open with the
+  `chart_editor_command` setting (run by the login shell with `{file}`
+  and `{line}`; empty runs `$VISUAL`/`$EDITOR` in a Terminal window via
+  `osascript`) unless `chart_open_on_create` is false, when a toast gives
+  the path. `harrier-data.d.ts` is generated from the request types by
+  `crates/harrier-query/tests/ipc_types.rs`. Backups include the scripts
+  (restored into `<library>/charts`). Not yet: page bundles do not carry
+  scripts, and there is no in-app editor.
 - `ChartContext` adds `fetch` (extra read-only requests, used for zoomed
   windows) and, for built-in charts only, `actions` (notes, RPE, test
   intervals). Plugins never get actions.

@@ -70,7 +70,8 @@ pub fn set_library_location(app: AppHandle, folder: PathBuf) -> AppResult<()> {
     app.restart();
 }
 
-/// Writes a backup folder: the database, original files and plugins.
+/// Writes a backup folder: the database, original files, plugins and chart
+/// scripts.
 #[tauri::command(async)]
 #[specta::specta]
 pub fn export_library(state: State<'_, AppState>, folder: PathBuf) -> AppResult<()> {

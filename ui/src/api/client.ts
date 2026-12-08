@@ -3,7 +3,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { commands, events } from "./bindings";
-import type { StreamChannel as Channel, DataRequest, JobProgress, RequestEnvelope } from "./bindings";
+import type { StreamChannel as Channel, ChartScriptChange, DataRequest, JobProgress, RequestEnvelope } from "./bindings";
 import { decodeResults, decodeStreams } from "./raw";
 import type { DecodedResult, Streams } from "./raw";
 
@@ -43,6 +43,11 @@ export async function getStreams(id: number, channels: Channel[]): Promise<Strea
 
 export function onJobProgress(cb: (p: JobProgress) => void): Promise<() => void> {
   return events.jobsProgress.listen((e) => cb(e.payload));
+}
+
+/** A chart script was saved or deleted in the scripts folder. */
+export function onChartScriptChanged(cb: (c: ChartScriptChange) => void): Promise<() => void> {
+  return events.chartScriptChanged.listen((e) => cb(e.payload));
 }
 
 export function onMenu(cb: (action: string) => void): Promise<() => void> {

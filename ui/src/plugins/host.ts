@@ -1,14 +1,15 @@
-// Runs chart plugins in sandboxed iframes (scripts only, no same-origin,
-// no network) and registers each as a chart type "plugin:<id>".
+// Runs charts in sandboxed iframes (scripts only, no same-origin, no
+// network): plugins, registered as "plugin:<id>", and chart scripts (see
+// scripts/host.ts), which share `frameChart`.
 
-import d3Source from "d3-umd-source?raw";
+import d3Source from "virtual:d3-source";
 import { api } from "../api/client";
 import type { PluginRecord } from "../api/client";
 import { registerChart, unregisterChart } from "../charts/registry";
 import type { AnyChart, ChartContext, ChartInstance, JSONSchema } from "../charts/types";
 import { plain } from "../layout/page";
 import { checkRequests, isNumber, isRange, parsePluginMessage, PLUGIN_API, srcdoc } from "./bridge";
-import type { ContextSnapshot, HostMessage, PluginMeta } from "./bridge";
+import type { ContextSnapshot, HostMessage, PluginMeta, ScriptInit } from "./bridge";
 
 const THEME_VARS = ["--bg", "--panel", "--panel-2", "--fg", "--muted", "--border", "--accent", "--grid", "--hover-line", "--selection", "--font", "--font-scale"];
 
@@ -41,8 +42,8 @@ function frame(): HTMLIFrameElement {
   return f;
 }
 
-/** Loads the plugin in a hidden frame to read its name and config schema. */
-function probe(source: string, timeoutMs = 5000): Promise<PluginMeta> {
+/** Loads a chart in a hidden frame to read its name and config schema. */
+export function probe(source: string, script?: ScriptInit, timeoutMs = 5000): Promise<PluginMeta> {
   return new Promise((resolve, reject) => {
     const f = frame();
     f.style.display = "none";
@@ -56,10 +57,10 @@ function probe(source: string, timeoutMs = 5000): Promise<PluginMeta> {
       if (e.source !== f.contentWindow) return;
       const m = parsePluginMessage(e.data);
       if (m?.type === "boot") {
-        const init: HostMessage = { type: "init", source, config: {}, context: { units: "metric", theme: "light", xAxis: "time", activity: null, range: null, season: null, apiVersion: PLUGIN_API }, mount: false };
+        const init: HostMessage = { type: "init", source, config: {}, context: { units: "metric", theme: "light", xAxis: "time", activity: null, range: null, season: null, apiVersion: PLUGIN_API }, mount: false, ...script };
         f.contentWindow?.postMessage(init, "*");
       } else if (m?.type === "ready") done(() => resolve(m.meta));
-      else if (m?.type === "error") done(() => reject(new Error(String(m.message))));
+      else if (m?.type === "error") done(() => reject(new Error(errorText(m, script?.name))));
     };
     const timer = setTimeout(() => done(() => reject(new Error("the plugin did not load in time"))), timeoutMs);
     window.addEventListener("message", onMessage);
@@ -67,26 +68,62 @@ function probe(source: string, timeoutMs = 5000): Promise<PluginMeta> {
   });
 }
 
+/** An error message from a frame, with its place in `file` when known. */
+function errorText(m: { message: unknown; line?: unknown; column?: unknown }, file?: string): string {
+  const at = file && isNumber(m.line) ? `${file}:${m.line}:${isNumber(m.column) ? m.column : 1}: ` : "";
+  return at + String(m.message);
+}
+
+/** Hooks a chart script's tiles into its file: new sources, errors, opening. */
+export type ScriptHooks = {
+  init: ScriptInit;
+  /** Calls `fn` with each new source; returns an unsubscriber. */
+  onSource(fn: (source: string) => void): () => void;
+  /** An error at a place in the file, or null once it draws again. */
+  reportError(error: { line: number; column: number; message: string } | null): void;
+  /** Opens the file in the user's editor, at `line`. */
+  open(line: number | null): void;
+};
+
+export type FrameChartSpec = {
+  id: string;
+  /** Shown before error messages. */
+  label: string;
+  scope: AnyChart["scope"];
+  /** Request kinds the chart may make. */
+  requests: string[];
+  source: string;
+  meta: PluginMeta;
+  script?: ScriptHooks;
+};
+
 /** A chart type whose work happens inside a sandboxed iframe. */
-function pluginChart(record: PluginRecord, source: string, meta: PluginMeta): AnyChart {
-  const manifest = record.manifest;
+export function frameChart(spec: FrameChartSpec): AnyChart {
+  const allowed = { requests: spec.requests };
   return {
-    id: `plugin:${manifest.id}`,
-    name: meta.name || manifest.name,
-    scope: manifest.scope as AnyChart["scope"],
-    configSchema: (meta.configSchema ?? { type: "object", properties: {} }) as JSONSchema,
-    defaultConfig: meta.defaultConfig ?? {},
-    // The plugin asks for data from inside its frame.
+    id: spec.id,
+    name: spec.meta.name || spec.label,
+    scope: spec.scope,
+    configSchema: (spec.meta.configSchema ?? { type: "object", properties: {} }) as JSONSchema,
+    defaultConfig: spec.meta.defaultConfig ?? {},
+    // The chart asks for data from inside its frame.
     requests: () => [],
     mount(el, _data, config, ctx): ChartInstance<unknown> {
       el.innerHTML = "";
       const f = frame();
       el.appendChild(f);
       let cfg = config;
+      let source = spec.source;
+      let failed = false;
       const send = (m: HostMessage) => f.contentWindow?.postMessage(m, "*");
-      const error = document.createElement("p");
-      error.className = "error";
-      error.style.cssText = "position:absolute;top:0;left:8px;margin:4px;pointer-events:none";
+      const error = document.createElement(spec.script ? "button" : "p");
+      error.className = "error frame-error";
+      error.style.cssText = `position:absolute;top:0;left:8px;right:8px;margin:4px;text-align:left;white-space:pre-wrap;${spec.script ? "" : "pointer-events:none"}`;
+      let errorLine: number | null = null;
+      if (spec.script) {
+        error.title = "Open in the editor";
+        error.onclick = () => spec.script?.open(errorLine);
+      }
 
       const onMessage = async (e: MessageEvent) => {
         if (e.source !== f.contentWindow) return;
@@ -94,10 +131,10 @@ function pluginChart(record: PluginRecord, source: string, meta: PluginMeta): An
         if (!m) return;
         switch (m.type) {
           case "boot":
-            send({ type: "init", source, config: plain(cfg), context: snapshot(ctx), mount: true });
+            send({ type: "init", source, config: plain(cfg), context: snapshot(ctx), mount: true, ...spec.script?.init });
             break;
           case "requests": {
-            const checked = checkRequests(manifest, m.requests);
+            const checked = checkRequests(allowed, m.requests);
             if (typeof checked === "string") {
               send({ type: "data", id: m.id, error: checked });
               break;
@@ -118,21 +155,33 @@ function pluginChart(record: PluginRecord, source: string, meta: PluginMeta): An
           case "open-activity":
             if (isNumber(m.id)) ctx.openActivity(m.id);
             break;
-          case "error":
-            error.textContent = `${manifest.name}: ${String(m.message)}`;
-            el.appendChild(error);
+          case "drawn":
+            error.remove();
+            if (failed) spec.script?.reportError(null);
+            failed = false;
             break;
+          case "error": {
+            errorLine = isNumber(m.line) ? m.line : null;
+            error.textContent = spec.script ? errorText(m, spec.script.init.name) : `${spec.label}: ${String(m.message)}`;
+            el.appendChild(error);
+            failed = true;
+            spec.script?.reportError({ line: errorLine ?? 1, column: isNumber(m.column) ? m.column : 1, message: String(m.message) });
+            break;
+          }
         }
       };
       window.addEventListener("message", onMessage);
       const unsubs = [
         ctx.hover.subscribe((x) => send({ type: "hover", x })),
         ctx.selection.subscribe((range) => send({ type: "selection", range })),
+        spec.script?.onSource((next) => {
+          source = next;
+          send({ type: "reload", source });
+        }) ?? (() => {}),
       ];
       return {
         update(_d, next) {
           cfg = next;
-          error.remove();
           send({ type: "update", config: plain(cfg), context: snapshot(ctx) });
         },
         resize(width, height) {
@@ -146,6 +195,19 @@ function pluginChart(record: PluginRecord, source: string, meta: PluginMeta): An
       };
     },
   };
+}
+
+/** A plugin as a chart type, limited to the request kinds its manifest declares. */
+function pluginChart(record: PluginRecord, source: string, meta: PluginMeta): AnyChart {
+  const manifest = record.manifest;
+  return frameChart({
+    id: `plugin:${manifest.id}`,
+    label: manifest.name,
+    scope: manifest.scope as AnyChart["scope"],
+    requests: manifest.requests ?? [],
+    source,
+    meta,
+  });
 }
 
 const loaded = new Set<string>();

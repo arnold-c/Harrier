@@ -12,7 +12,7 @@ use tauri::menu::{Menu, MenuItemBuilder, SubmenuBuilder};
 use tauri_specta::{Builder, Event, collect_commands, collect_events};
 
 use commands::*;
-use state::{AppState, JobsProgress};
+use state::{AppState, ChartScriptChanged, JobsProgress};
 
 /// A menu item was chosen; the UI acts on its id ("import-files",
 /// "import-folder", "export-library", "search", "settings").
@@ -100,8 +100,19 @@ fn specta_builder() -> Builder<tauri::Wry> {
             layout::plugins_set_enabled,
             layout::plugins_uninstall,
             layout::plugins_source,
+            scripts::charts_folder,
+            scripts::set_charts_folder,
+            scripts::chart_scripts_list,
+            scripts::chart_scripts_source,
+            scripts::chart_scripts_create,
+            scripts::chart_scripts_open,
+            scripts::chart_scripts_report_error,
         ])
-        .events(collect_events![JobsProgress, MenuAction])
+        .events(collect_events![
+            JobsProgress,
+            MenuAction,
+            ChartScriptChanged
+        ])
         .dangerously_cast_bigints_to_number()
         // One TypeScript type per Rust type, so names stay stable.
         .disable_serde_phases()

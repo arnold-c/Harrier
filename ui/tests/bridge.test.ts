@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import d3Source from "virtual:d3-source";
 import { BOOTSTRAP, checkRequests, isRange, parsePluginMessage, srcdoc } from "../src/plugins/bridge";
 
 describe("plugin bridge", () => {
@@ -25,11 +26,19 @@ describe("plugin bridge", () => {
     expect(isRange([1, "2"])).toBe(false);
   });
 
+  it("inlines d3 as text", () => {
+    expect(typeof d3Source).toBe("string");
+    expect(d3Source).toContain("https://d3js.org");
+    expect(srcdoc("", d3Source)).toContain("https://d3js.org");
+  });
+
   it("builds a document that blocks the network", () => {
     const doc = srcdoc("--fg:#000", "var d3 = {}; </script><script>alert(1)");
     expect(doc).toContain("default-src 'none'");
     expect(doc).not.toContain("connect-src");
     expect(doc).not.toContain("</script><script>alert(1)");
     expect(BOOTSTRAP).toContain("parent.postMessage");
+    // The bootstrap is code in a string; make sure it at least parses.
+    expect(() => new Function(BOOTSTRAP)).not.toThrow();
   });
 });

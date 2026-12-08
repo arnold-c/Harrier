@@ -1,7 +1,8 @@
 /// <reference types="svelte" />
 /// <reference types="vite/client" />
 
-declare module "d3-umd-source?raw" {
+/** d3's UMD build as text; see vite.config.ts. */
+declare module "virtual:d3-source" {
   const source: string;
   export default source;
 }

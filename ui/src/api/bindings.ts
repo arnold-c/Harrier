@@ -35,7 +35,10 @@ export const commands = {
 	 *  a new library) and restarts.
 	 */
 	setLibraryLocation: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_library_location", { folder }, options),
-	/**  Writes a backup folder: the database, original files and plugins. */
+	/**
+	 *  Writes a backup folder: the database, original files, plugins and chart
+	 *  scripts.
+	 */
 	exportLibrary: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("export_library", { folder }, options),
 	/**  Restores a backup into the current library folder and restarts. */
 	restoreLibrary: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_library", { folder }, options),
@@ -99,10 +102,28 @@ export const commands = {
 	pluginsUninstall: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("plugins_uninstall", { id }, options),
 	/**  The plugin's entry module source, loaded into its sandboxed iframe. */
 	pluginsSource: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("plugins_source", { id }, options),
+	chartsFolder: (options?: InvokeOptions) => __TAURI_INVOKE<string>("charts_folder", undefined, options),
+	/**
+	 *  Chooses the scripts folder (`null` for the library's `charts`) and
+	 *  watches it. Returns the folder.
+	 */
+	setChartsFolder: (folder: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("set_charts_folder", { folder }, options),
+	chartScriptsList: (options?: InvokeOptions) => __TAURI_INVOKE<ChartScript[]>("chart_scripts_list", undefined, options),
+	chartScriptsSource: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("chart_scripts_source", { name }, options),
+	/**
+	 *  Writes a new script from the template and, if the setting says so,
+	 *  opens it in the editor.
+	 */
+	chartScriptsCreate: (title: string, options?: InvokeOptions) => __TAURI_INVOKE<CreatedChartScript>("chart_scripts_create", { title }, options),
+	/**  Opens a script in the user's editor, at `line` if the command takes one. */
+	chartScriptsOpen: (name: string, line: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("chart_scripts_open", { name, line }, options),
+	/**  Records a script's error for the editor's quickfix list, or clears it. */
+	chartScriptsReportError: (name: string, error: ChartScriptError | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("chart_scripts_report_error", { name, error }, options),
 };
 
 /** Events */
 export const events = {
+	chartScriptChanged: makeEvent<ChartScriptChanged, ChartScriptChanged>("chart-script-changed"),
 	jobsProgress: makeEvent<JobsProgress, JobsProgress>("jobs-progress"),
 	menuAction: makeEvent<MenuAction, MenuAction>("menu-action"),
 };
@@ -291,6 +312,28 @@ export type ChannelStats = {
 	min: number | null,
 };
 
+export type ChartScript = {
+	/**  The file name without `.js`; the chart type is `script:<name>`. */
+	name: string,
+	path: string,
+};
+
+/**  A script changed on disk: its new source, or none once deleted. */
+export type ChartScriptChange = {
+	name: string,
+	source: string | null,
+};
+
+/**  A chart script was saved or deleted in the scripts folder. */
+export type ChartScriptChanged = ChartScriptChange;
+
+/**  Where a script failed. */
+export type ChartScriptError = {
+	line: number,
+	column: number,
+	message: string,
+};
+
 export type CpFit = {
 	model: CpModel,
 	cp: number,
@@ -329,6 +372,12 @@ export type CpSource =
 "all" | 
 /**  Test intervals of activities marked as tests. */
 "tests";
+
+/**  A new script, and whether it was opened in the editor. */
+export type CreatedChartScript = {
+	script: ChartScript,
+	opened: boolean,
+};
 
 export type CreatedSegment = {
 	segment: SegmentInfo,

@@ -6,4 +6,5 @@ pub mod layout;
 pub mod library;
 pub mod metrics;
 pub mod profile;
+pub mod scripts;
 pub mod segments;

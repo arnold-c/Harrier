@@ -1,5 +1,8 @@
 //! Library backups: a folder with a consistent copy of the database (SQLite
-//! `VACUUM INTO`), the original files and the plugins.
+//! `VACUUM INTO`), the original files, the plugins and the chart scripts.
+//! Scripts are backed up from wherever their folder is and restored into
+//! the library's own `charts`, so a restore never writes into a folder
+//! outside the library.
 
 use std::path::Path;
 
@@ -38,6 +41,7 @@ impl Library {
         for sub in ["originals", "plugins"] {
             copy_tree(&self.root().join(sub), &dest.join(sub)).map_err(io)?;
         }
+        copy_tree(&self.charts_folder()?, &dest.join("charts")).map_err(io)?;
         Ok(())
     }
 }
@@ -59,7 +63,7 @@ pub fn restore_library(backup: &Path, root: &Path) -> Result<()> {
         }
     }
     std::fs::copy(backup.join(DATABASE_FILE), root.join(DATABASE_FILE)).map_err(io)?;
-    for sub in ["originals", "plugins"] {
+    for sub in ["originals", "plugins", "charts"] {
         copy_tree(&backup.join(sub), &root.join(sub)).map_err(io)?;
     }
     Ok(())
@@ -77,6 +81,9 @@ mod tests {
         let ride = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../activities/20240920-091232-activity_17083981009.fit");
         lib.import_file(&ride, DuplicatePolicy::Ask);
+        lib.set_charts_folder(Some(&dir.path().join("my-charts")))
+            .unwrap();
+        lib.create_chart_script("GCT").unwrap();
         let backup = dir.path().join("backup");
         lib.export_library(&backup).unwrap();
         assert!(
@@ -90,5 +97,6 @@ mod tests {
         let lib2 = Library::open(&restored).unwrap();
         assert_eq!(lib2.list_activities(&Default::default()).unwrap().len(), 1);
         assert!(restored.join("originals").exists());
+        assert!(restored.join("charts/gct.js").is_file());
     }
 }

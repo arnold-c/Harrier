@@ -1,8 +1,9 @@
-//! App state: the open library, the job queue and the folder watcher.
+//! App state: the open library, the job queue and the folder watchers.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use harrier_service::chart_scripts::{ChartScriptChange, ScriptWatcher};
 use harrier_service::jobs::{JobProgress, Jobs, ProgressSink};
 use harrier_service::watch::FolderWatcher;
 use harrier_service::{Library, default_library_dir, library_override};
@@ -14,6 +15,10 @@ use tauri_specta::Event;
 /// Job progress, emitted for every step and once when a job finishes.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct JobsProgress(pub JobProgress);
+
+/// A chart script was saved or deleted in the scripts folder.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct ChartScriptChanged(pub ChartScriptChange);
 
 struct EventSink<R: Runtime>(AppHandle<R>);
 
@@ -27,6 +32,7 @@ pub struct AppState {
     pub lib: Arc<Library>,
     pub jobs: Arc<Jobs>,
     pub watcher: Mutex<Option<FolderWatcher>>,
+    pub scripts: Mutex<Option<ScriptWatcher>>,
 }
 
 /// Where the user chose to keep the library, stored outside it.
@@ -80,7 +86,10 @@ impl AppState {
             lib,
             jobs,
             watcher: Mutex::new(None),
+            scripts: Mutex::new(None),
         };
+        // A missing or unwritable scripts folder only disables scripts.
+        let _ = state.watch_scripts(app);
         if let Ok(Some(folder)) = state.lib.setting("watch_folder")
             && let Some(folder) = folder.as_str()
         {
@@ -89,6 +98,21 @@ impl AppState {
         // Catch up on metrics left stale by a previous session.
         state.jobs.submit(harrier_service::jobs::Job::Recompute);
         Ok(state)
+    }
+
+    /// (Re)starts watching the chart scripts folder, creating it and its
+    /// type files first. Returns the folder.
+    pub fn watch_scripts<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+    ) -> harrier_service::Result<PathBuf> {
+        let folder = self.lib.prepare_charts_folder()?;
+        let app = app.clone();
+        let watcher = ScriptWatcher::start(&folder, move |change| {
+            let _ = ChartScriptChanged(change).emit(&app);
+        })?;
+        *self.scripts.lock().unwrap_or_else(|p| p.into_inner()) = Some(watcher);
+        Ok(folder)
     }
 
     /// Starts watching `folder`, or stops watching when `None`.

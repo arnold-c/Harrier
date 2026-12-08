@@ -12,6 +12,7 @@
   import { chartType, chartVersion, chartsFor } from "../charts/registry";
   import type { ChartContext } from "../charts/types";
   import { askConfirm, askText } from "../lib/ask";
+  import { createChartScript, openChartScript, scriptName } from "../scripts/host";
   import { saveFile } from "../lib/dialog";
   import ConfigForm from "./ConfigForm.svelte";
   import Tile from "./Tile.svelte";
@@ -271,6 +272,22 @@
     else updateTileConfig(t.id, v);
   }
 
+  /** Writes a chart script from the template and adds a tile showing it. */
+  async function newScript() {
+    const title = await askText("Name of the new chart", "My chart");
+    if (!title || !spec) return;
+    try {
+      const chart = chartType(await createChartScript(title));
+      if (chart) {
+        spec = addTile(spec, chart);
+        dirty = true;
+      }
+      picking = false;
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
   function updateTileConfig(id: string, config: Record<string, unknown>) {
     if (!spec) return;
     spec = { ...spec, tiles: spec.tiles.map((t) => (t.id === id ? { ...t, config } : t)) };
@@ -321,6 +338,9 @@
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div class="tile-bar row" ondblclick={(e) => toggleFill(t.id, e)} title="Drag to move; double-click to fill the space around it">
                   <span class="grow">{chartType(t.chart)?.name ?? t.chart}</span>
+                  {#if scriptName(t.chart)}
+                    <button onclick={() => openChartScript(scriptName(t.chart)!)} title="Edit the code in your editor">✎</button>
+                  {/if}
                   <button onclick={() => configure(t)} title="Settings">⚙</button>
                   <button
                     onclick={() => {
@@ -349,7 +369,10 @@
 {#if picking}
   <div class="modal-backdrop">
     <div class="modal">
-      <h3>Add a tile</h3>
+      <div class="row">
+        <h3 class="grow">Add a tile</h3>
+        <button onclick={newScript} title="A chart you write in JavaScript and d3, in your own editor">New chart script…</button>
+      </div>
       {#each chartsFor(tab) as c (c.id)}
         <div class="row pick">
           <span class="grow">{c.name} <span class="muted">{c.id}</span></span>

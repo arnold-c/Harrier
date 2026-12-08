@@ -5,6 +5,7 @@ import type { StreamChannel as Channel, StreamKey, XAxis, ZoneSet } from "../api
 import type { DataResult } from "./types";
 import type { Units } from "../lib/format";
 import { currentFontScale } from "../lib/display";
+import { fieldColour, fieldLabel } from "../scripts/runtime.js";
 
 export const CHANNEL_COLOURS: Partial<Record<Channel, string>> = {
   hr: "#d1495b",
@@ -38,22 +39,14 @@ export function isChannel(key: StreamKey): key is Channel {
   return (CHANNELS as readonly string[]).includes(key);
 }
 
-/** Colours for fields, picked by key so a field keeps its colour. */
-const FIELD_COLOURS = d3.schemeTableau10;
-
 /** A channel's colour, or a stable one for a field. */
 export function streamColour(key: StreamKey): string {
-  if (isChannel(key)) return CHANNEL_COLOURS[key] ?? "#888";
-  let h = 0;
-  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
-  return FIELD_COLOURS[h % FIELD_COLOURS.length];
+  return isChannel(key) ? (CHANNEL_COLOURS[key] ?? "#888") : fieldColour(key);
 }
 
 /** A channel's label, or a field's key made readable: "stance_time" → "Stance time". */
 export function streamLabel(key: StreamKey): string {
-  if (isChannel(key)) return CHANNEL_LABELS[key] ?? key;
-  const words = key.replace(/_/g, " ").trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return isChannel(key) ? (CHANNEL_LABELS[key] ?? key) : fieldLabel(key);
 }
 
 /** Short forms of units files spell out. */

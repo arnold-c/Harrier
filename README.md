@@ -48,6 +48,21 @@ cargo run -p harrier-cli -- --library /tmp/lib list
 cargo run -p harrier-cli -- --library /tmp/lib show 1
 ```
 
+## Custom charts
+
+Charts are d3 code in a sandbox, and you can write your own in your own
+editor:
+
+- **Chart scripts:** in a page's "Add tile", choose "New chart script…".
+  Harrier writes a `.js` file to the scripts folder (Settings → Chart
+  scripts; `charts/` in the library by default) and opens it in your
+  editor. Every save redraws the chart in place, without reloading its
+  data. The folder holds `harrier.d.ts` and `jsconfig.json`, so your
+  editor's JavaScript language server completes data requests and
+  helpers, and `.harrier-errors` lists errors for a quickfix list.
+- **Plugins:** folders with a manifest, for sharing; see
+  `examples/plugins`.
+
 ## Licence
 
 GPL-3.0-or-later.

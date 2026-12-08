@@ -1,0 +1,7 @@
+/target
+node_modules/
+/ui/dist/
+.pi/sessions/
+.pi/papers/
+.pi/test-watch/
+.DS_Store

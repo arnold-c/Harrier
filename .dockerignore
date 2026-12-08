@@ -1,0 +1,17 @@
+# Keep local metadata and generated files out of COPY . .
+.git/
+.sbx/
+**/target/
+**/node_modules/
+**/.svelte-kit/
+**/dist/
+**/build/
+# BEGIN pi-sbx: sensitive build-context exclusions
+# Build-time only: these rules do not filter sandbox workspace mounts.
+**/env/
+**/data/
+**/.env
+**/.env.*
+**/.pi/sessions/
+**/.sbx/sessions/
+# END pi-sbx: sensitive build-context exclusions

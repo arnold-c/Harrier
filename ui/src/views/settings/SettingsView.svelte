@@ -7,6 +7,7 @@
   import { exportLibraryDialog } from "../../app/library";
   import { pickFile, pickFolder } from "../../lib/dialog";
   import { bumpData, units } from "../../state/context";
+  import { ZOOM_STEPS, setZoom, zoom } from "../../lib/zoom";
   import CustomMetrics from "./CustomMetrics.svelte";
   import Plugins from "./Plugins.svelte";
 
@@ -76,6 +77,11 @@
         <select value={$units} onchange={(e) => setUnits((e.target as HTMLSelectElement).value as "metric" | "imperial")}>
           <option value="metric">Metric</option>
           <option value="imperial">Imperial</option>
+        </select>
+      </label>
+      <label>Interface size
+        <select value={$zoom} onchange={(e) => setZoom(Number((e.target as HTMLSelectElement).value))} title="⌘+ and ⌘− also change it; ⌘0 resets">
+          {#each ZOOM_STEPS as z (z)}<option value={z}>{Math.round(z * 100)}%</option>{/each}
         </select>
       </label>
       <label>Weeks start on

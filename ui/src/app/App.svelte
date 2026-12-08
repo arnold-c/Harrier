@@ -8,6 +8,8 @@
   import { dataVersion, selectedActivity, tab, units } from "../state/context";
   import { metricInfos } from "../lib/metrics";
   import { loadPlugins } from "../plugins/host";
+  import { restoreZoom, setZoom, stepFrom, zoom } from "../lib/zoom";
+  import { get } from "svelte/store";
   import type { Tab } from "../state/context";
   import Jobs from "./Jobs.svelte";
   import SearchPalette from "./SearchPalette.svelte";
@@ -48,6 +50,10 @@
     if (e.key === "k") {
       searching = true;
       e.preventDefault();
+    } else if (e.key === "=" || e.key === "+" || e.key === "-" || e.key === "0") {
+      // ⌘+ / ⌘- / ⌘0: interface size.
+      setZoom(e.key === "0" ? 1 : stepFrom(get(zoom), e.key === "-" ? -1 : 1));
+      e.preventDefault();
     } else {
       const t = TABS.find((t) => t.key === e.key);
       if (t) {
@@ -66,6 +72,7 @@
     if (!inTauri()) return;
     api.settingsGet("units").then((u) => (u === "imperial" || u === "metric") && units.set(u));
     loadPlugins().catch(() => {});
+    restoreZoom().catch(() => {});
     const unMenu = onMenu(menu);
     const unDrop = getCurrentWebview().onDragDropEvent((e) => {
       if (e.payload.type === "enter" || e.payload.type === "over") dropping = true;

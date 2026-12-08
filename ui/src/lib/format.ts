@@ -162,6 +162,20 @@ export function subSportKey(text: string): string {
   return text.trim().toLowerCase().replace(/[\s-]+/g, "_");
 }
 
+/** The training zones a workout can target, named as in the 5-zone sets. */
+export const WORKOUT_ZONES: { zone: number; label: string }[] = [
+  { zone: 1, label: "Z1 Recovery" },
+  { zone: 2, label: "Z2 Endurance" },
+  { zone: 3, label: "Z3 Tempo" },
+  { zone: 4, label: "Z4 Threshold" },
+  { zone: 5, label: "Z5 VO2max" },
+];
+
+/** The place itself, without region and country: “Toronto, Ontario, CA” → “Toronto”. */
+export function placeName(place: string): string {
+  return place.split(",")[0].trim();
+}
+
 export const SPORT_COLOURS: Record<Sport, string> = {
   bike: "#4e79a7",
   run: "#e15759",

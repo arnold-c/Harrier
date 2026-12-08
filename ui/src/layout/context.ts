@@ -32,6 +32,9 @@ export function openActivity(id: number): void {
   tab.set("activities");
 }
 
+/** Patch fields the activity list shows or filters by, so it reloads when they change. */
+const LISTED: (keyof ActivityPatch)[] = ["name", "sport", "is_test", "rpe", "workout_zone", "workout_code"];
+
 /** Writes for built-in charts on the activity page. */
 export function activityActions(id: number): HostActions {
   const reload = async () => {
@@ -42,8 +45,9 @@ export function activityActions(id: number): HostActions {
     async updateActivity(patch: ActivityPatch) {
       await api.updateActivity(id, patch);
       await reload();
-      if (patch.name !== undefined || patch.sport !== undefined || patch.is_test !== undefined) bumpData();
+      if (LISTED.some((k) => patch[k] !== undefined)) bumpData();
     },
+    workoutCodes: () => api.workoutCodes(),
     async addTestIntervalRange(startS, endS) {
       const t = await api.testIntervalAddRange(id, startS, endS);
       await reload();

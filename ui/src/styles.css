@@ -177,6 +177,35 @@ th.num {
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
 }
 
+/* Suggestions under a text input; see lib/autocomplete.ts. */
+.autocomplete {
+  position: fixed;
+  z-index: 200;
+  margin: 0;
+  padding: 2px 0;
+  list-style: none;
+  max-height: 240px;
+  max-width: 60vw;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+}
+
+.autocomplete li {
+  padding: 3px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.autocomplete li.active,
+.autocomplete li:hover {
+  background: var(--selection);
+}
+
 .chart svg text {
   fill: var(--muted);
   font-size: calc(10px * var(--font-scale, 1));

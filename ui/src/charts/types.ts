@@ -42,6 +42,8 @@ export interface HostActions {
   addTestIntervalRange(startS: number, endS: number): Promise<TestInterval>;
   addTestIntervalLap(lap: number): Promise<TestInterval>;
   deleteTestInterval(id: number): Promise<void>;
+  /** Workout codes in use, most used first, for suggestions. */
+  workoutCodes(): Promise<string[]>;
 }
 
 export interface ChartContext {

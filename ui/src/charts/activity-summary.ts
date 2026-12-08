@@ -1,11 +1,13 @@
-// Summary page tile: headline numbers, RPE, test marking, test intervals and
-// the Markdown notes field (saved as you type). Uses host actions, so it is
-// built-in only.
+// Summary page tile: headline numbers, RPE, workout zone and code, test
+// marking, test intervals and the Markdown notes field (saved as you type).
+// Uses host actions, so it is built-in only.
 
 import type { Unsubscriber } from "svelte/store";
 import type { ActivityDetail, MetricInfo } from "../api/bindings";
+import { autocomplete } from "../lib/autocomplete";
+import type { Autocomplete } from "../lib/autocomplete";
 import { debounce, renderMarkdown } from "../lib/markdown";
-import { distance, duration, elevation, metric, speed } from "../lib/format";
+import { WORKOUT_ZONES, distance, duration, elevation, metric, placeName, speed } from "../lib/format";
 import type { ChartType, HostActions } from "./types";
 import { message } from "./util";
 
@@ -35,6 +37,14 @@ function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 }
 
+/** `<option>`s for `[value, label]` pairs, with `current` selected. */
+function options(pairs: [string, string][], current: string): string {
+  return pairs.map(([v, label]) => `<option value="${v}" ${v === current ? "selected" : ""}>${esc(label)}</option>`).join("");
+}
+
+const RPES: [string, string][] = [["", "–"], ...Array.from({ length: 10 }, (_, i): [string, string] => [String(i + 1), String(i + 1)])];
+const ZONES: [string, string][] = [["", "–"], ...WORKOUT_ZONES.map(({ zone, label }): [string, string] => [String(zone), label])];
+
 export const activitySummary: ChartType<Config> = {
   id: "activity-summary",
   name: "Activity summary",
@@ -55,8 +65,22 @@ export const activitySummary: ChartType<Config> = {
     }
     const actions: HostActions = ctx.actions;
     const save = debounce((notes: string) => actions.updateActivity({ notes_md: notes }), 600);
+    let suggest: Autocomplete | null = null;
+
+    function saveCode(text: string) {
+      const code = text.trim() || null;
+      if (detail && code !== detail.activity.workout_code) actions.updateActivity({ workout_code: code });
+    }
+
+    /** True while the notes or the workout code are being edited. */
+    function editing(): boolean {
+      const active = document.activeElement;
+      return el.querySelector<HTMLTextAreaElement>(".editor")?.style.display === "block" || (!!active && el.contains(active) && active.matches(".workout-code"));
+    }
 
     function render() {
+      suggest?.destroy();
+      suggest = null;
       if (!detail) {
         message(el, "Select an activity.");
         return;
@@ -76,12 +100,23 @@ export const activitySummary: ChartType<Config> = {
       el.innerHTML = `
         <div class="summary">
           <div class="stats">${stats.map(([k, v]) => `<div><span class="muted">${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>
-          <div class="row controls">
-            <label>RPE <select class="rpe">${["", ...Array.from({ length: 10 }, (_, i) => String(i + 1))]
-              .map((v) => `<option value="${v}" ${String(a.rpe ?? "") === v ? "selected" : ""}>${v || "–"}</option>`)
-              .join("")}</select></label>
-            <label><input type="checkbox" class="is-test" ${a.is_test ? "checked" : ""}> Test effort</label>
-            <span class="muted grow">${esc(a.device ?? "")}</span>
+          <div class="session">
+            <span>RPE</span>
+            <div class="row">
+              <select class="rpe" aria-label="RPE">${options(RPES, String(a.rpe ?? ""))}</select>
+              <label><input type="checkbox" class="is-test" ${a.is_test ? "checked" : ""}> Test effort</label>
+              <span class="muted grow device">${esc(a.device ?? "")}</span>
+            </div>
+            <span>Zone</span>
+            <div class="row"><select class="zone" aria-label="Workout zone">${options(ZONES, String(a.workout_zone ?? ""))}</select></div>
+            <span>Workout</span>
+            <input class="workout-code" type="text" aria-label="Workout code" value="${esc(a.workout_code ?? "")}"
+              placeholder="The session in one line, e.g. 5x10min Z4 efforts">
+            ${
+              a.places.length
+                ? `<span>Route</span><span class="muted places" title="${esc(a.places.join(" → "))}">${esc(a.places.map(placeName).join(" · "))}</span>`
+                : ""
+            }
           </div>
           ${
             a.is_test
@@ -107,6 +142,13 @@ export const activitySummary: ChartType<Config> = {
         const v = (e.target as HTMLSelectElement).value;
         actions.updateActivity({ rpe: v ? Number(v) : null });
       };
+      q<HTMLSelectElement>(".zone").onchange = (e) => {
+        const v = (e.target as HTMLSelectElement).value;
+        actions.updateActivity({ workout_zone: v ? Number(v) : null });
+      };
+      const code = q<HTMLInputElement>(".workout-code");
+      code.onchange = () => saveCode(code.value);
+      suggest = autocomplete(code, { source: () => actions.workoutCodes(), onpick: saveCode });
       q<HTMLInputElement>(".is-test").onchange = (e) => actions.updateActivity({ is_test: (e.target as HTMLInputElement).checked });
       el.querySelectorAll<HTMLButtonElement>("button[data-delete]").forEach((b) => {
         b.onclick = () => actions.deleteTestInterval(Number(b.dataset.delete));
@@ -133,30 +175,34 @@ export const activitySummary: ChartType<Config> = {
       .summary .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px 12px; }
       .summary .stats div { display: flex; flex-direction: column; }
       .summary .stats b { font-size: calc(15px * var(--font-scale, 1)); font-variant-numeric: tabular-nums; }
-      .summary .controls { margin: 10px 0; }
+      .summary .session { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: center; margin: 10px 0; }
+      .summary .session > span { color: var(--muted); }
+      .summary .workout-code { width: 100%; }
+      .summary .device, .summary .places { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .summary .notes { margin-top: 8px; }`;
+    function show() {
+      render();
+      el.prepend(style);
+    }
     const unsub: Unsubscriber = actions.detail.subscribe((d) => {
       // Re-render on a new activity or a server change, but not while the
-      // notes editor is open, so typing is not interrupted.
-      const editing = el.querySelector<HTMLTextAreaElement>(".editor")?.style.display === "block";
+      // notes or the workout code are being edited, so typing is not
+      // interrupted.
       const same = detail?.activity.id === d?.activity.id;
       detail = d;
-      if (!(editing && same)) {
-        render();
-        el.prepend(style);
-      }
+      if (!(editing() && same)) show();
     });
 
     return {
       update(_d, next) {
         cfg = next;
-        render();
-        el.prepend(style);
+        if (!editing()) show();
       },
       resize() {},
       destroy() {
         save.flush();
         unsub();
+        suggest?.destroy();
         el.innerHTML = "";
       },
     };

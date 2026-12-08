@@ -57,6 +57,7 @@ rusqlite_migration = "2.9"
 zstd = "0.13"
 geo = "0.34"
 rstar = "0.14"
+reverse_geocoder = "4"
 rhai = { version = "1", features = ["sync"] }
 notify = "9"
 clap = { version = "4", features = ["derive", "env"] }

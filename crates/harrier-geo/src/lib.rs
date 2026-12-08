@@ -1,14 +1,16 @@
-//! Route simplification, bounds and segment matching.
+//! Route simplification, bounds, segment matching and offline place names.
 //!
 //! Tracks are the 1 Hz `lat`/`lon` channels; `NaN` marks a gap. Geometry is
 //! done in a local equirectangular projection in metres, which is accurate
 //! enough at the scale of a ride.
 
 pub mod index;
+pub mod place;
 pub mod route;
 pub mod segment;
 
 pub use index::BoundsIndex;
+pub use place::{place_at, places_along};
 pub use route::{Bounds, Route, bounds, route};
 pub use segment::{Gate, Segment, SegmentMatch, create_segment, match_segment};
 

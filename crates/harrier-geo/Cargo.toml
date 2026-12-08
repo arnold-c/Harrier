@@ -1,6 +1,6 @@
 [package]
 name = "harrier-geo"
-description = "Route simplification, bounds and segment matching for Harrier."
+description = "Route simplification, bounds, segment matching and offline place names for Harrier."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 harrier-core.workspace = true
 geo.workspace = true
+reverse_geocoder.workspace = true
 rstar.workspace = true
 serde.workspace = true
 specta.workspace = true

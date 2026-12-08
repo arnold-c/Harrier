@@ -9,6 +9,7 @@
   import { SPORT_LABELS, distance, duration, elevation } from "../../lib/format";
   import { makeContext } from "../../layout/context";
   import PageView from "../../layout/PageView.svelte";
+  import SplitView from "../../layout/SplitView.svelte";
   import { bumpData, dataVersion, effortChoice, selectedSegment, units } from "../../state/context";
 
   let segments = $state<SegmentInfo[]>([]);
@@ -60,8 +61,8 @@
   }
 </script>
 
-<div class="split">
-  <aside class="panel">
+<SplitView name="segments" width={300}>
+  {#snippet side()}
     <ul>
       {#each segments as s (s.id)}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -77,7 +78,7 @@
         <li class="muted">No segments yet. Brush a stretch on an activity's plot and choose “Create segment”.</li>
       {/each}
     </ul>
-  </aside>
+  {/snippet}
   <section class="main">
     {#if error}<p class="error">{error}</p>{/if}
     {#if selected && ctx}
@@ -96,25 +97,15 @@
       <p class="muted">Select a segment.</p>
     {/if}
   </section>
-</div>
+</SplitView>
 
 <style>
-  .split {
-    display: grid;
-    grid-template-columns: 300px 1fr;
-    gap: 8px;
-    height: 100%;
-    min-height: 0;
-    padding: 8px;
-  }
-  aside {
-    min-height: 0;
-    overflow: auto;
-  }
   ul {
     list-style: none;
     margin: 0;
     padding: 0;
+    height: 100%;
+    overflow: auto;
   }
   li {
     padding: 6px 8px;
@@ -125,6 +116,7 @@
     background: var(--selection);
   }
   .main {
+    flex: 1;
     min-width: 0;
     min-height: 0;
     /* The page view fills what is left and fits its tiles to it. */

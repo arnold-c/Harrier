@@ -3,6 +3,7 @@
   // right. Choosing a season or rolling range filters every tile.
   import { makeContext } from "../../layout/context";
   import PageView from "../../layout/PageView.svelte";
+  import SplitView from "../../layout/SplitView.svelte";
   import { dataVersion, rangeChoice, units } from "../../state/context";
   import CpFitDialog from "./CpFitDialog.svelte";
   import SeasonPane from "./SeasonPane.svelte";
@@ -19,8 +20,8 @@
   });
 </script>
 
-<div class="split">
-  <aside class="panel"><SeasonPane onfitcp={() => (fitting = true)} /></aside>
+<SplitView name="overview" width={260}>
+  {#snippet side()}<SeasonPane onfitcp={() => (fitting = true)} />{/snippet}
   <section class="main">
     <div class="row title">
       <h2 class="grow">{$rangeChoice.name}</h2>
@@ -28,26 +29,15 @@
     </div>
     <PageView tab="overview" {ctx} version={$dataVersion} />
   </section>
-</div>
+</SplitView>
 
 {#if fitting}
   <CpFitDialog onclose={() => (fitting = false)} />
 {/if}
 
 <style>
-  .split {
-    display: grid;
-    grid-template-columns: 260px 1fr;
-    gap: 8px;
-    height: 100%;
-    min-height: 0;
-    padding: 8px;
-  }
-  aside {
-    min-height: 0;
-    overflow: hidden;
-  }
   .main {
+    flex: 1;
     min-width: 0;
     min-height: 0;
     /* The page view scrolls its own grid below the title. */

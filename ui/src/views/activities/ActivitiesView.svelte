@@ -15,6 +15,7 @@
   import { makeContext } from "../../layout/context";
   import { askConfirm, askText } from "../../lib/ask";
   import PageView from "../../layout/PageView.svelte";
+  import SplitView from "../../layout/SplitView.svelte";
   import {
     activityDetail,
     bumpData,
@@ -114,8 +115,8 @@
   }
 </script>
 
-<div class="split">
-  <aside class="panel"><ActivityList /></aside>
+<SplitView name="activities" width={320}>
+  {#snippet side()}<ActivityList />{/snippet}
   <section class="main">
     {#if error}<p class="error">{error}</p>{/if}
     {#if activity && ctx}
@@ -159,22 +160,11 @@
       <p class="muted">Select an activity.</p>
     {/if}
   </section>
-</div>
+</SplitView>
 
 <style>
-  .split {
-    display: grid;
-    grid-template-columns: 320px 1fr;
-    gap: 8px;
-    height: 100%;
-    min-height: 0;
-    padding: 8px;
-  }
-  aside {
-    min-height: 0;
-    overflow: hidden;
-  }
   .main {
+    flex: 1;
     min-width: 0;
     min-height: 0;
     /* The page view fills what is left and fits its tiles to it. */

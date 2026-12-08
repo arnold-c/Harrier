@@ -156,6 +156,22 @@ cannot be finished from the sandbox.
   scheme serving the frame would let the app CSP stay strict; worth doing
   before opening plugins to others.
 - Maps: a configured MapLibre style URL and key, or a plain background.
+- **No `prompt`/`confirm`/`alert`.** The macOS web view returns null from
+  `window.prompt` and does not show `confirm` reliably, so the UI asks
+  through `lib/ask.ts` (`askText`, `askConfirm`, shown by
+  `Dialogs.svelte`) and posts toasts with `notify`.
+- The route map tile (`map/RouteMapView.svelte`) has a panel of laps,
+  test intervals and the activity's segment efforts (`activity-efforts`
+  request). Choosing items highlights them, fits the map and sets the
+  shared plot zoom (`zoomRange`, `ChartContext.zoom`, built-in charts
+  only). A chosen segment lists its efforts, filtered by dates and
+  fastest N, for a replay (Review): all efforts start together and each
+  is placed on this activity's track through the segment by the fraction
+  of its own distance covered, so each reaches the end exactly at its
+  elapsed time.
+- The Segments tab overlays any number of ticked efforts (filtered by
+  dates and fastest N) for one channel by distance or time; the Laps page
+  lists segment efforts under the laps with the same summary columns.
 - Tauri event names come from tauri-specta (`jobs-progress`,
   `menu-action`) rather than the plan's `jobs://progress`.
 

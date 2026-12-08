@@ -176,7 +176,8 @@ pub fn replace_efforts(
     Ok(())
 }
 
-const EFFORT_SQL: &str = "SELECT e.id, e.segment_id, e.activity_id, a.local_date, e.start_s, e.end_s, e.elapsed_s,
+const EFFORT_SQL: &str =
+    "SELECT e.id, e.segment_id, e.activity_id, a.local_date, e.start_s, e.end_s, e.elapsed_s,
     e.avg_speed, e.avg_power, e.avg_hr, e.vam, s.name, a.name FROM segment_effort e
     JOIN activity a ON a.id = e.activity_id JOIN segment s ON s.id = e.segment_id";
 

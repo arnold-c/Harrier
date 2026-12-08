@@ -1,5 +1,6 @@
 // MapLibre wrapper: a map with a route line that can be coloured by any
-// channel, a hover marker and a highlighted selection.
+// channel, a hover marker, a highlighted selection, highlighted intervals
+// and replay riders.
 
 import { LngLatBounds, Map as MapLibre, Marker, setWorkerUrl } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
@@ -72,9 +73,27 @@ export function createMap(container: HTMLElement, style: string | StyleSpecifica
 
 type Coords = [number, number][];
 
-function line(coordinates: Coords): GeoJSON.Feature<GeoJSON.LineString> {
-  return { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates } };
+function line(coordinates: Coords, properties: Record<string, unknown> = {}): GeoJSON.Feature<GeoJSON.LineString> {
+  return { type: "Feature", properties, geometry: { type: "LineString", coordinates } };
 }
+
+/** A stretch of the route drawn over it in its own colour. */
+export type Highlight = { coords: Coords; colour: string };
+/** A dot on the map, such as one effort in a replay. */
+export type Rider = { coord: [number, number]; colour: string };
+
+function highlightData(items: Highlight[]): GeoJSON.FeatureCollection {
+  return { type: "FeatureCollection", features: items.map((h) => line(h.coords, { colour: h.colour })) };
+}
+
+function riderData(items: Rider[]): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: items.map((r) => ({ type: "Feature", properties: { colour: r.colour }, geometry: { type: "Point", coordinates: r.coord } })),
+  };
+}
+
+const LAYERS = ["route", "route-selection", "route-highlights", "route-riders"];
 
 /** Fraction of the line's length at each coordinate, for line-gradient. */
 export function progress(coords: Coords): number[] {
@@ -111,6 +130,8 @@ export function gradient(coords: Coords, values: (number | null)[], maxStops = 2
 
 export class RouteLayer {
   private marker: Marker | null = null;
+  private highlights: Highlight[] = [];
+  private riders: Rider[] = [];
 
   constructor(private map: MapLibre) {}
 
@@ -118,8 +139,8 @@ export class RouteLayer {
   show(coords: Coords, values: (number | null)[] | null, fit = true): void {
     const map = this.map;
     const apply = () => {
-      for (const id of ["route", "route-selection"]) if (map.getLayer(id)) map.removeLayer(id);
-      for (const id of ["route", "route-selection"]) if (map.getSource(id)) map.removeSource(id);
+      for (const id of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
+      for (const id of LAYERS) if (map.getSource(id)) map.removeSource(id);
       map.addSource("route", { type: "geojson", data: line(coords), lineMetrics: true });
       const g = values ? gradient(coords, values) : null;
       map.addLayer({
@@ -131,13 +152,44 @@ export class RouteLayer {
       });
       map.addSource("route-selection", { type: "geojson", data: line([]) });
       map.addLayer({ id: "route-selection", type: "line", source: "route-selection", paint: { "line-width": 8, "line-color": "#2f6fb0", "line-opacity": 0.6 } });
-      if (fit && coords.length > 1) {
-        const b = coords.reduce((acc, c) => acc.extend(c), new LngLatBounds(coords[0], coords[0]));
-        map.fitBounds(b, { padding: 24, animate: false });
-      }
+      map.addSource("route-highlights", { type: "geojson", data: highlightData(this.highlights) });
+      map.addLayer({
+        id: "route-highlights",
+        type: "line",
+        source: "route-highlights",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-width": 7, "line-color": ["get", "colour"], "line-opacity": 0.85 },
+      });
+      map.addSource("route-riders", { type: "geojson", data: riderData(this.riders) });
+      map.addLayer({
+        id: "route-riders",
+        type: "circle",
+        source: "route-riders",
+        paint: { "circle-radius": 6, "circle-color": ["get", "colour"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 },
+      });
+      if (fit) this.fit(coords, false);
     };
     if (map.isStyleLoaded()) apply();
     else map.once("load", apply);
+  }
+
+  /** Zooms the map to some points. */
+  fit(coords: Coords, animate = true): void {
+    if (coords.length === 0) return;
+    const b = coords.reduce((acc, c) => acc.extend(c), new LngLatBounds(coords[0], coords[0]));
+    this.map.fitBounds(b, { padding: 32, animate, maxZoom: 17 });
+  }
+
+  /** Draws stretches of the route in their own colours, replacing the last ones. */
+  highlight(items: Highlight[]): void {
+    this.highlights = items;
+    (this.map.getSource("route-highlights") as GeoJSONSource | undefined)?.setData(highlightData(items));
+  }
+
+  /** Places the replay riders, replacing the last ones. */
+  ride(items: Rider[]): void {
+    this.riders = items;
+    (this.map.getSource("route-riders") as GeoJSONSource | undefined)?.setData(riderData(items));
   }
 
   hover(coord: [number, number] | null): void {

@@ -1,23 +1,33 @@
 <script lang="ts">
-  // Segments: the list, and for one segment its map, efforts (best first),
-  // a progression chart coloured by season with personal bests marked, and
-  // an overlay of two efforts' power and heart rate along the segment.
+  // Segments: the list, and for one segment its map, every effort (best
+  // first), a progression chart coloured by season with personal bests
+  // marked, and an overlay of the efforts chosen by date, fastest N and
+  // ticks, along the segment.
   import * as d3 from "d3";
   import { onDestroy } from "svelte";
   import type { Map as MapLibre } from "maplibre-gl";
   import { api, errorMessage, resolve } from "../../api/client";
-  import type { Season, SegmentEffort, SegmentInfo } from "../../api/client";
+  import type { StreamChannel as Channel, Season, SegmentEffort, SegmentInfo } from "../../api/client";
+  import { CHANNEL_LABELS, channelDisplay } from "../../charts/util";
   import { SPORT_LABELS, distance, duration, elevation, parseDate, speed } from "../../lib/format";
   import { openActivity } from "../../layout/context";
   import { askConfirm, askText } from "../../lib/ask";
+  import { NO_FILTER, effortColour, filterEfforts } from "../../lib/efforts";
+  import type { EffortFilter } from "../../lib/efforts";
   import { RouteLayer, createMap, mapStyle } from "../../map/maplibre";
   import { dataVersion, units } from "../../state/context";
+
+  const OVERLAY_CHANNELS: Channel[] = ["power", "hr", "speed", "cadence", "alt"];
 
   let segments = $state<SegmentInfo[]>([]);
   let selected = $state<SegmentInfo | null>(null);
   let efforts = $state<SegmentEffort[]>([]);
   let seasons = $state<Season[]>([]);
-  let compare = $state<number[]>([]);
+  let filter = $state<EffortFilter>({ ...NO_FILTER });
+  /** Efforts unticked for the overlay. */
+  let dropped = $state<number[]>([]);
+  let overlayChannel = $state<Channel>("power");
+  let overlayX = $state<"distance" | "time">("distance");
   let error = $state<string | null>(null);
   let mapEl: HTMLDivElement | undefined = $state();
   let progressEl: SVGSVGElement | undefined = $state();
@@ -35,13 +45,36 @@
       .catch((e) => (error = errorMessage(e)));
   });
 
+  const selectedId = $derived(selected?.id);
+
+  // A new segment starts with every effort and no filter.
+  $effect(() => {
+    void selectedId;
+    filter = { ...NO_FILTER };
+    dropped = [];
+    efforts = [];
+  });
+
   $effect(() => {
     void $dataVersion;
-    const id = selected?.id;
-    compare = [];
+    const id = selectedId;
     if (id === undefined) return;
     api.segmentsEfforts(id).then((e) => (efforts = e)).catch((e) => (error = errorMessage(e)));
   });
+
+  const shown = $derived(filterEfforts(efforts, filter));
+  const chosen = $derived(shown.filter((e) => !dropped.includes(e.id ?? -1)));
+  const rankOf = $derived(new Map(efforts.map((e, i) => [e.id, i + 1])));
+  const colourOf = (e: SegmentEffort) => effortColour(Math.max(0, shown.indexOf(e)));
+
+  function toggle(e: SegmentEffort) {
+    const id = e.id ?? -1;
+    dropped = dropped.includes(id) ? dropped.filter((d) => d !== id) : [...dropped, id];
+  }
+
+  function tickAll(on: boolean) {
+    dropped = on ? [] : shown.map((e) => e.id ?? -1);
+  }
 
   // The segment's map.
   $effect(() => {
@@ -91,63 +124,82 @@
     }
   });
 
-  // Overlay of two efforts along the segment.
+  // Overlay of the chosen efforts: one channel against distance along the
+  // segment or time since its start.
+  let overlaySeq = 0;
   $effect(() => {
-    if (!overlayEl) return;
-    const chosen = compare.map((id) => efforts.find((e) => e.id === id)).filter((e): e is SegmentEffort => !!e);
-    const svg = d3.select(overlayEl);
-    svg.selectAll("*").remove();
-    if (chosen.length === 0) return;
+    const el = overlayEl;
+    const list = chosen;
+    const channel = overlayChannel;
+    const mode = overlayX;
+    const u = $units;
+    if (!el) return;
+    const svg = d3.select(el);
+    const seq = ++overlaySeq;
+    if (list.length === 0) {
+      svg.selectAll("*").remove();
+      return;
+    }
     resolve(
-      chosen.map((e) => ({
+      list.map((e) => ({
         kind: "streams" as const,
         activity: e.activity_id,
-        channels: ["distance", "power", "hr"],
+        channels: ["distance", channel] as Channel[],
         window: [Math.floor(e.start_s), Math.ceil(e.end_s)] as [number, number],
         max_points: 5000,
       })),
-    ).then((results) => {
-      const w = 520;
-      const h = 220;
-      const m = { l: 40, r: 40, t: 10, b: 22 };
-      svg.attr("width", w).attr("height", h);
-      const lines = results.flatMap((r, k) => {
-        if (r.kind !== "streams") return [];
-        const get = (c: string) => r.series.find((s) => s.channel === c);
-        const dist = get("distance");
-        if (!dist) return [];
-        const d0 = dist.y.find(Number.isFinite) ?? 0;
-        return (["power", "hr"] as const).flatMap((c) => {
-          const s = get(c);
-          if (!s) return [];
-          const pts = Array.from(s.y, (v, i) => [dist.y[i] - d0, v] as [number, number]).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
-          return [{ c, k, pts }];
+    )
+      .then((results) => {
+        if (seq !== overlaySeq) return;
+        svg.selectAll("*").remove();
+        const disp = channelDisplay(channel, u);
+        const lines = results.flatMap((r, k) => {
+          if (r.kind !== "streams") return [];
+          const dist = r.series.find((s) => s.channel === "distance");
+          const s = r.series.find((s) => s.channel === channel);
+          if (!dist || !s) return [];
+          const d0 = dist.y.find(Number.isFinite) ?? 0;
+          const t0 = list[k].start_s;
+          const pts = Array.from(s.y, (v, i) => [mode === "distance" ? dist.y[i] - d0 : s.x[i] - t0, disp.scale(v)] as [number, number]).filter(
+            ([a, b]) => Number.isFinite(a) && Number.isFinite(b) && a >= 0,
+          );
+          return pts.length > 1 ? [{ effort: list[k], pts }] : [];
         });
-      });
-      if (lines.length === 0) return;
-      const x = d3.scaleLinear().domain([0, d3.max(lines.flatMap((l) => l.pts.map((p) => p[0]))) ?? 1]).range([m.l, w - m.r]);
-      const yp = d3.scaleLinear().domain([0, d3.max(lines.filter((l) => l.c === "power").flatMap((l) => l.pts.map((p) => p[1]))) ?? 1]).nice().range([h - m.b, m.t]);
-      const yh = d3.scaleLinear().domain(d3.extent(lines.filter((l) => l.c === "hr").flatMap((l) => l.pts.map((p) => p[1]))) as [number, number]).nice().range([h - m.b, m.t]);
-      svg.append("g").attr("transform", `translate(0,${h - m.b})`).call(d3.axisBottom(x).ticks(5).tickFormat((v) => distance(Number(v), $units, 1)));
-      svg.append("g").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(yp).ticks(4));
-      svg.append("g").attr("transform", `translate(${w - m.r},0)`).call(d3.axisRight(yh).ticks(4));
-      const colours = ["#2f6fb0", "#e15759"];
-      for (const l of lines) {
-        const y = l.c === "power" ? yp : yh;
+        if (lines.length === 0) return;
+        const w = Math.max(320, (el.parentElement?.clientWidth ?? 540) - 20);
+        const h = 260;
+        const m = { l: 48, r: 12, t: 10, b: 24 };
+        svg.attr("width", w).attr("height", h);
+        const all = lines.flatMap((l) => l.pts);
+        const x = d3.scaleLinear().domain([0, d3.max(all, (p) => p[0]) ?? 1]).range([m.l, w - m.r]);
+        const [lo, hi] = d3.extent(all, (p) => p[1]) as [number, number];
+        const y = d3.scaleLinear().domain([channel === "alt" ? lo : Math.min(0, lo), hi]).nice().range([h - m.b, m.t]);
+        const xFormat = (v: number) => (mode === "distance" ? distance(v, u, 1) : duration(v));
+        svg.append("g").attr("transform", `translate(0,${h - m.b})`).call(d3.axisBottom(x).ticks(6).tickFormat((v) => xFormat(Number(v))));
         svg
-          .append("path")
-          .datum(l.pts)
-          .attr("fill", "none")
-          .attr("stroke", colours[l.k])
-          .attr("stroke-dasharray", l.c === "hr" ? "4 2" : null)
-          .attr("d", d3.line().x((p) => x(p[0])).y((p) => y(p[1])));
-      }
-    });
+          .append("g")
+          .attr("transform", `translate(${m.l},0)`)
+          .call(d3.axisLeft(y).ticks(5))
+          .append("text")
+          .attr("x", 4)
+          .attr("y", m.t + 2)
+          .attr("text-anchor", "start")
+          .text(`${CHANNEL_LABELS[channel] ?? channel} (${disp.unit})`);
+        for (const l of lines) {
+          svg
+            .append("path")
+            .datum(l.pts)
+            .attr("fill", "none")
+            .attr("stroke", colourOf(l.effort))
+            .attr("stroke-width", 1.4)
+            .attr("stroke-opacity", 0.85)
+            .attr("d", d3.line().x((p) => x(p[0])).y((p) => y(p[1])))
+            .append("title")
+            .text(`#${rankOf.get(l.effort.id)} ${l.effort.date} · ${duration(l.effort.elapsed_s)}`);
+        }
+      })
+      .catch((e) => (error = errorMessage(e)));
   });
-
-  function toggleCompare(id: number) {
-    compare = compare.includes(id) ? compare.filter((x) => x !== id) : [...compare.slice(-1), id];
-  }
 
   async function rename() {
     if (!selected) return;
@@ -199,33 +251,62 @@
           <svg bind:this={progressEl}></svg>
         </div>
       </div>
-      <div class="cols">
-        <div class="panel">
-          <h4>Efforts</h4>
+      <div class="panel">
+        <div class="row filters">
+          <h4 class="grow">Efforts <span class="muted">{shown.length} of {efforts.length} shown, {chosen.length} ticked</span></h4>
+          <label>From <input type="date" bind:value={filter.from} /></label>
+          <label>To <input type="date" bind:value={filter.to} /></label>
+          <label>Fastest <input type="number" min="1" placeholder="all" bind:value={filter.top} /></label>
+          <button onclick={() => tickAll(true)}>Tick all</button>
+          <button onclick={() => tickAll(false)}>Untick all</button>
+        </div>
+        <div class="efforts">
           <table>
-            <thead><tr><th></th><th>#</th><th>Date</th><th class="num">Time</th><th class="num">Speed</th><th class="num">Power</th><th class="num">HR</th><th class="num">VAM</th></tr></thead>
+            <thead>
+              <tr>
+                <th></th><th>#</th><th>Date</th><th>Activity</th><th class="num">Time</th><th class="num">Gap</th><th class="num">Speed</th><th class="num">Power</th><th class="num">HR</th><th class="num">VAM</th>
+              </tr>
+            </thead>
             <tbody>
-              {#each efforts as e, i (e.id)}
+              {#each shown as e (e.id)}
                 <tr>
-                  <td><input type="checkbox" checked={compare.includes(e.id!)} onchange={() => toggleCompare(e.id!)} title="Compare" /></td>
-                  <td>{i + 1}{e.elapsed_s === best ? " 🏆" : ""}</td>
-                  <td><a href="#top" onclick={(ev) => { ev.preventDefault(); openActivity(e.activity_id); }}>{e.date}</a></td>
+                  <td>
+                    <input type="checkbox" checked={!dropped.includes(e.id ?? -1)} onchange={() => toggle(e)} title="Show in the overlay" />
+                    <span class="swatch" style:background={colourOf(e)}></span>
+                  </td>
+                  <td>{rankOf.get(e.id)}{e.elapsed_s === best ? " 🏆" : ""}</td>
+                  <td>{e.date}</td>
+                  <td><a href="#top" onclick={(ev) => { ev.preventDefault(); openActivity(e.activity_id); }}>{e.activity_name ?? "Activity"}</a></td>
                   <td class="num">{duration(e.elapsed_s)}</td>
+                  <td class="num muted">{best !== null && e.elapsed_s > best ? `+${duration(e.elapsed_s - best)}` : "–"}</td>
                   <td class="num">{speed(e.avg_speed, $units, selected.sport)}</td>
                   <td class="num">{e.avg_power ? `${Math.round(e.avg_power)} W` : "–"}</td>
                   <td class="num">{e.avg_hr ? Math.round(e.avg_hr) : "–"}</td>
                   <td class="num">{e.vam ? Math.round(e.vam) : "–"}</td>
                 </tr>
               {:else}
-                <tr><td colspan="8" class="muted">No efforts yet; matching runs in the background.</td></tr>
+                <tr>
+                  <td colspan="10" class="muted">
+                    {efforts.length ? "No efforts match the filter." : "No efforts yet; matching runs in the background."}
+                  </td>
+                </tr>
               {/each}
             </tbody>
           </table>
         </div>
-        <div class="panel chart">
-          <h4>Compare efforts <span class="muted">(tick two; power solid, HR dashed)</span></h4>
-          <svg bind:this={overlayEl}></svg>
+      </div>
+      <div class="panel chart">
+        <div class="row filters">
+          <h4 class="grow">Overlay <span class="muted">of the ticked efforts</span></h4>
+          <select bind:value={overlayChannel} title="Channel">
+            {#each OVERLAY_CHANNELS as c (c)}<option value={c}>{CHANNEL_LABELS[c] ?? c}</option>{/each}
+          </select>
+          <select bind:value={overlayX} title="Along">
+            <option value="distance">by distance</option>
+            <option value="time">by time</option>
+          </select>
         </div>
+        <svg bind:this={overlayEl}></svg>
       </div>
     {:else}
       <p class="muted">Select a segment.</p>
@@ -283,5 +364,23 @@
   }
   .chart {
     overflow: auto;
+  }
+  .filters {
+    flex-wrap: wrap;
+    padding-right: 8px;
+  }
+  .filters input[type="number"] {
+    width: 5em;
+  }
+  .efforts {
+    max-height: 360px;
+    overflow: auto;
+  }
+  .swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    vertical-align: middle;
   }
 </style>

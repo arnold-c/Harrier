@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use harrier_service::chart_scripts::{ChartScript, ChartScriptError};
+use harrier_service::chart_scripts::{ChartScript, ChartScriptError, RenamedChartScript};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, State};
@@ -49,6 +49,26 @@ pub fn chart_scripts_source(state: State<'_, AppState>, name: String) -> AppResu
     Ok(state.lib.chart_script_source(&name)?)
 }
 
+/// A chart, a module it imports or `imports.json`, by its path relative
+/// to the scripts folder.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn chart_scripts_file(state: State<'_, AppState>, path: String) -> AppResult<String> {
+    Ok(state.lib.chart_script_file(&path)?)
+}
+
+/// Renames a chart: a copy under the new name, or with the rename setting
+/// at "move", the file itself, with pages updated.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn chart_scripts_rename(
+    state: State<'_, AppState>,
+    name: String,
+    title: String,
+) -> AppResult<RenamedChartScript> {
+    Ok(state.lib.rename_chart_script(&name, &title)?)
+}
+
 /// Writes a new script from the template and, if the setting says so,
 /// opens it in the editor.
 #[tauri::command(async)]
@@ -65,15 +85,16 @@ pub fn chart_scripts_create(
     Ok(CreatedChartScript { script, opened })
 }
 
-/// Opens a script in the user's editor, at `line` if the command takes one.
+/// Opens a file of the scripts folder (`pace.js`, `lib/pace.js`) in the
+/// user's editor, at `line` if the command takes one.
 #[tauri::command(async)]
 #[specta::specta]
 pub fn chart_scripts_open(
     state: State<'_, AppState>,
-    name: String,
+    path: String,
     line: Option<u32>,
 ) -> AppResult<()> {
-    Ok(state.lib.open_chart_script(&name, line)?)
+    Ok(state.lib.open_chart_script(&path, line)?)
 }
 
 /// Records a script's error for the editor's quickfix list, or clears it.

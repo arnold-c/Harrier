@@ -246,6 +246,35 @@ impl Library {
         self.page(&new_id)
     }
 
+    /// Points every tile of the user's pages showing chart type `from` at
+    /// `to`. Returns how many pages changed.
+    pub fn replace_chart_in_pages(&self, from: &str, to: &str) -> Result<usize> {
+        let pages = self.page_rows(
+            "SELECT id, tab, name, ord, spec_json, builtin, base_id FROM page
+             WHERE athlete_id = ?1 AND builtin = 0",
+            [self.athlete()],
+        )?;
+        let mut changed = 0;
+        for mut page in pages {
+            let tiles = page.spec.get_mut("tiles").and_then(Value::as_array_mut);
+            let mut hit = false;
+            for tile in tiles.into_iter().flatten() {
+                if tile.get("chart").and_then(Value::as_str) == Some(from) {
+                    tile["chart"] = Value::String(to.to_string());
+                    hit = true;
+                }
+            }
+            if hit {
+                self.conn().execute(
+                    "UPDATE page SET spec_json = ?2 WHERE id = ?1",
+                    params![page.id, page.spec.to_string()],
+                )?;
+                changed += 1;
+            }
+        }
+        Ok(changed)
+    }
+
     /// Deletes a user page; deleting a user copy resets its built-in.
     /// Built-in pages cannot be deleted.
     pub fn delete_page(&self, id: &str) -> Result<()> {

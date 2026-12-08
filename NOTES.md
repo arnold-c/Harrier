@@ -178,6 +178,31 @@ cannot be finished from the sandbox.
   `crates/harrier-query/tests/ipc_types.rs`. Backups include the scripts
   (restored into `<library>/charts`). Not yet: page bundles do not carry
   scripts, and there is no in-app editor.
+- **Chart script imports** (Review): frames load code from blob URLs, which
+  cannot resolve relative imports, so `ui/src/scripts/modules.ts` resolves
+  a chart's imports itself with `es-module-lexer` (its asm.js build; the
+  app CSP has no `wasm-unsafe-eval`): `./` paths within the folder,
+  package names through `imports.json` (flat or import-map style, with
+  `"name/"` prefixes), and `"d3"`, a module over the frame's global.
+  Specifiers become tokens the frame swaps for blob URLs, dependencies
+  first, so import cycles and computed `import()` paths are refused. URLs
+  are refused (no network). Charts are top-level `.js` files only;
+  subfolders hold shared modules, and the watcher is recursive (not
+  `node_modules`), so a save refreshes every chart depending on the file.
+  Arquero is not bundled: users vendor a self-contained ES module (recipe
+  in `harrier.d.ts`).
+- Chart scripts can declare `streams`, named groups of any number of
+  stream names (`{ x: ["speed"], y: ["hr"], z: [] }`), each a stream
+  picker in the tile's settings; without `data()`, every stream of every
+  group is read at full resolution. `h.columns` aligns a streams result
+  into equal-length `Float32Array`s by sample (union of x, `NaN` for
+  missing), usable by Arquero as is. Helpers throw on anything that is not
+  a stream name. Errors are located in whichever module failed; the
+  quickfix file tags each line with the chart that ran it.
+- Renaming a chart (tile bar "Aa") writes `<slug>.js` with its `name:`
+  line set; the `chart_rename` setting picks copy (default: the tile uses
+  the copy) or move (old file deleted, every user page's tiles updated;
+  no alias is kept).
 - `ChartContext` adds `fetch` (extra read-only requests, used for zoomed
   windows) and, for built-in charts only, `actions` (notes, RPE, test
   intervals). Plugins never get actions.

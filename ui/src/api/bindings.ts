@@ -111,12 +111,25 @@ export const commands = {
 	chartScriptsList: (options?: InvokeOptions) => __TAURI_INVOKE<ChartScript[]>("chart_scripts_list", undefined, options),
 	chartScriptsSource: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("chart_scripts_source", { name }, options),
 	/**
+	 *  A chart, a module it imports or `imports.json`, by its path relative
+	 *  to the scripts folder.
+	 */
+	chartScriptsFile: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("chart_scripts_file", { path }, options),
+	/**
+	 *  Renames a chart: a copy under the new name, or with the rename setting
+	 *  at "move", the file itself, with pages updated.
+	 */
+	chartScriptsRename: (name: string, title: string, options?: InvokeOptions) => __TAURI_INVOKE<RenamedChartScript>("chart_scripts_rename", { name, title }, options),
+	/**
 	 *  Writes a new script from the template and, if the setting says so,
 	 *  opens it in the editor.
 	 */
 	chartScriptsCreate: (title: string, options?: InvokeOptions) => __TAURI_INVOKE<CreatedChartScript>("chart_scripts_create", { title }, options),
-	/**  Opens a script in the user's editor, at `line` if the command takes one. */
-	chartScriptsOpen: (name: string, line: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("chart_scripts_open", { name, line }, options),
+	/**
+	 *  Opens a file of the scripts folder (`pace.js`, `lib/pace.js`) in the
+	 *  user's editor, at `line` if the command takes one.
+	 */
+	chartScriptsOpen: (path: string, line: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("chart_scripts_open", { path, line }, options),
 	/**  Records a script's error for the editor's quickfix list, or clears it. */
 	chartScriptsReportError: (name: string, error: ChartScriptError | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("chart_scripts_report_error", { name, error }, options),
 	/**  Sets the accelerators shown on (and handled by) the menu items. */
@@ -320,17 +333,28 @@ export type ChartScript = {
 	path: string,
 };
 
-/**  A script changed on disk: its new source, or none once deleted. */
+/**
+ *  A file of the scripts folder changed: its new contents, or none once
+ *  deleted.
+ */
 export type ChartScriptChange = {
-	name: string,
+	/**
+	 *  Relative to the folder, with `/`: `pace.js`, `lib/pace.js`,
+	 *  `imports.json`.
+	 */
+	path: string,
+	/**  The chart's name, when the file is a chart. */
+	name: string | null,
 	source: string | null,
 };
 
 /**  A chart script was saved or deleted in the scripts folder. */
 export type ChartScriptChanged = ChartScriptChange;
 
-/**  Where a script failed. */
+/**  Where a chart failed: a place in the chart or in a file it imports. */
 export type ChartScriptError = {
+	/**  Relative to the folder, with `/`. */
+	file: string,
 	line: number,
 	column: number,
 	message: string,
@@ -764,6 +788,19 @@ export type RangeStats = {
 	avg_power_wkg: number | null,
 	np_wkg: number | null,
 	channels: ChannelStats[],
+};
+
+/**  What renaming a chart did. */
+export type RenamedChartScript = {
+	/**  The script under its new name. */
+	script: ChartScript,
+	/**
+	 *  True when the old file is gone and pages use the new one; false
+	 *  for a copy.
+	 */
+	moved: boolean,
+	/**  Whether the script's `name: "..."` now holds the new name. */
+	named: boolean,
 };
 
 /**  A request with its schema version and a caller-chosen id. */

@@ -6,6 +6,7 @@
   import type { ChartContext, JSONSchema } from "../charts/types";
   import { metricInfos } from "../lib/metrics";
   import StreamPanels from "./StreamPanels.svelte";
+  import StreamPicker from "./StreamPicker.svelte";
 
   // `ctx` lets stream pickers offer what the current activity has.
   let {
@@ -46,6 +47,11 @@
       <div class="field">
         <span>{label(key, s)}</span>
         <StreamPanels value={value[key]} onchange={(v) => set(key, v)} {ctx} />
+      </div>
+    {:else if s.format === "streams"}
+      <div class="field">
+        <span>{label(key, s)}</span>
+        <StreamPicker value={value[key]} onchange={(v) => set(key, v)} {ctx} label={label(key, s)} />
       </div>
     {:else}
     <label class="field">

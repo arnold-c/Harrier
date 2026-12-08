@@ -98,6 +98,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             scripts::set_charts_folder,
             scripts::chart_scripts_list,
             scripts::chart_scripts_source,
+            scripts::chart_scripts_file,
+            scripts::chart_scripts_rename,
             scripts::chart_scripts_create,
             scripts::chart_scripts_open,
             scripts::chart_scripts_report_error,

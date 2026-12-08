@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parsePluginMessage } from "../src/plugins/bridge";
-import { errorLocation, fieldLabel, fromScript, makeHelpers, rebaseConfig, sameRequests, settingsSchema } from "../src/scripts/runtime.js";
+import { d3Module, errorLocation, fieldLabel, fromScript, groupKeys, linkModules, makeHelpers, rebaseConfig, sameRequests, settingsSchema } from "../src/scripts/runtime.js";
 import { scriptChartId, scriptName } from "../src/scripts/host";
 
 const series = (channel: string, x: number[], y: number[]) => ({ channel, unit: null, x: Float32Array.from(x), y: Float32Array.from(y) });
@@ -25,13 +25,91 @@ describe("chart script runtime", () => {
     expect(sameRequests([{ kind: "laps", activity: 1 }], [{ kind: "laps", activity: 1 }])).toBe(true);
   });
 
-  it("finds error locations from WebKit fields or stacks", () => {
-    const url = "blob:null/1234";
-    expect(errorLocation({ sourceURL: url, line: 7, column: 3 }, [url, "a.js"])).toEqual({ line: 7, column: 3 });
-    expect(errorLocation({ stack: `draw@${url}:12:5\nrender@blob:null/9:1:1` }, [url, "a.js"])).toEqual({ line: 12, column: 5 });
-    expect(errorLocation({ stack: "    at draw (a.js:4:9)" }, [url, "a.js"])).toEqual({ line: 4, column: 9 });
-    expect(errorLocation({ stack: "elsewhere:1:1" }, [url, "a.js"])).toBeNull();
-    expect(errorLocation("boom", [url])).toBeNull();
+  it("finds error locations in any module, from WebKit fields or stacks", () => {
+    const files: [string, string][] = [
+      ["blob:null/1", "lib/pace.js"],
+      ["blob:null/2", "a.js"],
+      ["lib/pace.js", "lib/pace.js"],
+      ["a.js", "a.js"],
+    ];
+    expect(errorLocation({ sourceURL: "blob:null/2", line: 7, column: 3 }, files)).toEqual({ file: "a.js", line: 7, column: 3 });
+    // The innermost frame in a known module wins: here the shared helper.
+    expect(errorLocation({ stack: "toKmh@blob:null/1:12:5\ndraw@blob:null/2:30:1" }, files)).toEqual({ file: "lib/pace.js", line: 12, column: 5 });
+    expect(errorLocation({ stack: "    at draw (a.js:4:9)" }, files)).toEqual({ file: "a.js", line: 4, column: 9 });
+    expect(errorLocation({ stack: "elsewhere:1:1" }, files)).toBeNull();
+    expect(errorLocation("boom", files)).toBeNull();
+  });
+
+  it("links modules dependencies first and offers d3 as a module", () => {
+    let n = 0;
+    const sources: string[] = [];
+    const linked = linkModules(
+      [
+        { token: "__harrier_module_1__", path: "lib/pace.js", source: 'import * as d3 from "__harrier_module_d3__"; export const k = 3.6;' },
+        { token: "__harrier_module_0__", path: "a.js", source: 'import { k } from "__harrier_module_1__"; export default { k };' },
+      ],
+      (src) => {
+        sources.push(src);
+        return `blob:${++n}`;
+      },
+      { __harrier_module_d3__: "blob:d3" },
+    );
+    expect(linked).toEqual([
+      ["blob:1", "lib/pace.js"],
+      ["blob:2", "a.js"],
+    ]);
+    expect(sources[0]).toContain('from "blob:d3"');
+    expect(sources[1]).toContain('from "blob:1"');
+    expect(sources[1]).toContain("//# sourceURL=a.js");
+    expect(d3Module({ scaleLinear: 1, extent: 2, "not-a-name": 3 })).toContain("export const { scaleLinear, extent } = d3;");
+  });
+
+  it("makes aligned columns from a streams result", () => {
+    const h = makeHelpers();
+    const result = {
+      kind: "streams",
+      x_axis: "time",
+      length: 5,
+      series: [series("speed", [0, 1, 1.5, 3, 4], [3, 3.1, NaN, 3.3, 3.4]), series("hr", [0, 1, 2, 3, 4], [130, 131, 132, NaN, 134])],
+    };
+    const cols = h.columns(result) as Record<string, Float32Array>;
+    expect(Array.from(cols.time)).toEqual([0, 1, 1.5, 2, 3, 4]);
+    expect(cols.x).toBe(cols.time);
+    expect(Array.from(cols.speed).map((v) => (Number.isNaN(v) ? null : Math.round(v * 10) / 10))).toEqual([3, 3.1, null, null, 3.3, 3.4]);
+    expect(Array.from(cols.hr).map((v) => (Number.isNaN(v) ? null : v))).toEqual([130, 131, null, 132, null, 134]);
+    expect(h.columns(undefined)).toEqual({});
+    expect(Object.keys(h.columns({ ...result, x_axis: "distance" }))).toEqual(["speed", "hr", "distance", "x"]);
+  });
+
+  it("says what is wrong when a helper gets something that is not a stream name", () => {
+    const h = makeHelpers();
+    const result = { kind: "streams", x_axis: "time", length: 1, series: [series("speed", [0], [3])] };
+    expect(() => h.pair(result, NaN, "hr")).toThrow('h.pair: x should be a stream name such as "speed", got NaN');
+    expect(() => h.label(["speed"])).toThrow(/got a list .*pick one, such as s\.x\[0\]/);
+    expect(() => h.series({ kind: "laps", laps: [] }, "hr")).toThrow('h.series: expected a streams result, got a "laps" result');
+    expect(() => h.streams({ activity: { id: 1 }, xAxis: "time" }, "speed")).toThrow(/keys should be a list/);
+    expect(() => h.columns({ kind: "pmc" })).toThrow(/columns: expected a streams result/);
+  });
+
+  it("gives scripts groups of streams, read every second unless they ask otherwise", () => {
+    const chart = fromScript(
+      { name: "Heat", streams: { x: ["speed"], y: ["hr", "power"], z: [] }, settings: { bins: 20 }, draw() {} },
+      makeHelpers(),
+    );
+    expect(chart.configSchema.properties).toMatchObject({
+      x: { type: "array", format: "streams", title: "X" },
+      z: { type: "array", format: "streams" },
+      bins: { type: "number" },
+    });
+    expect(chart.defaultConfig).toEqual({ bins: 20, x: ["speed"], y: ["hr", "power"], z: [] });
+    const ctx = { activity: { id: 4 }, xAxis: "time" } as never;
+    // A saved single name still counts as a group of one.
+    expect(chart.requests({ x: "cadence", y: ["hr", "speed"], z: [] }, ctx)).toEqual([
+      { kind: "streams", activity: 4, channels: ["cadence", "hr", "speed"], x_axis: "time", window: null, max_points: 1_000_000 },
+    ]);
+    expect(chart.requests({ x: [], y: [], z: [] }, ctx)).toEqual([]);
+    expect(chart.requests(chart.defaultConfig as Record<string, unknown>, { activity: null } as never)).toEqual([]);
+    expect(groupKeys(["a", 3, ""])).toEqual(["a"]);
   });
 
   it("pairs streams by x, so gaps of different lengths do not shift them", () => {

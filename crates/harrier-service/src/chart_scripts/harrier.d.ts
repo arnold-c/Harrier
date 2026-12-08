@@ -7,7 +7,22 @@
 // access, and reads data only through data requests.
 //
 // Streams: harrier-streams.d.ts lists every channel and field in your
-// library, with units, and stream names complete from it.
+// library, with units, and stream names complete from it. A chart's
+// `streams` are named groups of them (x, y, z, ...) that the tile's
+// settings fill from the streams each activity has; `h.columns` gives
+// their values as plain arrays.
+//
+// Imports: a chart may import other files of this folder by relative
+// path, e.g. import { pace } from "./lib/pace.js". Keep shared code in
+// subfolders, as every .js file at the top of the folder is a chart.
+// Saving a shared file redraws every chart using it. Packages are files
+// here too, named in imports.json: { "arquero": "./vendor/arquero.js" }
+// lets a chart write import * as aq from "arquero". A package file must
+// be one self-contained ES module; for Arquero, in this folder:
+//   npm i arquero
+//   echo 'export * from "arquero"' | npx esbuild --bundle --format=esm --outfile=vendor/arquero.js
+// (npm i also gives your editor its types). "d3" is built in. Nothing
+// loads from the network.
 //
 // Theme: charts use the app's colours and fonts. Axes from d3.axisBottom
 // and friends look like the built-in charts' without extra styling, and
@@ -90,12 +105,22 @@ export interface Frame extends Size {
   g: any;
 }
 
+/**
+ * Equal-length columns of a streams result: one per stream, by name, plus
+ * `x` (the axis) and `time` or `distance` (the same values, named), with
+ * `NaN` wherever a stream has no value. `cols.speed[i]` and `cols.hr[i]`
+ * are the same moment. Arquero takes it as is: aq.table(cols).
+ */
+export type Columns = Record<string, Float32Array>;
+
 /** Helpers, the last argument of `data` and `draw`. */
 export interface Helpers {
   /** A streams request for the activity. `every` keeps every second, so streams pair up. */
   streams(ctx: Context, keys: StreamKey[], opts?: { every?: boolean; window?: [number, number] | null }): DataRequest;
   /** One stream of a streams result. */
   series(result: Result | undefined, key: StreamKey): DecodedSeries | undefined;
+  /** Every stream of a streams result as aligned columns; empty without a result. */
+  columns(result: Result | undefined): Columns;
   /** `[x, y]` pairs of two streams sampled together, gaps left out. */
   pair(result: Result | undefined, x: StreamKey, y: StreamKey): [number, number][];
   /** The element's size in pixels. */
@@ -126,15 +151,31 @@ export interface SettingSchema {
   enumTitles?: string[];
 }
 
+/**
+ * A chart. `S` describes its settings as `draw` sees them, stream groups
+ * included, e.g. Chart<{ x: StreamKey[]; y: StreamKey[]; bins: number }>.
+ */
 export interface Chart<S extends Record<string, unknown> = Record<string, unknown>> {
   name: string;
   /** Which pages offer the chart; "activity" when left out. */
   scope?: "activity" | "overview" | "both";
-  /** Settings and their defaults: strings, numbers and booleans each get a field. */
-  settings?: S;
-  /** Titles and choices for settings. */
+  /**
+   * Named groups of streams and the streams each holds at first, e.g.
+   * { x: ["speed"], y: ["hr", "power"], z: [] }. In the tile's settings
+   * each group gets a picker of the activity's streams, holding any
+   * number. `draw` finds a group under its name in the settings, as an
+   * array of stream names.
+   */
+  streams?: { [K in keyof S]?: StreamKey[] };
+  /** Other settings and their defaults: strings, numbers and booleans each get a field. */
+  settings?: { [K in keyof S]?: S[K] };
+  /** Titles and choices for settings and groups. */
   schema?: { [K in keyof S]?: SettingSchema };
-  /** The data to read; `draw` gets the results in the same order. */
+  /**
+   * The data to read; `draw` gets the results in the same order. Without
+   * it, a chart with stream groups gets one streams result with every
+   * stream of every group, every second: h.columns(data[0]).
+   */
   data?(ctx: Context, settings: S, h: Helpers): DataRequest[];
   /**
    * Draws into `el`, which is empty and fills the tile. Runs again after

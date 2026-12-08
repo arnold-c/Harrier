@@ -38,14 +38,25 @@ export type ContextSnapshot = {
   apiVersion: number;
 };
 
-/** Extra `init` fields for chart scripts: the file name (for error
+/** A place in a file of the scripts folder, and what went wrong there. */
+export type Fault = { file: string; line: number; column: number; message: string };
+
+/** A chart script's module, its imports tokenised (see scripts/modules.ts). */
+export type FrameModule = { token: string; path: string; source: string };
+
+/** Extra `init` fields for chart scripts: the chart's file (for error
  * locations), the runtime's source, and channel labels and colours for
  * the helpers. */
 export type ScriptInit = { name: string; runtime: string; labels: Record<string, string>; colours: Record<string, string> };
 
+/**
+ * `init` loads a plugin from `source`, or a chart script from `modules`
+ * (dependencies first, the chart last; empty while it cannot be
+ * resolved). `reload` swaps in a script's new modules.
+ */
 export type HostMessage =
-  | ({ type: "init"; source: string; config: unknown; context: ContextSnapshot; mount: boolean } & Partial<ScriptInit>)
-  | { type: "reload"; source: string }
+  | ({ type: "init"; source: string; modules?: FrameModule[]; config: unknown; context: ContextSnapshot; mount: boolean } & Partial<ScriptInit>)
+  | { type: "reload"; modules: FrameModule[] }
   | { type: "update"; config: unknown; context: ContextSnapshot }
   | { type: "resize"; width: number; height: number }
   | { type: "data"; id: number; results?: unknown[]; error?: string }
@@ -62,7 +73,7 @@ export type PluginMessage =
   | { type: "selection"; range: unknown }
   | { type: "open-activity"; id: unknown }
   | { type: "drawn" }
-  | { type: "error"; message: unknown; line?: unknown; column?: unknown };
+  | { type: "error"; message: unknown; file?: unknown; line?: unknown; column?: unknown };
 
 /** Narrows an untrusted message from an iframe; `null` when malformed. */
 export function parsePluginMessage(data: unknown): PluginMessage | null {
@@ -115,13 +126,14 @@ export function isRange(v: unknown): v is [number, number] | null {
 
 /** The iframe's bootstrap: loads the chart module from a blob URL and
  * runs it against a context proxied over postMessage. With the script
- * runtime, a module whose default export has `draw` (a chart script) is
- * adapted to a chart type, and `reload` swaps in a new version, reusing
- * the data when its requests are unchanged. Each mount gets its own holder,
- * which replaces the shown one only once it mounted. */
+ * runtime, a chart script's modules are linked to blob URLs (with "d3"
+ * as a module), a default export with `draw` is adapted to a chart type,
+ * and `reload` swaps in a new version, reusing the data when its requests
+ * are unchanged. Each mount gets its own holder, which replaces the shown
+ * one only once it mounted. */
 export const BOOTSTRAP = `(() => {
   let chart = null, instance = null, mounted = null, holder = null, config = null, snapshot = null;
-  let rt = null, h = null, name = "chart.js", url = null, lastRequests = null, lastData = null;
+  let rt = null, h = null, d3url = null, name = "chart.js", files = [], lastRequests = null, lastData = null;
   let seq = 0, renderSeq = 0;
   const pending = new Map();
   const values = { hover: null, selection: null };
@@ -145,8 +157,17 @@ export const BOOTSTRAP = `(() => {
       fetch: fetchData,
     });
   }
-  async function load(source) {
-    url = blob(source + "\\n//# sourceURL=" + name);
+  async function load(m) {
+    let url;
+    if (m.modules && rt) {
+      if (!d3url) d3url = blob(rt.d3Module(globalThis.d3));
+      files = rt.linkModules(m.modules, blob, { [rt.D3_TOKEN]: d3url });
+      url = files[files.length - 1][0];
+      files = files.concat(files.map(([, path]) => [path, path]));
+    } else {
+      url = blob(m.source + "\\n//# sourceURL=" + name);
+      files = [[url, name], [name, name]];
+    }
     const def = (await import(url)).default;
     if (rt && def && typeof def.draw === "function" && typeof def.mount !== "function") return rt.fromScript(def, h);
     return def;
@@ -194,13 +215,15 @@ export const BOOTSTRAP = `(() => {
           h = rt.makeHelpers(m.labels || {}, m.colours || {});
         }
         config = Object.assign({}, m.config);
-        chart = await load(m.source);
+        // A script that cannot be resolved loads once a reload brings it.
+        if (m.modules && m.modules.length === 0) return;
+        chart = await load(m);
         config = Object.assign({}, chart.defaultConfig, m.config);
         post({ type: "ready", meta: meta() });
         if (m.mount) await render(false);
       } else if (m.type === "reload") {
         const oldDefaults = (chart && chart.defaultConfig) || {};
-        chart = await load(m.source);
+        chart = await load(m);
         config = rt ? rt.rebaseConfig(config || {}, oldDefaults, chart.defaultConfig || {}) : Object.assign({}, chart.defaultConfig, config);
         post({ type: "ready", meta: meta() });
         await render(true);
@@ -225,7 +248,7 @@ export const BOOTSTRAP = `(() => {
         subs[key].forEach((fn) => fn(values[key]));
       }
     } catch (err) {
-      const at = rt ? rt.errorLocation(err, [url, name]) : null;
+      const at = rt ? rt.errorLocation(err, files) : null;
       post(Object.assign({ type: "error", message: String((err && err.message) || err) }, at || {}));
     }
   });

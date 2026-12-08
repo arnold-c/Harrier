@@ -10,6 +10,7 @@
   let custom = $state(false);
   let editor = $state("");
   let openOnCreate = $state(true);
+  let renameMode = $state<"copy" | "move">("copy");
   let error = $state<string | null>(null);
 
   onMount(async () => {
@@ -18,6 +19,7 @@
     custom = typeof (await api.settingsGet("charts_folder")) === "string";
     editor = ((await api.settingsGet("chart_editor_command")) as string | null) ?? "";
     openOnCreate = (await api.settingsGet("chart_open_on_create")) !== false;
+    renameMode = (await api.settingsGet("chart_rename")) === "move" ? "move" : "copy";
   });
 
   async function run(f: () => Promise<unknown>) {
@@ -46,7 +48,9 @@
 
 <h3>Chart scripts</h3>
 <p class="muted">
-  A chart script is a JavaScript file drawing with d3, edited in your own editor. Harrier watches the folder and redraws a
+  A chart script is a JavaScript file drawing with d3, edited in your own editor. Charts are the <code>.js</code>
+  files at the top of the folder; put code they share in subfolders (<code>import {"{"} pace {"}"} from "./lib/pace.js"</code>),
+  and packages you add, such as Arquero, in <code>imports.json</code> (see <code>harrier.d.ts</code>). Harrier watches the folder and redraws a
   chart each time its file is saved, so an editor that saves as you type shows changes live (in Neovim:
   <code>autocmd TextChanged,TextChangedI */charts/*.js silent! write</code>). Add one with “New chart script…” when
   adding a tile. The folder holds <code>harrier.d.ts</code> and a <code>jsconfig.json</code> so your editor's
@@ -79,6 +83,12 @@
       />
       <span class="muted">{openOnCreate ? "Open in the editor" : "Only show a notification with the file's location"}</span>
     </span>
+  </label>
+  <label>Renaming a chart
+    <select bind:value={renameMode} onchange={() => run(() => api.settingsSet("chart_rename", renameMode))}>
+      <option value="copy">Copies its file; other tiles keep the original</option>
+      <option value="move">Moves its file; every page uses the new name</option>
+    </select>
   </label>
 </div>
 

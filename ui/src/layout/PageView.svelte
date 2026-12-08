@@ -13,7 +13,7 @@
   import type { ChartContext } from "../charts/types";
   import { onActions } from "../app/actions";
   import { askConfirm, askText } from "../lib/ask";
-  import { createChartScript, openChartScript, scriptName } from "../scripts/host";
+  import { createChartScript, openChartScript, renameChartScript, scriptName } from "../scripts/host";
   import { saveFile } from "../lib/dialog";
   import ConfigForm from "./ConfigForm.svelte";
   import Tile from "./Tile.svelte";
@@ -341,6 +341,27 @@
     }
   }
 
+  /**
+   * Renames a tile's chart script. A copy changes this tile only; a move
+   * changes every tile of this page (other pages were updated when saved).
+   */
+  async function renameScript(t: TileModel) {
+    const name = scriptName(t.chart);
+    if (!name || !spec) return;
+    const title = await askText("New name of the chart", chartType(t.chart)?.name ?? name);
+    if (!title) return;
+    try {
+      const r = await renameChartScript(name, title);
+      spec = {
+        ...spec,
+        tiles: spec.tiles.map((x) => (x.id === t.id || (r.moved && x.chart === r.from) ? { ...x, chart: r.to } : x)),
+      };
+      dirty = true;
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
   function updateTileConfig(id: string, config: Record<string, unknown>) {
     if (!spec) return;
     spec = { ...spec, tiles: spec.tiles.map((t) => (t.id === id ? { ...t, config } : t)) };
@@ -385,6 +406,7 @@
                   <span class="grow">{chartType(t.chart)?.name ?? t.chart}</span>
                   {#if scriptName(t.chart)}
                     <button onclick={() => openChartScript(scriptName(t.chart)!)} title="Edit the code in your editor">✎</button>
+                    <button onclick={() => renameScript(t)} title="Rename the chart: a copy, or a move if set so in Settings">Aa</button>
                   {/if}
                   <button onclick={() => configure(t)} title="Settings">⚙</button>
                   <button

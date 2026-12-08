@@ -1430,6 +1430,7 @@ __metadata:
     "@types/markdown-it": "npm:^14.2.0"
     "@types/node": "npm:^24.0.0"
     d3: "npm:^7.9.0"
+    es-module-lexer: "npm:^2.3.2"
     gridstack: "npm:^14.1.1"
     jsdom: "npm:^31.0.1"
     maplibre-gl: "npm:^6.21.0"

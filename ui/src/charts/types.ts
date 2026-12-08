@@ -23,8 +23,11 @@ export type JSONSchema = {
   maximum?: number;
   items?: JSONSchema;
   properties?: Record<string, JSONSchema>;
-  /** Hint for the form: offer the metric list, exercise list or channels. */
-  format?: "metric" | "exercise" | "channel" | "channel-groups";
+  /**
+   * Hint for the form: offer the metric list, exercise list, channels, an
+   * activity plot's panels, or any number of the activity's streams.
+   */
+  format?: "metric" | "exercise" | "channel" | "channel-groups" | "streams";
 };
 
 export type Theme = "light" | "dark";

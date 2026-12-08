@@ -9,7 +9,7 @@ import { registerChart, unregisterChart } from "../charts/registry";
 import type { AnyChart, ChartContext, ChartInstance, JSONSchema } from "../charts/types";
 import { plain } from "../layout/page";
 import { checkRequests, isNumber, isRange, parsePluginMessage, PLUGIN_API, srcdoc } from "./bridge";
-import type { ContextSnapshot, HostMessage, PluginMeta, ScriptInit } from "./bridge";
+import type { ContextSnapshot, Fault, FrameModule, HostMessage, PluginMeta, ScriptInit } from "./bridge";
 
 const THEME_VARS = ["--bg", "--panel", "--panel-2", "--fg", "--muted", "--border", "--accent", "--grid", "--hover-line", "--selection", "--font", "--font-scale"];
 
@@ -47,8 +47,11 @@ function frame(): HTMLIFrameElement {
   return f;
 }
 
+/** What a frame loads: a plugin's source, or a chart script's modules. */
+export type FrameCode = { source: string; modules?: FrameModule[] };
+
 /** Loads a chart in a hidden frame to read its name and config schema. */
-export function probe(source: string, script?: ScriptInit, timeoutMs = 5000): Promise<PluginMeta> {
+export function probe(code: FrameCode, script?: ScriptInit, timeoutMs = 5000): Promise<PluginMeta> {
   return new Promise((resolve, reject) => {
     const f = frame();
     f.style.display = "none";
@@ -62,41 +65,57 @@ export function probe(source: string, script?: ScriptInit, timeoutMs = 5000): Pr
       if (e.source !== f.contentWindow) return;
       const m = parsePluginMessage(e.data);
       if (m?.type === "boot") {
-        const init: HostMessage = { type: "init", source, config: {}, context: { units: "metric", theme: "light", xAxis: "time", activity: null, range: null, season: null, apiVersion: PLUGIN_API }, mount: false, ...script };
+        const context = { units: "metric", theme: "light", xAxis: "time", activity: null, range: null, season: null, apiVersion: PLUGIN_API };
+        const init: HostMessage = { type: "init", ...code, config: {}, context, mount: false, ...script };
         f.contentWindow?.postMessage(init, "*");
       } else if (m?.type === "ready") done(() => resolve(m.meta));
-      else if (m?.type === "error") done(() => reject(new Error(errorText(m, script?.name))));
+      else if (m?.type === "error") done(() => reject(new Error(faultText(frameFault(m, script?.name)))));
     };
-    const timer = setTimeout(() => done(() => reject(new Error("the plugin did not load in time"))), timeoutMs);
+    const timer = setTimeout(() => done(() => reject(new Error("the chart did not load in time"))), timeoutMs);
     window.addEventListener("message", onMessage);
     document.body.appendChild(f);
   });
 }
 
-/** An error message from a frame, with its place in `file` when known. */
-function errorText(m: { message: unknown; line?: unknown; column?: unknown }, file?: string): string {
-  const at = file && isNumber(m.line) ? `${file}:${m.line}:${isNumber(m.column) ? m.column : 1}: ` : "";
-  return at + String(m.message);
+/** An error from a frame as a fault, placed in `file` unless it says where. */
+function frameFault(m: { message: unknown; file?: unknown; line?: unknown; column?: unknown }, file = ""): Fault {
+  return {
+    file: typeof m.file === "string" ? m.file : file,
+    line: isNumber(m.line) ? m.line : 0,
+    column: isNumber(m.column) ? m.column : 1,
+    message: String(m.message),
+  };
 }
 
-/** Hooks a chart script's tiles into its file: new sources, errors, opening. */
+/** "lib/pace.js:3:7: y is undefined", or just the message without a place. */
+export function faultText(f: Fault): string {
+  return f.file && f.line > 0 ? `${f.file}:${f.line}:${f.column}: ${f.message}` : f.message;
+}
+
+/** A chart script's modules, or why they cannot be resolved. */
+export type ScriptState = { modules: FrameModule[] } | { fault: Fault };
+
+/** Hooks a chart script's tiles into its files: new versions, errors, opening. */
 export type ScriptHooks = {
   init: ScriptInit;
-  /** Calls `fn` with each new source; returns an unsubscriber. */
-  onSource(fn: (source: string) => void): () => void;
-  /** An error at a place in the file, or null once it draws again. */
-  reportError(error: { line: number; column: number; message: string } | null): void;
-  /** Opens the file in the user's editor, at `line`. */
-  open(line: number | null): void;
+  /** The script now. */
+  state(): ScriptState;
+  /** Calls `fn` with each new state; returns an unsubscriber. */
+  onState(fn: (state: ScriptState) => void): () => void;
+  /** Where the chart failed, or null once it draws again. */
+  reportError(fault: Fault | null): void;
+  /** Opens a file of the scripts folder in the user's editor, at `line`. */
+  open(file: string, line: number | null): void;
 };
 
 export type FrameChartSpec = {
   id: string;
-  /** Shown before error messages. */
+  /** Shown before plugins' error messages. */
   label: string;
   scope: AnyChart["scope"];
   /** Request kinds the chart may make. */
   requests: string[];
+  /** A plugin's source; chart scripts give theirs through `script`. */
   source: string;
   meta: PluginMeta;
   script?: ScriptHooks;
@@ -118,16 +137,26 @@ export function frameChart(spec: FrameChartSpec): AnyChart {
       const f = frame();
       el.appendChild(f);
       let cfg = config;
-      let source = spec.source;
-      let failed = false;
+      let shownFault: Fault | null = null;
+      const script = spec.script;
       const send = (m: HostMessage) => f.contentWindow?.postMessage(m, "*");
-      const error = document.createElement(spec.script ? "button" : "p");
+      const error = document.createElement(script ? "button" : "p");
       error.className = "error frame-error";
-      error.style.cssText = `position:absolute;top:0;left:8px;right:8px;margin:4px;text-align:left;white-space:pre-wrap;${spec.script ? "" : "pointer-events:none"}`;
-      let errorLine: number | null = null;
-      if (spec.script) {
+      error.style.cssText = `position:absolute;top:0;left:8px;right:8px;margin:4px;text-align:left;white-space:pre-wrap;${script ? "" : "pointer-events:none"}`;
+      if (script) {
         error.title = "Open in the editor";
-        error.onclick = () => spec.script?.open(errorLine);
+        error.onclick = () => script.open(shownFault?.file || script.init.name, shownFault && shownFault.line > 0 ? shownFault.line : null);
+      }
+      function showFault(fault: Fault) {
+        shownFault = fault;
+        error.textContent = script ? faultText(fault) : `${spec.label}: ${fault.message}`;
+        el.appendChild(error);
+        script?.reportError(fault);
+      }
+      function clearFault() {
+        error.remove();
+        if (shownFault) script?.reportError(null);
+        shownFault = null;
       }
 
       const onMessage = async (e: MessageEvent) => {
@@ -135,9 +164,13 @@ export function frameChart(spec: FrameChartSpec): AnyChart {
         const m = parsePluginMessage(e.data);
         if (!m) return;
         switch (m.type) {
-          case "boot":
-            send({ type: "init", source, config: plain(cfg), context: snapshot(ctx), mount: true, ...spec.script?.init });
+          case "boot": {
+            const now = script?.state();
+            const modules = now ? ("modules" in now ? now.modules : []) : undefined;
+            send({ type: "init", source: spec.source, modules, config: plain(cfg), context: snapshot(ctx), mount: true, ...script?.init });
+            if (now && "fault" in now) showFault(now.fault);
             break;
+          }
           case "requests": {
             const checked = checkRequests(allowed, m.requests);
             if (typeof checked === "string") {
@@ -161,28 +194,18 @@ export function frameChart(spec: FrameChartSpec): AnyChart {
             if (isNumber(m.id)) ctx.openActivity(m.id);
             break;
           case "drawn":
-            error.remove();
-            if (failed) spec.script?.reportError(null);
-            failed = false;
+            clearFault();
             break;
-          case "error": {
-            errorLine = isNumber(m.line) ? m.line : null;
-            error.textContent = spec.script ? errorText(m, spec.script.init.name) : `${spec.label}: ${String(m.message)}`;
-            el.appendChild(error);
-            failed = true;
-            spec.script?.reportError({ line: errorLine ?? 1, column: isNumber(m.column) ? m.column : 1, message: String(m.message) });
+          case "error":
+            showFault(frameFault(m, script?.init.name));
             break;
-          }
         }
       };
       window.addEventListener("message", onMessage);
       const unsubs = [
         ctx.hover.subscribe((x) => send({ type: "hover", x })),
         ctx.selection.subscribe((range) => send({ type: "selection", range })),
-        spec.script?.onSource((next) => {
-          source = next;
-          send({ type: "reload", source });
-        }) ?? (() => {}),
+        script?.onState((next) => ("modules" in next ? send({ type: "reload", modules: next.modules }) : showFault(next.fault))) ?? (() => {}),
       ];
       return {
         update(_d, next) {
@@ -226,7 +249,7 @@ export async function loadPlugins(): Promise<Record<string, string>> {
     if (!record.enabled) continue;
     try {
       const source = await api.pluginsSource(record.manifest.id);
-      const meta = await probe(source);
+      const meta = await probe({ source });
       registerChart(pluginChart(record, source, meta));
       loaded.add(record.manifest.id);
     } catch (e) {

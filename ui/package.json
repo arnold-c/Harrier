@@ -16,6 +16,7 @@
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "d3": "^7.9.0",
+    "es-module-lexer": "^2.3.2",
     "gridstack": "^14.1.1",
     "maplibre-gl": "^6.21.0",
     "markdown-it": "^15.0.3"

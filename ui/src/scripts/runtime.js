@@ -7,6 +7,9 @@
 /** Colours for fields, picked by key so a field keeps its colour (d3's Tableau10). */
 export const FIELD_COLOURS = ["#4e79a7", "#f28e2c", "#e15759", "#76b7b2", "#59a14f", "#edc949", "#af7aa1", "#ff9da7", "#9c755f", "#bab0ab"];
 
+/** The token scripts' `import ... from "d3"` becomes; the frame links it to d3. */
+export const D3_TOKEN = "__harrier_module_d3__";
+
 /** A field's key made readable: "stance_time" → "Stance time". */
 export function fieldLabel(key) {
   const words = String(key).replace(/_/g, " ").trim();
@@ -19,14 +22,21 @@ export function fieldColour(key) {
   return FIELD_COLOURS[h % FIELD_COLOURS.length];
 }
 
-/** The settings form for a script: a field per string, number or boolean setting. */
-export function settingsSchema(settings = {}, hints = {}) {
+/**
+ * The settings form for a script: a stream picker per group of streams,
+ * and a field per string, number or boolean setting.
+ */
+export function settingsSchema(settings = {}, hints = {}, groups = {}) {
   const properties = {};
+  const title = (key) => hints?.[key]?.title ?? fieldLabel(key);
+  for (const key of Object.keys(groups ?? {})) {
+    properties[key] = { type: "array", format: "streams", title: title(key), items: { type: "string" } };
+  }
   for (const [key, value] of Object.entries(settings ?? {})) {
     const type = { boolean: "boolean", number: "number", string: "string" }[typeof value];
-    if (!type) continue;
+    if (!type || key in properties) continue;
+    properties[key] = { type, title: title(key) };
     const hint = hints?.[key] ?? {};
-    properties[key] = { type, title: hint.title ?? fieldLabel(key) };
     if (Array.isArray(hint.enum)) Object.assign(properties[key], { enum: hint.enum, enumTitles: hint.enumTitles });
   }
   return { type: "object", properties };
@@ -51,32 +61,111 @@ export function rebaseConfig(config, oldDefaults, newDefaults) {
 }
 
 /**
- * Where an error happened in the module loaded as one of `names` (its blob
- * URL or file name): WebKit's `line` and `column`, else the stack.
+ * Where an error happened, as `{ file, line, column }`: `files` pairs each
+ * name a module may appear under in errors (its blob URL or its path) with
+ * its path. WebKit gives `sourceURL`, `line` and `column`; otherwise the
+ * first stack frame in one of the files.
  */
-export function errorLocation(err, names) {
+export function errorLocation(err, files) {
   if (!err || typeof err !== "object") return null;
-  if (names.includes(err.sourceURL) && Number.isFinite(err.line)) {
-    return { line: err.line, column: Number.isFinite(err.column) ? err.column : 1 };
+  const known = files.find(([name]) => name === err.sourceURL);
+  if (known && Number.isFinite(err.line)) {
+    return { file: known[1], line: err.line, column: Number.isFinite(err.column) ? err.column : 1 };
   }
   for (const frame of String(err.stack ?? "").split("\n")) {
-    for (const name of names) {
+    for (const [name, file] of files) {
       const at = frame.indexOf(name);
       if (at < 0) continue;
       const m = /^:(\d+):(\d+)/.exec(frame.slice(at + name.length));
-      if (m) return { line: Number(m[1]), column: Number(m[2]) };
+      if (m) return { file, line: Number(m[1]), column: Number(m[2]) };
     }
   }
   return null;
 }
 
+/** An ES module exporting d3 (a global in frames), so scripts may `import * as d3 from "d3"`. */
+export function d3Module(d3) {
+  const names = Object.keys(d3).filter((k) => /^[A-Za-z_$][\w$]*$/.test(k) && k !== "default");
+  return `const d3 = globalThis.d3;\nexport default d3;\nexport const { ${names.join(", ")} } = d3;\n`;
+}
+
+/**
+ * Loads modules from the host (see scripts/modules.ts), dependencies
+ * first: each gets a URL from `makeUrl` once the tokens of the modules it
+ * imports are swapped for their URLs. `linked` gives URLs for tokens
+ * already loaded, such as d3's. Returns each module's URL and path, in
+ * order, so the last is the chart's.
+ */
+export function linkModules(modules, makeUrl, linked = {}) {
+  const urls = new Map(Object.entries(linked));
+  return modules.map((m) => {
+    let source = m.source;
+    for (const [token, url] of urls) source = source.split(token).join(url);
+    const url = makeUrl(`${source}\n//# sourceURL=${m.path}`);
+    urls.set(m.token, url);
+    return [url, m.path];
+  });
+}
+
+function describe(v) {
+  if (Array.isArray(v)) return `a list (${JSON.stringify(v).slice(0, 40)}); a group holds several names, so pick one, such as s.x[0]`;
+  if (typeof v === "string") return JSON.stringify(v);
+  return String(v);
+}
+
+/** `v` if it is a stream name, else an error saying what `h.<fn>` got. */
+function streamName(fn, what, v) {
+  if (typeof v === "string" && v.length > 0) return v;
+  throw new TypeError(`h.${fn}: ${what} should be a stream name such as "speed", got ${describe(v)}`);
+}
+
+/** A streams result, nothing, or an error saying what `h.<fn>` got. */
+function streamsResult(fn, result) {
+  if (result === undefined || result === null) return null;
+  if (result.kind === "streams") return result;
+  throw new TypeError(`h.${fn}: expected a streams result, got ${result.kind ? `a "${result.kind}" result` : String(result)}`);
+}
+
+/** The streams named by a group setting: a list of names, or one name. */
+export function groupKeys(value) {
+  const list = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
+  return list.filter((k) => typeof k === "string" && k.length > 0);
+}
+
 /** The helpers scripts get; `labels` and `colours` are the host's for channels. */
 export function makeHelpers(labels = {}, colours = {}) {
-  const label = (key) => labels[key] ?? fieldLabel(key);
-  const colour = (key) => colours[key] ?? fieldColour(key);
-  const series = (result, key) => (result && result.kind === "streams" ? result.series.find((s) => s.channel === key) : undefined);
+  const label = (key) => labels[streamName("label", "the stream", key)] ?? fieldLabel(key);
+  const colour = (key) => colours[streamName("colour", "the stream", key)] ?? fieldColour(key);
+
+  function series(result, key) {
+    streamName("series", "the stream", key);
+    return streamsResult("series", result)?.series.find((s) => s.channel === key);
+  }
+
+  function columns(result) {
+    const r = streamsResult("columns", result);
+    if (!r) return {};
+    // Gaps shorten series differently, so rows are the union of samples.
+    const xs = new Set();
+    for (const s of r.series) for (const x of s.x) xs.add(x);
+    const x = Float32Array.from([...xs].sort((a, b) => a - b));
+    const row = new Map();
+    x.forEach((v, i) => row.set(v, i));
+    const out = {};
+    for (const s of r.series) {
+      const column = new Float32Array(x.length).fill(NaN);
+      s.x.forEach((v, i) => (column[row.get(v)] = s.y[i]));
+      out[s.channel] = column;
+    }
+    const axis = r.x_axis === "distance" ? "distance" : "time";
+    if (!(axis in out)) out[axis] = x;
+    out.x = x;
+    return out;
+  }
 
   function pair(result, xKey, yKey) {
+    streamName("pair", "x", xKey);
+    streamName("pair", "y", yKey);
     const xs = series(result, xKey);
     const ys = series(result, yKey);
     if (!xs || !ys) return [];
@@ -92,6 +181,8 @@ export function makeHelpers(labels = {}, colours = {}) {
   }
 
   function streams(ctx, keys, opts = {}) {
+    if (!Array.isArray(keys)) throw new TypeError(`h.streams: keys should be a list of stream names, got ${describe(keys)}`);
+    keys.forEach((k) => streamName("streams", "each key", k));
     if (!ctx.activity) throw new Error("h.streams needs an activity: use it on activity pages");
     return {
       kind: "streams",
@@ -174,7 +265,7 @@ export function makeHelpers(labels = {}, colours = {}) {
     };
   }
 
-  return { streams, series, pair, size, frame, axes, line, scatter, message, label, colour, theme };
+  return { streams, series, columns, pair, size, frame, axes, line, scatter, message, label, colour, theme };
 }
 
 /**
@@ -186,14 +277,27 @@ export function fromScript(script, h) {
   if (!script || typeof script.draw !== "function") {
     throw new Error("a chart script's default export needs draw(el, data, ctx, settings, h)");
   }
+  const groups = script.streams ?? {};
+  // Group settings are lists of names, whatever a saved setting holds.
+  const withGroups = (config) => {
+    const out = { ...config };
+    for (const g of Object.keys(groups)) out[g] = groupKeys(config?.[g]);
+    return out;
+  };
   return {
     name: String(script.name ?? "Chart script"),
     scope: script.scope ?? "activity",
-    configSchema: settingsSchema(script.settings, script.schema),
-    defaultConfig: { ...(script.settings ?? {}) },
-    requests: (config, ctx) => (typeof script.data === "function" ? script.data(ctx, config, h) : []),
+    configSchema: settingsSchema(script.settings, script.schema, groups),
+    defaultConfig: { ...(script.settings ?? {}), ...groups },
+    requests(config, ctx) {
+      const s = withGroups(config);
+      if (typeof script.data === "function") return script.data(ctx, s, h);
+      // Every stream of every group, every second.
+      const keys = [...new Set(Object.keys(groups).flatMap((g) => s[g]))];
+      return ctx.activity && keys.length ? [h.streams(ctx, keys, { every: true })] : [];
+    },
     mount(root, data, config, ctx) {
-      let current = { data, config };
+      let current = { data, config: withGroups(config) };
       let shown = null;
       let size = { width: root.clientWidth, height: root.clientHeight };
       const drop = (s) => {
@@ -221,7 +325,7 @@ export function fromScript(script, h) {
       draw();
       return {
         update(nextData, nextConfig) {
-          current = { data: nextData, config: nextConfig };
+          current = { data: nextData, config: withGroups(nextConfig) };
           draw();
         },
         resize(width, height) {

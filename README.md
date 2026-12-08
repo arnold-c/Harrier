@@ -57,9 +57,14 @@ editor:
   Harrier writes a `.js` file to the scripts folder (Settings → Chart
   scripts; `charts/` in the library by default) and opens it in your
   editor. Every save redraws the chart in place, without reloading its
-  data. The folder holds `harrier.d.ts` and `jsconfig.json`, so your
-  editor's JavaScript language server completes data requests and
-  helpers, and `.harrier-errors` lists errors for a quickfix list.
+  data. A chart names groups of streams (x, y, z, …) that its settings
+  fill from the activity's streams, and gets their values as plain
+  arrays. Charts can import shared files from subfolders and packages
+  you add through `imports.json`. The folder holds `harrier.d.ts`,
+  `harrier-streams.d.ts` and `jsconfig.json`, so your editor's
+  JavaScript language server completes stream names, data requests and
+  helpers, and `.harrier-errors` lists errors for a quickfix list. See
+  `examples/charts` for a heatmap.
 - **Plugins:** folders with a manifest, for sharing; see
   `examples/plugins`.
 

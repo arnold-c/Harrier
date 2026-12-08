@@ -1,19 +1,39 @@
-// Editing the panels of an activity plot: lists of stream keys (channels
-// or fields read from the file), one list per panel. Every function returns
+// Choosing streams in settings: the options an activity offers, and editing
+// the panels of an activity plot, lists of stream keys (channels or fields
+// read from the file), one list per panel. Every panel function returns
 // new panels and leaves its input alone.
 
 import type { FieldInfo, StreamChannel as Channel, StreamKey } from "../api/bindings";
-import { PLOT_CHANNELS } from "../charts/util";
+import type { ChartContext } from "../charts/types";
+import { CHANNELS, PLOT_CHANNELS, streamDisplay, streamLabel } from "../charts/util";
 
-/** A stream a panel can show; `unit` is a field's unit from the file. */
+/** A stream a setting can name; `unit` is a field's unit from the file. */
 export type StreamOption = { key: StreamKey; field: boolean; unit: string | null };
 
-/** The plottable channels, in the usual order, then the fields. */
-export function streamOptions(channels: readonly Channel[], fields: readonly FieldInfo[]): StreamOption[] {
+/**
+ * The plottable channels, in the usual order, then the fields. With `all`,
+ * the other channels too (distance, position, ...), after the plottable
+ * ones.
+ */
+export function streamOptions(channels: readonly Channel[], fields: readonly FieldInfo[], all = false): StreamOption[] {
+  const order = all ? [...PLOT_CHANNELS, ...CHANNELS.filter((c) => !PLOT_CHANNELS.includes(c))] : PLOT_CHANNELS;
   return [
-    ...PLOT_CHANNELS.filter((c) => channels.includes(c)).map((key) => ({ key, field: false, unit: null })),
+    ...order.filter((c) => channels.includes(c)).map((key) => ({ key, field: false, unit: null })),
     ...fields.map((f) => ({ key: f.key, field: true, unit: f.unit })),
   ];
+}
+
+/** The streams of the context's activity, or null without one. */
+export async function loadStreamOptions(ctx: ChartContext | undefined, all = false): Promise<StreamOption[] | null> {
+  if (!ctx?.activity) return null;
+  const [info] = await ctx.fetch([{ kind: "stream-info", activity: ctx.activity.id }]);
+  return info?.kind === "stream-info" ? streamOptions(info.channels, info.fields, all) : null;
+}
+
+/** "Heart rate", or a field with its unit: "Stance time (ms)". */
+export function optionLabel(o: StreamOption): string {
+  const unit = o.field ? streamDisplay(o.key, "metric", false, o.unit).unit : "";
+  return unit ? `${streamLabel(o.key)} (${unit})` : streamLabel(o.key);
 }
 
 /** The plottable channels, for when no activity says what it has. */

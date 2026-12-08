@@ -95,6 +95,7 @@ fn ipc_types() -> Types {
         .register::<harrier_service::chart_scripts::ChartScript>()
         .register::<harrier_service::chart_scripts::ChartScriptChange>()
         .register::<harrier_service::chart_scripts::ChartScriptError>()
+        .register::<harrier_service::chart_scripts::RenamedChartScript>()
         .register::<harrier_query::RangeStats>()
         .register::<harrier_query::RequestEnvelope>()
         .register::<harrier_query::ResultEnvelope>()

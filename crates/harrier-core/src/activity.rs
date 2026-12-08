@@ -26,6 +26,13 @@ pub struct NewActivity {
     pub file_hash: Option<String>,
     pub source_path: Option<String>,
     pub rpe: Option<f64>,
+    /// The training zone the session targeted, 1 to 5.
+    pub workout_zone: Option<u8>,
+    /// The session plan in one line, such as "5x10min Z4 efforts".
+    pub workout_code: Option<String>,
+    /// Places the route passes, where it starts first, such as
+    /// "Toronto, Ontario, CA". Empty without GPS.
+    pub places: Vec<String>,
     pub notes_md: String,
     /// Entered without a file.
     pub manual: bool,

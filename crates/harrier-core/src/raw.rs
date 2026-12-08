@@ -97,6 +97,8 @@ pub struct RawActivity {
     pub device: Option<String>,
     pub notes: Option<String>,
     pub rpe: Option<f64>,
+    /// The session plan in one line, when the file says (GoldenCheetah).
+    pub workout_code: Option<String>,
     pub samples: Vec<RawSample>,
     pub laps: Vec<RawLap>,
     pub sets: Vec<RawSet>,
@@ -115,6 +117,7 @@ impl RawActivity {
             device: None,
             notes: None,
             rpe: None,
+            workout_code: None,
             samples: Vec::new(),
             laps: Vec::new(),
             sets: Vec::new(),

@@ -114,6 +114,7 @@ impl Library {
             n.activity.athlete_id = self.athlete();
             n.activity.file_hash = Some(hash);
             n.activity.source_path = source_path.map(str::to_string);
+            n.activity.places = crate::places::route_places(&n.streams);
             let outcome = self
                 .store(n, policy)
                 .unwrap_or_else(|e| ImportOutcome::Failed {
@@ -237,6 +238,9 @@ fn merge(conn: &Connection, existing: ActivityId, n: &Normalised) -> Result<Vec<
     }
     let tx = conn.unchecked_transaction()?;
     streams::save(&tx, existing, &have)?;
+    if added.contains(&Channel::Lat) {
+        activities::set_places(&tx, existing, &crate::places::route_places(&have))?;
+    }
     tx.commit()?;
     Ok(added)
 }

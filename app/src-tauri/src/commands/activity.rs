@@ -1,4 +1,5 @@
-//! Activities: list, detail, edit, streams, ranges, test intervals, search.
+//! Activities: list, detail, edit, streams, ranges, test intervals, workout
+//! codes, search.
 
 use std::collections::BTreeMap;
 
@@ -121,6 +122,13 @@ pub fn test_interval_add_lap(
 #[specta::specta]
 pub fn test_interval_delete(state: State<'_, AppState>, id: i64) -> AppResult<()> {
     Ok(state.lib.delete_test_interval(id)?)
+}
+
+/// The workout codes in use, the most used first.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn workout_codes(state: State<'_, AppState>) -> AppResult<Vec<String>> {
+    Ok(state.lib.workout_codes()?)
 }
 
 #[tauri::command(async)]

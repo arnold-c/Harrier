@@ -13,11 +13,17 @@ use crate::{Result, StoreError};
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
 #[serde(default)]
 pub struct ActivityFilter {
-    /// Matched against the name and notes.
+    /// Every word must appear in the name, notes, workout code or a place.
     pub text: Option<String>,
     pub sports: Vec<Sport>,
     /// Sub-sports by their FIT names, such as `road` or `commuting`.
     pub sub_sports: Vec<String>,
+    /// Whole RPE values; an RPE of 6.5 counts as 7.
+    pub rpes: Vec<u8>,
+    /// Training zones, 1 to 5.
+    pub workout_zones: Vec<u8>,
+    /// Every word must appear in the workout code.
+    pub workout_code: Option<String>,
     /// Inclusive local dates.
     pub from: Option<NaiveDate>,
     pub to: Option<NaiveDate>,
@@ -42,8 +48,37 @@ pub struct ActivityPatch {
     #[serde(deserialize_with = "double_option")]
     #[specta(type = Option<f64>, optional)]
     pub rpe: Option<Option<f64>>,
+    /// `null` clears the zone; leaving it out keeps it.
+    #[serde(deserialize_with = "double_option")]
+    #[specta(type = Option<u8>, optional)]
+    pub workout_zone: Option<Option<u8>>,
+    /// `null` or blank text clears the code; leaving it out keeps it.
+    #[serde(deserialize_with = "double_option")]
+    #[specta(type = Option<String>, optional)]
+    pub workout_code: Option<Option<String>>,
     pub notes_md: Option<String>,
     pub is_test: Option<bool>,
+}
+
+/// Training zones run from 1 to this.
+pub const WORKOUT_ZONES: u8 = 5;
+
+/// A workout code on one line with single spaces; `None` when blank.
+fn tidy_code(code: &str) -> Option<String> {
+    let tidy = code.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!tidy.is_empty()).then_some(tidy)
+}
+
+/// A `LIKE … ESCAPE '\'` pattern matching `word` anywhere.
+fn contains(word: &str) -> String {
+    let escaped: String = word
+        .chars()
+        .flat_map(|c| match c {
+            '\\' | '%' | '_' => vec!['\\', c],
+            c => vec![c],
+        })
+        .collect();
+    format!("%{escaped}%")
 }
 
 /// Tells a present `null` (clear) apart from a missing field (keep).
@@ -57,9 +92,12 @@ where
 
 const COLUMNS: &str = "id, athlete_id, start_utc, tz_offset_s, sport, sub_sport, name, \
     duration_s, moving_s, distance_m, ascent_m, device, format, file_hash, source_path, \
-    rpe, notes_md, manual, is_test";
+    rpe, notes_md, manual, is_test, workout_zone, workout_code, places_json";
 
-fn from_row(row: &Row) -> rusqlite::Result<(Activity, String, String)> {
+/// A row with its enum and JSON columns still as text; see [`parse`].
+type RawRow = (Activity, String, String, Option<String>);
+
+fn from_row(row: &Row) -> rusqlite::Result<RawRow> {
     let start: i64 = row.get(2)?;
     let fields = NewActivity {
         athlete_id: row.get(1)?,
@@ -77,6 +115,9 @@ fn from_row(row: &Row) -> rusqlite::Result<(Activity, String, String)> {
         file_hash: row.get(13)?,
         source_path: row.get(14)?,
         rpe: row.get(15)?,
+        workout_zone: row.get(19)?,
+        workout_code: row.get(20)?,
+        places: Vec::new(),
         notes_md: row.get(16)?,
         manual: row.get(17)?,
         is_test: row.get(18)?,
@@ -88,13 +129,18 @@ fn from_row(row: &Row) -> rusqlite::Result<(Activity, String, String)> {
         },
         row.get(4)?,
         row.get(12)?,
+        row.get(21)?,
     ))
 }
 
-/// Finishes a row read by parsing its enum columns.
-fn parse((mut a, sport, format): (Activity, String, String)) -> Result<Activity> {
+/// Finishes a row read by parsing its enum and JSON columns.
+fn parse((mut a, sport, format, places): RawRow) -> Result<Activity> {
     a.fields.sport = sport.parse()?;
     a.fields.format = format.parse()?;
+    a.fields.places = places
+        .map(|p| serde_json::from_str(&p))
+        .transpose()?
+        .unwrap_or_default();
     Ok(a)
 }
 
@@ -102,8 +148,9 @@ pub fn insert(conn: &Connection, a: &NewActivity) -> Result<ActivityId> {
     conn.execute(
         "INSERT INTO activity (athlete_id, start_utc, tz_offset_s, local_date, sport, sub_sport,
            name, duration_s, moving_s, distance_m, ascent_m, device, format, file_hash,
-           source_path, rpe, notes_md, manual, is_test)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+           source_path, rpe, notes_md, manual, is_test, workout_zone, workout_code, places_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
+           ?20, ?21, ?22)",
         params![
             a.athlete_id,
             a.start_utc.timestamp(),
@@ -124,6 +171,9 @@ pub fn insert(conn: &Connection, a: &NewActivity) -> Result<ActivityId> {
             a.notes_md,
             a.manual,
             a.is_test,
+            a.workout_zone,
+            a.workout_code.as_deref().and_then(tidy_code),
+            serde_json::to_string(&a.places)?,
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -160,6 +210,17 @@ pub fn update(conn: &Connection, id: ActivityId, patch: &ActivityPatch) -> Resul
     if let Some(v) = patch.rpe {
         a.rpe = v;
     }
+    if let Some(v) = patch.workout_zone {
+        if v.is_some_and(|z| !(1..=WORKOUT_ZONES).contains(&z)) {
+            return Err(StoreError::Invalid(format!(
+                "training zones run from 1 to {WORKOUT_ZONES}"
+            )));
+        }
+        a.workout_zone = v;
+    }
+    if let Some(v) = &patch.workout_code {
+        a.workout_code = v.as_deref().and_then(tidy_code);
+    }
     if let Some(v) = &patch.notes_md {
         a.notes_md = v.clone();
     }
@@ -168,7 +229,7 @@ pub fn update(conn: &Connection, id: ActivityId, patch: &ActivityPatch) -> Resul
     }
     conn.execute(
         "UPDATE activity SET name = ?2, sport = ?3, sub_sport = ?4, rpe = ?5, notes_md = ?6,
-           is_test = ?7 WHERE id = ?1",
+           is_test = ?7, workout_zone = ?8, workout_code = ?9 WHERE id = ?1",
         params![
             id,
             a.name,
@@ -176,21 +237,70 @@ pub fn update(conn: &Connection, id: ActivityId, patch: &ActivityPatch) -> Resul
             a.sub_sport,
             a.rpe,
             a.notes_md,
-            a.is_test
+            a.is_test,
+            a.workout_zone,
+            a.workout_code,
         ],
     )?;
     get(conn, id)
+}
+
+/// Activities whose places have not been looked up yet.
+pub fn unplaced(conn: &Connection, athlete: AthleteId) -> Result<Vec<ActivityId>> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM activity WHERE athlete_id = ?1 AND places_json IS NULL ORDER BY id",
+    )?;
+    let rows = stmt.query_map([athlete], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Records the places an activity's route passes.
+pub fn set_places(conn: &Connection, id: ActivityId, places: &[String]) -> Result<()> {
+    conn.execute(
+        "UPDATE activity SET places_json = ?2 WHERE id = ?1",
+        params![id, serde_json::to_string(places)?],
+    )?;
+    Ok(())
+}
+
+/// The workout codes in use, the most used first, then the most recent.
+pub fn workout_codes(conn: &Connection, athlete: AthleteId) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT workout_code FROM activity
+         WHERE athlete_id = ?1 AND workout_code IS NOT NULL
+         GROUP BY workout_code ORDER BY COUNT(*) DESC, MAX(start_utc) DESC",
+    )?;
+    let rows = stmt.query_map([athlete], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Lists activities, newest first.
 pub fn list(conn: &Connection, athlete: AthleteId, f: &ActivityFilter) -> Result<Vec<Activity>> {
     let mut sql = format!("SELECT {COLUMNS} FROM activity WHERE athlete_id = ?");
     let mut args: Vec<rusqlite::types::Value> = vec![athlete.into()];
-    if let Some(text) = f.text.as_deref().filter(|t| !t.trim().is_empty()) {
-        sql.push_str(" AND (name LIKE ? OR notes_md LIKE ?)");
-        let pattern = format!("%{}%", text.trim());
-        args.push(pattern.clone().into());
-        args.push(pattern.into());
+    // Each word may match a different field: "toronto z4".
+    const TEXT_FIELDS: [&str; 4] = ["name", "notes_md", "workout_code", "places_json"];
+    for word in f.text.iter().flat_map(|t| t.split_whitespace()) {
+        let any: Vec<String> = TEXT_FIELDS
+            .iter()
+            .map(|c| format!("{c} LIKE ? ESCAPE '\\'"))
+            .collect();
+        sql.push_str(&format!(" AND ({})", any.join(" OR ")));
+        args.extend(TEXT_FIELDS.iter().map(|_| contains(word).into()));
+    }
+    for word in f.workout_code.iter().flat_map(|t| t.split_whitespace()) {
+        sql.push_str(" AND workout_code LIKE ? ESCAPE '\\'");
+        args.push(contains(word).into());
+    }
+    if !f.rpes.is_empty() {
+        let marks = vec!["?"; f.rpes.len()].join(", ");
+        sql.push_str(&format!(" AND CAST(ROUND(rpe) AS INTEGER) IN ({marks})"));
+        args.extend(f.rpes.iter().map(|r| i64::from(*r).into()));
+    }
+    if !f.workout_zones.is_empty() {
+        let marks = vec!["?"; f.workout_zones.len()].join(", ");
+        sql.push_str(&format!(" AND workout_zone IN ({marks})"));
+        args.extend(f.workout_zones.iter().map(|z| i64::from(*z).into()));
     }
     if !f.sports.is_empty() {
         let marks = vec!["?"; f.sports.len()].join(", ");
@@ -301,6 +411,9 @@ pub(crate) mod tests {
             file_hash: Some(format!("hash-{}", start.timestamp())),
             source_path: None,
             rpe: None,
+            workout_zone: None,
+            workout_code: None,
+            places: Vec::new(),
             notes_md: String::new(),
             manual: false,
             is_test: false,
@@ -365,6 +478,142 @@ pub(crate) mod tests {
             ..Default::default()
         };
         assert_eq!(list(&conn, 1, &range).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn filters_by_places_workouts_rpe_and_zone() {
+        let conn = crate::open_in_memory().unwrap();
+        let mut a = sample(at(1, 8), Sport::Bike);
+        a.places = vec![
+            "North York, Ontario, CA".into(),
+            "Toronto, Ontario, CA".into(),
+        ];
+        a.workout_code = Some("5x10min  Z4 efforts\n".into());
+        a.workout_zone = Some(4);
+        a.rpe = Some(6.5);
+        let a = insert(&conn, &a).unwrap();
+        let mut b = sample(at(2, 8), Sport::Run);
+        b.places = vec!["Hamilton, Ontario, CA".into()];
+        b.workout_code = Some("Easy 45min".into());
+        b.workout_zone = Some(2);
+        b.rpe = Some(3.0);
+        let b = insert(&conn, &b).unwrap();
+        let mut c = sample(at(3, 8), Sport::Run);
+        c.workout_code = Some("100% effort".into());
+        let c = insert(&conn, &c).unwrap();
+
+        let ids = |f: ActivityFilter| -> Vec<ActivityId> {
+            list(&conn, 1, &f).unwrap().iter().map(|x| x.id).collect()
+        };
+        let text = |t: &str| ActivityFilter {
+            text: Some(t.into()),
+            ..Default::default()
+        };
+        assert_eq!(ids(text("toronto")), vec![a]);
+        assert_eq!(ids(text("ontario")), vec![b, a]);
+        assert_eq!(
+            ids(text("  toronto  z4 ")),
+            vec![a],
+            "words match any field"
+        );
+        assert!(
+            ids(text("toronto easy")).is_empty(),
+            "every word must match"
+        );
+        assert_eq!(ids(text("100%")), vec![c], "wildcards are literal");
+        assert_eq!(
+            ids(ActivityFilter {
+                workout_code: Some("10min z4".into()),
+                ..Default::default()
+            }),
+            vec![a]
+        );
+        assert_eq!(
+            ids(ActivityFilter {
+                rpes: vec![7, 3],
+                ..Default::default()
+            }),
+            vec![b, a],
+            "an RPE of 6.5 counts as 7"
+        );
+        assert_eq!(
+            ids(ActivityFilter {
+                workout_zones: vec![2],
+                ..Default::default()
+            }),
+            vec![b]
+        );
+        assert_eq!(
+            get(&conn, a).unwrap().fields.workout_code.as_deref(),
+            Some("5x10min Z4 efforts"),
+            "codes are kept on one line"
+        );
+    }
+
+    #[test]
+    fn lists_workout_codes_most_used_first() {
+        let conn = crate::open_in_memory().unwrap();
+        for (day, code) in [
+            (1, "Easy 45min"),
+            (2, "5x10min Z4"),
+            (3, "5x10min Z4"),
+            (4, "Long ride"),
+        ] {
+            let mut a = sample(at(day, 8), Sport::Bike);
+            a.workout_code = Some(code.into());
+            insert(&conn, &a).unwrap();
+        }
+        insert(&conn, &sample(at(5, 8), Sport::Bike)).unwrap();
+        assert_eq!(
+            workout_codes(&conn, 1).unwrap(),
+            vec!["5x10min Z4", "Long ride", "Easy 45min"]
+        );
+    }
+
+    #[test]
+    fn places_are_looked_up_once() {
+        let conn = crate::open_in_memory().unwrap();
+        let id = insert(&conn, &sample(at(1, 8), Sport::Bike)).unwrap();
+        assert!(
+            unplaced(&conn, 1).unwrap().is_empty(),
+            "new rows are looked up on import"
+        );
+        // Rows from before the places column have none yet.
+        conn.execute("UPDATE activity SET places_json = NULL", [])
+            .unwrap();
+        assert_eq!(unplaced(&conn, 1).unwrap(), vec![id]);
+        assert!(get(&conn, id).unwrap().fields.places.is_empty());
+        set_places(&conn, id, &["Toronto, Ontario, CA".into()]).unwrap();
+        assert!(unplaced(&conn, 1).unwrap().is_empty());
+        assert_eq!(
+            get(&conn, id).unwrap().fields.places,
+            vec!["Toronto, Ontario, CA"]
+        );
+    }
+
+    #[test]
+    fn patches_workout_zone_and_code() {
+        let conn = crate::open_in_memory().unwrap();
+        let id = insert(&conn, &sample(at(1, 8), Sport::Bike)).unwrap();
+        let patch: ActivityPatch =
+            serde_json::from_str(r#"{"workout_zone": 4, "workout_code": " 5x10min Z4 "}"#).unwrap();
+        let a = update(&conn, id, &patch).unwrap();
+        assert_eq!(a.fields.workout_zone, Some(4));
+        assert_eq!(a.fields.workout_code.as_deref(), Some("5x10min Z4"));
+
+        let clear: ActivityPatch =
+            serde_json::from_str(r#"{"workout_zone": null, "workout_code": "  "}"#).unwrap();
+        let a = update(&conn, id, &clear).unwrap();
+        assert_eq!((a.fields.workout_zone, a.fields.workout_code), (None, None));
+
+        let bad = ActivityPatch {
+            workout_zone: Some(Some(6)),
+            ..Default::default()
+        };
+        assert!(matches!(
+            update(&conn, id, &bad),
+            Err(StoreError::Invalid(_))
+        ));
     }
 
     #[test]

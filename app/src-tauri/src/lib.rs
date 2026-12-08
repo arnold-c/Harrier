@@ -33,6 +33,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             activity::test_interval_add_range,
             activity::test_interval_add_lap,
             activity::test_interval_delete,
+            activity::workout_codes,
             activity::search,
             library::import_files,
             library::recompute_metrics,

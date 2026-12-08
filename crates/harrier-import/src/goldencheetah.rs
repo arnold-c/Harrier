@@ -1,6 +1,6 @@
 //! GoldenCheetah activity `.json` files, as kept under an athlete's
 //! `activities/` folder. Brings over samples, intervals (as laps), notes,
-//! RPE, sport and title.
+//! RPE, workout code, sport and title.
 //!
 //! Layout: `{"RIDE": {"STARTTIME": "2019/01/01 10:00:00 UTC ", "RECINTSECS": 1,
 //! "DEVICETYPE": "...", "TAGS": {"Sport": "Bike", "Notes": "...", "RPE": "6"},
@@ -76,6 +76,7 @@ pub fn parse(bytes: &[u8]) -> Result<RawActivity> {
         .map(str::to_string);
     raw.notes = text(tags, "Notes").map(str::to_string);
     raw.rpe = num(tags, "RPE").filter(|r| *r > 0.0);
+    raw.workout_code = text(tags, "Workout Code").map(str::to_string);
     raw.device = text(ride, "DEVICETYPE")
         .or_else(|| text(tags, "Device"))
         .map(str::to_string);
@@ -140,6 +141,7 @@ mod tests {
 \t\t\t\"Sport\":\"Run \",
 \t\t\t\"Notes\":\"Hill repeats \",
 \t\t\t\"RPE\":\"7 \",
+\t\t\t\"Workout Code\":\"6x3min hill repeats \",
 \t\t\t\"Workout Title\":\"Hills \"
 \t\t},
 \t\t\"INTERVALS\":[
@@ -161,6 +163,7 @@ mod tests {
         assert_eq!(raw.name.as_deref(), Some("Hills"));
         assert_eq!(raw.notes.as_deref(), Some("Hill repeats"));
         assert_eq!(raw.rpe, Some(7.0));
+        assert_eq!(raw.workout_code.as_deref(), Some("6x3min hill repeats"));
         assert_eq!(raw.device.as_deref(), Some("Garmin FR935"));
         assert_eq!(raw.laps.len(), 1);
         let (a, b) = (&raw.samples[0], &raw.samples[1]);

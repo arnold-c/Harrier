@@ -15,6 +15,8 @@ export const commands = {
 	testIntervalAddRange: (id: number, startS: number, endS: number, options?: InvokeOptions) => __TAURI_INVOKE<TestInterval>("test_interval_add_range", { id, startS, endS }, options),
 	testIntervalAddLap: (id: number, lap: number, options?: InvokeOptions) => __TAURI_INVOKE<TestInterval>("test_interval_add_lap", { id, lap }, options),
 	testIntervalDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("test_interval_delete", { id }, options),
+	/**  The workout codes in use, the most used first. */
+	workoutCodes: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("workout_codes", undefined, options),
 	search: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<SearchHit[]>("search", { text }, options),
 	/**
 	 *  Queues an import of files and folders; progress arrives as
@@ -124,11 +126,17 @@ export type ActivityDetail = {
 
 /**  Narrows an activity listing. Empty fields do not filter. */
 export type ActivityFilter = {
-	/**  Matched against the name and notes. */
+	/**  Every word must appear in the name, notes, workout code or a place. */
 	text?: string | null,
 	sports?: Sport[],
 	/**  Sub-sports by their FIT names, such as `road` or `commuting`. */
 	sub_sports?: string[],
+	/**  Whole RPE values; an RPE of 6.5 counts as 7. */
+	rpes?: number[],
+	/**  Training zones, 1 to 5. */
+	workout_zones?: number[],
+	/**  Every word must appear in the workout code. */
+	workout_code?: string | null,
 	/**  Inclusive local dates. */
 	from?: string | null,
 	to?: string | null,
@@ -149,6 +157,10 @@ export type ActivityPatch = {
 	sub_sport?: string | null,
 	/**  `null` clears the RPE; leaving it out keeps it. */
 	rpe?: number | null,
+	/**  `null` clears the zone; leaving it out keeps it. */
+	workout_zone?: number | null,
+	/**  `null` or blank text clears the code; leaving it out keeps it. */
+	workout_code?: string | null,
 	notes_md?: string | null,
 	is_test?: boolean | null,
 };
@@ -603,6 +615,15 @@ export type NewActivity = {
 	file_hash: string | null,
 	source_path: string | null,
 	rpe: number | null,
+	/**  The training zone the session targeted, 1 to 5. */
+	workout_zone: number | null,
+	/**  The session plan in one line, such as "5x10min Z4 efforts". */
+	workout_code: string | null,
+	/**
+	 *  Places the route passes, where it starts first, such as
+	 *  "Toronto, Ontario, CA". Empty without GPS.
+	 */
+	places: string[],
 	notes_md: string,
 	/**  Entered without a file. */
 	manual: boolean,

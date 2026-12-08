@@ -14,6 +14,7 @@ pub mod load;
 pub mod metrics;
 pub mod originals;
 pub mod pages;
+pub mod places;
 pub mod plugins;
 mod profile;
 pub mod segments;

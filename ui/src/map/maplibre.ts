@@ -20,12 +20,50 @@ const BLANK: StyleSpecification = {
   layers: [{ id: "background", type: "background", paint: { "background-color": "#e8e8e3" } }],
 };
 
+/**
+ * A Mapbox style as raster tiles from the Static Tiles API. Mapbox vector
+ * styles use `mapbox://` sources and Mapbox-only features MapLibre cannot
+ * read, and Mapbox's terms tie its vector tiles to its own SDKs; raster
+ * tiles work in any map library.
+ */
+export function mapboxRaster(styleId: string, token: string): StyleSpecification {
+  const tiles = `https://api.mapbox.com/styles/v1/${styleId}/tiles/512/{z}/{x}/{y}@2x?access_token=${encodeURIComponent(token)}`;
+  return {
+    version: 8,
+    sources: {
+      mapbox: {
+        type: "raster",
+        tiles: [tiles],
+        tileSize: 512,
+        maxzoom: 22,
+        attribution: '© <a href="https://www.mapbox.com/about/maps/">Mapbox</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+      },
+    },
+    layers: [{ id: "mapbox", type: "raster", source: "mapbox" }],
+  };
+}
+
+/**
+ * The map style for a configured URL and key:
+ * - `mapbox://styles/<user>/<style>` (or an api.mapbox.com style URL) with a
+ *   Mapbox access token: Mapbox raster tiles;
+ * - any other style.json URL: used as is, with the key added as `?key=`
+ *   (MapTiler, Stadia and similar);
+ * - nothing: a plain background.
+ */
+export function styleFor(url: string | null, key: string | null): string | StyleSpecification {
+  const u = url?.trim();
+  if (!u) return BLANK;
+  const mapbox = /^mapbox:\/\/styles\/([^/?]+\/[^/?]+)/.exec(u) ?? /^https:\/\/api\.mapbox\.com\/styles\/v1\/([^/?]+\/[^/?]+)/.exec(u);
+  if (mapbox) return key ? mapboxRaster(mapbox[1], key.trim()) : BLANK;
+  return key ? `${u}${u.includes("?") ? "&" : "?"}key=${encodeURIComponent(key.trim())}` : u;
+}
+
 export async function mapStyle(): Promise<string | StyleSpecification> {
   if (!inTauri()) return BLANK;
   const url = (await api.settingsGet("map_style_url")) as string | null;
   const key = (await api.settingsGet("map_api_key")) as string | null;
-  if (!url) return BLANK;
-  return key ? `${url}${url.includes("?") ? "&" : "?"}key=${encodeURIComponent(key)}` : url;
+  return styleFor(url, key);
 }
 
 export function createMap(container: HTMLElement, style: string | StyleSpecification): MapLibre {

@@ -123,12 +123,14 @@
   <section class="panel">
     <h3>Maps</h3>
     <p class="muted">
-      A MapLibre style URL from a hosted provider (for example MapTiler or Stadia) or a self-hosted PMTiles style. Leave empty
-      for a plain background with the route only.
+      A MapLibre style URL from a hosted provider (MapTiler, Stadia, …) or a self-hosted PMTiles style, with its key. For
+      Mapbox, use a style such as <code>mapbox://styles/mapbox/outdoors-v12</code> (or your own,
+      <code>mapbox://styles/&lt;user&gt;/&lt;style&gt;</code>) and a public access token (<code>pk.…</code>); it is shown as
+      raster tiles. Leave the URL empty for a plain background. Maps pick up changes when next opened.
     </p>
     <div class="form">
-      <label>Style URL <input bind:value={mapStyle} onchange={() => run(() => api.settingsSet("map_style_url", mapStyle), "Saved.")} placeholder="https://…/style.json" /></label>
-      <label>API key <input bind:value={mapKey} onchange={() => run(() => api.settingsSet("map_api_key", mapKey), "Saved.")} placeholder="appended as ?key=…" /></label>
+      <label>Style URL <input bind:value={mapStyle} onchange={() => run(() => api.settingsSet("map_style_url", mapStyle), "Saved.")} placeholder="https://…/style.json or mapbox://styles/mapbox/outdoors-v12" /></label>
+      <label>API key / token <input bind:value={mapKey} onchange={() => run(() => api.settingsSet("map_api_key", mapKey), "Saved.")} placeholder="key, or a Mapbox pk.… token" /></label>
     </div>
   </section>
 

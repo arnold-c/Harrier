@@ -23,4 +23,16 @@ describe("route colouring", () => {
     expect(stops.every((s, i) => i === 0 || s > stops[i - 1])).toBe(true);
     expect(gradient(coords, coords.map(() => null))).toBeNull();
   });
+
+  it("turns Mapbox styles into raster tiles with the token", async () => {
+    const { styleFor } = await import("../src/map/maplibre");
+    const s = styleFor("mapbox://styles/mapbox/outdoors-v12", "pk.abc") as unknown as { sources: { mapbox: { tiles: string[] } } };
+    expect(s.sources.mapbox.tiles[0]).toBe(
+      "https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/512/{z}/{x}/{y}@2x?access_token=pk.abc",
+    );
+    const https = styleFor("https://api.mapbox.com/styles/v1/me/abc123?fresh=true", "pk.x") as unknown as { sources: { mapbox: { tiles: string[] } } };
+    expect(https.sources.mapbox.tiles[0]).toContain("/styles/v1/me/abc123/tiles/");
+    expect(styleFor("https://tiles.example/style.json", "k1")).toBe("https://tiles.example/style.json?key=k1");
+    expect(typeof styleFor("", null)).toBe("object");
+  });
 });

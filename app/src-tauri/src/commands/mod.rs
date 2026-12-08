@@ -1,0 +1,9 @@
+//! Tauri commands: thin wrappers over `harrier-service` and `harrier-query`.
+
+pub mod activity;
+pub mod calendar;
+pub mod layout;
+pub mod library;
+pub mod metrics;
+pub mod profile;
+pub mod segments;

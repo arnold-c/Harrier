@@ -9,6 +9,7 @@ members = [
   "crates/harrier-query",
   "crates/harrier-service",
   "crates/harrier-cli",
+  "app/src-tauri",
 ]
 # The Tauri crate needs WebKit and is built on macOS with `cargo tauri`.
 # Everything else builds and tests anywhere.

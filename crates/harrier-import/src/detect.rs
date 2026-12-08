@@ -7,12 +7,16 @@ use std::io::Read;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     Fit,
+    Gpx,
+    Tcx,
 }
 
 impl Format {
     pub fn source(self) -> harrier_core::SourceFormat {
         match self {
             Format::Fit => harrier_core::SourceFormat::Fit,
+            Format::Gpx => harrier_core::SourceFormat::Gpx,
+            Format::Tcx => harrier_core::SourceFormat::Tcx,
         }
     }
 }
@@ -21,6 +25,16 @@ impl Format {
 pub fn detect(bytes: &[u8]) -> Option<Format> {
     if bytes.len() >= 12 && &bytes[8..12] == b".FIT" {
         return Some(Format::Fit);
+    }
+    let head = bytes
+        .iter()
+        .skip_while(|b| b.is_ascii_whitespace() || **b == 0xEF || **b == 0xBB || **b == 0xBF);
+    if head.clone().next() == Some(&b'<') {
+        return match crate::xml::root_name(bytes)?.as_str() {
+            "gpx" => Some(Format::Gpx),
+            "TrainingCenterDatabase" => Some(Format::Tcx),
+            _ => None,
+        };
     }
     None
 }
@@ -48,6 +62,19 @@ mod tests {
         header.extend_from_slice(b".FIT");
         assert_eq!(detect(&header), Some(Format::Fit));
         assert_eq!(detect(b"hello world!"), None);
+    }
+
+    #[test]
+    fn detects_xml_roots() {
+        assert_eq!(
+            detect(b"\xEF\xBB\xBF<?xml version='1.0'?>\n<gpx version='1.1'/>"),
+            Some(Format::Gpx)
+        );
+        assert_eq!(
+            detect(b"<TrainingCenterDatabase></TrainingCenterDatabase>"),
+            Some(Format::Tcx)
+        );
+        assert_eq!(detect(b"<html></html>"), None);
     }
 
     #[test]

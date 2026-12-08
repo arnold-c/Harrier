@@ -9,8 +9,11 @@ repository.workspace = true
 [dependencies]
 harrier-core.workspace = true
 chrono.workspace = true
+chrono-tz.workspace = true
 fitparser.workspace = true
 flate2.workspace = true
+quick-xml.workspace = true
+tzf-rs.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 

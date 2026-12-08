@@ -3,7 +3,11 @@
 
 pub mod detect;
 pub mod fit;
+pub mod gpx;
 pub mod normalise;
+pub mod tcx;
+mod tz;
+mod xml;
 
 use harrier_core::RawActivity;
 
@@ -38,6 +42,22 @@ pub fn parse(bytes: &[u8]) -> Result<(Format, Vec<RawActivity>)> {
     let format = detect(&bytes).ok_or(ImportError::UnknownFormat)?;
     let activities = match format {
         Format::Fit => vec![fit::parse(&bytes)?],
+        Format::Gpx => vec![gpx::parse(&bytes)?],
+        Format::Tcx => tcx::parse(&bytes)?,
     };
-    Ok((format, activities))
+    Ok((
+        format,
+        activities.into_iter().map(tz::fill_offset).collect(),
+    ))
+}
+
+/// Parses an ISO 8601 time; a time without a zone is taken as UTC.
+pub(crate) fn parse_time(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    let s = s.trim();
+    chrono::DateTime::parse_from_rfc3339(s)
+        .map(|t| t.to_utc())
+        .or_else(|_| {
+            chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f").map(|t| t.and_utc())
+        })
+        .ok()
 }

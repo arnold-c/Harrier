@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "tab": "activities",
+  "name": "Summary",
+  "tiles": [
+    {
+      "id": "summary",
+      "x": 0,
+      "y": 0,
+      "w": 8,
+      "h": 6,
+      "chart": "activity-summary",
+      "config": {}
+    },
+    {
+      "id": "map",
+      "x": 8,
+      "y": 0,
+      "w": 4,
+      "h": 6,
+      "chart": "route-map",
+      "config": {
+        "colour_by": "speed"
+      }
+    },
+    {
+      "id": "hr-zones",
+      "x": 0,
+      "y": 6,
+      "w": 6,
+      "h": 4,
+      "chart": "distribution",
+      "config": {
+        "channel": "hr",
+        "mode": "zones",
+        "scope": "activity"
+      }
+    },
+    {
+      "id": "power-curve",
+      "x": 6,
+      "y": 6,
+      "w": 6,
+      "h": 4,
+      "chart": "mean-max",
+      "config": {
+        "channel": "power",
+        "scope": "activity",
+        "units": "watts",
+        "show_cp": false
+      }
+    }
+  ]
+}

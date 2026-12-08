@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "tab": "activities",
+  "name": "Map",
+  "tiles": [
+    {
+      "id": "map",
+      "x": 0,
+      "y": 0,
+      "w": 12,
+      "h": 7,
+      "chart": "route-map",
+      "config": {
+        "colour_by": "speed"
+      }
+    },
+    {
+      "id": "series",
+      "x": 0,
+      "y": 7,
+      "w": 12,
+      "h": 4,
+      "chart": "activity-series",
+      "config": {
+        "layout": "combined",
+        "x_axis": "distance",
+        "smoothing": 5,
+        "shade_zones": false,
+        "units": "watts",
+        "panels": [
+          [
+            "alt",
+            "speed",
+            "hr"
+          ]
+        ]
+      }
+    }
+  ]
+}

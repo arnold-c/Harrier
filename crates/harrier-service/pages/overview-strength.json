@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "tab": "overview",
+  "name": "Strength",
+  "tiles": [
+    {
+      "id": "squat",
+      "x": 0,
+      "y": 0,
+      "w": 6,
+      "h": 4,
+      "chart": "strength-progress",
+      "config": {
+        "exercise": "back-squat",
+        "measure": "e1rm"
+      }
+    },
+    {
+      "id": "tonnage",
+      "x": 6,
+      "y": 0,
+      "w": 6,
+      "h": 4,
+      "chart": "metric-trend",
+      "config": {
+        "metric": "tonnage",
+        "aggregation": "week",
+        "stat": "sum",
+        "sports": [
+          "strength"
+        ],
+        "rolling": 0,
+        "style": "bar"
+      }
+    },
+    {
+      "id": "lift-pmc",
+      "x": 0,
+      "y": 4,
+      "w": 12,
+      "h": 4,
+      "chart": "pmc",
+      "config": {
+        "lenses": [
+          "lift",
+          "combined"
+        ],
+        "show_annotations": true
+      }
+    }
+  ]
+}

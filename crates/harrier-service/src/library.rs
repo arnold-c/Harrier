@@ -45,6 +45,7 @@ impl Library {
             registry: RwLock::new(Arc::new(Registry::builtin())),
         };
         lib.reload_registry()?;
+        lib.seed_builtin_pages()?;
         Ok(lib)
     }
 

@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "tab": "overview",
+  "name": "Body",
+  "tiles": [
+    {
+      "id": "weight",
+      "x": 0,
+      "y": 0,
+      "w": 12,
+      "h": 5,
+      "chart": "weight-trend",
+      "config": {
+        "kind": "weight",
+        "smoothing_days": 7
+      }
+    },
+    {
+      "id": "wkg",
+      "x": 0,
+      "y": 5,
+      "w": 12,
+      "h": 4,
+      "chart": "metric-trend",
+      "config": {
+        "metric": "np_wkg",
+        "aggregation": "none",
+        "stat": "mean",
+        "sports": [
+          "bike"
+        ],
+        "rolling": 7,
+        "style": "points"
+      }
+    }
+  ]
+}

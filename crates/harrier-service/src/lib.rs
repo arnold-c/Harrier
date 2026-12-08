@@ -3,6 +3,7 @@
 //! A [`Library`] is one data folder: the SQLite database plus the store of
 //! original files. Every operation the UI or CLI performs goes through it.
 
+pub mod backup;
 pub mod body_csv;
 pub mod calendar;
 mod custom;
@@ -11,6 +12,8 @@ mod library;
 pub mod load;
 pub mod metrics;
 pub mod originals;
+pub mod pages;
+pub mod plugins;
 mod profile;
 pub mod segments;
 pub mod strength;

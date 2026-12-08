@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "tab": "overview",
+  "name": "Load",
+  "tiles": [
+    {
+      "id": "pmc",
+      "x": 0,
+      "y": 0,
+      "w": 12,
+      "h": 5,
+      "chart": "pmc",
+      "config": {
+        "lenses": [
+          "combined"
+        ],
+        "show_annotations": true
+      }
+    },
+    {
+      "id": "volume",
+      "x": 0,
+      "y": 5,
+      "w": 6,
+      "h": 4,
+      "chart": "metric-trend",
+      "config": {
+        "metric": "duration",
+        "aggregation": "week",
+        "stat": "sum",
+        "sports": [],
+        "rolling": 0,
+        "style": "bar"
+      }
+    },
+    {
+      "id": "curve",
+      "x": 6,
+      "y": 5,
+      "w": 6,
+      "h": 4,
+      "chart": "mean-max",
+      "config": {
+        "channel": "power",
+        "scope": "range",
+        "units": "watts",
+        "show_cp": true,
+        "sports": [
+          "bike"
+        ]
+      }
+    }
+  ]
+}

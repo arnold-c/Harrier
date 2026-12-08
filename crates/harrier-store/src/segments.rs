@@ -1,0 +1,285 @@
+//! Activity bounding boxes, segments and their efforts.
+//!
+//! Segment geometry is stored as JSON produced by the geo crate, so the
+//! store does not depend on it.
+
+use chrono::NaiveDate;
+use harrier_core::{ActivityId, AthleteId, Sport};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+use crate::{Result, StoreError};
+
+/// `[min_lat, min_lon, max_lat, max_lon]`.
+pub type Box4 = [f64; 4];
+
+pub fn save_bounds(conn: &Connection, id: ActivityId, b: Option<Box4>) -> Result<()> {
+    conn.execute("DELETE FROM activity_bounds WHERE activity_id = ?1", [id])?;
+    if let Some([a, b2, c, d]) = b {
+        conn.execute(
+            "INSERT INTO activity_bounds (activity_id, min_lat, min_lon, max_lat, max_lon) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, a, b2, c, d],
+        )?;
+    }
+    Ok(())
+}
+
+/// Bounds of every activity of `sport` (all when `None`).
+pub fn all_bounds(
+    conn: &Connection,
+    athlete: AthleteId,
+    sport: Option<Sport>,
+) -> Result<Vec<(ActivityId, Box4)>> {
+    let mut stmt = conn.prepare(
+        "SELECT b.activity_id, b.min_lat, b.min_lon, b.max_lat, b.max_lon FROM activity_bounds b
+         JOIN activity a ON a.id = b.activity_id WHERE a.athlete_id = ?1 AND (?2 IS NULL OR a.sport = ?2)",
+    )?;
+    let rows = stmt.query_map(params![athlete, sport.map(|s| s.as_str())], |r| {
+        Ok((r.get(0)?, [r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?]))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SegmentRow {
+    pub id: Option<i64>,
+    pub name: String,
+    pub sport: Sport,
+    pub geometry_json: String,
+    pub length_m: f64,
+    pub gain_m: f64,
+    pub created_at: i64,
+}
+
+pub fn insert_segment(conn: &Connection, athlete: AthleteId, s: &SegmentRow) -> Result<i64> {
+    conn.execute(
+        "INSERT INTO segment (athlete_id, name, sport, geometry_json, length_m, gain_m, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            athlete,
+            s.name,
+            s.sport.as_str(),
+            s.geometry_json,
+            s.length_m,
+            s.gain_m,
+            s.created_at
+        ],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub fn rename_segment(conn: &Connection, id: i64, name: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE segment SET name = ?2 WHERE id = ?1",
+        params![id, name],
+    )?;
+    Ok(())
+}
+
+pub fn delete_segment(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute("DELETE FROM segment WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+fn segment_rows(
+    conn: &Connection,
+    sql: &str,
+    args: impl rusqlite::Params,
+) -> Result<Vec<SegmentRow>> {
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(args, |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, f64>(4)?,
+            r.get::<_, f64>(5)?,
+            r.get::<_, i64>(6)?,
+        ))
+    })?;
+    rows.map(|row| {
+        let (id, name, sport, geometry_json, length_m, gain_m, created_at) = row?;
+        Ok(SegmentRow {
+            id: Some(id),
+            name,
+            sport: sport.parse()?,
+            geometry_json,
+            length_m,
+            gain_m,
+            created_at,
+        })
+    })
+    .collect()
+}
+
+const SEGMENT_COLUMNS: &str = "id, name, sport, geometry_json, length_m, gain_m, created_at";
+
+pub fn segments(conn: &Connection, athlete: AthleteId) -> Result<Vec<SegmentRow>> {
+    segment_rows(
+        conn,
+        &format!("SELECT {SEGMENT_COLUMNS} FROM segment WHERE athlete_id = ?1 ORDER BY name"),
+        [athlete],
+    )
+}
+
+pub fn segment(conn: &Connection, id: i64) -> Result<SegmentRow> {
+    segment_rows(
+        conn,
+        &format!("SELECT {SEGMENT_COLUMNS} FROM segment WHERE id = ?1"),
+        [id],
+    )?
+    .pop()
+    .ok_or_else(|| StoreError::NotFound(format!("segment {id}")))
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct SegmentEffort {
+    pub id: Option<i64>,
+    pub segment_id: i64,
+    pub activity_id: ActivityId,
+    /// Filled when read back.
+    pub date: Option<NaiveDate>,
+    pub start_s: f64,
+    pub end_s: f64,
+    pub elapsed_s: f64,
+    pub avg_speed: Option<f64>,
+    pub avg_power: Option<f64>,
+    pub avg_hr: Option<f64>,
+    /// Vertical ascent rate, m/h.
+    pub vam: Option<f64>,
+}
+
+/// Replaces the efforts of one segment on one activity.
+pub fn replace_efforts(
+    conn: &Connection,
+    segment: i64,
+    activity: ActivityId,
+    efforts: &[SegmentEffort],
+) -> Result<()> {
+    conn.execute(
+        "DELETE FROM segment_effort WHERE segment_id = ?1 AND activity_id = ?2",
+        params![segment, activity],
+    )?;
+    for e in efforts {
+        conn.execute(
+            "INSERT INTO segment_effort (segment_id, activity_id, start_s, end_s, elapsed_s, avg_speed, avg_power,
+               avg_hr, vam) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![segment, activity, e.start_s, e.end_s, e.elapsed_s, e.avg_speed, e.avg_power, e.avg_hr, e.vam],
+        )?;
+    }
+    Ok(())
+}
+
+const EFFORT_SQL: &str = "SELECT e.id, e.segment_id, e.activity_id, a.local_date, e.start_s, e.end_s, e.elapsed_s,
+    e.avg_speed, e.avg_power, e.avg_hr, e.vam FROM segment_effort e JOIN activity a ON a.id = e.activity_id";
+
+fn effort_rows(
+    conn: &Connection,
+    sql: &str,
+    args: impl rusqlite::Params,
+) -> Result<Vec<SegmentEffort>> {
+    let mut stmt = conn.prepare(sql)?;
+    let rows = stmt.query_map(args, |r| {
+        Ok(SegmentEffort {
+            id: r.get(0)?,
+            segment_id: r.get(1)?,
+            activity_id: r.get(2)?,
+            date: r.get::<_, String>(3)?.parse().ok(),
+            start_s: r.get(4)?,
+            end_s: r.get(5)?,
+            elapsed_s: r.get(6)?,
+            avg_speed: r.get(7)?,
+            avg_power: r.get(8)?,
+            avg_hr: r.get(9)?,
+            vam: r.get(10)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Efforts on a segment, fastest first.
+pub fn efforts(conn: &Connection, segment: i64) -> Result<Vec<SegmentEffort>> {
+    effort_rows(
+        conn,
+        &format!("{EFFORT_SQL} WHERE e.segment_id = ?1 ORDER BY e.elapsed_s"),
+        [segment],
+    )
+}
+
+/// Efforts within one activity, in time order.
+pub fn activity_efforts(conn: &Connection, activity: ActivityId) -> Result<Vec<SegmentEffort>> {
+    effort_rows(
+        conn,
+        &format!("{EFFORT_SQL} WHERE e.activity_id = ?1 ORDER BY e.start_s"),
+        [activity],
+    )
+}
+
+pub fn effort(conn: &Connection, id: i64) -> Result<Option<SegmentEffort>> {
+    Ok(effort_rows(conn, &format!("{EFFORT_SQL} WHERE e.id = ?1"), [id])?.pop())
+}
+
+/// Number of efforts and best time per segment.
+pub fn effort_summary(conn: &Connection, segment: i64) -> Result<(u32, Option<f64>)> {
+    Ok(conn
+        .query_row(
+            "SELECT COUNT(*), MIN(elapsed_s) FROM segment_effort WHERE segment_id = ?1",
+            [segment],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or((0, None)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::activities;
+    use chrono::{TimeZone, Utc};
+
+    #[test]
+    fn segments_efforts_and_bounds() {
+        let conn = crate::open_in_memory().unwrap();
+        let start = Utc.with_ymd_and_hms(2025, 5, 1, 8, 0, 0).unwrap();
+        let a = activities::insert(&conn, &activities::tests::sample(start, Sport::Bike)).unwrap();
+        save_bounds(&conn, a, Some([47.0, 8.0, 47.1, 8.1])).unwrap();
+        assert_eq!(all_bounds(&conn, 1, Some(Sport::Bike)).unwrap().len(), 1);
+        assert!(all_bounds(&conn, 1, Some(Sport::Run)).unwrap().is_empty());
+
+        let row = SegmentRow {
+            id: None,
+            name: "Climb".into(),
+            sport: Sport::Bike,
+            geometry_json: "{}".into(),
+            length_m: 2000.0,
+            gain_m: 120.0,
+            created_at: 0,
+        };
+        let s = insert_segment(&conn, 1, &row).unwrap();
+        let effort = |elapsed| SegmentEffort {
+            id: None,
+            segment_id: s,
+            activity_id: a,
+            date: None,
+            start_s: 100.0,
+            end_s: 100.0 + elapsed,
+            elapsed_s: elapsed,
+            avg_speed: Some(2000.0 / elapsed),
+            avg_power: None,
+            avg_hr: None,
+            vam: None,
+        };
+        replace_efforts(&conn, s, a, &[effort(400.0), effort(380.0)]).unwrap();
+        let e = efforts(&conn, s).unwrap();
+        assert_eq!(e[0].elapsed_s, 380.0);
+        assert_eq!(e[0].date, NaiveDate::from_ymd_opt(2025, 5, 1));
+        assert_eq!(effort_summary(&conn, s).unwrap(), (2, Some(380.0)));
+        assert_eq!(activity_efforts(&conn, a).unwrap().len(), 2);
+        rename_segment(&conn, s, "Big climb").unwrap();
+        assert_eq!(segment(&conn, s).unwrap().name, "Big climb");
+        delete_segment(&conn, s).unwrap();
+        assert!(segments(&conn, 1).unwrap().is_empty());
+    }
+}

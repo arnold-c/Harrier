@@ -63,11 +63,14 @@ impl Library {
             .iter()
             .filter_map(|c| Some((*c, curves::mean_max(streams.get(*c)?, *c))))
             .collect();
-        let conn = self.conn();
-        let tx = conn.unchecked_transaction()?;
-        repo::save(&tx, id, &rows, &signature(&registry))?;
-        repo::save_curves(&tx, id, &curves)?;
-        tx.commit()?;
+        {
+            let conn = self.conn();
+            let tx = conn.unchecked_transaction()?;
+            repo::save(&tx, id, &rows, &signature(&registry))?;
+            repo::save_curves(&tx, id, &curves)?;
+            tx.commit()?;
+        }
+        self.update_bounds(id, &streams)?;
         Ok(values)
     }
 

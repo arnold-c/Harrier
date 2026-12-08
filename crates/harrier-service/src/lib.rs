@@ -12,6 +12,7 @@ pub mod load;
 pub mod metrics;
 pub mod originals;
 mod profile;
+pub mod segments;
 pub mod strength;
 
 pub use import::{DuplicatePolicy, ImportOutcome, ImportReport};

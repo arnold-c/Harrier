@@ -10,6 +10,7 @@ pub mod cp;
 pub mod metrics;
 mod migrations;
 pub mod profile;
+pub mod segments;
 pub mod streams;
 pub mod strength;
 

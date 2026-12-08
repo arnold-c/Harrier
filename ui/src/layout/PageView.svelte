@@ -8,6 +8,7 @@
   import type { Value, Page } from "../api/client";
   import { chartType, chartVersion, chartsFor } from "../charts/registry";
   import type { ChartContext } from "../charts/types";
+  import { askConfirm, askText } from "../lib/ask";
   import { saveFile } from "../lib/dialog";
   import ConfigForm from "./ConfigForm.svelte";
   import Tile from "./Tile.svelte";
@@ -148,7 +149,7 @@
   }
 
   async function newPage() {
-    const name = prompt("Name of the new page", "My page");
+    const name = await askText("Name of the new page", "My page");
     if (!name) return;
     const blank: PageSpec = { schema: 1, tab, name, tiles: [] };
     try {
@@ -163,7 +164,7 @@
   async function resetOrDelete() {
     if (!page) return;
     const reset = page.base_id !== null;
-    if (!confirm(reset ? "Reset this page to the built-in layout?" : `Delete the page “${page.name}”?`)) return;
+    if (!(await askConfirm(reset ? "Reset this page to the built-in layout?" : `Delete the page “${page.name}”?`, { action: reset ? "Reset" : "Delete", danger: true }))) return;
     try {
       await api.pagesDelete(page.id);
       editing = false;
@@ -184,9 +185,9 @@
     open();
   }
 
-  function rename() {
+  async function rename() {
     if (!spec) return;
-    const name = prompt("Page name", spec.name);
+    const name = await askText("Page name", spec.name);
     if (name) {
       spec = { ...spec, name };
       dirty = true;
@@ -206,8 +207,8 @@
     {#each pages as p (p.id)}
       <button
         class:active={p.id === selectedId}
-        onclick={() => {
-          if (dirty && !confirm("Discard changes to this page?")) return;
+        onclick={async () => {
+          if (dirty && !(await askConfirm("Discard changes to this page?", { action: "Discard", danger: true }))) return;
           selectedId = p.id;
           editing = false;
           open();

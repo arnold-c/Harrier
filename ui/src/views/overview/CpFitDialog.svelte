@@ -5,6 +5,7 @@
   import * as d3 from "d3";
   import { api, errorMessage } from "../../api/client";
   import type { CpFitRequest, CpModel, CpSource, Effort, SavedCpFit, Sport, ZoneSet, ZoneTemplate } from "../../api/client";
+  import { askConfirm } from "../../lib/ask";
   import { duration } from "../../lib/format";
   import { bumpData, range, seasonId } from "../../state/context";
 
@@ -54,7 +55,7 @@
   }
 
   async function deleteFit(f: SavedCpFit) {
-    if (!confirm(`Delete the ${f.sport} fit from ${fitDate(f)}? Thresholds saved from it are kept.`)) return;
+    if (!(await askConfirm(`Delete the ${f.sport} fit from ${fitDate(f)}? Thresholds saved from it are kept.`, { action: "Delete", danger: true }))) return;
     try {
       await api.cpFitsDelete(f.id);
       if (fit?.id === f.id) fit = null;

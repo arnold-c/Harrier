@@ -13,6 +13,7 @@
     subSportLabel,
   } from "../../lib/format";
   import { makeContext } from "../../layout/context";
+  import { askConfirm, askText } from "../../lib/ask";
   import PageView from "../../layout/PageView.svelte";
   import {
     activityDetail,
@@ -62,7 +63,7 @@
 
   async function rename() {
     if (!activity) return;
-    const name = prompt("Activity name", activity.name);
+    const name = await askText("Activity name", activity.name);
     if (name && name !== activity.name) {
       await api.updateActivity(activity.id, { name });
       bumpData();
@@ -94,7 +95,7 @@
     const current = activity.sub_sport;
     let sub: string | null = select.value || null;
     if (sub === OTHER_SUB_SPORT) {
-      const typed = prompt("Sub-sport, e.g. commuting", "")?.trim();
+      const typed = (await askText("Sub-sport, e.g. commuting"))?.trim();
       sub = typed ? subSportKey(typed) : current;
     }
     if (sub === current) {
@@ -106,7 +107,7 @@
   }
 
   async function remove() {
-    if (!activity || !confirm(`Delete “${activity.name}”? The original file stays in the library.`)) return;
+    if (!activity || !(await askConfirm(`Delete “${activity.name}”? The original file stays in the library.`, { action: "Delete", danger: true }))) return;
     await api.deleteActivity(activity.id);
     selectedActivity.set(null);
     bumpData();

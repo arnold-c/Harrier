@@ -2,6 +2,7 @@
   // Dated zone sets: start from a template, edit names and bounds, save.
   import { api, errorMessage } from "../../api/client";
   import type { Sport, ThresholdKind, ZoneKind, ZoneSet, ZoneTemplate } from "../../api/client";
+  import { askConfirm } from "../../lib/ask";
   import { SPORT_LABELS, isoDate } from "../../lib/format";
   import { bumpData, dataVersion } from "../../state/context";
 
@@ -42,7 +43,7 @@
   }
 
   async function remove(z: ZoneSet) {
-    if (!z.id || !confirm("Delete this zone set?")) return;
+    if (!z.id || !(await askConfirm("Delete this zone set?", { action: "Delete", danger: true }))) return;
     await api.zoneSetsDelete(z.id);
     bumpData();
   }

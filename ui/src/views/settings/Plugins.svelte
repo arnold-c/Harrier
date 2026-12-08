@@ -3,6 +3,7 @@
   // enable, disable, uninstall.
   import { api, errorMessage } from "../../api/client";
   import type { PluginManifest, PluginRecord } from "../../api/client";
+  import { askConfirm } from "../../lib/ask";
   import { pickFolder } from "../../lib/dialog";
   import { loadPlugins } from "../../plugins/host";
 
@@ -60,7 +61,7 @@
           <td>
             <label><input type="checkbox" checked={p.enabled} onchange={async (e) => { await api.pluginsSetEnabled(p.manifest.id, (e.target as HTMLInputElement).checked); refresh(); }} /> enabled</label>
           </td>
-          <td><button class="danger" onclick={async () => { if (confirm(`Uninstall ${p.manifest.name}?`)) { await api.pluginsUninstall(p.manifest.id); refresh(); } }}>Uninstall</button></td>
+          <td><button class="danger" onclick={async () => { if (await askConfirm(`Uninstall ${p.manifest.name}?`, { action: "Uninstall", danger: true })) { await api.pluginsUninstall(p.manifest.id); refresh(); } }}>Uninstall</button></td>
         </tr>
         {#if failures[p.manifest.id]}<tr><td colspan="4" class="error">{failures[p.manifest.id]}</td></tr>{/if}
       {:else}

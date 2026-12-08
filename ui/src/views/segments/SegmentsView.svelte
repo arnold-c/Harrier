@@ -9,6 +9,7 @@
   import type { Season, SegmentEffort, SegmentInfo } from "../../api/client";
   import { SPORT_LABELS, distance, duration, elevation, parseDate, speed } from "../../lib/format";
   import { openActivity } from "../../layout/context";
+  import { askConfirm, askText } from "../../lib/ask";
   import { RouteLayer, createMap, mapStyle } from "../../map/maplibre";
   import { dataVersion, units } from "../../state/context";
 
@@ -150,7 +151,7 @@
 
   async function rename() {
     if (!selected) return;
-    const name = prompt("Segment name", selected.name);
+    const name = await askText("Segment name", selected.name);
     if (name) {
       await api.segmentsRename(selected.id, name);
       dataVersion.update((v) => v + 1);
@@ -158,7 +159,7 @@
   }
 
   async function remove() {
-    if (!selected || !confirm(`Delete the segment “${selected.name}” and its efforts?`)) return;
+    if (!selected || !(await askConfirm(`Delete the segment “${selected.name}” and its efforts?`, { action: "Delete", danger: true }))) return;
     await api.segmentsDelete(selected.id);
     selected = null;
     dataVersion.update((v) => v + 1);

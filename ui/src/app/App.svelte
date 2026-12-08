@@ -11,6 +11,7 @@
   import { FONT_STEPS, fontScale, restoreDisplay, setFontScale, setZoom, stepFrom, zoom } from "../lib/display";
   import { get } from "svelte/store";
   import type { Tab } from "../state/context";
+  import Dialogs from "./Dialogs.svelte";
   import Jobs from "./Jobs.svelte";
   import SearchPalette from "./SearchPalette.svelte";
   import ActivitiesView from "../views/activities/ActivitiesView.svelte";
@@ -136,6 +137,7 @@
 {/if}
 
 <Jobs />
+<Dialogs />
 
 <style>
   .shell {

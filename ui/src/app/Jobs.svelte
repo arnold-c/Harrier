@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
   import { onJobProgress } from "../api/client";
   import type { ImportReport, JobProgress } from "../api/client";
+  import { notices } from "../lib/ask";
   import { bumpData } from "../state/context";
   import { importError, importPaths, needsDecision, summarise } from "./import";
 
@@ -35,9 +36,15 @@
       }
     });
     const unsub = importError.subscribe((e) => e && note(e, true));
+    const unNotices = notices.subscribe((n) => {
+      if (n.length === 0) return;
+      n.forEach((text) => note(text));
+      notices.set([]);
+    });
     return () => {
       unlisten.then((f) => f());
       unsub();
+      unNotices();
     };
   });
 

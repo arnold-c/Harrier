@@ -5,6 +5,7 @@
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { BundlePreview } from "../../api/client";
   import { exportLibraryDialog } from "../../app/library";
+  import { askConfirm } from "../../lib/ask";
   import { pickFile, pickFolder } from "../../lib/dialog";
   import { bumpData, units } from "../../state/context";
   import { FONT_STEPS, ZOOM_STEPS, fontScale, setFontScale, setZoom, zoom } from "../../lib/display";
@@ -52,12 +53,12 @@
 
   async function moveLibrary() {
     const f = await pickFolder("Choose the library folder (an existing library or an empty folder)");
-    if (f && confirm(`Switch to the library in ${f}? Harrier will restart.`)) await run(() => api.setLibraryLocation(f));
+    if (f && (await askConfirm(`Switch to the library in ${f}? Harrier will restart.`, { action: "Switch" }))) await run(() => api.setLibraryLocation(f));
   }
 
   async function restore() {
     const f = await pickFolder("Choose a backup folder to restore");
-    if (f && confirm("Replace the current library with this backup? Harrier will restart.")) await run(() => api.restoreLibrary(f));
+    if (f && (await askConfirm("Replace the current library with this backup? Harrier will restart.", { action: "Restore", danger: true }))) await run(() => api.restoreLibrary(f));
   }
 
   async function importPage() {

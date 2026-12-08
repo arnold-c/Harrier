@@ -2,6 +2,7 @@
   // Custom Rhai metrics: write, validate against the selected activity, save.
   import { api, errorMessage } from "../../api/client";
   import type { CustomMetricDef, Diagnostics, Sport, Unit } from "../../api/client";
+  import { askConfirm } from "../../lib/ask";
   import { SPORT_LABELS } from "../../lib/format";
   import { metricInfos } from "../../lib/metrics";
   import { bumpData, dataVersion, selectedActivity } from "../../state/context";
@@ -50,7 +51,7 @@ p.filter(|w| w > 0.9 * ftp).len().to_float() / 60.0`;
   }
 
   async function remove(m: CustomMetricDef) {
-    if (!confirm(`Delete the metric “${m.name}”?`)) return;
+    if (!(await askConfirm(`Delete the metric “${m.name}”?`, { action: "Delete", danger: true }))) return;
     await api.customMetricsDelete(m.key);
     bumpData();
   }

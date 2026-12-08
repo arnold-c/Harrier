@@ -7,6 +7,7 @@
   import { distance, duration, elevation, speed } from "../../lib/format";
   import { activityDetail, bumpData, selection, units, xAxis } from "../../state/context";
   import { activityActions } from "../../layout/context";
+  import { askText, notify } from "../../lib/ask";
 
   let stats = $state<RangeStats | null>(null);
   let seconds = $state<[number, number] | null>(null);
@@ -53,11 +54,13 @@
 
   async function createSegment() {
     if (!seconds || !$activityDetail) return;
-    const name = prompt("Segment name", "");
+    const [id, range] = [$activityDetail.activity.id, seconds];
+    const name = await askText("Segment name");
     if (name === null) return;
     try {
-      const created = await api.segmentsCreate($activityDetail.activity.id, seconds[0], seconds[1], name);
-      info = `Segment “${created.segment.name}” created; matching it against your history…`;
+      const created = await api.segmentsCreate(id, range[0], range[1], name);
+      // A toast, since reloading the activity clears the selection and this strip.
+      notify(`Segment “${created.segment.name}” created; matching it against your history…`);
       bumpData();
     } catch (e) {
       error = errorMessage(e);

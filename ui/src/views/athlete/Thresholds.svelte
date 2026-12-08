@@ -3,6 +3,7 @@
   // metrics from its valid-from date stale and recomputes them.
   import { api, errorMessage } from "../../api/client";
   import type { Sport, Threshold, ThresholdKind } from "../../api/client";
+  import { askConfirm } from "../../lib/ask";
   import { SPORT_LABELS, isoDate } from "../../lib/format";
   import { THRESHOLD_KINDS, fromInput, inputUnit, toInput } from "../../lib/thresholds";
   import { bumpData, dataVersion, units } from "../../state/context";
@@ -50,7 +51,7 @@
   }
 
   async function remove(t: Threshold) {
-    if (!t.id || !confirm(`Delete ${label(t.kind)} from ${t.valid_from}?`)) return;
+    if (!t.id || !(await askConfirm(`Delete ${label(t.kind)} from ${t.valid_from}?`, { action: "Delete", danger: true }))) return;
     await api.thresholdsDelete(t.id);
     bumpData();
   }

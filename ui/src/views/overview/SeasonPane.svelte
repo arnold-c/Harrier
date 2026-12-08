@@ -3,6 +3,7 @@
   // range), events, and the entry point to CP fitting.
   import { api, errorMessage } from "../../api/client";
   import type { Event, EventKind, Priority, Season, SeasonKind, Sport } from "../../api/client";
+  import { askConfirm } from "../../lib/ask";
   import { SPORT_LABELS, isoDate } from "../../lib/format";
   import { ROLLING, bumpData, dataVersion, rangeChoice, rolling } from "../../state/context";
 
@@ -59,7 +60,7 @@
   }
 
   async function deleteSeason(s: Season) {
-    if (!s.id || !confirm(`Delete the season “${s.name}”?`)) return;
+    if (!s.id || !(await askConfirm(`Delete the season “${s.name}”?`, { action: "Delete", danger: true }))) return;
     await api.seasonsDelete(s.id);
     if ($rangeChoice.type === "season" && $rangeChoice.id === s.id) rangeChoice.set(rolling("6w"));
     bumpData();
@@ -81,7 +82,7 @@
   }
 
   async function deleteEvent(e: Event) {
-    if (!e.id || !confirm(`Delete “${e.name}”?`)) return;
+    if (!e.id || !(await askConfirm(`Delete “${e.name}”?`, { action: "Delete", danger: true }))) return;
     await api.eventsDelete(e.id);
     bumpData();
   }

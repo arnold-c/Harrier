@@ -1,0 +1,76 @@
+// The shared context store. Charts never talk to each other; they read and
+// write these stores, which is what links hover, selection and ranges.
+
+import { derived, get, writable } from "svelte/store";
+import type { Readable, Writable } from "svelte/store";
+import type { ActivityDetail, Sport, XAxis } from "../api/bindings";
+import { addDays, isoDate } from "../lib/format";
+import type { Units } from "../lib/format";
+
+export type Tab = "activities" | "overview" | "calendar" | "segments" | "athlete" | "settings";
+export type Theme = "light" | "dark";
+export type DateRange = { from: string; to: string };
+
+/** A named range in the season pane: a stored season or a rolling range. */
+export type RangeChoice =
+  | { type: "season"; id: number; name: string; range: DateRange }
+  | { type: "rolling"; key: string; name: string; range: DateRange };
+
+/** Rolling ranges ending today. */
+export const ROLLING: { key: string; name: string; days: number | null }[] = [
+  { key: "6w", name: "Last 6 weeks", days: 42 },
+  { key: "3m", name: "Last 3 months", days: 91 },
+  { key: "12m", name: "Last 12 months", days: 365 },
+  { key: "all", name: "All time", days: null },
+];
+
+export const tab: Writable<Tab> = writable("activities");
+export const units: Writable<Units> = writable("metric");
+export const theme: Writable<Theme> = writable(prefersDark() ? "dark" : "light");
+
+/** The selected activity id and its loaded detail. */
+export const selectedActivity: Writable<number | null> = writable(null);
+export const activityDetail: Writable<ActivityDetail | null> = writable(null);
+
+/** The overview date range, set by choosing a season or rolling range. */
+export const rangeChoice: Writable<RangeChoice> = writable(rolling("6w"));
+export const range: Readable<DateRange> = derived(rangeChoice, (c) => c.range);
+export const seasonId: Readable<number | null> = derived(rangeChoice, (c) => (c.type === "season" ? c.id : null));
+
+/** Shared x axis of the activity plots. */
+export const xAxis: Writable<XAxis> = writable("time");
+/** Hover position in x-axis units, shared by every plot and the map. */
+export const hover: Writable<number | null> = writable(null);
+/** Brushed range in x-axis units. */
+export const selection: Writable<[number, number] | null> = writable(null);
+
+/** Bumped when data changes (import finished, metrics recomputed). */
+export const dataVersion: Writable<number> = writable(0);
+
+export function bumpData(): void {
+  dataVersion.update((v) => v + 1);
+}
+
+function prefersDark(): boolean {
+  return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+}
+
+export function rolling(key: string, today: Date = new Date()): RangeChoice {
+  const r = ROLLING.find((x) => x.key === key) ?? ROLLING[0];
+  const to = isoDate(today);
+  const from = r.days === null ? "2000-01-01" : addDays(to, -(r.days - 1));
+  return { type: "rolling", key: r.key, name: r.name, range: { from, to } };
+}
+
+/** The activity a chart is looking at, if any. */
+export type ActivityInfo = { id: number; sport: Sport; date: string };
+
+export function clearActivitySelection(): void {
+  hover.set(null);
+  selection.set(null);
+}
+
+/** Snapshot helper for code outside components. */
+export function current<T>(store: Readable<T>): T {
+  return get(store);
+}

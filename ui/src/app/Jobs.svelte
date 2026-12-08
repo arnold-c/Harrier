@@ -1,0 +1,111 @@
+<script lang="ts">
+  // Background job progress, import summaries and the duplicate prompt.
+  import { onMount } from "svelte";
+  import { onJobProgress } from "../api/client";
+  import type { ImportReport, JobProgress } from "../api/client";
+  import { bumpData } from "../state/context";
+  import { importError, importPaths, needsDecision, summarise } from "./import";
+
+  let running = $state<Record<number, JobProgress>>({});
+  let messages = $state<{ id: number; text: string; error: boolean }[]>([]);
+  let pending = $state<ImportReport[]>([]);
+
+  function note(text: string, error = false) {
+    const id = Date.now() + Math.random();
+    messages = [...messages, { id, text, error }];
+    setTimeout(() => (messages = messages.filter((m) => m.id !== id)), error ? 12000 : 6000);
+  }
+
+  onMount(() => {
+    const unlisten = onJobProgress((p) => {
+      if (!p.finished) {
+        running = { ...running, [p.job_id]: p };
+        return;
+      }
+      const { [p.job_id]: _, ...rest } = running;
+      running = rest;
+      bumpData();
+      if (p.error) note(`${p.label} failed: ${p.error}`, true);
+      else if (p.label === "Import") {
+        note(summarise(p.reports));
+        for (const r of p.reports.filter((r) => r.outcome.status === "failed")) {
+          note(`${r.path}: ${r.outcome.status === "failed" ? r.outcome.error : ""}`, true);
+        }
+        pending = [...pending, ...needsDecision(p.reports)];
+      }
+    });
+    const unsub = importError.subscribe((e) => e && note(e, true));
+    return () => {
+      unlisten.then((f) => f());
+      unsub();
+    };
+  });
+
+  async function decide(report: ImportReport, policy: "skip" | "replace" | "merge" | "keep") {
+    pending = pending.filter((r) => r !== report);
+    if (policy !== "skip") await importPaths([report.path], policy);
+  }
+</script>
+
+<div class="jobs">
+  {#each Object.values(running) as job (job.job_id)}
+    <div class="toast">
+      {job.label}… {job.total > 0 ? `${job.done}/${job.total}` : ""}
+      <progress max={job.total || 1} value={job.done}></progress>
+    </div>
+  {/each}
+  {#each messages as m (m.id)}
+    <div class="toast" class:error={m.error}>{m.text}</div>
+  {/each}
+</div>
+
+{#if pending.length > 0}
+  <div class="modal-backdrop">
+    <div class="modal">
+      <h3>Possible duplicates</h3>
+      <p class="muted">
+        These look like activities you already have: same sport, a start within a minute, and a similar duration.
+      </p>
+      {#each pending as r (r.path + r.index)}
+        <div class="row dup">
+          <span class="grow" title={r.path}>{r.path.split(/[\\/]/).pop()}</span>
+          <button onclick={() => decide(r, "skip")}>Skip</button>
+          <button onclick={() => decide(r, "replace")}>Replace</button>
+          <button onclick={() => decide(r, "merge")} title="Keep the existing activity and add channels it lacks">
+            Merge
+          </button>
+          <button onclick={() => decide(r, "keep")}>Keep both</button>
+        </div>
+      {/each}
+    </div>
+  </div>
+{/if}
+
+<style>
+  .jobs {
+    position: fixed;
+    right: 12px;
+    bottom: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    z-index: 50;
+  }
+  .toast {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
+    max-width: 420px;
+  }
+  .toast.error {
+    border-color: var(--danger);
+  }
+  progress {
+    width: 100%;
+  }
+  .dup {
+    padding: 4px 0;
+  }
+</style>

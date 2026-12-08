@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import { addDays, distance, duration, metric, speed, weight } from "../src/lib/format";
+import { summarise } from "../src/app/import";
+import { rolling } from "../src/state/context";
+
+describe("formatting", () => {
+  it("formats durations", () => {
+    expect(duration(59)).toBe("0:59");
+    expect(duration(3725)).toBe("1:02:05");
+    expect(duration(null)).toBe("–");
+  });
+
+  it("converts units", () => {
+    expect(distance(10_000, "metric")).toBe("10.0 km");
+    expect(distance(1609.344, "imperial")).toBe("1.0 mi");
+    expect(weight(80, "imperial")).toBe("176.4 lb");
+    expect(speed(10, "metric", "bike")).toBe("36.0 km/h");
+    expect(speed(1000 / 300, "metric", "run")).toBe("5:00 /km");
+  });
+
+  it("formats metrics by unit", () => {
+    expect(metric(250.4, "watts", "metric")).toBe("250 W");
+    expect(metric(3.456, "watts_per_kg", "metric")).toBe("3.46 W/kg");
+    expect(metric(0.85, "ratio", "metric")).toBe("0.85");
+  });
+
+  it("does date arithmetic on local dates", () => {
+    expect(addDays("2025-02-27", 2)).toBe("2025-03-01");
+    expect(rolling("6w", new Date(2025, 2, 31)).range).toEqual({ from: "2025-02-18", to: "2025-03-31" });
+  });
+});
+
+describe("import summaries", () => {
+  it("counts outcomes", () => {
+    expect(
+      summarise([
+        { path: "a", index: 0, outcome: { status: "imported", id: 1 } },
+        { path: "b", index: 0, outcome: { status: "duplicate", existing: 1 } },
+        { path: "c", index: 0, outcome: { status: "likely_duplicate", existing: 1 } },
+      ]),
+    ).toBe("1 imported, 1 already imported, 1 possible duplicates");
+    expect(summarise([])).toBe("nothing to import");
+  });
+});

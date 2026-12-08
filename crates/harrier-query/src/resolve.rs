@@ -143,12 +143,22 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
                 fit: saved.map(|s| s.fit),
             }
         }
-        DataRequest::Sets { exercise, from, to } => DataResult::Sets {
-            rows: lib
-                .sets_in_range(exercise.as_deref(), *from, *to)?
-                .into_iter()
-                .map(|(date, set)| SetRow { date, set })
-                .collect(),
+        DataRequest::Sets { exercise, from, to, activity } => DataResult::Sets {
+            rows: match activity {
+                Some(id) => {
+                    let date = lib.activity(*id)?.local_date();
+                    lib.strength_sets(*id)?
+                        .into_iter()
+                        .filter(|s| exercise.as_ref().is_none_or(|e| &s.exercise_key == e))
+                        .map(|set| SetRow { date, set })
+                        .collect()
+                }
+                None => lib
+                    .sets_in_range(exercise.as_deref(), *from, *to)?
+                    .into_iter()
+                    .map(|(date, set)| SetRow { date, set })
+                    .collect(),
+            },
         },
         DataRequest::StrengthProgress {
             exercise,

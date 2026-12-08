@@ -1,0 +1,161 @@
+// Display formatting. Values arrive in SI units; these convert for display.
+
+import type { Sport, Unit } from "../api/bindings";
+
+export type Units = "metric" | "imperial";
+
+const KM_PER_MI = 1.609344;
+const KG_PER_LB = 0.45359237;
+
+const dash = "–";
+
+export function duration(seconds: number | null | undefined): string {
+  if (seconds == null || !isFinite(seconds)) return dash;
+  const s = Math.round(seconds);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const mm = String(m).padStart(h > 0 ? 2 : 1, "0");
+  return h > 0 ? `${h}:${mm}:${String(sec).padStart(2, "0")}` : `${mm}:${String(sec).padStart(2, "0")}`;
+}
+
+export function distance(metres: number | null | undefined, units: Units, digits = 1): string {
+  if (metres == null || !isFinite(metres)) return dash;
+  return units === "imperial"
+    ? `${(metres / 1000 / KM_PER_MI).toFixed(digits)} mi`
+    : `${(metres / 1000).toFixed(digits)} km`;
+}
+
+export function elevation(metres: number | null | undefined, units: Units): string {
+  if (metres == null || !isFinite(metres)) return dash;
+  return units === "imperial" ? `${Math.round(metres * 3.28084)} ft` : `${Math.round(metres)} m`;
+}
+
+/** Pace for foot sports, speed otherwise. */
+export function speed(mps: number | null | undefined, units: Units, sport?: Sport | null): string {
+  if (mps == null || !isFinite(mps) || mps <= 0) return dash;
+  const foot = sport === "run" || sport === "walk" || sport === "hike";
+  if (foot) {
+    const perUnit = units === "imperial" ? (KM_PER_MI * 1000) / mps : 1000 / mps;
+    return `${duration(perUnit)} /${units === "imperial" ? "mi" : "km"}`;
+  }
+  return units === "imperial" ? `${((mps * 3.6) / KM_PER_MI).toFixed(1)} mph` : `${(mps * 3.6).toFixed(1)} km/h`;
+}
+
+export function weight(kg: number | null | undefined, units: Units, digits = 1): string {
+  if (kg == null || !isFinite(kg)) return dash;
+  return units === "imperial" ? `${(kg / KG_PER_LB).toFixed(digits)} lb` : `${kg.toFixed(digits)} kg`;
+}
+
+/** Converts a weight typed in the user's units to kg. */
+export function toKg(value: number, units: Units): number {
+  return units === "imperial" ? value * KG_PER_LB : value;
+}
+
+export function fromKg(kg: number, units: Units): number {
+  return units === "imperial" ? kg / KG_PER_LB : kg;
+}
+
+/** Formats a metric value by its unit. */
+export function metric(value: number | null | undefined, unit: Unit, units: Units, sport?: Sport | null): string {
+  if (value == null || !isFinite(value)) return dash;
+  switch (unit) {
+    case "seconds":
+      return duration(value);
+    case "metres":
+      return value >= 1000 ? distance(value, units) : elevation(value, units);
+    case "metres_per_second":
+      return speed(value, units, sport);
+    case "kilograms":
+      return weight(value, units, value >= 1000 ? 0 : 1);
+    case "watts":
+      return `${Math.round(value)} W`;
+    case "watts_per_kg":
+      return `${value.toFixed(2)} W/kg`;
+    case "bpm":
+      return `${Math.round(value)} bpm`;
+    case "rpm":
+      return `${Math.round(value)} rpm`;
+    case "celsius":
+      return `${value.toFixed(1)} °C`;
+    case "percent":
+      return `${value.toFixed(1)} %`;
+    case "kilojoules":
+      return `${Math.round(value)} kJ`;
+    case "kilojoules_per_kg":
+      return `${value.toFixed(1)} kJ/kg`;
+    case "joules":
+      return `${(value / 1000).toFixed(1)} kJ`;
+    case "ratio":
+      return value.toFixed(2);
+    case "count":
+      return String(Math.round(value));
+    default:
+      return value >= 100 ? String(Math.round(value)) : value.toFixed(1);
+  }
+}
+
+export const SPORT_LABELS: Record<Sport, string> = {
+  bike: "Bike",
+  run: "Run",
+  swim: "Swim",
+  walk: "Walk",
+  hike: "Hike",
+  row: "Row",
+  ski: "Ski",
+  strength: "Strength",
+  other: "Other",
+};
+
+export const SPORT_COLOURS: Record<Sport, string> = {
+  bike: "#4e79a7",
+  run: "#e15759",
+  swim: "#76b7b2",
+  walk: "#59a14f",
+  hike: "#8cd17d",
+  row: "#b07aa1",
+  ski: "#9c755f",
+  strength: "#f28e2b",
+  other: "#bab0ac",
+};
+
+/** `YYYY-MM-DD` of a local date. */
+export function isoDate(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** Parses `YYYY-MM-DD` as a local date. */
+export function parseDate(s: string): Date {
+  const [y, m, d] = s.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+export function addDays(s: string, days: number): string {
+  const d = parseDate(s);
+  d.setDate(d.getDate() + days);
+  return isoDate(d);
+}
+
+/** The activity's local start as a Date (in a fixed zone). */
+export function localStart(startUtc: string, tzOffsetS: number): Date {
+  return new Date(new Date(startUtc).getTime() + tzOffsetS * 1000);
+}
+
+/** "Sat 1 Feb 2026, 11:07" in the activity's own zone. */
+export function activityTime(startUtc: string, tzOffsetS: number): string {
+  const d = localStart(startUtc, tzOffsetS);
+  return d.toLocaleString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
+}
+
+export function activityDate(startUtc: string, tzOffsetS: number): string {
+  return localStart(startUtc, tzOffsetS).toISOString().slice(0, 10);
+}

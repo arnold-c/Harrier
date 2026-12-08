@@ -1,0 +1,14 @@
+{
+  "name": "harrier",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "packageManager": "yarn@4.19.0",
+  "workspaces": [
+    "ui"
+  ],
+  "scripts": {
+    "test": "yarn workspace harrier-ui test",
+    "dev": "yarn workspace harrier-ui dev",
+    "build": "yarn workspace harrier-ui build"
+  }
+}

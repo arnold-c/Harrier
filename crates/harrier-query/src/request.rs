@@ -130,6 +130,8 @@ pub enum DataRequest {
         exercise: Option<String>,
         from: Option<NaiveDate>,
         to: Option<NaiveDate>,
+        /// Only this activity's sets.
+        activity: Option<ActivityId>,
     },
     StrengthProgress {
         exercise: String,

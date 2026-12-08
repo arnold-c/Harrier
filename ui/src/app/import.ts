@@ -1,0 +1,49 @@
+// Import entry points: menu, button, drag-and-drop. All queue a job; the
+// Jobs component shows progress and asks about likely duplicates.
+
+import { api, errorMessage } from "../api/client";
+import type { DuplicatePolicy, ImportReport } from "../api/client";
+import { pickActivityFiles, pickFolder } from "../lib/dialog";
+import { writable } from "svelte/store";
+
+export const importError = writable<string | null>(null);
+
+export async function importPaths(paths: string[], policy: DuplicatePolicy = "ask"): Promise<void> {
+  if (paths.length === 0) return;
+  try {
+    await api.importFiles(paths, policy);
+  } catch (e) {
+    importError.set(errorMessage(e));
+  }
+}
+
+export async function importFilesDialog(): Promise<void> {
+  await importPaths(await pickActivityFiles());
+}
+
+export async function importFolderDialog(): Promise<void> {
+  const folder = await pickFolder("Import a folder (for example a GoldenCheetah activities folder)");
+  if (folder) await importPaths([folder]);
+}
+
+/** Reports that need a decision: likely duplicates. */
+export function needsDecision(reports: ImportReport[]): ImportReport[] {
+  return reports.filter((r) => r.outcome.status === "likely_duplicate");
+}
+
+/** One-line summary of an import's outcomes. */
+export function summarise(reports: ImportReport[]): string {
+  const count = (s: string) => reports.filter((r) => r.outcome.status === s).length;
+  const parts = [
+    [count("imported") + count("replaced"), "imported"],
+    [count("merged"), "merged"],
+    [count("duplicate"), "already imported"],
+    [count("likely_duplicate"), "possible duplicates"],
+    [count("skipped"), "skipped"],
+    [count("failed"), "failed"],
+  ] as const;
+  return parts
+    .filter(([n]) => n > 0)
+    .map(([n, label]) => `${n} ${label}`)
+    .join(", ") || "nothing to import";
+}

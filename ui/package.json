@@ -1,0 +1,36 @@
+{
+  "name": "harrier-ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "license": "GPL-3.0-or-later",
+  "packageManager": "yarn@4.19.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test": "svelte-check --tsconfig ./tsconfig.json && vitest run && vite build",
+    "test:unit": "vitest run"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "d3": "^7.9.0",
+    "gridstack": "^14.1.1",
+    "maplibre-gl": "^6.21.0",
+    "markdown-it": "^15.0.3"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/d3": "^7.4.3",
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "^24.0.0",
+    "jsdom": "^31.0.1",
+    "svelte": "^5.60.0",
+    "svelte-check": "^4.7.9",
+    "typescript": ">=5.9.0 <7.0.0",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

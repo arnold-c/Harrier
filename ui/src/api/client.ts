@@ -1,0 +1,50 @@
+// The UI's single door to the backend. Views use `api` for commands; charts
+// never call it directly but go through `resolve` via the chart host.
+
+import { invoke } from "@tauri-apps/api/core";
+import { commands, events } from "./bindings";
+import type { Channel, DataRequest, JobProgress, RequestEnvelope } from "./bindings";
+import { decodeResults, decodeStreams } from "./raw";
+import type { DecodedResult, Streams } from "./raw";
+
+export * from "./bindings";
+export type { DecodedResult, DecodedSeries, Streams } from "./raw";
+
+export const api = commands;
+
+/** True when running inside the Tauri shell rather than a plain browser. */
+export function inTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+/** A command error's message. */
+export function errorMessage(e: unknown): string {
+  if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
+  return String(e);
+}
+
+let nextId = 0;
+
+/** Resolves chart data requests in one call, stream arrays as raw floats. */
+export async function resolve(requests: DataRequest[]): Promise<DecodedResult[]> {
+  if (requests.length === 0) return [];
+  const envelopes: RequestEnvelope[] = requests.map((request) => ({ schema: 1, id: `r${nextId++}`, request }));
+  const bytes = await invoke<ArrayBuffer>("resolve_requests_raw", { requests: envelopes });
+  const byId = new Map(decodeResults(bytes).map((e) => [e.id, e.result]));
+  return envelopes.map(
+    (e) => byId.get(e.id) ?? { kind: "error" as const, message: "missing result" },
+  );
+}
+
+/** Full-resolution channels of an activity. */
+export async function getStreams(id: number, channels: Channel[]): Promise<Streams> {
+  return decodeStreams(await invoke<ArrayBuffer>("get_streams", { id, channels }));
+}
+
+export function onJobProgress(cb: (p: JobProgress) => void): Promise<() => void> {
+  return events.jobsProgress.listen((e) => cb(e.payload));
+}
+
+export function onMenu(cb: (action: string) => void): Promise<() => void> {
+  return events.menuAction.listen((e) => cb(e.payload));
+}

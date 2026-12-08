@@ -79,8 +79,11 @@ impl Library {
     }
 
     /// Strength sets of an activity.
-    pub fn sets(&self, _id: ActivityId) -> Result<Vec<RawSet>> {
-        Ok(Vec::new())
+    pub fn sets(&self, id: ActivityId) -> Result<Vec<RawSet>> {
+        Ok(harrier_store::strength::sets(&self.conn(), id)?
+            .iter()
+            .map(|s| s.to_raw())
+            .collect())
     }
 
     pub fn available_channels(&self, id: ActivityId) -> Result<Vec<Channel>> {

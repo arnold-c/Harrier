@@ -9,6 +9,7 @@ pub enum Format {
     Fit,
     Gpx,
     Tcx,
+    Liftosaur,
 }
 
 impl Format {
@@ -17,6 +18,7 @@ impl Format {
             Format::Fit => harrier_core::SourceFormat::Fit,
             Format::Gpx => harrier_core::SourceFormat::Gpx,
             Format::Tcx => harrier_core::SourceFormat::Tcx,
+            Format::Liftosaur => harrier_core::SourceFormat::Liftosaur,
         }
     }
 }
@@ -25,6 +27,9 @@ impl Format {
 pub fn detect(bytes: &[u8]) -> Option<Format> {
     if bytes.len() >= 12 && &bytes[8..12] == b".FIT" {
         return Some(Format::Fit);
+    }
+    if crate::liftosaur::looks_like(bytes) {
+        return Some(Format::Liftosaur);
     }
     let head = bytes
         .iter()

@@ -198,6 +198,7 @@ pub(crate) fn insert(conn: &mut Connection, n: &Normalised) -> Result<ActivityId
     let id = activities::insert(&tx, &n.activity)?;
     activities::insert_laps(&tx, id, &n.laps)?;
     streams::save(&tx, id, &n.streams)?;
+    harrier_store::strength::save_sets(&tx, id, &n.sets)?;
     tx.commit()?;
     Ok(id)
 }

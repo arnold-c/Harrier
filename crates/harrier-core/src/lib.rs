@@ -11,6 +11,7 @@ pub mod profile;
 pub mod raw;
 pub mod sport;
 pub mod streams;
+pub mod strength;
 pub mod units;
 
 pub use activity::{Activity, ActivityId, AthleteId, Lap, NewActivity};

@@ -10,6 +10,7 @@ repository.workspace = true
 harrier-core.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
+csv.workspace = true
 fitparser.workspace = true
 flate2.workspace = true
 quick-xml.workspace = true

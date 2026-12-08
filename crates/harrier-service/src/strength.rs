@@ -1,0 +1,152 @@
+//! Exercises, sets and strength progression.
+
+use std::collections::BTreeMap;
+
+use chrono::NaiveDate;
+use harrier_core::ActivityId;
+use harrier_core::strength::{Exercise, StrengthSet};
+use harrier_metrics::formulas::e1rm;
+use harrier_store::strength as repo;
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+use crate::{Library, Result};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum StrengthMeasure {
+    /// Best Epley e1RM of the session.
+    E1rm,
+    /// e1RM divided by body weight on the day.
+    E1rmRatio,
+    /// Heaviest working set.
+    TopLoad,
+    /// Σ reps × load over working sets.
+    Volume,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct StrengthPoint {
+    pub date: NaiveDate,
+    pub activity_id: ActivityId,
+    pub value: f64,
+}
+
+impl Library {
+    pub fn exercises(&self) -> Result<Vec<Exercise>> {
+        Ok(repo::exercises(&self.conn())?)
+    }
+
+    pub fn upsert_exercise(&self, e: &Exercise) -> Result<Exercise> {
+        let id = repo::upsert_exercise(&self.conn(), e)?;
+        Ok(Exercise {
+            id: Some(id),
+            ..e.clone()
+        })
+    }
+
+    /// Sets of an activity with exercise names, for display.
+    pub fn strength_sets(&self, id: ActivityId) -> Result<Vec<StrengthSet>> {
+        Ok(repo::sets(&self.conn(), id)?)
+    }
+
+    /// Sets of an exercise (all when `None`) in a date range.
+    pub fn sets_in_range(
+        &self,
+        exercise: Option<&str>,
+        from: Option<NaiveDate>,
+        to: Option<NaiveDate>,
+    ) -> Result<Vec<(NaiveDate, StrengthSet)>> {
+        Ok(repo::sets_in_range(
+            &self.conn(),
+            self.athlete(),
+            exercise,
+            from,
+            to,
+        )?)
+    }
+
+    /// One value per session for an exercise.
+    pub fn strength_progress(
+        &self,
+        exercise: &str,
+        measure: StrengthMeasure,
+        from: Option<NaiveDate>,
+        to: Option<NaiveDate>,
+    ) -> Result<Vec<StrengthPoint>> {
+        let profile = self.profile()?;
+        let mut sessions: BTreeMap<(NaiveDate, ActivityId), Vec<StrengthSet>> = BTreeMap::new();
+        for (date, s) in self
+            .sets_in_range(Some(exercise), from, to)?
+            .into_iter()
+            .filter(|(_, s)| !s.warmup)
+        {
+            sessions.entry((date, s.activity_id)).or_default().push(s);
+        }
+        Ok(sessions
+            .into_iter()
+            .filter_map(|((date, activity_id), sets)| {
+                let best_e1rm = || {
+                    sets.iter()
+                        .filter_map(|s| Some(e1rm(s.load_kg?, s.reps?)))
+                        .reduce(f64::max)
+                };
+                let value = match measure {
+                    StrengthMeasure::E1rm => best_e1rm()?,
+                    StrengthMeasure::E1rmRatio => best_e1rm()? / profile.weight(date)?.kg,
+                    StrengthMeasure::TopLoad => {
+                        sets.iter().filter_map(|s| s.load_kg).reduce(f64::max)?
+                    }
+                    StrengthMeasure::Volume => sets
+                        .iter()
+                        .filter_map(|s| Some(s.reps? as f64 * s.load_kg?))
+                        .sum(),
+                };
+                Some(StrengthPoint {
+                    date,
+                    activity_id,
+                    value,
+                })
+            })
+            .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{DuplicatePolicy, ImportOutcome};
+
+    const CSV: &str = "Workout DateTime,Program,Day Name,Exercise,Is Warmup Set?,Completed Reps,Completed RPE,Completed Weight Value,Completed Weight Unit
+2025-03-01T17:00:00Z,P,D1,Squat,1,5,,60,kg
+2025-03-01T17:00:00Z,P,D1,Squat,0,5,8,100,kg
+2025-03-08T17:00:00Z,P,D1,Squat,0,3,9,110,kg
+";
+
+    #[test]
+    fn liftosaur_import_feeds_sets_metrics_and_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let reports = lib
+            .import_bytes(CSV.as_bytes(), Some("liftosaur.csv"), DuplicatePolicy::Ask)
+            .unwrap();
+        assert_eq!(reports.len(), 2);
+        let ImportOutcome::Imported { id } = reports[0].outcome else {
+            panic!("{reports:?}")
+        };
+        assert_eq!(lib.strength_sets(id).unwrap().len(), 2);
+        lib.recompute_stale(&mut |_, _| {}).unwrap();
+        assert_eq!(lib.activity_metrics(id).unwrap()["tonnage"], 500.0);
+
+        let p = lib
+            .strength_progress("back-squat", StrengthMeasure::E1rm, None, None)
+            .unwrap();
+        assert_eq!(p.len(), 2);
+        assert!((p[0].value - 100.0 * (1.0 + 5.0 / 30.0)).abs() < 1e-9);
+        assert!(p[1].value > p[0].value);
+        let top = lib
+            .strength_progress("back-squat", StrengthMeasure::TopLoad, None, None)
+            .unwrap();
+        assert_eq!(top[0].value, 100.0, "warm-ups are ignored");
+    }
+}

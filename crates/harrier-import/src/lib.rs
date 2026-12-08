@@ -4,6 +4,7 @@
 pub mod detect;
 pub mod fit;
 pub mod gpx;
+pub mod liftosaur;
 pub mod normalise;
 pub mod tcx;
 mod tz;
@@ -44,6 +45,7 @@ pub fn parse(bytes: &[u8]) -> Result<(Format, Vec<RawActivity>)> {
         Format::Fit => vec![fit::parse(&bytes)?],
         Format::Gpx => vec![gpx::parse(&bytes)?],
         Format::Tcx => tcx::parse(&bytes)?,
+        Format::Liftosaur => liftosaur::parse(&bytes)?,
     };
     Ok((
         format,

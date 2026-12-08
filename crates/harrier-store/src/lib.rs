@@ -11,6 +11,7 @@ pub mod metrics;
 mod migrations;
 pub mod profile;
 pub mod streams;
+pub mod strength;
 
 use std::path::Path;
 

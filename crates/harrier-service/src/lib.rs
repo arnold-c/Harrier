@@ -10,6 +10,7 @@ pub mod load;
 pub mod metrics;
 pub mod originals;
 mod profile;
+pub mod strength;
 
 pub use import::{DuplicatePolicy, ImportOutcome, ImportReport};
 pub use library::{BUNDLE_ID, DATABASE_FILE, Library, default_library_dir};

@@ -1,3 +1,192 @@
-fn main() {
-    println!("harrier");
+//! `harrier`: bulk import and inspection of a Harrier library without the UI.
+
+use std::io::Write;
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
+use harrier_core::{Channel, Sport};
+use harrier_service::import::collect_files;
+use harrier_service::{DuplicatePolicy, ImportOutcome, Library};
+use harrier_store::activities::ActivityFilter;
+
+#[derive(Parser)]
+#[command(name = "harrier", version, about)]
+struct Cli {
+    /// Library folder. Defaults to $HARRIER_LIBRARY, then the app's folder.
+    #[arg(long, global = true, env = "HARRIER_LIBRARY")]
+    library: Option<PathBuf>,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Import files or folders of FIT, GPX and TCX files.
+    Import {
+        paths: Vec<PathBuf>,
+        /// What to do with likely duplicates: ask (report), skip, replace,
+        /// merge or keep.
+        #[arg(long, default_value = "ask")]
+        duplicates: String,
+    },
+    /// List activities, newest first.
+    List {
+        #[arg(long)]
+        sport: Option<String>,
+        #[arg(long)]
+        text: Option<String>,
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+    },
+    /// Show an activity's summary and laps as JSON.
+    Show { id: i64 },
+    /// Write an activity's 1 Hz channels as CSV.
+    Streams {
+        id: i64,
+        /// Comma-separated channels; all when omitted.
+        #[arg(long, value_delimiter = ',')]
+        channels: Vec<String>,
+    },
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let root = cli
+        .library
+        .or_else(harrier_service::default_library_dir)
+        .context("no library folder: pass --library or set HARRIER_LIBRARY")?;
+    let lib = Library::open(&root).with_context(|| format!("opening {}", root.display()))?;
+    let mut out = std::io::stdout().lock();
+    match cli.command {
+        Command::Import { paths, duplicates } => import(&lib, &paths, &duplicates, &mut out),
+        Command::List { sport, text, limit } => list(&lib, sport, text, limit, &mut out),
+        Command::Show { id } => show(&lib, id, &mut out),
+        Command::Streams { id, channels } => dump_streams(&lib, id, &channels, &mut out),
+    }
+}
+
+fn import(lib: &Library, paths: &[PathBuf], duplicates: &str, out: &mut impl Write) -> Result<()> {
+    let policy: DuplicatePolicy =
+        serde_json::from_value(serde_json::Value::String(duplicates.into()))
+            .with_context(|| format!("unknown duplicate policy {duplicates}"))?;
+    let files = collect_files(paths)?;
+    let (mut imported, mut other) = (0, 0);
+    for file in &files {
+        for r in lib.import_file(file, policy) {
+            match &r.outcome {
+                ImportOutcome::Imported { .. } => imported += 1,
+                outcome => {
+                    other += 1;
+                    writeln!(
+                        out,
+                        "{}#{}: {}",
+                        r.path,
+                        r.index,
+                        serde_json::to_string(outcome)?
+                    )?;
+                }
+            }
+        }
+    }
+    writeln!(
+        out,
+        "{} files: {imported} imported, {other} not imported",
+        files.len()
+    )?;
+    Ok(())
+}
+
+fn list(
+    lib: &Library,
+    sport: Option<String>,
+    text: Option<String>,
+    limit: u32,
+    out: &mut impl Write,
+) -> Result<()> {
+    let sports = sport
+        .map(|s| s.parse::<Sport>())
+        .transpose()?
+        .into_iter()
+        .collect();
+    let filter = ActivityFilter {
+        text,
+        sports,
+        limit: Some(limit),
+        ..Default::default()
+    };
+    for a in lib.list_activities(&filter)? {
+        let f = &a.fields;
+        writeln!(
+            out,
+            "{:>6}  {}  {:<8} {:>7.1} km {:>6.0} min  {}",
+            a.id,
+            a.local_date(),
+            f.sport,
+            f.distance_m.unwrap_or(0.0) / 1000.0,
+            f.duration_s / 60.0,
+            f.name
+        )?;
+    }
+    Ok(())
+}
+
+fn show(lib: &Library, id: i64, out: &mut impl Write) -> Result<()> {
+    let json = serde_json::json!({
+        "activity": lib.activity(id)?,
+        "laps": lib.laps(id)?,
+        "channels": lib.available_channels(id)?,
+    });
+    writeln!(out, "{}", serde_json::to_string_pretty(&json)?)?;
+    Ok(())
+}
+
+fn dump_streams(lib: &Library, id: i64, names: &[String], out: &mut impl Write) -> Result<()> {
+    let channels = names
+        .iter()
+        .map(|n| n.parse::<Channel>())
+        .collect::<Result<Vec<_>, _>>()?;
+    let streams = lib.streams(id, &channels)?;
+    let cols: Vec<_> = streams.channels().collect();
+    let header: Vec<&str> = std::iter::once("t")
+        .chain(cols.iter().map(|(c, _)| c.as_str()))
+        .collect();
+    writeln!(out, "{}", header.join(","))?;
+    for i in 0..streams.len() {
+        let row: Vec<String> = std::iter::once(i.to_string())
+            .chain(cols.iter().map(|(_, v)| {
+                if v[i].is_finite() {
+                    v[i].to_string()
+                } else {
+                    String::new()
+                }
+            }))
+            .collect();
+        writeln!(out, "{}", row.join(","))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn imports_lists_and_dumps() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../activities");
+        let mut buf = Vec::new();
+        import(&lib, &[fixtures], "ask", &mut buf).unwrap();
+        assert!(String::from_utf8_lossy(&buf).contains("3 imported"));
+
+        let mut listing = Vec::new();
+        list(&lib, Some("bike".into()), None, 10, &mut listing).unwrap();
+        assert_eq!(String::from_utf8_lossy(&listing).lines().count(), 1);
+
+        let id = lib.list_activities(&ActivityFilter::default()).unwrap()[0].id;
+        let mut csv = Vec::new();
+        dump_streams(&lib, id, &["hr".into()], &mut csv).unwrap();
+        assert!(String::from_utf8_lossy(&csv).starts_with("t,hr\n0,"));
+    }
 }

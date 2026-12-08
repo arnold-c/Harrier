@@ -1,0 +1,388 @@
+//! The import pipeline: detect, parse, normalise, deduplicate, persist, and
+//! keep the original file.
+
+use std::path::Path;
+
+use harrier_core::{ActivityId, Channel, Streams};
+use harrier_import::{Normalised, normalise};
+use harrier_store::{Connection, activities, streams};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+use crate::{Library, Result, ServiceError, originals};
+
+/// Seconds between start times within which two activities may be the same.
+pub const DUPLICATE_WINDOW_S: i64 = 60;
+/// Relative duration difference within which two activities may be the same.
+pub const DUPLICATE_DURATION_TOLERANCE: f64 = 0.05;
+
+/// What to do when an activity looks like one already stored (same sport,
+/// start within 60 s, duration within 5%).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum DuplicatePolicy {
+    /// Do nothing and report it, so the UI can ask.
+    #[default]
+    Ask,
+    Skip,
+    /// Delete the stored activity and import this one.
+    Replace,
+    /// Keep the stored activity and add channels it lacks from this one.
+    Merge,
+    /// Import it as a separate activity.
+    Keep,
+}
+
+/// The result of importing one activity from a file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ImportOutcome {
+    Imported {
+        id: ActivityId,
+    },
+    /// The identical file was imported before.
+    Duplicate {
+        existing: ActivityId,
+    },
+    /// A similar activity exists; nothing was done (policy `ask`).
+    LikelyDuplicate {
+        existing: ActivityId,
+    },
+    Skipped {
+        existing: ActivityId,
+    },
+    Replaced {
+        id: ActivityId,
+        replaced: ActivityId,
+    },
+    Merged {
+        existing: ActivityId,
+        channels: Vec<Channel>,
+    },
+    Failed {
+        error: String,
+    },
+}
+
+/// One activity's outcome; `index` counts activities within the file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct ImportReport {
+    pub path: String,
+    pub index: u32,
+    pub outcome: ImportOutcome,
+}
+
+impl Library {
+    /// Imports every activity in the file at `path`. Never fails as a whole:
+    /// problems are reported per activity.
+    pub fn import_file(&self, path: &Path, policy: DuplicatePolicy) -> Vec<ImportReport> {
+        let shown = path.display().to_string();
+        let failed = |e: String| {
+            vec![ImportReport {
+                path: shown.clone(),
+                index: 0,
+                outcome: ImportOutcome::Failed { error: e },
+            }]
+        };
+        match std::fs::read(path) {
+            Ok(bytes) => self
+                .import_bytes(&bytes, Some(&shown), policy)
+                .unwrap_or_else(|e| failed(e.to_string())),
+            Err(e) => failed(e.to_string()),
+        }
+    }
+
+    /// Imports every activity in `bytes`. `source_path` is recorded on the
+    /// activity for reference.
+    pub fn import_bytes(
+        &self,
+        bytes: &[u8],
+        source_path: Option<&str>,
+        policy: DuplicatePolicy,
+    ) -> Result<Vec<ImportReport>> {
+        let file_hash = originals::hash(bytes);
+        let (format, raws) = harrier_import::parse(bytes)?;
+        let many = raws.len() > 1;
+        let mut reports = Vec::with_capacity(raws.len());
+        for (i, raw) in raws.iter().enumerate() {
+            let hash = if many {
+                format!("{file_hash}#{i}")
+            } else {
+                file_hash.clone()
+            };
+            let mut n = normalise(raw);
+            n.activity.athlete_id = self.athlete();
+            n.activity.file_hash = Some(hash);
+            n.activity.source_path = source_path.map(str::to_string);
+            let outcome = self
+                .store(n, policy)
+                .unwrap_or_else(|e| ImportOutcome::Failed {
+                    error: e.to_string(),
+                });
+            reports.push(ImportReport {
+                path: source_path.unwrap_or_default().to_string(),
+                index: i as u32,
+                outcome,
+            });
+        }
+        if reports.iter().any(|r| {
+            matches!(
+                r.outcome,
+                ImportOutcome::Imported { .. }
+                    | ImportOutcome::Replaced { .. }
+                    | ImportOutcome::Merged { .. }
+            )
+        }) {
+            let gz = if bytes.starts_with(&[0x1f, 0x8b]) {
+                ".gz"
+            } else {
+                ""
+            };
+            let ext = format!("{}{gz}", format.source().extension());
+            originals::keep(self.root(), &file_hash, &ext, bytes)?;
+        }
+        Ok(reports)
+    }
+
+    fn store(&self, n: Normalised, policy: DuplicatePolicy) -> Result<ImportOutcome> {
+        let mut conn = self.conn();
+        let hash = n.activity.file_hash.as_deref().unwrap_or_default();
+        if let Some(existing) = activities::find_by_hash(&conn, self.athlete(), hash)? {
+            return Ok(ImportOutcome::Duplicate { existing });
+        }
+        let Some(existing) = likely_duplicate(&conn, &n)? else {
+            return Ok(ImportOutcome::Imported {
+                id: insert(&mut conn, &n)?,
+            });
+        };
+        Ok(match policy {
+            DuplicatePolicy::Ask => ImportOutcome::LikelyDuplicate { existing },
+            DuplicatePolicy::Skip => ImportOutcome::Skipped { existing },
+            DuplicatePolicy::Keep => ImportOutcome::Imported {
+                id: insert(&mut conn, &n)?,
+            },
+            DuplicatePolicy::Replace => {
+                let tx = conn.transaction()?;
+                activities::delete(&tx, existing)?;
+                tx.commit()?;
+                ImportOutcome::Replaced {
+                    id: insert(&mut conn, &n)?,
+                    replaced: existing,
+                }
+            }
+            DuplicatePolicy::Merge => ImportOutcome::Merged {
+                existing,
+                channels: merge(&conn, existing, &n)?,
+            },
+        })
+    }
+}
+
+fn likely_duplicate(conn: &Connection, n: &Normalised) -> Result<Option<ActivityId>> {
+    let a = &n.activity;
+    let near = activities::find_near(conn, a.athlete_id, a.start_utc, DUPLICATE_WINDOW_S)?;
+    Ok(near
+        .into_iter()
+        .find(|b| {
+            let longest = a.duration_s.max(b.fields.duration_s).max(1.0);
+            b.fields.sport == a.sport
+                && (a.duration_s - b.fields.duration_s).abs() / longest
+                    <= DUPLICATE_DURATION_TOLERANCE
+        })
+        .map(|b| b.id))
+}
+
+/// Persists the activity, laps and streams in one transaction.
+pub(crate) fn insert(conn: &mut Connection, n: &Normalised) -> Result<ActivityId> {
+    let tx = conn.transaction()?;
+    let id = activities::insert(&tx, &n.activity)?;
+    activities::insert_laps(&tx, id, &n.laps)?;
+    streams::save(&tx, id, &n.streams)?;
+    tx.commit()?;
+    Ok(id)
+}
+
+/// Adds channels the stored activity lacks, aligned by start time. Returns the
+/// channels added.
+fn merge(conn: &Connection, existing: ActivityId, n: &Normalised) -> Result<Vec<Channel>> {
+    let stored = activities::get(conn, existing)?;
+    let mut have = streams::load(conn, existing, &[])?;
+    let offset = (n.activity.start_utc - stored.fields.start_utc).num_seconds();
+    let added: Vec<Channel> = n
+        .streams
+        .channels()
+        .map(|(c, _)| c)
+        .filter(|c| *c != Channel::Moving && !have.has(*c))
+        .collect();
+    if added.is_empty() {
+        return Ok(added);
+    }
+    if have.is_empty() {
+        have = Streams::new(n.streams.len().saturating_add_signed(offset as isize));
+    }
+    for c in &added {
+        let src = n.streams.get(*c).expect("channel listed above");
+        let aligned = (0..have.len())
+            .map(|i| {
+                let j = i as i64 - offset;
+                usize::try_from(j)
+                    .ok()
+                    .and_then(|j| src.get(j))
+                    .copied()
+                    .unwrap_or(f32::NAN)
+            })
+            .collect();
+        have.insert(*c, aligned);
+    }
+    let tx = conn.unchecked_transaction()?;
+    streams::save(&tx, existing, &have)?;
+    tx.commit()?;
+    Ok(added)
+}
+
+/// Collects importable files under `paths`, descending into folders and
+/// skipping hidden files.
+pub fn collect_files(paths: &[impl AsRef<Path>]) -> Result<Vec<std::path::PathBuf>> {
+    let mut out = Vec::new();
+    for p in paths {
+        let p = p.as_ref();
+        if p.is_dir() {
+            let mut entries: Vec<_> = std::fs::read_dir(p)
+                .map_err(|e| ServiceError::Io(p.display().to_string(), e))?
+                .filter_map(|e| e.ok().map(|e| e.path()))
+                .filter(|e| {
+                    !e.file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+                })
+                .collect();
+            entries.sort();
+            out.extend(collect_files(&entries)?);
+        } else if p.is_file() {
+            out.push(p.to_path_buf());
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use harrier_store::activities::ActivityFilter;
+    use std::path::PathBuf;
+
+    fn fixture(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../activities")
+            .join(name)
+    }
+
+    const RIDE: &str = "20260201-110758-activity_21769983496.fit";
+
+    fn library() -> (tempfile::TempDir, Library) {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        (dir, lib)
+    }
+
+    #[test]
+    fn imports_a_fit_file_and_keeps_the_original() {
+        let (dir, lib) = library();
+        let reports = lib.import_file(&fixture(RIDE), DuplicatePolicy::Ask);
+        let ImportOutcome::Imported { id } = reports[0].outcome else {
+            panic!("{reports:?}")
+        };
+        let a = lib.activity(id).unwrap();
+        assert_eq!(a.fields.sport, harrier_core::Sport::Bike);
+        assert_eq!(lib.laps(id).unwrap().len(), 10);
+        let hr = lib.streams(id, &[Channel::Hr]).unwrap();
+        assert_eq!(hr.len(), 15604);
+        let hash = a.fields.file_hash.unwrap();
+        assert!(originals::path_for(dir.path(), &hash, "fit").exists());
+    }
+
+    #[test]
+    fn same_file_twice_is_a_duplicate() {
+        let (_dir, lib) = library();
+        let first = lib.import_file(&fixture(RIDE), DuplicatePolicy::Ask);
+        let ImportOutcome::Imported { id } = first[0].outcome else {
+            panic!()
+        };
+        let again = lib.import_file(&fixture(RIDE), DuplicatePolicy::Ask);
+        assert_eq!(again[0].outcome, ImportOutcome::Duplicate { existing: id });
+        assert_eq!(
+            lib.list_activities(&ActivityFilter::default())
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn similar_activity_follows_the_policy() {
+        let (_dir, lib) = library();
+        let bytes = std::fs::read(fixture(RIDE)).unwrap();
+        let ImportOutcome::Imported { id } = lib
+            .import_bytes(&bytes, None, DuplicatePolicy::Ask)
+            .unwrap()[0]
+            .outcome
+        else {
+            panic!()
+        };
+        // Simulate a second device by importing a normalised copy under
+        // another hash, with an extra channel.
+        let (_, raws) = harrier_import::parse(&bytes).unwrap();
+        let mut n = normalise(&raws[0]);
+        n.activity.file_hash = Some("other-device".into());
+        let len = n.streams.len();
+        n.streams.insert(Channel::Power, vec![200.0; len]);
+
+        assert_eq!(
+            lib.store(n.clone(), DuplicatePolicy::Ask).unwrap(),
+            ImportOutcome::LikelyDuplicate { existing: id }
+        );
+        assert_eq!(
+            lib.store(n.clone(), DuplicatePolicy::Skip).unwrap(),
+            ImportOutcome::Skipped { existing: id }
+        );
+        assert_eq!(
+            lib.store(n.clone(), DuplicatePolicy::Merge).unwrap(),
+            ImportOutcome::Merged {
+                existing: id,
+                channels: vec![Channel::Power]
+            }
+        );
+        assert_eq!(
+            lib.streams(id, &[Channel::Power])
+                .unwrap()
+                .get(Channel::Power)
+                .unwrap()[10],
+            200.0
+        );
+
+        let ImportOutcome::Replaced {
+            id: new_id,
+            replaced,
+        } = lib.store(n, DuplicatePolicy::Replace).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(replaced, id);
+        assert!(lib.activity(id).is_err());
+        assert!(lib.activity(new_id).is_ok());
+    }
+
+    #[test]
+    fn unreadable_files_are_reported() {
+        let (dir, lib) = library();
+        let junk = dir.path().join("junk.txt");
+        std::fs::write(&junk, "hello").unwrap();
+        let r = lib.import_file(&junk, DuplicatePolicy::Ask);
+        assert!(matches!(r[0].outcome, ImportOutcome::Failed { .. }));
+    }
+
+    #[test]
+    fn collects_files_recursively() {
+        let files = collect_files(&[fixture("")]).unwrap();
+        assert!(files.len() >= 3);
+    }
+}

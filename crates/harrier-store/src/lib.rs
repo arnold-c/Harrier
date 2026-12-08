@@ -10,7 +10,7 @@ pub mod streams;
 
 use std::path::Path;
 
-pub use rusqlite::{Connection, Transaction};
+pub use rusqlite::{self, Connection, Transaction};
 
 /// Errors from the store.
 #[derive(Debug, thiserror::Error)]

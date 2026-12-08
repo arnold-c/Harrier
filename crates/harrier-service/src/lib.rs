@@ -1,1 +1,28 @@
 //! Application services shared by the Harrier CLI and desktop app.
+//!
+//! A [`Library`] is one data folder: the SQLite database plus the store of
+//! original files. Every operation the UI or CLI performs goes through it.
+
+pub mod import;
+mod library;
+pub mod originals;
+
+pub use import::{DuplicatePolicy, ImportOutcome, ImportReport};
+pub use library::{BUNDLE_ID, DATABASE_FILE, Library, default_library_dir};
+
+/// Errors from service operations.
+#[derive(Debug, thiserror::Error)]
+pub enum ServiceError {
+    #[error(transparent)]
+    Store(#[from] harrier_store::StoreError),
+    #[error(transparent)]
+    Import(#[from] harrier_import::ImportError),
+    #[error(transparent)]
+    Sqlite(#[from] harrier_store::rusqlite::Error),
+    #[error("{0}: {1}")]
+    Io(String, std::io::Error),
+    #[error("{0}")]
+    Invalid(String),
+}
+
+pub type Result<T> = std::result::Result<T, ServiceError>;

@@ -1,0 +1,91 @@
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+use harrier_core::{Activity, ActivityId, AthleteId, Channel, Lap, Streams};
+use harrier_store::activities::{self, ActivityFilter, ActivityPatch};
+use harrier_store::{Connection, DEFAULT_ATHLETE};
+
+use crate::{Result, ServiceError};
+
+/// File name of the database inside a library folder.
+pub const DATABASE_FILE: &str = "harrier.db";
+
+/// The macOS bundle identifier, which also names the data folder.
+pub const BUNDLE_ID: &str = "io.github.arnold-c.harrier";
+
+/// `~/Library/Application Support/<bundle id>`, the app's data folder.
+pub fn default_library_dir() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(
+        PathBuf::from(home)
+            .join("Library/Application Support")
+            .join(BUNDLE_ID),
+    )
+}
+
+/// One data folder: the database and the original files.
+pub struct Library {
+    root: PathBuf,
+    conn: Mutex<Connection>,
+    athlete: AthleteId,
+}
+
+impl Library {
+    /// Opens or creates the library in `root`.
+    pub fn open(root: &Path) -> Result<Self> {
+        std::fs::create_dir_all(root)
+            .map_err(|e| ServiceError::Io(root.display().to_string(), e))?;
+        let conn = harrier_store::open(&root.join(DATABASE_FILE))?;
+        Ok(Self {
+            root: root.to_path_buf(),
+            conn: Mutex::new(conn),
+            athlete: DEFAULT_ATHLETE,
+        })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn athlete(&self) -> AthleteId {
+        self.athlete
+    }
+
+    /// Locks the connection. Keep the guard short-lived.
+    pub fn conn(&self) -> MutexGuard<'_, Connection> {
+        self.conn
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn list_activities(&self, filter: &ActivityFilter) -> Result<Vec<Activity>> {
+        Ok(activities::list(&self.conn(), self.athlete, filter)?)
+    }
+
+    pub fn activity(&self, id: ActivityId) -> Result<Activity> {
+        Ok(activities::get(&self.conn(), id)?)
+    }
+
+    pub fn laps(&self, id: ActivityId) -> Result<Vec<Lap>> {
+        Ok(activities::laps(&self.conn(), id)?)
+    }
+
+    /// Loads the requested channels (all when empty).
+    pub fn streams(&self, id: ActivityId, channels: &[Channel]) -> Result<Streams> {
+        Ok(harrier_store::streams::load(&self.conn(), id, channels)?)
+    }
+
+    pub fn available_channels(&self, id: ActivityId) -> Result<Vec<Channel>> {
+        Ok(harrier_store::streams::available(&self.conn(), id)?)
+    }
+
+    pub fn update_activity(&self, id: ActivityId, patch: &ActivityPatch) -> Result<Activity> {
+        Ok(activities::update(&self.conn(), id, patch)?)
+    }
+
+    /// Deletes the activity and its streams, laps and sets. The original file
+    /// stays in the store so it can be re-imported.
+    pub fn delete_activity(&self, id: ActivityId) -> Result<()> {
+        Ok(activities::delete(&self.conn(), id)?)
+    }
+}

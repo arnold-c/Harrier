@@ -57,7 +57,7 @@ geo = "0.34"
 rstar = "0.14"
 rhai = { version = "1", features = ["sync"] }
 notify = "9"
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "env"] }
 specta = { version = "=2.0.0-rc.28", features = ["derive", "chrono", "serde_json"] }
 specta-typescript = "=0.0.15"
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }

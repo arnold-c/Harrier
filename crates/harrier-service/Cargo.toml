@@ -7,3 +7,16 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+harrier-core.workspace = true
+harrier-import.workspace = true
+harrier-store.workspace = true
+chrono.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+specta.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

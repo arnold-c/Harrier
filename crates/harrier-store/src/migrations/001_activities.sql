@@ -10,7 +10,7 @@ CREATE TABLE athlete (
 INSERT INTO athlete (id, name) VALUES (1, 'Me');
 
 CREATE TABLE activity (
-  id INTEGER PRIMARY KEY,
+  id INTEGER PRIMARY KEY AUTOINCREMENT, -- never reuse ids the UI may hold
   athlete_id INTEGER NOT NULL REFERENCES athlete(id) ON DELETE CASCADE,
   start_utc INTEGER NOT NULL,          -- unix seconds
   tz_offset_s INTEGER NOT NULL DEFAULT 0,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundsOf, cumulative, effortProgress, fractionAt, pointAlong, routeSlice } from "../src/map/replay";
+import { boundsOf, cumulative, effortProgress, fractionAt, passesNear, pointAlong, routeSlice } from "../src/map/replay";
 import type { LngLat } from "../src/map/replay";
 
 describe("route slices", () => {
@@ -18,6 +18,23 @@ describe("route slices", () => {
   it("finds the corners", () => {
     expect(boundsOf([[1, 5], [-2, 3], [4, 4]])).toEqual([[-2, 3], [4, 5]]);
     expect(boundsOf([])).toBeNull();
+  });
+});
+
+describe("passes near a point", () => {
+  // Out along the equator and back 0.0001° (~11 m) north of it.
+  const outAndBack: LngLat[] = [[0, 0], [0.01, 0], [0.01, 0.0001], [0, 0.0001]];
+
+  it("finds each pass, mid-segment", () => {
+    const p = passesNear(outAndBack, [0.005, 0.00005], 20);
+    expect(p.map((x) => x.i)).toEqual([0, 2]);
+    expect(p[0].k).toBeCloseTo(0.5);
+    expect(p[1].k).toBeCloseTo(0.5);
+  });
+
+  it("merges consecutive segments into one pass and ignores far points", () => {
+    expect(passesNear(outAndBack, [0.01, 0.00005], 20)).toHaveLength(1);
+    expect(passesNear(outAndBack, [0.005, 0.01], 20)).toEqual([]);
   });
 });
 

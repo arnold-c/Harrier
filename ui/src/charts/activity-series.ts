@@ -279,6 +279,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
         .attr("transform", `translate(0,${height - MARGIN.bottom})`)
         .call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(width / 90))).tickFormat((v) => formatX(Number(v), ctx.xAxis, ctx.units)));
       svg.append("rect").attr("class", "selection").attr("fill", "var(--selection)").attr("y", MARGIN.top).attr("height", height - MARGIN.top - MARGIN.bottom);
+      svg.append("g").attr("class", "marks").style("pointer-events", "none");
       svg.append("line").attr("class", "hover").attr("stroke", "var(--hover-line)").attr("y1", MARGIN.top).attr("y2", height - MARGIN.bottom).style("display", "none");
       svg
         .append("rect")
@@ -338,6 +339,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
         });
       drawSelection(sel);
       drawHover(hov);
+      drawMarks(marks);
     }
 
     /** Shows a zoom window, then fetches it at full resolution. */
@@ -359,6 +361,37 @@ export const activitySeries: ChartType<SeriesConfig> = {
 
     let sel: [number, number] | null = null;
     let hov: number | null = null;
+    let marks: number[] = [];
+
+    /** Every pass of the map's cursor: a dashed line, its time or distance, and a dot on each channel. */
+    function drawMarks(xs: number[]) {
+      const g = svg.select<SVGGElement>("g.marks");
+      g.selectAll("*").remove();
+      const [d0, d1] = x.domain();
+      for (const m of xs.length > 1 ? xs : []) {
+        if (m < d0 || m > d1) continue;
+        const px = x(m);
+        g.append("line")
+          .attr("x1", px)
+          .attr("x2", px)
+          .attr("y1", MARGIN.top)
+          .attr("y2", height - MARGIN.bottom)
+          .attr("stroke", "var(--hover-line)")
+          .attr("stroke-dasharray", "3 3");
+        g.append("text")
+          .attr("x", px + 3)
+          .attr("y", height - MARGIN.bottom - 4)
+          .text(formatX(m, ctx.xAxis, ctx.units));
+        for (const p of panels) {
+          for (const ch of p.channels) {
+            const s = series.get(ch)!;
+            const v = s.y[nearestIndex(s.x, m)];
+            if (!Number.isFinite(v)) continue;
+            g.append("circle").attr("cx", px).attr("cy", p.y.get(ch)!(v)).attr("r", 3.5).attr("fill", CHANNEL_COLOURS[ch] ?? "#888").attr("stroke", "var(--panel)");
+          }
+        }
+      }
+    }
 
     function drawSelection(s: [number, number] | null) {
       const rect = svg.select<SVGRectElement>("rect.selection");
@@ -420,6 +453,14 @@ export const activitySeries: ChartType<SeriesConfig> = {
         drawSelection(s);
       }),
     ];
+    if (ctx.hoverMarks) {
+      subs.push(
+        ctx.hoverMarks.subscribe((xs) => {
+          marks = xs;
+          drawMarks(xs);
+        }),
+      );
+    }
     if (ctx.zoom) {
       subs.push(
         ctx.zoom.subscribe((z) => {

@@ -20,10 +20,13 @@
   import type { EffortFilter } from "../lib/efforts";
   import { distance, duration } from "../lib/format";
   import { RouteLayer, createMap, mapStyle } from "./maplibre";
-  import { cumulative, effortProgress, fractionAt, pointAlong, routeSlice } from "./replay";
+  import { cumulative, effortProgress, fractionAt, passesNear, pointAlong, routeSlice } from "./replay";
   import type { LngLat, Progress } from "./replay";
 
   let { input, ctx }: { input: Readable<{ data: DataResult[]; config: MapConfig }>; ctx: ChartContext } = $props();
+
+  /** How close to the route, in screen pixels, hovering counts. */
+  const HOVER_PX = 12;
 
   let data = $state.raw<DataResult[]>([]);
   let config = $state.raw<MapConfig>({ colour_by: "none" });
@@ -245,6 +248,12 @@
     return sample;
   }
 
+  /** The x value a fraction `k` of the way from route point `i` to the next. */
+  function xBetween(i: number, k: number): number | null {
+    const [a, b] = [xOf(i), xOf(Math.min(i + 1, (route?.index.length ?? 1) - 1))];
+    return a === null || b === null ? a : a + (b - a) * k;
+  }
+
   /** The route point nearest an x value. */
   function pointAt(x: number): number | null {
     if (!route || route.index.length === 0) return null;
@@ -290,21 +299,28 @@
       map = createMap(mapEl, style);
       layer = new RouteLayer(map);
       ready = true;
-      map.on("mousemove", "route", (e) => {
-        if (!route) return;
-        const [lng, lat] = [e.lngLat.lng, e.lngLat.lat];
-        let best = 0;
-        let bestD = Infinity;
-        route.coordinates.forEach(([x, y], i) => {
-          const d = (x - lng) ** 2 + (y - lat) ** 2;
-          if (d < bestD) {
-            bestD = d;
-            best = i;
-          }
-        });
-        ctx.setHover(xOf(best));
+      // Hovering near the route marks every pass of that spot on the plots,
+      // the nearest as the crosshair.
+      let hovering = false;
+      const leave = () => {
+        if (!hovering) return;
+        hovering = false;
+        ctx.setHover(null);
+        ctx.setHoverMarks?.([]);
+      };
+      map.on("mousemove", (e) => {
+        if (!route || !map) return leave();
+        const at: LngLat = [e.lngLat.lng, e.lngLat.lat];
+        const metresPerPixel = (156_543.034 * Math.cos((at[1] * Math.PI) / 180)) / 2 ** map.getZoom();
+        const passes = passesNear(route.coordinates, at, HOVER_PX * metresPerPixel);
+        const xs = passes.map((p) => xBetween(p.i, p.k)).filter((x): x is number => x !== null);
+        if (xs.length === 0) return leave();
+        hovering = true;
+        const nearest = passes.reduce((a, b) => (b.d < a.d ? b : a));
+        ctx.setHover(xBetween(nearest.i, nearest.k));
+        ctx.setHoverMarks?.(xs);
       });
-      map.on("mouseleave", "route", () => ctx.setHover(null));
+      map.on("mouseout", leave);
       unsubs.push(
         ctx.hover.subscribe((x) => {
           const i = x === null ? null : pointAt(x);

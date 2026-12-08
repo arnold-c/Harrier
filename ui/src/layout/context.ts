@@ -9,6 +9,7 @@ import {
   bumpData,
   effortChoice,
   hover,
+  hoverMarks,
   selectedActivity,
   selection,
   tab,
@@ -74,6 +75,8 @@ export function makeContext(scope: ContextScope, opts: { builtin: boolean } = { 
       xAxis.set(m);
     },
     zoom: zoomRange,
+    hoverMarks,
+    setHoverMarks: (xs) => hoverMarks.set(xs),
     setZoom: (r) => zoomRange.set(r),
     openActivity,
     activity: scope.activity,

@@ -45,6 +45,8 @@ export const seasonId: Readable<number | null> = derived(rangeChoice, (c) => (c.
 export const xAxis: Writable<XAxis> = writable("time");
 /** Hover position in x-axis units, shared by every plot and the map. */
 export const hover: Writable<number | null> = writable(null);
+/** Extra hover positions in x-axis units: every pass of the route under the map's cursor. */
+export const hoverMarks: Writable<number[]> = writable([]);
 /** Brushed range in x-axis units. */
 export const selection: Writable<[number, number] | null> = writable(null);
 /** Range the activity plots zoom to, in x-axis units (the map sets it). */
@@ -81,6 +83,7 @@ export type ActivityInfo = { id: number; sport: Sport; date: string };
 
 export function clearActivitySelection(): void {
   hover.set(null);
+  hoverMarks.set([]);
   selection.set(null);
   zoomRange.set(null);
 }

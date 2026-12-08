@@ -59,6 +59,12 @@ export interface ChartContext {
    * Built-in charts only, for now.
    */
   zoom?: Readable<[number, number] | null>;
+  /**
+   * Extra hover positions in x-axis units, such as every time the route
+   * passes the map's cursor. Built-in charts only, for now.
+   */
+  hoverMarks?: Readable<number[]>;
+  setHoverMarks?(xs: number[]): void;
   setZoom?(range: [number, number] | null): void;
   openActivity(id: number): void;
   /** Set on activity pages. */

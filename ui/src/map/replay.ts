@@ -96,6 +96,38 @@ export function fractionAt(p: Progress, t: number): number {
   return interpolate(p.t, p.f, t);
 }
 
+/** One pass of a route near a point: along segment `i` to `i + 1`, at fraction `k`, `d` metres away. */
+export type Pass = { i: number; k: number; d: number };
+
+/**
+ * Each pass of the route within `radiusM` of a point, at its nearest spot,
+ * in route order. A pass is a run of consecutive route segments within the
+ * radius, so an out-and-back road gives two passes.
+ */
+export function passesNear(coords: LngLat[], at: LngLat, radiusM: number): Pass[] {
+  const kx = Math.cos((at[1] * Math.PI) / 180) * 111_320;
+  const ky = 110_540;
+  const local = (c: LngLat) => [(c[0] - at[0]) * kx, (c[1] - at[1]) * ky];
+  const out: Pass[] = [];
+  let current: Pass | null = null;
+  for (let i = 0; i + 1 < coords.length; i++) {
+    const [ax, ay] = local(coords[i]);
+    const [bx, by] = local(coords[i + 1]);
+    const [dx, dy] = [bx - ax, by - ay];
+    const len2 = dx * dx + dy * dy;
+    const k = len2 > 0 ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / len2)) : 0;
+    const d = Math.hypot(ax + dx * k, ay + dy * k);
+    if (d <= radiusM) {
+      if (!current || d < current.d) current = { i, k, d };
+    } else if (current) {
+      out.push(current);
+      current = null;
+    }
+  }
+  if (current) out.push(current);
+  return out;
+}
+
 /** South-west and north-east corners of some points. */
 export function boundsOf(coords: LngLat[]): [LngLat, LngLat] | null {
   if (coords.length === 0) return null;

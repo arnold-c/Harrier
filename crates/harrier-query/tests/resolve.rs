@@ -1,0 +1,175 @@
+use std::path::Path;
+
+use chrono::NaiveDate;
+use harrier_core::{BodyMetric, Channel, Sport};
+use harrier_query::request::*;
+use harrier_query::{range_stats, resolve_all};
+use harrier_service::{DuplicatePolicy, Library};
+
+const RIDE: &str = "20260201-110758-activity_21769983496.fit";
+
+fn library() -> (tempfile::TempDir, Library, i64) {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::open(dir.path()).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../activities");
+    for f in harrier_service::import::collect_files(&[fixtures]).unwrap() {
+        lib.import_file(&f, DuplicatePolicy::Ask);
+    }
+    lib.upsert_body_metric(&BodyMetric {
+        id: None,
+        date: NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+        time: None,
+        kind: "weight".into(),
+        value: 80.0,
+        unit: "kg".into(),
+        source: "manual".into(),
+    })
+    .unwrap();
+    lib.recompute_stale(&mut |_, _| {}).unwrap();
+    let ride = lib
+        .list_activities(&Default::default())
+        .unwrap()
+        .into_iter()
+        .find(|a| {
+            a.fields
+                .source_path
+                .as_deref()
+                .is_some_and(|p| p.ends_with(RIDE))
+        })
+        .unwrap()
+        .id;
+    (dir, lib, ride)
+}
+
+fn one(lib: &Library, json: serde_json::Value) -> DataResult {
+    let env: RequestEnvelope =
+        serde_json::from_value(serde_json::json!({ "id": "x", "request": json })).unwrap();
+    resolve_all(lib, &[env]).pop().unwrap().result
+}
+
+#[test]
+fn resolves_the_request_vocabulary() {
+    let (_dir, lib, ride) = library();
+
+    // Streams: downsampled with gap markers, on a distance axis.
+    let DataResult::Streams {
+        series,
+        length,
+        x_axis,
+    } = one(
+        &lib,
+        serde_json::json!({"kind": "streams", "activity": ride, "channels": ["hr", "speed"], "x_axis": "distance", "max_points": 500}),
+    )
+    else {
+        panic!()
+    };
+    assert_eq!(x_axis, XAxis::Distance);
+    assert_eq!(length, 15604);
+    assert!(series[0].x.len() <= 520, "{}", series[0].x.len());
+    assert!(
+        series[0].y.iter().any(|v| v.is_nan()),
+        "pauses show as gaps"
+    );
+    assert!(series[0].x.windows(2).all(|w| w[0] <= w[1]));
+
+    // A time window returns only samples inside it.
+    let DataResult::Streams { series, .. } = one(
+        &lib,
+        serde_json::json!({"kind": "streams", "activity": ride, "channels": ["hr"], "window": [100.0, 200.0]}),
+    ) else {
+        panic!()
+    };
+    assert!(series[0].x.iter().all(|x| (100.0..=200.0).contains(x)));
+
+    let DataResult::MetricSeries { points, .. } = one(
+        &lib,
+        serde_json::json!({"kind": "metric-series", "metric": "duration", "aggregation": "month"}),
+    ) else {
+        panic!()
+    };
+    assert_eq!(points.len(), 3);
+    assert_eq!(points[0].date, NaiveDate::from_ymd_opt(2024, 9, 1).unwrap());
+
+    let DataResult::Pmc { points, lens } = one(
+        &lib,
+        serde_json::json!({"kind": "pmc", "lens": "combined", "from": "2026-01-25", "to": "2026-02-07"}),
+    ) else {
+        panic!()
+    };
+    assert_eq!((lens.as_str(), points.len()), ("combined", 14));
+
+    let DataResult::MeanMax { curve } = one(
+        &lib,
+        serde_json::json!({"kind": "mean-max", "channel": "hr", "scope": {"type": "activity", "activity": ride}}),
+    ) else {
+        panic!()
+    };
+    assert_eq!(curve.values[0], Some(191.0));
+
+    let DataResult::BodyMetrics { points } = one(
+        &lib,
+        serde_json::json!({"kind": "body-metrics", "kinds": ["weight"], "smoothing_days": 7}),
+    ) else {
+        panic!()
+    };
+    assert_eq!(points[0].smoothed, Some(80.0));
+
+    let DataResult::Activities { rows } = one(
+        &lib,
+        serde_json::json!({"kind": "activities", "filter": {"sports": ["bike"], "text": null, "from": null, "to": null, "limit": null, "offset": null}, "metrics": ["weight"]}),
+    ) else {
+        panic!()
+    };
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].metrics.len(), 1);
+    assert_eq!(rows[0].metrics["weight"], 80.0);
+
+    let DataResult::Route { route } =
+        one(&lib, serde_json::json!({"kind": "route", "activity": ride}))
+    else {
+        panic!()
+    };
+    assert!(!route.coordinates.is_empty());
+
+    // Bad requests fail alone.
+    assert!(matches!(
+        one(
+            &lib,
+            serde_json::json!({"kind": "pmc", "lens": "swim", "from": "2026-01-01", "to": "2026-01-02"})
+        ),
+        DataResult::Error { .. }
+    ));
+}
+
+#[test]
+fn watts_per_kg_and_range_stats() {
+    let (_dir, lib, ride) = library();
+    let req = DataRequest::Streams {
+        activity: ride,
+        channels: vec![Channel::Hr],
+        x_axis: XAxis::Time,
+        window: Some([0.0, 10.0]),
+        max_points: None,
+        units: PowerUnits::WattsPerKg,
+    };
+    let res = resolve_all(
+        &lib,
+        &[RequestEnvelope {
+            schema: 1,
+            id: "s".into(),
+            request: req,
+        }],
+    );
+    assert!(matches!(res[0].result, DataResult::Streams { .. }));
+
+    let stats = range_stats(&lib, ride, 3600.0, 4200.0).unwrap();
+    assert_eq!(stats.duration_s, 600.0);
+    assert!(stats.distance_m.unwrap() > 500.0);
+    let hr = stats
+        .channels
+        .iter()
+        .find(|c| c.channel == Some(Channel::Hr))
+        .unwrap();
+    assert!(hr.avg.unwrap() > 60.0 && hr.max.unwrap() >= hr.avg.unwrap());
+    assert!(lib.activity(ride).unwrap().fields.sport == Sport::Bike);
+}

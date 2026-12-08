@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://harrier.app/schemas/data-request.schema.json",
+  "title": "Harrier data request",
+  "description": "A read-only request for chart data. Built-in charts and plugins use the same vocabulary. Wrapped in an envelope with a schema version and an id that the result echoes. Dates are inclusive local dates (YYYY-MM-DD).",
+  "type": "object",
+  "required": ["id", "request"],
+  "properties": {
+    "schema": { "const": 1, "default": 1 },
+    "id": { "type": "string" },
+    "request": { "$ref": "#/$defs/request" }
+  },
+  "$defs": {
+    "date": { "type": ["string", "null"], "format": "date" },
+    "sport": { "enum": ["bike", "run", "swim", "walk", "hike", "row", "ski", "strength", "other"] },
+    "sports": { "type": "array", "items": { "$ref": "#/$defs/sport" }, "default": [] },
+    "channel": { "enum": ["distance", "lat", "lon", "alt", "hr", "speed", "power", "cadence", "temp", "grade", "moving"] },
+    "units": { "enum": ["watts", "watts_per_kg"], "default": "watts" },
+    "request": {
+      "type": "object",
+      "required": ["kind"],
+      "oneOf": [
+        {
+          "properties": {
+            "kind": { "const": "streams" },
+            "activity": { "type": "integer" },
+            "channels": { "type": "array", "items": { "$ref": "#/$defs/channel" } },
+            "x_axis": { "enum": ["time", "distance"], "default": "time" },
+            "window": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+            "max_points": { "type": ["integer", "null"], "minimum": 3 },
+            "units": { "$ref": "#/$defs/units" }
+          },
+          "required": ["kind", "activity", "channels"]
+        },
+        {
+          "properties": {
+            "kind": { "const": "metric-series" },
+            "metric": { "type": "string" },
+            "aggregation": { "enum": ["none", "day", "week", "month"], "default": "none" },
+            "stat": { "enum": ["sum", "mean", "max", "min"], "default": "sum" },
+            "sports": { "$ref": "#/$defs/sports" },
+            "from": { "$ref": "#/$defs/date" },
+            "to": { "$ref": "#/$defs/date" }
+          },
+          "required": ["kind", "metric"]
+        },
+        {
+          "properties": {
+            "kind": { "const": "activities" },
+            "filter": {
+              "type": "object",
+              "properties": {
+                "text": { "type": ["string", "null"] },
+                "sports": { "$ref": "#/$defs/sports" },
+                "from": { "$ref": "#/$defs/date" },
+                "to": { "$ref": "#/$defs/date" },
+                "limit": { "type": ["integer", "null"] },
+                "offset": { "type": ["integer", "null"] },
+                "tests_only": { "type": "boolean", "default": false }
+              }
+            },
+            "metrics": { "type": "array", "items": { "type": "string" }, "default": [] }
+          },
+          "required": ["kind"]
+        },
+        {
+          "properties": {
+            "kind": { "const": "pmc" },
+            "lens": {
+              "oneOf": [
+                { "enum": ["bike", "run", "lift", "combined"] },
+                {
+                  "type": "object",
+                  "required": ["name", "sources"],
+                  "properties": {
+                    "name": { "type": "string" },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": ["metric", "sports", "scale"],
+                        "properties": {
+                          "metric": { "type": "string" },
+                          "sports": { "$ref": "#/$defs/sports" },
+                          "scale": { "type": "number" }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "from": { "type": "string", "format": "date" },
+            "to": { "type": "string", "format": "date" },
+            "constants": {
+              "type": ["object", "null"],
+              "properties": { "ctl_days": { "type": "number" }, "atl_days": { "type": "number" } }
+            },
+            "lift_scale": { "type": ["number", "null"] }
+          },
+          "required": ["kind", "lens", "from", "to"]
+        },
+        {
+          "properties": {
+            "kind": { "const": "mean-max" },
+            "channel": { "$ref": "#/$defs/channel" },
+            "scope": {
+              "oneOf": [
+                { "type": "object", "required": ["type", "activity"], "properties": { "type": { "const": "activity" }, "activity": { "type": "integer" } } },
+                { "type": "object", "required": ["type"], "properties": { "type": { "const": "range" }, "from": { "$ref": "#/$defs/date" }, "to": { "$ref": "#/$defs/date" } } },
+                { "type": "object", "required": ["type", "season"], "properties": { "type": { "const": "season" }, "season": { "type": "integer" } } }
+              ]
+            },
+            "sports": { "$ref": "#/$defs/sports" },
+            "units": { "$ref": "#/$defs/units" }
+          },
+          "required": ["kind", "channel", "scope"]
+        },
+        {
+          "properties": {
+            "kind": { "const": "cp-fit" },
+            "fit": { "type": ["integer", "null"] },
+            "sport": { "oneOf": [{ "$ref": "#/$defs/sport" }, { "type": "null" }] }
+          },
+          "required": ["kind"]
+        },
+        {
+          "properties": {
+            "kind": { "const": "sets" },
+            "exercise": { "type": ["string", "null"] },
+            "from": { "$ref": "#/$defs/date" },
+            "to": { "$ref": "#/$defs/date" }
+          },
+          "required": ["kind"]
+        },
+        {
+          "properties": {
+            "kind": { "const": "strength-progress" },
+            "exercise": { "type": "string" },
+            "measure": { "enum": ["e1rm", "e1rm_ratio", "top_load", "volume"] },
+            "from": { "$ref": "#/$defs/date" },
+            "to": { "$ref": "#/$defs/date" }
+          },
+          "required": ["kind", "exercise", "measure"]
+        },
+        {
+          "properties": {
+            "kind": { "const": "body-metrics" },
+            "kinds": { "type": "array", "items": { "type": "string" }, "default": [] },
+            "from": { "$ref": "#/$defs/date" },
+            "to": { "$ref": "#/$defs/date" },
+            "smoothing_days": { "type": ["integer", "null"], "minimum": 0 }
+          },
+          "required": ["kind"]
+        },
+        {
+          "properties": {
+            "kind": { "const": "zones" },
+            "sport": { "$ref": "#/$defs/sport" },
+            "zone_kind": { "enum": ["hr", "power", "pace"] },
+            "from": { "$ref": "#/$defs/date" },
+            "to": { "$ref": "#/$defs/date" }
+          },
+          "required": ["kind", "sport", "zone_kind"]
+        },
+        {
+          "properties": {
+            "kind": { "const": "annotations" },
+            "from": { "$ref": "#/$defs/date" },
+            "to": { "$ref": "#/$defs/date" },
+            "tags": { "type": "array", "items": { "type": "string" }, "default": [] },
+            "event_kinds": { "type": "array", "items": { "enum": ["race", "target", "test", "illness", "travel", "other"] }, "default": [] }
+          },
+          "required": ["kind"]
+        },
+        {
+          "properties": { "kind": { "const": "laps" }, "activity": { "type": "integer" } },
+          "required": ["kind", "activity"]
+        },
+        {
+          "properties": {
+            "kind": { "const": "route" },
+            "activity": { "type": "integer" },
+            "tolerance_m": { "type": ["number", "null"] }
+          },
+          "required": ["kind", "activity"]
+        },
+        {
+          "properties": { "kind": { "const": "segment-efforts" }, "segment": { "type": "integer" } },
+          "required": ["kind", "segment"]
+        }
+      ]
+    }
+  }
+}

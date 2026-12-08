@@ -11,6 +11,7 @@ use crate::{Result, StoreError};
 
 /// Narrows an activity listing. Empty fields do not filter.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
+#[serde(default)]
 pub struct ActivityFilter {
     /// Matched against the name and notes.
     pub text: Option<String>,
@@ -20,18 +21,34 @@ pub struct ActivityFilter {
     pub to: Option<NaiveDate>,
     pub limit: Option<u32>,
     pub offset: Option<u32>,
+    /// Only activities marked as tests.
+    pub tests_only: bool,
 }
 
 /// Fields the user can edit on an existing activity. `None` leaves a field
 /// unchanged.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
+#[serde(default)]
 pub struct ActivityPatch {
     pub name: Option<String>,
     pub sport: Option<Sport>,
+    /// `null` clears the sub-sport; leaving it out keeps it.
+    #[serde(deserialize_with = "double_option")]
     pub sub_sport: Option<Option<String>>,
+    /// `null` clears the RPE; leaving it out keeps it.
+    #[serde(deserialize_with = "double_option")]
     pub rpe: Option<Option<f64>>,
     pub notes_md: Option<String>,
     pub is_test: Option<bool>,
+}
+
+/// Tells a present `null` (clear) apart from a missing field (keep).
+fn double_option<'de, T, D>(d: D) -> std::result::Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
 }
 
 const COLUMNS: &str = "id, athlete_id, start_utc, tz_offset_s, sport, sub_sport, name, \
@@ -180,6 +197,9 @@ pub fn list(conn: &Connection, athlete: AthleteId, f: &ActivityFilter) -> Result
         sql.push_str(" AND local_date >= ?");
         args.push(from.to_string().into());
     }
+    if f.tests_only {
+        sql.push_str(" AND is_test = 1");
+    }
     if let Some(to) = f.to {
         sql.push_str(" AND local_date <= ?");
         args.push(to.to_string().into());
@@ -325,6 +345,16 @@ pub(crate) mod tests {
             ..Default::default()
         };
         assert_eq!(list(&conn, 1, &range).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn patch_json_tells_null_from_missing() {
+        let keep: ActivityPatch = serde_json::from_str(r#"{"name": "x"}"#).unwrap();
+        assert_eq!((keep.rpe, keep.sub_sport), (None, None));
+        let clear: ActivityPatch = serde_json::from_str(r#"{"rpe": null}"#).unwrap();
+        assert_eq!(clear.rpe, Some(None));
+        let set: ActivityPatch = serde_json::from_str(r#"{"rpe": 6}"#).unwrap();
+        assert_eq!(set.rpe, Some(Some(6.0)));
     }
 
     #[test]

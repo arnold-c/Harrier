@@ -734,6 +734,19 @@ dependencies = [
 [[package]]
 name = "harrier-query"
 version = "0.1.0"
+dependencies = [
+ "chrono",
+ "harrier-core",
+ "harrier-geo",
+ "harrier-metrics",
+ "harrier-service",
+ "harrier-store",
+ "proptest",
+ "serde",
+ "serde_json",
+ "specta",
+ "tempfile",
+]
 
 [[package]]
 name = "harrier-service"

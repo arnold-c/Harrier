@@ -1,0 +1,406 @@
+//! Resolves data requests against a library.
+
+use std::collections::BTreeMap;
+
+use chrono::{Datelike, Days, NaiveDate};
+use harrier_core::Channel;
+use harrier_metrics::pmc::Lens;
+use harrier_service::{Library, ServiceError};
+
+use crate::lttb;
+use crate::request::*;
+
+/// Default point budget for streams without `max_points`.
+pub const DEFAULT_MAX_POINTS: u32 = 4000;
+
+type Result<T> = std::result::Result<T, ServiceError>;
+
+/// Resolves every request; a failing request yields an `error` result, not
+/// a failed batch.
+pub fn resolve_all(lib: &Library, requests: &[RequestEnvelope]) -> Vec<ResultEnvelope> {
+    requests
+        .iter()
+        .map(|r| ResultEnvelope {
+            id: r.id.clone(),
+            result: if r.schema > SCHEMA {
+                DataResult::Error {
+                    message: format!("request schema {} is newer than {SCHEMA}", r.schema),
+                }
+            } else {
+                resolve(lib, &r.request).unwrap_or_else(|e| DataResult::Error {
+                    message: e.to_string(),
+                })
+            },
+        })
+        .collect()
+}
+
+pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
+    Ok(match req {
+        DataRequest::Streams {
+            activity,
+            channels,
+            x_axis,
+            window,
+            max_points,
+            units,
+        } => streams(
+            lib,
+            *activity,
+            channels,
+            *x_axis,
+            *window,
+            max_points.unwrap_or(DEFAULT_MAX_POINTS),
+            *units,
+        )?,
+        DataRequest::MetricSeries {
+            metric,
+            aggregation,
+            stat,
+            sports,
+            from,
+            to,
+        } => DataResult::MetricSeries {
+            metric: metric.clone(),
+            points: metric_series(lib, metric, *aggregation, *stat, sports, *from, *to)?,
+        },
+        DataRequest::Activities { filter, metrics } => DataResult::Activities {
+            rows: lib
+                .list_activities(filter)?
+                .into_iter()
+                .map(|a| {
+                    let all = lib.activity_metrics(a.id)?;
+                    let metrics = if metrics.is_empty() {
+                        all
+                    } else {
+                        all.into_iter()
+                            .filter(|(k, _)| metrics.contains(k))
+                            .collect()
+                    };
+                    Ok(ActivityRow {
+                        activity: a,
+                        metrics,
+                    })
+                })
+                .collect::<Result<_>>()?,
+        },
+        DataRequest::Pmc {
+            lens,
+            from,
+            to,
+            constants,
+            lift_scale,
+        } => {
+            let lens = match lens {
+                LensSpec::Named(name) => Lens::builtin(name, lift_scale.unwrap_or(1.0))
+                    .ok_or_else(|| ServiceError::Invalid(format!("unknown lens {name}")))?,
+                LensSpec::Custom(l) => l.clone(),
+            };
+            DataResult::Pmc {
+                points: lib.pmc(&lens, *from, *to, constants.unwrap_or_default())?,
+                lens: lens.name,
+            }
+        }
+        DataRequest::MeanMax {
+            channel,
+            scope,
+            sports,
+            units,
+        } => {
+            let per_kg = *units == PowerUnits::WattsPerKg;
+            let curve = match scope {
+                CurveScope::Activity { activity } => {
+                    lib.mean_max(*channel, &[], None, None, Some(*activity), per_kg)?
+                }
+                CurveScope::Range { from, to } => {
+                    lib.mean_max(*channel, sports, *from, *to, None, per_kg)?
+                }
+                CurveScope::Season { season } => {
+                    let s = lib
+                        .seasons()?
+                        .into_iter()
+                        .find(|s| s.id == Some(*season))
+                        .ok_or_else(|| ServiceError::Invalid(format!("no season {season}")))?;
+                    lib.mean_max(
+                        *channel,
+                        sports,
+                        Some(s.start_date),
+                        Some(s.end_date),
+                        None,
+                        per_kg,
+                    )?
+                }
+            };
+            DataResult::MeanMax { curve }
+        }
+        DataRequest::CpFit { fit, sport } => {
+            let saved = match fit {
+                Some(id) => Some(lib.cp_fit(*id)?),
+                None => lib.cp_fits(*sport)?.into_iter().next(),
+            };
+            DataResult::CpFit {
+                id: saved.as_ref().map(|s| s.id),
+                fit: saved.map(|s| s.fit),
+            }
+        }
+        DataRequest::Sets { exercise, from, to } => DataResult::Sets {
+            rows: lib
+                .sets_in_range(exercise.as_deref(), *from, *to)?
+                .into_iter()
+                .map(|(date, set)| SetRow { date, set })
+                .collect(),
+        },
+        DataRequest::StrengthProgress {
+            exercise,
+            measure,
+            from,
+            to,
+        } => DataResult::StrengthProgress {
+            exercise: exercise.clone(),
+            points: lib.strength_progress(exercise, *measure, *from, *to)?,
+        },
+        DataRequest::BodyMetrics {
+            kinds,
+            from,
+            to,
+            smoothing_days,
+        } => DataResult::BodyMetrics {
+            points: body_metrics(lib, kinds, *from, *to, smoothing_days.unwrap_or(0))?,
+        },
+        DataRequest::Zones {
+            sport,
+            zone_kind: kind,
+            from,
+            to,
+        } => {
+            let all = lib.zone_sets()?;
+            let mut sets: Vec<_> = all
+                .into_iter()
+                .filter(|z| z.kind == *kind && z.sport.is_none_or(|s| s == *sport))
+                .filter(|z| to.is_none_or(|t| z.valid_from <= t))
+                .collect();
+            // Keep the set already in effect at `from` plus later ones.
+            if let Some(f) = from {
+                let in_effect = sets
+                    .iter()
+                    .filter(|z| z.valid_from <= *f)
+                    .map(|z| z.valid_from)
+                    .max();
+                sets.retain(|z| z.valid_from >= in_effect.unwrap_or(*f));
+            }
+            DataResult::Zones { sets }
+        }
+        DataRequest::Annotations {
+            from,
+            to,
+            tags,
+            event_kinds,
+        } => DataResult::Annotations {
+            events: lib
+                .events(*from, *to)?
+                .into_iter()
+                .filter(|e| event_kinds.is_empty() || event_kinds.contains(&e.kind))
+                .collect(),
+            notes: lib
+                .day_notes(*from, *to)?
+                .into_iter()
+                .filter(|n| {
+                    !n.tags.is_empty()
+                        && (tags.is_empty() || n.tags.iter().any(|t| tags.contains(t)))
+                })
+                .collect(),
+            seasons: lib
+                .seasons()?
+                .into_iter()
+                .filter(|s| {
+                    from.is_none_or(|f| s.end_date >= f) && to.is_none_or(|t| s.start_date <= t)
+                })
+                .collect(),
+        },
+        DataRequest::Laps { activity } => DataResult::Laps {
+            laps: lib.laps(*activity)?,
+        },
+        DataRequest::Route {
+            activity,
+            tolerance_m,
+        } => DataResult::Route {
+            route: lib.route(*activity, tolerance_m.unwrap_or(5.0))?,
+        },
+        DataRequest::SegmentEfforts { segment } => DataResult::SegmentEfforts {
+            efforts: lib.segment_efforts(*segment)?,
+        },
+    })
+}
+
+fn streams(
+    lib: &Library,
+    activity: i64,
+    channels: &[Channel],
+    x_axis: XAxis,
+    window: Option<[f64; 2]>,
+    max_points: u32,
+    units: PowerUnits,
+) -> Result<DataResult> {
+    let mut wanted = channels.to_vec();
+    if x_axis == XAxis::Distance {
+        wanted.push(Channel::Distance);
+    }
+    let s = lib.streams(activity, &wanted)?;
+    let x: Vec<f64> = match (x_axis, s.get(Channel::Distance)) {
+        (XAxis::Distance, Some(d)) => d.iter().map(|v| *v as f64).collect(),
+        _ => (0..s.len()).map(|i| i as f64).collect(),
+    };
+    let x_axis = if x_axis == XAxis::Distance && s.has(Channel::Distance) {
+        XAxis::Distance
+    } else {
+        XAxis::Time
+    };
+    let in_window = |i: usize| window.is_none_or(|[a, b]| x[i] >= a && x[i] <= b);
+    let first = (0..x.len()).find(|i| in_window(*i)).unwrap_or(x.len());
+    let last = (0..x.len())
+        .rev()
+        .find(|i| in_window(*i))
+        .map_or(first, |i| i + 1);
+    let weight = if units == PowerUnits::WattsPerKg {
+        let date = lib.activity(activity)?.local_date();
+        lib.profile()?.weight(date).map(|w| w.kg)
+    } else {
+        None
+    };
+
+    let mut series = Vec::new();
+    for c in channels {
+        let Some(v) = s.get(*c) else { continue };
+        let scale = match (c, weight) {
+            (Channel::Power, Some(kg)) if kg > 0.0 => 1.0 / kg as f32,
+            _ => 1.0,
+        };
+        let (xs, ys) = (&x[first..last], &v[first..last]);
+        let picked = lttb::downsample(xs, ys, max_points as usize);
+        let mut out = Series {
+            channel: *c,
+            x: Vec::with_capacity(picked.len()),
+            y: Vec::with_capacity(picked.len()),
+        };
+        for (k, p) in picked.iter().enumerate() {
+            match p {
+                Some(i) => {
+                    out.x.push(xs[*i] as f32);
+                    out.y.push(ys[*i] * scale);
+                }
+                None => {
+                    // Gap marker halfway between its neighbours.
+                    let prev = picked[..k]
+                        .iter()
+                        .rev()
+                        .flatten()
+                        .next()
+                        .map_or(0.0, |i| xs[*i]);
+                    let next = picked[k + 1..]
+                        .iter()
+                        .flatten()
+                        .next()
+                        .map_or(prev, |i| xs[*i]);
+                    out.x.push(((prev + next) / 2.0) as f32);
+                    out.y.push(f32::NAN);
+                }
+            }
+        }
+        series.push(out);
+    }
+    Ok(DataResult::Streams {
+        x_axis,
+        series,
+        length: s.len() as u32,
+    })
+}
+
+fn period_start(d: NaiveDate, agg: Aggregation) -> NaiveDate {
+    match agg {
+        Aggregation::None | Aggregation::Day => d,
+        Aggregation::Week => d - Days::new(d.weekday().num_days_from_monday().into()),
+        Aggregation::Month => d.with_day(1).unwrap_or(d),
+    }
+}
+
+fn metric_series(
+    lib: &Library,
+    metric: &str,
+    agg: Aggregation,
+    stat: Stat,
+    sports: &[harrier_core::Sport],
+    from: Option<NaiveDate>,
+    to: Option<NaiveDate>,
+) -> Result<Vec<MetricPoint>> {
+    let conn = lib.conn();
+    let rows = harrier_store::metrics::rows(&conn, lib.athlete(), metric, from, to, sports)?;
+    drop(conn);
+    if agg == Aggregation::None {
+        return Ok(rows
+            .into_iter()
+            .map(|r| MetricPoint {
+                date: r.date,
+                value: r.value,
+                count: 1,
+                activity_id: Some(r.activity_id),
+                sport: Some(r.sport),
+            })
+            .collect());
+    }
+    let mut groups: BTreeMap<NaiveDate, Vec<f64>> = BTreeMap::new();
+    for r in rows {
+        groups
+            .entry(period_start(r.date, agg))
+            .or_default()
+            .push(r.value);
+    }
+    Ok(groups
+        .into_iter()
+        .map(|(date, v)| {
+            let value = match stat {
+                Stat::Sum => v.iter().sum(),
+                Stat::Mean => v.iter().sum::<f64>() / v.len() as f64,
+                Stat::Max => v.iter().cloned().fold(f64::MIN, f64::max),
+                Stat::Min => v.iter().cloned().fold(f64::MAX, f64::min),
+            };
+            MetricPoint {
+                date,
+                value,
+                count: v.len() as u32,
+                activity_id: None,
+                sport: None,
+            }
+        })
+        .collect())
+}
+
+fn body_metrics(
+    lib: &Library,
+    kinds: &[String],
+    from: Option<NaiveDate>,
+    to: Option<NaiveDate>,
+    smoothing_days: u32,
+) -> Result<Vec<BodyPoint>> {
+    // Read back far enough that the first smoothed value is complete.
+    let read_from = from.map(|f| f - Days::new(smoothing_days.into()));
+    let all = lib.body_metrics(kinds, read_from, to)?;
+    let mut out = Vec::new();
+    for m in all.iter().filter(|m| from.is_none_or(|f| m.date >= f)) {
+        let smoothed = (smoothing_days > 0).then(|| {
+            let start = m.date - Days::new((smoothing_days - 1).into());
+            let window: Vec<f64> = all
+                .iter()
+                .filter(|o| o.kind == m.kind && o.date >= start && o.date <= m.date)
+                .map(|o| o.value)
+                .collect();
+            window.iter().sum::<f64>() / window.len() as f64
+        });
+        out.push(BodyPoint {
+            date: m.date,
+            kind: m.kind.clone(),
+            value: m.value,
+            smoothed,
+        });
+    }
+    Ok(out)
+}

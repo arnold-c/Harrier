@@ -14,6 +14,7 @@ import {
   theme,
   units,
   xAxis,
+  zoomRange,
 } from "../state/context";
 
 export type ContextScope = {
@@ -67,8 +68,11 @@ export function makeContext(scope: ContextScope, opts: { builtin: boolean } = { 
     setSelection: (r) => selection.set(r),
     setXAxis: (m: XAxis) => {
       selection.set(null);
+      zoomRange.set(null);
       xAxis.set(m);
     },
+    zoom: zoomRange,
+    setZoom: (r) => zoomRange.set(r),
     openActivity,
     activity: scope.activity,
     range: scope.range,

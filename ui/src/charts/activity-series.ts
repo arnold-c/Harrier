@@ -100,6 +100,9 @@ export const activitySeries: ChartType<SeriesConfig> = {
     let results = data;
     let width = el.clientWidth || 600;
     let height = el.clientHeight || 300;
+    // The shared zoom (set from the map) and the shown zoom, which the
+    // wheel also changes.
+    let sharedZoom: [number, number] | null = null;
     let zoom: [number, number] | null = null;
     let zoomed: DecodedSeries[] | null = null;
     let refetch: ReturnType<typeof setTimeout> | undefined;
@@ -313,6 +316,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
           zoom = null;
           zoomed = null;
           render();
+          ctx.setZoom?.(null);
         })
         .on("wheel", (e: WheelEvent) => {
           e.preventDefault();
@@ -334,6 +338,14 @@ export const activitySeries: ChartType<SeriesConfig> = {
         });
       drawSelection(sel);
       drawHover(hov);
+    }
+
+    /** Shows a zoom window, then fetches it at full resolution. */
+    function zoomTo(w: [number, number] | null) {
+      zoom = w;
+      zoomed = null;
+      render();
+      if (w) fetchWindow(w);
     }
 
     async function fetchWindow(w: [number, number]) {
@@ -408,15 +420,22 @@ export const activitySeries: ChartType<SeriesConfig> = {
         drawSelection(s);
       }),
     ];
+    if (ctx.zoom) {
+      subs.push(
+        ctx.zoom.subscribe((z) => {
+          if (z === sharedZoom) return;
+          sharedZoom = z;
+          zoomTo(z);
+        }),
+      );
+    }
     render();
 
     return {
       update(next: DataResult[], nextConfig: SeriesConfig) {
         results = next;
         cfg = nextConfig;
-        zoom = null;
-        zoomed = null;
-        render();
+        zoomTo(sharedZoom);
       },
       resize(w, h) {
         width = w;

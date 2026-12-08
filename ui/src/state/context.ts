@@ -43,6 +43,8 @@ export const xAxis: Writable<XAxis> = writable("time");
 export const hover: Writable<number | null> = writable(null);
 /** Brushed range in x-axis units. */
 export const selection: Writable<[number, number] | null> = writable(null);
+/** Range the activity plots zoom to, in x-axis units (the map sets it). */
+export const zoomRange: Writable<[number, number] | null> = writable(null);
 
 /** The page shown on each tab, by page id. */
 export const selectedPages: Writable<Record<string, string>> = writable({});
@@ -71,6 +73,7 @@ export type ActivityInfo = { id: number; sport: Sport; date: string };
 export function clearActivitySelection(): void {
   hover.set(null);
   selection.set(null);
+  zoomRange.set(null);
 }
 
 /** Snapshot helper for code outside components. */

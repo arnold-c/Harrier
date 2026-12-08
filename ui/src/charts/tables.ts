@@ -2,22 +2,26 @@
 // activity table for date ranges.
 
 import { get } from "svelte/store";
-import type { StreamChannel as Channel, Lap } from "../api/bindings";
+import type { StreamChannel as Channel, Lap, SegmentEffort } from "../api/bindings";
 import { nameOf, unitOf } from "../lib/metrics";
 import type { DecodedSeries } from "../api/raw";
 import { activityTime, distance, duration, metric, speed, weight } from "../lib/format";
-import type { ChartType } from "./types";
+import type { ChartContext, ChartType } from "./types";
 import { errors, message, pick } from "./util";
 
 function esc(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 }
 
-function table(el: HTMLElement, head: string[], rows: string[][], numeric: boolean[] = []): HTMLTableElement {
-  el.innerHTML = `<div style="overflow:auto;height:100%"><table>
+function tableHtml(head: string[], rows: string[][], numeric: boolean[] = []): string {
+  return `<table>
     <thead><tr>${head.map((h, i) => `<th class="${numeric[i] ? "num" : ""}">${esc(h)}</th>`).join("")}</tr></thead>
     <tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td class="${numeric[i] ? "num" : ""}">${c}</td>`).join("")}</tr>`).join("")}</tbody>
-  </table></div>`;
+  </table>`;
+}
+
+function table(el: HTMLElement, head: string[], rows: string[][], numeric: boolean[] = []): HTMLTableElement {
+  el.innerHTML = `<div style="overflow:auto;height:100%">${tableHtml(head, rows, numeric)}</div>`;
   return el.querySelector("table")!;
 }
 
@@ -37,6 +41,27 @@ function lapMean(s: DecodedSeries | undefined, a: number, b: number): number | n
 
 const LAP_CHANNELS: Channel[] = ["hr", "power", "speed", "cadence", "distance"];
 
+const RANGE_HEAD = ["Start", "Time", "Distance", "Avg HR", "Avg power", "Speed", "Cadence"];
+
+/** Summary cells for `[a, b)` seconds: start, time, distance, HR, power, speed and cadence. */
+function rangeCells(series: Map<Channel, DecodedSeries>, a: number, b: number, ctx: ChartContext): string[] {
+  const dist = series.get("distance");
+  const covered = dist ? (dist.y[Math.min(dist.y.length - 1, Math.floor(b))] ?? 0) - (dist.y[Math.floor(a)] ?? 0) : null;
+  const hr = lapMean(series.get("hr"), a, b);
+  const pw = lapMean(series.get("power"), a, b);
+  const cad = lapMean(series.get("cadence"), a, b);
+  const sp = covered !== null && b > a ? covered / (b - a) : lapMean(series.get("speed"), a, b);
+  return [
+    duration(a),
+    duration(b - a),
+    distance(covered, ctx.units, 2),
+    hr === null ? "–" : String(Math.round(hr)),
+    pw === null ? "–" : `${Math.round(pw)} W`,
+    speed(sp, ctx.units, ctx.activity?.sport),
+    cad === null ? "–" : String(Math.round(cad)),
+  ];
+}
+
 export const lapsTable: ChartType<Record<string, never>> = {
   id: "laps-table",
   name: "Laps",
@@ -48,39 +73,32 @@ export const lapsTable: ChartType<Record<string, never>> = {
       ? [
           { kind: "laps", activity: ctx.activity.id },
           { kind: "streams", activity: ctx.activity.id, channels: LAP_CHANNELS, max_points: 1_000_000 },
+          { kind: "activity-efforts", activity: ctx.activity.id },
         ]
       : [],
   mount(el, data, _config, ctx) {
     function render(d: typeof data) {
       const laps: Lap[] = pick(d, "laps")?.laps ?? [];
-      if (laps.length === 0) return message(el, errors(d)[0] ?? "No laps.");
+      const efforts: SegmentEffort[] = pick(d, "activity-efforts")?.efforts ?? [];
+      if (laps.length === 0 && efforts.length === 0) return message(el, errors(d)[0] ?? "No laps or segments.");
       const series = new Map((pick(d, "streams")?.series ?? []).map((s) => [s.channel, s]));
-      const dist = series.get("distance");
       const isTest = ctx.actions ? (get(ctx.actions.detail)?.activity.is_test ?? false) : false;
-      const t = table(
-        el,
-        ["Lap", "Start", "Time", "Distance", "Avg HR", "Avg power", "Speed", "Cadence", ...(isTest ? [""] : [])],
-        laps.map((l) => {
-          const dLap = dist ? (dist.y[Math.min(dist.y.length - 1, Math.floor(l.end_s))] ?? 0) - (dist.y[Math.floor(l.start_s)] ?? 0) : null;
-          const hr = lapMean(series.get("hr"), l.start_s, l.end_s);
-          const pw = lapMean(series.get("power"), l.start_s, l.end_s);
-          const cad = lapMean(series.get("cadence"), l.start_s, l.end_s);
-          const sp = dLap !== null && l.end_s > l.start_s ? dLap / (l.end_s - l.start_s) : lapMean(series.get("speed"), l.start_s, l.end_s);
-          return [
-            String(l.idx + 1),
-            duration(l.start_s),
-            duration(l.end_s - l.start_s),
-            distance(dLap, ctx.units, 2),
-            hr === null ? "–" : String(Math.round(hr)),
-            pw === null ? "–" : `${Math.round(pw)} W`,
-            speed(sp, ctx.units, ctx.activity?.sport),
-            cad === null ? "–" : String(Math.round(cad)),
-            ...(isTest ? [`<button data-lap="${l.idx}" title="Use this lap as a test interval for CP fitting">Test interval</button>`] : []),
-          ];
-        }),
-        [false, true, true, true, true, true, true, true, false],
-      );
-      t.querySelectorAll<HTMLButtonElement>("button[data-lap]").forEach((b) => {
+      const numeric = [false, ...RANGE_HEAD.map(() => true)];
+      const lapRows = laps.map((l) => [
+        String(l.idx + 1),
+        ...rangeCells(series, l.start_s, l.end_s, ctx),
+        ...(isTest ? [`<button data-lap="${l.idx}" title="Use this lap as a test interval for CP fitting">Test interval</button>`] : []),
+      ]);
+      const effortRows = efforts.map((e) => [
+        esc(e.segment_name ?? `Segment ${e.segment_id}`),
+        ...rangeCells(series, e.start_s, e.end_s, ctx),
+        e.vam === null ? "–" : `${Math.round(e.vam)} m/h`,
+      ]);
+      el.innerHTML = `<div style="overflow:auto;height:100%">${[
+        laps.length ? tableHtml(["Lap", ...RANGE_HEAD, ...(isTest ? [""] : [])], lapRows, [...numeric, false]) : "",
+        efforts.length ? `<h4 style="margin:10px 8px 4px">Segments</h4>${tableHtml(["Segment", ...RANGE_HEAD, "VAM"], effortRows, [...numeric, true])}` : "",
+      ].join("")}</div>`;
+      el.querySelectorAll<HTMLButtonElement>("button[data-lap]").forEach((b) => {
         b.onclick = () => ctx.actions?.addTestIntervalLap(Number(b.dataset.lap));
       });
     }

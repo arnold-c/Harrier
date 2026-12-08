@@ -50,6 +50,12 @@ export interface ChartContext {
   setHover(x: number | null): void;
   setSelection(range: [number, number] | null): void;
   setXAxis(mode: XAxis): void;
+  /**
+   * Range the activity plots zoom to, in x-axis units; null shows all.
+   * Built-in charts only, for now.
+   */
+  zoom?: Readable<[number, number] | null>;
+  setZoom?(range: [number, number] | null): void;
   openActivity(id: number): void;
   /** Set on activity pages. */
   activity: ActivityInfo | null;

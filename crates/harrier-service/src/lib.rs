@@ -17,6 +17,7 @@ pub mod pages;
 pub mod places;
 pub mod plugins;
 mod profile;
+mod reread;
 pub mod segments;
 pub mod strength;
 pub mod watch;

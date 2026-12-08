@@ -42,6 +42,38 @@ crate::string_enum!(Channel, "channel", {
     Moving => "moving",
 });
 
+/// Names a stream: a built-in channel, or a field kept from the file under
+/// its own name (such as `stance_time` or a Connect IQ field like
+/// `Form Power`). Serialises as the bare name, so a list of channel names
+/// is also a list of stream keys.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Type)]
+#[serde(untagged)]
+pub enum StreamKey {
+    Channel(Channel),
+    Field(String),
+}
+
+impl From<Channel> for StreamKey {
+    fn from(c: Channel) -> Self {
+        StreamKey::Channel(c)
+    }
+}
+
+impl StreamKey {
+    /// The channel a name denotes, or else a field of that name.
+    pub fn parse(name: &str) -> Self {
+        name.parse()
+            .map_or_else(|_| StreamKey::Field(name.to_string()), StreamKey::Channel)
+    }
+}
+
+/// A field stored for an activity, with the unit the file gave it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct FieldInfo {
+    pub key: String,
+    pub unit: String,
+}
+
 impl Channel {
     /// Channels that hold a physiological or mechanical signal worth plotting.
     pub const PLOTTABLE: &'static [Channel] = &[
@@ -67,5 +99,28 @@ impl Channel {
             Channel::Grade => Unit::Percent,
             Channel::Moving => Unit::Count,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stream_keys_are_bare_names() {
+        let keys: Vec<StreamKey> = serde_json::from_str(r#"["hr", "Form Power"]"#).unwrap();
+        assert_eq!(
+            keys,
+            vec![
+                StreamKey::Channel(Channel::Hr),
+                StreamKey::Field("Form Power".into())
+            ]
+        );
+        assert_eq!(
+            serde_json::to_string(&keys).unwrap(),
+            r#"["hr","Form Power"]"#
+        );
+        assert_eq!(StreamKey::parse("power"), Channel::Power.into());
+        assert_eq!(StreamKey::parse("Power"), StreamKey::Field("Power".into()));
     }
 }

@@ -1,59 +1,142 @@
-//! Per-channel stream blobs.
+//! Per-stream blobs: one row per channel, and one per field named
+//! `field:<key>` with the file's unit.
 
-use harrier_core::{ActivityId, Channel, Streams};
+use harrier_core::{ActivityId, Channel, FieldInfo, StreamKey, Streams};
 use rusqlite::{Connection, params};
 
 use crate::{Result, codec};
 
-/// Replaces all stored channels of an activity.
+/// Prefix of the row names of fields, which keeps them apart from channels.
+const FIELD_PREFIX: &str = "field:";
+
+fn row_name(key: &StreamKey) -> String {
+    match key {
+        StreamKey::Channel(c) => c.as_str().to_string(),
+        StreamKey::Field(k) => format!("{FIELD_PREFIX}{k}"),
+    }
+}
+
+fn parse_row_name(name: &str) -> Result<StreamKey> {
+    Ok(match name.strip_prefix(FIELD_PREFIX) {
+        Some(k) => StreamKey::Field(k.to_string()),
+        None => StreamKey::Channel(name.parse()?),
+    })
+}
+
+/// Replaces all stored channels and fields of an activity.
 pub fn save(conn: &Connection, id: ActivityId, streams: &Streams) -> Result<()> {
     conn.execute("DELETE FROM stream WHERE activity_id = ?1", [id])?;
     let mut stmt = conn.prepare(
-        "INSERT INTO stream (activity_id, channel, sample_hz, codec, data)
-         VALUES (?1, ?2, 1, ?3, ?4)",
+        "INSERT INTO stream (activity_id, channel, sample_hz, codec, data, unit)
+         VALUES (?1, ?2, 1, ?3, ?4, ?5)",
     )?;
-    for (channel, values) in streams.channels() {
+    let channels = streams
+        .channels()
+        .map(|(c, v)| (StreamKey::Channel(c), v, None));
+    let fields = streams.fields().map(|(k, f)| {
+        (
+            StreamKey::Field(k.into()),
+            f.values.as_slice(),
+            Some(&f.unit),
+        )
+    });
+    for (key, values, unit) in channels.chain(fields) {
         stmt.execute(params![
             id,
-            channel.as_str(),
+            row_name(&key),
             codec::F32_ZSTD,
-            codec::encode(values)?
+            codec::encode(values)?,
+            unit
         ])?;
     }
     Ok(())
 }
 
+/// Stored streams of an activity, with field units.
+fn stored(conn: &Connection, id: ActivityId) -> Result<Vec<(StreamKey, Option<String>)>> {
+    let mut stmt = conn.prepare("SELECT channel, unit FROM stream WHERE activity_id = ?1")?;
+    let rows = stmt.query_map([id], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+    })?;
+    rows.map(|row| {
+        let (name, unit) = row?;
+        Ok((parse_row_name(&name)?, unit))
+    })
+    .collect()
+}
+
 /// Channels stored for an activity.
 pub fn available(conn: &Connection, id: ActivityId) -> Result<Vec<Channel>> {
-    let mut stmt = conn.prepare("SELECT channel FROM stream WHERE activity_id = ?1")?;
-    let names = stmt.query_map([id], |r| r.get::<_, String>(0))?;
-    names.map(|n| Ok(n?.parse()?)).collect()
+    Ok(stored(conn, id)?
+        .into_iter()
+        .filter_map(|(k, _)| match k {
+            StreamKey::Channel(c) => Some(c),
+            StreamKey::Field(_) => None,
+        })
+        .collect())
+}
+
+/// Fields stored for an activity, by key.
+pub fn available_fields(conn: &Connection, id: ActivityId) -> Result<Vec<FieldInfo>> {
+    let mut fields: Vec<FieldInfo> = stored(conn, id)?
+        .into_iter()
+        .filter_map(|(k, unit)| match k {
+            StreamKey::Field(key) => Some(FieldInfo {
+                key,
+                unit: unit.unwrap_or_default(),
+            }),
+            StreamKey::Channel(_) => None,
+        })
+        .collect();
+    fields.sort_by(|a, b| a.key.cmp(&b.key));
+    Ok(fields)
 }
 
 /// Loads only the requested channels; missing ones are left out. An empty
-/// `channels` loads everything.
+/// `channels` loads everything, fields included.
 pub fn load(conn: &Connection, id: ActivityId, channels: &[Channel]) -> Result<Streams> {
+    load_where(conn, id, |k| match k {
+        _ if channels.is_empty() => true,
+        StreamKey::Channel(c) => channels.contains(c),
+        StreamKey::Field(_) => false,
+    })
+}
+
+/// Loads only the requested channels and fields; missing ones are left out.
+pub fn load_keys(conn: &Connection, id: ActivityId, keys: &[StreamKey]) -> Result<Streams> {
+    load_where(conn, id, |k| keys.contains(k))
+}
+
+fn load_where(
+    conn: &Connection,
+    id: ActivityId,
+    wanted: impl Fn(&StreamKey) -> bool,
+) -> Result<Streams> {
     let mut stmt =
-        conn.prepare("SELECT channel, codec, data FROM stream WHERE activity_id = ?1")?;
+        conn.prepare("SELECT channel, codec, data, unit FROM stream WHERE activity_id = ?1")?;
     let rows = stmt.query_map([id], |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, String>(1)?,
             r.get::<_, Vec<u8>>(2)?,
+            r.get::<_, Option<String>>(3)?,
         ))
     })?;
     let mut decoded = Vec::new();
     for row in rows {
-        let (name, codec_name, data) = row?;
-        let channel: Channel = name.parse()?;
-        if channels.is_empty() || channels.contains(&channel) {
-            decoded.push((channel, codec::decode(&codec_name, &data)?));
+        let (name, codec_name, data, unit) = row?;
+        let key = parse_row_name(&name)?;
+        if wanted(&key) {
+            decoded.push((key, unit, codec::decode(&codec_name, &data)?));
         }
     }
-    let len = decoded.first().map_or(0, |(_, v)| v.len());
+    let len = decoded.first().map_or(0, |(_, _, v)| v.len());
     let mut streams = Streams::new(len);
-    for (channel, values) in decoded {
-        streams.insert(channel, values);
+    for (key, unit, values) in decoded {
+        match key {
+            StreamKey::Channel(c) => streams.insert(c, values),
+            StreamKey::Field(k) => streams.insert_field(&k, &unit.unwrap_or_default(), values),
+        }
     }
     Ok(streams)
 }
@@ -87,5 +170,48 @@ mod tests {
             load(&conn, id, &[]).unwrap().get(Channel::Power).unwrap(),
             &[200.0, 210.0, 220.0]
         );
+    }
+
+    #[test]
+    fn saves_and_loads_fields_with_units() {
+        let conn = crate::open_in_memory().unwrap();
+        let id =
+            activities::insert(&conn, &activities::tests::sample(Utc::now(), Sport::Run)).unwrap();
+        let mut s = Streams::new(2);
+        s.insert(Channel::Power, vec![280.0, 282.0]);
+        s.insert_field("Form Power", "Watts", vec![70.0, 71.0]);
+        s.insert_field("stance_time", "ms", vec![250.0, f32::NAN]);
+        save(&conn, id, &s).unwrap();
+
+        assert_eq!(available(&conn, id).unwrap(), vec![Channel::Power]);
+        let fields = available_fields(&conn, id).unwrap();
+        assert_eq!(
+            fields,
+            vec![
+                FieldInfo {
+                    key: "Form Power".into(),
+                    unit: "Watts".into()
+                },
+                FieldInfo {
+                    key: "stance_time".into(),
+                    unit: "ms".into()
+                },
+            ]
+        );
+        // Channel lists leave fields out; an empty list loads everything.
+        assert_eq!(
+            load(&conn, id, &[Channel::Power]).unwrap().fields().count(),
+            0
+        );
+        assert_eq!(load(&conn, id, &[]).unwrap().field_infos(), fields);
+
+        let keys = [
+            StreamKey::Field("stance_time".into()),
+            StreamKey::Field("missing".into()),
+        ];
+        let some = load_keys(&conn, id, &keys).unwrap();
+        assert!(some.get(Channel::Power).is_none());
+        assert_eq!(some.field("stance_time").unwrap().unit, "ms");
+        assert!(some.field("Form Power").is_none());
     }
 }

@@ -1,13 +1,24 @@
 use std::collections::BTreeMap;
 
-use crate::Channel;
+use crate::{Channel, FieldInfo, StreamKey};
 
-/// Columnar 1 Hz channels of one activity. Every channel has the same length;
-/// a missing sample is `NaN`, never zero, so gaps draw as breaks.
+/// A stream kept as the file named it, for data with no built-in channel:
+/// running dynamics, Connect IQ fields, and so on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Field {
+    /// The file's unit, such as `ms` or `Watts`; may be empty.
+    pub unit: String,
+    pub values: Vec<f32>,
+}
+
+/// Columnar 1 Hz channels and fields of one activity. Every stream has the
+/// same length; a missing sample is `NaN`, never zero, so gaps draw as
+/// breaks.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Streams {
     len: usize,
     channels: BTreeMap<Channel, Vec<f32>>,
+    fields: BTreeMap<String, Field>,
 }
 
 impl Streams {
@@ -15,6 +26,7 @@ impl Streams {
         Self {
             len,
             channels: BTreeMap::new(),
+            fields: BTreeMap::new(),
         }
     }
 
@@ -56,6 +68,42 @@ impl Streams {
         self.channels.remove(&channel)
     }
 
+    /// Adds or replaces a field.
+    ///
+    /// # Panics
+    /// If `values` does not have `self.len()` samples.
+    pub fn insert_field(&mut self, key: &str, unit: &str, values: Vec<f32>) {
+        assert_eq!(values.len(), self.len, "field {key} has the wrong length");
+        let unit = unit.to_string();
+        self.fields.insert(key.to_string(), Field { unit, values });
+    }
+
+    pub fn field(&self, key: &str) -> Option<&Field> {
+        self.fields.get(key)
+    }
+
+    pub fn fields(&self) -> impl Iterator<Item = (&str, &Field)> {
+        self.fields.iter().map(|(k, f)| (k.as_str(), f))
+    }
+
+    /// Every field's key and unit.
+    pub fn field_infos(&self) -> Vec<FieldInfo> {
+        self.fields()
+            .map(|(key, f)| FieldInfo {
+                key: key.to_string(),
+                unit: f.unit.clone(),
+            })
+            .collect()
+    }
+
+    /// A channel's or field's samples.
+    pub fn get_key(&self, key: &StreamKey) -> Option<&[f32]> {
+        match key {
+            StreamKey::Channel(c) => self.get(*c),
+            StreamKey::Field(k) => self.field(k).map(|f| f.values.as_slice()),
+        }
+    }
+
     /// Seconds flagged as moving, or the full length when there is no mask.
     pub fn moving_seconds(&self) -> usize {
         self.get(Channel::Moving)
@@ -92,6 +140,19 @@ mod tests {
         assert_eq!(finite_mean(&v), Some(2.0));
         assert_eq!(finite_max(&v), Some(3.0));
         assert_eq!(finite_mean(&[f32::NAN]), None);
+    }
+
+    #[test]
+    fn fields_sit_beside_channels() {
+        let mut s = Streams::new(2);
+        s.insert(Channel::Power, vec![200.0, 210.0]);
+        s.insert_field("stance_time", "ms", vec![250.0, f32::NAN]);
+        assert_eq!(s.channels().count(), 1);
+        assert_eq!(s.field("stance_time").unwrap().unit, "ms");
+        let key = StreamKey::Field("stance_time".into());
+        assert_eq!(s.get_key(&key).unwrap()[0], 250.0);
+        assert_eq!(s.get_key(&Channel::Power.into()).unwrap()[1], 210.0);
+        assert!(s.get_key(&StreamKey::Field("power".into())).is_none());
     }
 
     #[test]

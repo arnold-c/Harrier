@@ -22,7 +22,8 @@ pub enum Job {
         paths: Vec<PathBuf>,
         policy: DuplicatePolicy,
     },
-    /// Compute metrics for every stale activity, and look up the places of
+    /// Re-read activities an older importer read from their original files,
+    /// compute metrics for every stale activity, and look up the places of
     /// activities stored before places were recorded.
     Recompute,
     /// Match one segment against the whole history.
@@ -125,6 +126,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             Ok(reports)
         }
         Job::Recompute => {
+            lib.reread_outdated(&mut |d, t| emit("Re-reading files", d, t))?;
             lib.recompute_stale(&mut |d, t| emit("Computing metrics", d, t))?;
             lib.place_unplaced(&mut |d, t| emit("Finding places", d, t))?;
             Ok(vec![])

@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
-use harrier_core::{Activity, ActivityId, AthleteId, Channel, Lap, RawSet, Streams};
+use harrier_core::{
+    Activity, ActivityId, AthleteId, Channel, FieldInfo, Lap, RawSet, StreamKey, Streams,
+};
 use harrier_metrics::Registry;
 use harrier_store::activities::{self, ActivityFilter, ActivityPatch};
 use harrier_store::{Connection, DEFAULT_ATHLETE};
@@ -135,8 +137,18 @@ impl Library {
             .collect())
     }
 
+    /// Loads the requested channels and fields.
+    pub fn streams_by_key(&self, id: ActivityId, keys: &[StreamKey]) -> Result<Streams> {
+        Ok(harrier_store::streams::load_keys(&self.conn(), id, keys)?)
+    }
+
     pub fn available_channels(&self, id: ActivityId) -> Result<Vec<Channel>> {
         Ok(harrier_store::streams::available(&self.conn(), id)?)
+    }
+
+    /// The fields kept from the activity's file, by key.
+    pub fn available_fields(&self, id: ActivityId) -> Result<Vec<FieldInfo>> {
+        Ok(harrier_store::streams::available_fields(&self.conn(), id)?)
     }
 
     pub fn update_activity(&self, id: ActivityId, patch: &ActivityPatch) -> Result<Activity> {

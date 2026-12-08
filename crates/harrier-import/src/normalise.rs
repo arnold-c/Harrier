@@ -5,7 +5,9 @@
 
 use chrono::{Duration, Local, Offset, Timelike};
 use harrier_core::geo::{ascent_with_hysteresis, haversine_m};
-use harrier_core::{Channel, Lap, NewActivity, RawActivity, RawSample, RawSet, Sport, Streams};
+use harrier_core::{
+    Channel, Lap, NewActivity, RawActivity, RawField, RawSample, RawSet, Sport, Streams,
+};
 
 /// Longest gap between samples that is interpolated across, in seconds.
 pub const MAX_GAP_S: f64 = 15.0;
@@ -32,7 +34,8 @@ pub fn normalise(raw: &RawActivity) -> Normalised {
     samples.iter_mut().for_each(|s| s.t -= shift);
     let start_utc = raw.start_utc + Duration::milliseconds((shift * 1000.0) as i64);
 
-    let streams = build_streams(&samples, raw.sport);
+    let mut streams = build_streams(&samples, raw.sport);
+    add_fields(&mut streams, &raw.fields, shift);
     let len = streams.len();
     let tz_offset_s = raw.tz_offset_s.unwrap_or_else(|| {
         start_utc
@@ -211,6 +214,31 @@ fn build_streams(samples: &[RawSample], sport: Sport) -> Streams {
     let moving = moving_mask(&streams, &present, sport);
     streams.insert(Channel::Moving, moving);
     streams
+}
+
+/// Resamples each field like a channel. Fields outside the samples' span
+/// are cut to it; a field named like a channel gets a `(file)` suffix so
+/// the two stay apart.
+fn add_fields(streams: &mut Streams, fields: &[RawField], shift: f64) {
+    let len = streams.len();
+    for f in fields {
+        let mut pts: Points = f
+            .points
+            .iter()
+            .map(|(t, v)| (t - shift, *v))
+            .filter(|(_, v)| v.is_finite())
+            .collect();
+        pts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let values = resample(&pts, len);
+        if !values.iter().any(|v| v.is_finite()) {
+            continue;
+        }
+        let key = match f.key.parse::<Channel>() {
+            Ok(_) => format!("{} (file)", f.key),
+            Err(_) => f.key.clone(),
+        };
+        streams.insert_field(&key, &f.unit, values);
+    }
 }
 
 /// Lat/lon fixes with null-island points and jumps faster than `max_speed`
@@ -498,6 +526,35 @@ mod tests {
         let grade = n.streams.get(Channel::Grade).unwrap();
         assert!((grade[30] - 9.0).abs() < 0.5, "{}", grade[30]);
         assert!((n.activity.ascent_m.unwrap() - 59.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn resamples_fields_beside_channels() {
+        let mut raw = raw_with((0..4).map(|t| at(t as f64)).collect());
+        raw.fields = vec![
+            RawField {
+                key: "stance_time".into(),
+                unit: "ms".into(),
+                points: vec![(2.0, 260.0), (0.0, 240.0)],
+            },
+            RawField {
+                key: "hr".into(),
+                unit: "bpm".into(),
+                points: vec![(0.0, 120.0)],
+            },
+            RawField {
+                key: "empty".into(),
+                unit: "".into(),
+                points: vec![(1.0, f64::NAN)],
+            },
+        ];
+        let n = normalise(&raw);
+        let gct = n.streams.field("stance_time").unwrap();
+        assert_eq!(gct.unit, "ms");
+        assert_eq!(&gct.values[..3], &[240.0, 250.0, 260.0]);
+        assert!(gct.values[3].is_nan());
+        assert!(n.streams.field("hr (file)").is_some());
+        assert!(n.streams.field("empty").is_none());
     }
 
     #[test]

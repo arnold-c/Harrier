@@ -197,6 +197,7 @@ fn likely_duplicate(conn: &Connection, n: &Normalised) -> Result<Option<Activity
 pub(crate) fn insert(conn: &mut Connection, n: &Normalised) -> Result<ActivityId> {
     let tx = conn.transaction()?;
     let id = activities::insert(&tx, &n.activity)?;
+    activities::set_reader_version(&tx, id, harrier_import::READER_VERSION)?;
     activities::insert_laps(&tx, id, &n.laps)?;
     streams::save(&tx, id, &n.streams)?;
     harrier_store::strength::save_sets(&tx, id, &n.sets)?;
@@ -204,27 +205,42 @@ pub(crate) fn insert(conn: &mut Connection, n: &Normalised) -> Result<ActivityId
     Ok(id)
 }
 
-/// Adds channels the stored activity lacks, aligned by start time. Returns the
-/// channels added.
+/// Adds channels and fields the stored activity lacks, aligned by start
+/// time. Returns the channels added.
 fn merge(conn: &Connection, existing: ActivityId, n: &Normalised) -> Result<Vec<Channel>> {
     let stored = activities::get(conn, existing)?;
-    let mut have = streams::load(conn, existing, &[])?;
     let offset = (n.activity.start_utc - stored.fields.start_utc).num_seconds();
-    let added: Vec<Channel> = n
-        .streams
+    merge_streams(conn, existing, &n.streams, offset)
+}
+
+/// Adds the channels and fields of `from` that the stored activity lacks,
+/// with sample `i` of `from` at second `i + offset` of the activity.
+/// Returns the channels added.
+pub(crate) fn merge_streams(
+    conn: &Connection,
+    existing: ActivityId,
+    from: &Streams,
+    offset: i64,
+) -> Result<Vec<Channel>> {
+    let mut have = streams::load(conn, existing, &[])?;
+    let added: Vec<Channel> = from
         .channels()
         .map(|(c, _)| c)
         .filter(|c| *c != Channel::Moving && !have.has(*c))
         .collect();
-    if added.is_empty() {
+    let new_fields: Vec<(&str, &str)> = from
+        .fields()
+        .filter(|(k, _)| have.field(k).is_none())
+        .map(|(k, f)| (k, f.unit.as_str()))
+        .collect();
+    if added.is_empty() && new_fields.is_empty() {
         return Ok(added);
     }
     if have.is_empty() {
-        have = Streams::new(n.streams.len().saturating_add_signed(offset as isize));
+        have = Streams::new(from.len().saturating_add_signed(offset as isize));
     }
-    for c in &added {
-        let src = n.streams.get(*c).expect("channel listed above");
-        let aligned = (0..have.len())
+    let align = |src: &[f32]| -> Vec<f32> {
+        (0..have.len())
             .map(|i| {
                 let j = i as i64 - offset;
                 usize::try_from(j)
@@ -233,8 +249,27 @@ fn merge(conn: &Connection, existing: ActivityId, n: &Normalised) -> Result<Vec<
                     .copied()
                     .unwrap_or(f32::NAN)
             })
-            .collect();
-        have.insert(*c, aligned);
+            .collect()
+    };
+    let channels: Vec<(Channel, Vec<f32>)> = added
+        .iter()
+        .map(|c| (*c, align(from.get(*c).expect("channel listed above"))))
+        .collect();
+    let fields: Vec<(&str, &str, Vec<f32>)> = new_fields
+        .iter()
+        .map(|(k, unit)| {
+            (
+                *k,
+                *unit,
+                align(&from.field(k).expect("field listed above").values),
+            )
+        })
+        .collect();
+    for (c, values) in channels {
+        have.insert(c, values);
+    }
+    for (k, unit, values) in fields {
+        have.insert_field(k, unit, values);
     }
     let tx = conn.unchecked_transaction()?;
     streams::save(&tx, existing, &have)?;
@@ -340,6 +375,8 @@ mod tests {
         n.activity.file_hash = Some("other-device".into());
         let len = n.streams.len();
         n.streams.insert(Channel::Power, vec![200.0; len]);
+        n.streams
+            .insert_field("stance_time", "ms", vec![250.0; len]);
 
         assert_eq!(
             lib.store(n.clone(), DuplicatePolicy::Ask).unwrap(),
@@ -363,6 +400,9 @@ mod tests {
                 .unwrap()[10],
             200.0
         );
+        let merged = lib.streams(id, &[]).unwrap();
+        assert_eq!(merged.field("stance_time").unwrap().values[10], 250.0);
+        assert!(merged.field("enhanced_respiration_rate").is_some());
 
         let ImportOutcome::Replaced {
             id: new_id,

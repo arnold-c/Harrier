@@ -38,6 +38,13 @@ pub enum ImportError {
 
 pub type Result<T> = std::result::Result<T, ImportError>;
 
+/// Version of what the readers capture. Bump it when a reader starts
+/// keeping streams it used to drop, so stored activities are re-read from
+/// their original files and gain them.
+///
+/// 1: FIT record fields with no channel, and Stryd's power.
+pub const READER_VERSION: u32 = 1;
+
 /// Detects the format of `bytes` (after unwrapping gzip) and parses every
 /// activity in it. Returns the format and the activities.
 pub fn parse(bytes: &[u8]) -> Result<(Format, Vec<RawActivity>)> {

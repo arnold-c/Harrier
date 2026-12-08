@@ -29,3 +29,12 @@ expression: summarise(&path)
       finite: 503
       mean: 28.06
       max: 29
+  fields:
+    current_stress ():
+      finite: 390
+      mean: 42.21
+      max: 74
+    enhanced_respiration_rate (Breaths/min):
+      finite: 475
+      mean: 14.9
+      max: 17.12

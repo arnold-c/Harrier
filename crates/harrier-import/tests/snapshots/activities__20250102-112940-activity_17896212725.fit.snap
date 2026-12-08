@@ -49,3 +49,12 @@ expression: summarise(&path)
       finite: 7514
       mean: 15.19
       max: 23
+  fields:
+    accumulated_power (watts):
+      finite: 7508
+      mean: 232126.88
+      max: 454054
+    enhanced_respiration_rate (Breaths/min):
+      finite: 7084
+      mean: 23.46
+      max: 39.04

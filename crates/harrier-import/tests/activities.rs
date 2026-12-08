@@ -32,6 +32,16 @@ struct Summary {
     laps: usize,
     sets: usize,
     channels: BTreeMap<String, ChannelSummary>,
+    /// Fields kept as the file named them, keyed `name (unit)`.
+    fields: BTreeMap<String, ChannelSummary>,
+}
+
+fn channel_summary(v: &[f32]) -> ChannelSummary {
+    ChannelSummary {
+        finite: v.iter().filter(|x| x.is_finite()).count(),
+        mean: finite_mean(v).map(round),
+        max: finite_max(v).map(round),
+    }
 }
 
 fn round(v: f64) -> f64 {
@@ -63,14 +73,12 @@ fn summarise(path: &Path) -> Vec<Summary> {
                 channels: n
                     .streams
                     .channels()
-                    .map(|(c, v)| {
-                        let s = ChannelSummary {
-                            finite: v.iter().filter(|x| x.is_finite()).count(),
-                            mean: finite_mean(v).map(round),
-                            max: finite_max(v).map(round),
-                        };
-                        (c.to_string(), s)
-                    })
+                    .map(|(c, v)| (c.to_string(), channel_summary(v)))
+                    .collect(),
+                fields: n
+                    .streams
+                    .fields()
+                    .map(|(k, f)| (format!("{k} ({})", f.unit), channel_summary(&f.values)))
                     .collect(),
             }
         })

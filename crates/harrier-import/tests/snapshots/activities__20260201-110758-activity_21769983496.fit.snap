@@ -45,3 +45,8 @@ expression: summarise(&path)
       finite: 9852
       mean: 21.59
       max: 29
+  fields:
+    enhanced_respiration_rate (Breaths/min):
+      finite: 9848
+      mean: 23.9
+      max: 46.65

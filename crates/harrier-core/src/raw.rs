@@ -52,6 +52,15 @@ pub struct RawSample {
     pub temp: Option<f64>,
 }
 
+/// A numeric field with no channel, as read: `(t, value)` points, with `t`
+/// as in [`RawSample::t`]. `key` is the file's name for it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RawField {
+    pub key: String,
+    pub unit: String,
+    pub points: Vec<(f64, f64)>,
+}
+
 /// A lap boundary in seconds after the activity start.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RawLap {
@@ -100,6 +109,8 @@ pub struct RawActivity {
     /// The session plan in one line, when the file says (GoldenCheetah).
     pub workout_code: Option<String>,
     pub samples: Vec<RawSample>,
+    /// Fields read alongside the samples that have no channel.
+    pub fields: Vec<RawField>,
     pub laps: Vec<RawLap>,
     pub sets: Vec<RawSet>,
     pub totals: RawTotals,
@@ -119,6 +130,7 @@ impl RawActivity {
             rpe: None,
             workout_code: None,
             samples: Vec::new(),
+            fields: Vec::new(),
             laps: Vec::new(),
             sets: Vec::new(),
             totals: RawTotals::default(),

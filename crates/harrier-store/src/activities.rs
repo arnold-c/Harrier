@@ -263,6 +263,24 @@ pub fn set_places(conn: &Connection, id: ActivityId, places: &[String]) -> Resul
     Ok(())
 }
 
+/// Activities whose streams an importer older than `version` read.
+pub fn read_before(conn: &Connection, athlete: AthleteId, version: u32) -> Result<Vec<ActivityId>> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM activity WHERE athlete_id = ?1 AND reader_version < ?2 ORDER BY id",
+    )?;
+    let rows = stmt.query_map(params![athlete, version], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Records the importer version that read an activity's streams.
+pub fn set_reader_version(conn: &Connection, id: ActivityId, version: u32) -> Result<()> {
+    conn.execute(
+        "UPDATE activity SET reader_version = ?2 WHERE id = ?1",
+        params![id, version],
+    )?;
+    Ok(())
+}
+
 /// The workout codes in use, the most used first, then the most recent.
 pub fn workout_codes(conn: &Connection, athlete: AthleteId) -> Result<Vec<String>> {
     let mut stmt = conn.prepare(

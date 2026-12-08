@@ -64,6 +64,17 @@ pub enum ImportOutcome {
     },
 }
 
+/// A file read and normalised, ready to store.
+pub(crate) struct ReadFile {
+    /// Hash of the whole file; activities of a file with several have
+    /// `<hash>#<index>`.
+    pub hash: String,
+    /// Extension the original is kept under, such as `fit` or `gpx.gz`.
+    pub ext: String,
+    /// Each activity with its athlete, hash, source path and places set.
+    pub activities: Vec<Normalised>,
+}
+
 /// One activity's outcome; `index` counts activities within the file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct ImportReport {
@@ -100,32 +111,21 @@ impl Library {
         source_path: Option<&str>,
         policy: DuplicatePolicy,
     ) -> Result<Vec<ImportReport>> {
-        let file_hash = originals::hash(bytes);
-        let (format, raws) = harrier_import::parse(bytes)?;
-        let many = raws.len() > 1;
-        let mut reports = Vec::with_capacity(raws.len());
-        for (i, raw) in raws.iter().enumerate() {
-            let hash = if many {
-                format!("{file_hash}#{i}")
-            } else {
-                file_hash.clone()
-            };
-            let mut n = normalise(raw);
-            n.activity.athlete_id = self.athlete();
-            n.activity.file_hash = Some(hash);
-            n.activity.source_path = source_path.map(str::to_string);
-            n.activity.places = crate::places::route_places(&n.streams);
-            let outcome = self
-                .store(n, policy)
-                .unwrap_or_else(|e| ImportOutcome::Failed {
-                    error: e.to_string(),
-                });
-            reports.push(ImportReport {
+        let file = self.read_bytes(bytes, source_path)?;
+        let reports: Vec<ImportReport> = file
+            .activities
+            .into_iter()
+            .enumerate()
+            .map(|(i, n)| ImportReport {
                 path: source_path.unwrap_or_default().to_string(),
                 index: i as u32,
-                outcome,
-            });
-        }
+                outcome: self
+                    .store(n, policy)
+                    .unwrap_or_else(|e| ImportOutcome::Failed {
+                        error: e.to_string(),
+                    }),
+            })
+            .collect();
         if reports.iter().any(|r| {
             matches!(
                 r.outcome,
@@ -134,15 +134,42 @@ impl Library {
                     | ImportOutcome::Merged { .. }
             )
         }) {
-            let gz = if bytes.starts_with(&[0x1f, 0x8b]) {
-                ".gz"
-            } else {
-                ""
-            };
-            let ext = format!("{}{gz}", format.source().extension());
-            originals::keep(self.root(), &file_hash, &ext, bytes)?;
+            originals::keep(self.root(), &file.hash, &file.ext, bytes)?;
         }
         Ok(reports)
+    }
+
+    /// Parses and normalises every activity in `bytes`, ready to store.
+    pub(crate) fn read_bytes(&self, bytes: &[u8], source_path: Option<&str>) -> Result<ReadFile> {
+        let file_hash = originals::hash(bytes);
+        let (format, raws) = harrier_import::parse(bytes)?;
+        let many = raws.len() > 1;
+        let activities = raws
+            .iter()
+            .enumerate()
+            .map(|(i, raw)| {
+                let mut n = normalise(raw);
+                n.activity.athlete_id = self.athlete();
+                n.activity.file_hash = Some(if many {
+                    format!("{file_hash}#{i}")
+                } else {
+                    file_hash.clone()
+                });
+                n.activity.source_path = source_path.map(str::to_string);
+                n.activity.places = crate::places::route_places(&n.streams);
+                n
+            })
+            .collect();
+        let gz = if bytes.starts_with(&[0x1f, 0x8b]) {
+            ".gz"
+        } else {
+            ""
+        };
+        Ok(ReadFile {
+            ext: format!("{}{gz}", format.source().extension()),
+            hash: file_hash,
+            activities,
+        })
     }
 
     fn store(&self, n: Normalised, policy: DuplicatePolicy) -> Result<ImportOutcome> {

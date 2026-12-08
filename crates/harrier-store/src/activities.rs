@@ -63,6 +63,38 @@ pub struct ActivityPatch {
 /// Training zones run from 1 to this.
 pub const WORKOUT_ZONES: u8 = 5;
 
+/// Where an activity stands: in the library, or waiting outside it.
+/// Activities outside the library can be shown and edited like any other,
+/// but listings, the calendar, search and aggregates leave them out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    Library,
+    /// Read by the auto-import; waits for the user to accept it.
+    Review,
+    /// A merge being previewed; deleted unless the merge is committed.
+    MergePreview,
+}
+
+impl Stage {
+    fn code(self) -> i64 {
+        match self {
+            Stage::Library => 0,
+            Stage::Review => 1,
+            Stage::MergePreview => 2,
+        }
+    }
+
+    fn from_code(code: i64) -> Result<Self> {
+        match code {
+            0 => Ok(Stage::Library),
+            1 => Ok(Stage::Review),
+            2 => Ok(Stage::MergePreview),
+            _ => Err(StoreError::Invalid(format!("unknown stage {code}"))),
+        }
+    }
+}
+
 /// A workout code on one line with single spaces; `None` when blank.
 fn tidy_code(code: &str) -> Option<String> {
     let tidy = code.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -196,6 +228,48 @@ pub fn delete(conn: &Connection, id: ActivityId) -> Result<()> {
     Ok(())
 }
 
+pub fn stage(conn: &Connection, id: ActivityId) -> Result<Stage> {
+    let code: i64 = conn
+        .query_row("SELECT staged FROM activity WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .ok_or_else(|| StoreError::NotFound(format!("activity {id}")))?;
+    Stage::from_code(code)
+}
+
+pub fn set_stage(conn: &Connection, id: ActivityId, stage: Stage) -> Result<()> {
+    conn.execute(
+        "UPDATE activity SET staged = ?2 WHERE id = ?1",
+        params![id, stage.code()],
+    )?;
+    Ok(())
+}
+
+/// Activities waiting outside the library at `stage`, oldest first.
+pub fn staged(conn: &Connection, athlete: AthleteId, stage: Stage) -> Result<Vec<Activity>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {COLUMNS} FROM activity WHERE athlete_id = ?1 AND staged = ?2 ORDER BY start_utc, id"
+    ))?;
+    let rows = stmt.query_map(params![athlete, stage.code()], from_row)?;
+    rows.map(|r| parse(r?)).collect()
+}
+
+/// Whether any activity, in the library or staged, came from the file with
+/// `file_hash` (an activity of a file with several has `<hash>#<index>`).
+pub fn has_file(conn: &Connection, athlete: AthleteId, file_hash: &str) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM activity WHERE athlete_id = ?1
+               AND (file_hash = ?2 OR substr(file_hash, 1, length(?2) + 1) = ?2 || '#')
+             LIMIT 1",
+            params![athlete, file_hash],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
 pub fn update(conn: &Connection, id: ActivityId, patch: &ActivityPatch) -> Result<Activity> {
     let mut a = get(conn, id)?.fields;
     if let Some(v) = &patch.name {
@@ -285,16 +359,16 @@ pub fn set_reader_version(conn: &Connection, id: ActivityId, version: u32) -> Re
 pub fn workout_codes(conn: &Connection, athlete: AthleteId) -> Result<Vec<String>> {
     let mut stmt = conn.prepare(
         "SELECT workout_code FROM activity
-         WHERE athlete_id = ?1 AND workout_code IS NOT NULL
+         WHERE athlete_id = ?1 AND staged = 0 AND workout_code IS NOT NULL
          GROUP BY workout_code ORDER BY COUNT(*) DESC, MAX(start_utc) DESC",
     )?;
     let rows = stmt.query_map([athlete], |r| r.get(0))?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Lists activities, newest first.
+/// Lists library activities, newest first.
 pub fn list(conn: &Connection, athlete: AthleteId, f: &ActivityFilter) -> Result<Vec<Activity>> {
-    let mut sql = format!("SELECT {COLUMNS} FROM activity WHERE athlete_id = ?");
+    let mut sql = format!("SELECT {COLUMNS} FROM activity WHERE athlete_id = ? AND staged = 0");
     let mut args: Vec<rusqlite::types::Value> = vec![athlete.into()];
     // Each word may match a different field: "toronto z4".
     const TEXT_FIELDS: [&str; 4] = ["name", "notes_md", "workout_code", "places_json"];
@@ -364,7 +438,7 @@ pub fn find_by_hash(
         .optional()?)
 }
 
-/// Activities of `sport` starting within `window_s` seconds of `start`.
+/// Library activities starting within `window_s` seconds of `start`.
 pub fn find_near(
     conn: &Connection,
     athlete: AthleteId,
@@ -374,7 +448,8 @@ pub fn find_near(
     let t = start.timestamp();
     let mut stmt = conn.prepare(&format!(
         "SELECT {COLUMNS} FROM activity
-         WHERE athlete_id = ?1 AND start_utc BETWEEN ?2 AND ?3 ORDER BY start_utc"
+         WHERE athlete_id = ?1 AND staged = 0 AND start_utc BETWEEN ?2 AND ?3
+         ORDER BY start_utc"
     ))?;
     let rows = stmt.query_map(params![athlete, t - window_s, t + window_s], from_row)?;
     rows.map(|r| parse(r?)).collect()
@@ -659,6 +734,46 @@ pub(crate) mod tests {
         assert_eq!(a.fields.rpe, Some(7.0));
         assert!(a.fields.is_test);
         assert_eq!(a.fields.name, "Morning ride");
+    }
+
+    #[test]
+    fn staged_activities_stay_out_of_listings() {
+        let conn = crate::open_in_memory().unwrap();
+        let kept = insert(&conn, &sample(at(1, 8), Sport::Bike)).unwrap();
+        let mut a = sample(at(1, 8), Sport::Bike);
+        a.file_hash = Some("abc#1".into());
+        a.name = "Waiting ride".into();
+        a.workout_code = Some("Staged code".into());
+        let waiting = insert(&conn, &a).unwrap();
+        set_stage(&conn, waiting, Stage::Review).unwrap();
+
+        assert_eq!(stage(&conn, waiting).unwrap(), Stage::Review);
+        assert_eq!(stage(&conn, kept).unwrap(), Stage::Library);
+        let listed: Vec<ActivityId> = list(&conn, 1, &ActivityFilter::default())
+            .unwrap()
+            .iter()
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(listed, vec![kept]);
+        assert_eq!(find_near(&conn, 1, at(1, 8), 60).unwrap().len(), 1);
+        assert!(workout_codes(&conn, 1).unwrap().is_empty());
+        assert!(crate::calendar::search(&conn, "waiting", 10).unwrap().is_empty());
+        let review: Vec<ActivityId> = staged(&conn, 1, Stage::Review)
+            .unwrap()
+            .iter()
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(review, vec![waiting]);
+        assert!(staged(&conn, 1, Stage::MergePreview).unwrap().is_empty());
+
+        // Staged or not, the file is known.
+        assert!(has_file(&conn, 1, "abc").unwrap());
+        assert!(has_file(&conn, 1, "hash-1740816000").unwrap());
+        assert!(!has_file(&conn, 1, "ab").unwrap());
+
+        set_stage(&conn, waiting, Stage::Library).unwrap();
+        assert_eq!(list(&conn, 1, &ActivityFilter::default()).unwrap().len(), 2);
+        assert_eq!(crate::calendar::search(&conn, "waiting", 10).unwrap().len(), 1);
     }
 
     #[test]

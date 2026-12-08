@@ -83,7 +83,7 @@ pub fn test_intervals_in_range(
     let mut stmt = conn.prepare(
         "SELECT t.id, t.activity_id, t.start_s, t.end_s, t.duration_s, t.avg_power, t.avg_speed, a.local_date
          FROM test_interval t JOIN activity a ON a.id = t.activity_id
-         WHERE a.athlete_id = ?1 AND a.is_test = 1 AND a.sport = ?2
+         WHERE a.athlete_id = ?1 AND a.staged = 0 AND a.is_test = 1 AND a.sport = ?2
            AND (?3 IS NULL OR a.sub_sport = ?3) AND a.local_date >= ?4 AND a.local_date <= ?5
          ORDER BY a.start_utc, t.start_s",
     )?;

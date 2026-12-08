@@ -144,7 +144,8 @@ pub fn sets_in_range(
     let mut stmt = conn.prepare(&format!(
         "SELECT {SET_COLUMNS}, a.local_date FROM strength_set s
          JOIN exercise e ON e.id = s.exercise_id JOIN activity a ON a.id = s.activity_id
-         WHERE a.athlete_id = ?1 AND (?2 IS NULL OR e.key = ?2) AND a.local_date >= ?3 AND a.local_date <= ?4
+         WHERE a.athlete_id = ?1 AND a.staged = 0 AND (?2 IS NULL OR e.key = ?2)
+           AND a.local_date >= ?3 AND a.local_date <= ?4
          ORDER BY a.start_utc, s.set_idx"
     ))?;
     let from = from.map_or("0000-01-01".to_string(), |d| d.to_string());

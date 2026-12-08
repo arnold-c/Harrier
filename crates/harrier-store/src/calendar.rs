@@ -213,8 +213,8 @@ pub struct SearchHit {
     pub snippet: String,
 }
 
-/// Searches activity names, activity notes and day notes. Each word is
-/// matched as a prefix.
+/// Searches library activities' names and notes and day notes. Each word
+/// is matched as a prefix.
 pub fn search(conn: &Connection, text: &str, limit: u32) -> Result<Vec<SearchHit>> {
     let query: String = text
         .split_whitespace()
@@ -232,7 +232,9 @@ pub fn search(conn: &Connection, text: &str, limit: u32) -> Result<Vec<SearchHit
     }
     let mut stmt = conn.prepare(
         "SELECT kind, ref, date, title, snippet(search_fts, 4, '[', ']', '…', 12) FROM search_fts
-         WHERE search_fts MATCH ?1 ORDER BY rank LIMIT ?2",
+         WHERE search_fts MATCH ?1
+           AND NOT (kind = 'activity' AND ref IN (SELECT id FROM activity WHERE staged != 0))
+         ORDER BY rank LIMIT ?2",
     )?;
     let rows = stmt.query_map(params![query, limit], |r| {
         Ok((

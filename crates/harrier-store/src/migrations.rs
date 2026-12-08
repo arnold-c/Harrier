@@ -16,5 +16,6 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/010_pages_plugins.sql")),
         M::up(include_str!("migrations/011_workouts_places.sql")),
         M::up(include_str!("migrations/012_stream_fields.sql")),
+        M::up(include_str!("migrations/013_auto_import.sql")),
     ])
 }

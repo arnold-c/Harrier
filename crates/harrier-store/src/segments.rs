@@ -25,7 +25,7 @@ pub fn save_bounds(conn: &Connection, id: ActivityId, b: Option<Box4>) -> Result
     Ok(())
 }
 
-/// Bounds of every activity of `sport` (all when `None`).
+/// Bounds of every library activity of `sport` (all when `None`).
 pub fn all_bounds(
     conn: &Connection,
     athlete: AthleteId,
@@ -33,7 +33,8 @@ pub fn all_bounds(
 ) -> Result<Vec<(ActivityId, Box4)>> {
     let mut stmt = conn.prepare(
         "SELECT b.activity_id, b.min_lat, b.min_lon, b.max_lat, b.max_lon FROM activity_bounds b
-         JOIN activity a ON a.id = b.activity_id WHERE a.athlete_id = ?1 AND (?2 IS NULL OR a.sport = ?2)",
+         JOIN activity a ON a.id = b.activity_id
+         WHERE a.athlete_id = ?1 AND a.staged = 0 AND (?2 IS NULL OR a.sport = ?2)",
     )?;
     let rows = stmt.query_map(params![athlete, sport.map(|s| s.as_str())], |r| {
         Ok((r.get(0)?, [r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?]))

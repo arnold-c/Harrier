@@ -81,7 +81,8 @@ pub fn rows(
 ) -> Result<Vec<MetricRow>> {
     let mut stmt = conn.prepare(
         "SELECT a.id, a.local_date, a.sport, m.value FROM metric_value m JOIN activity a ON a.id = m.activity_id
-         WHERE a.athlete_id = ?1 AND m.metric_key = ?2 AND a.local_date >= ?3 AND a.local_date <= ?4
+         WHERE a.athlete_id = ?1 AND a.staged = 0 AND m.metric_key = ?2 AND a.local_date >= ?3
+           AND a.local_date <= ?4
          ORDER BY a.start_utc",
     )?;
     let from = from.map_or("0000-01-01".to_string(), |d| d.to_string());
@@ -142,8 +143,8 @@ pub struct CurveRow {
     pub curve: Vec<f32>,
 }
 
-/// Curves of `channel` for activities in a date range, optionally one
-/// activity only.
+/// Curves of `channel` for library activities in a date range, or of one
+/// activity only (which may be staged).
 pub fn curves(
     conn: &Connection,
     athlete: AthleteId,
@@ -155,7 +156,7 @@ pub fn curves(
     let mut stmt = conn.prepare(
         "SELECT a.id, a.local_date, a.sport, c.codec, c.data FROM mean_max c JOIN activity a ON a.id = c.activity_id
          WHERE a.athlete_id = ?1 AND c.channel = ?2 AND a.local_date >= ?3 AND a.local_date <= ?4
-           AND (?5 IS NULL OR a.id = ?5)
+           AND ((?5 IS NULL AND a.staged = 0) OR a.id = ?5)
          ORDER BY a.start_utc",
     )?;
     let from = from.map_or("0000-01-01".to_string(), |d| d.to_string());
@@ -227,6 +228,21 @@ mod tests {
             curves(&conn, 1, Channel::Hr, None, None, None)
                 .unwrap()
                 .is_empty()
+        );
+
+        // A staged activity shows its own curve but stays out of the rest.
+        activities::set_stage(&conn, id, activities::Stage::Review).unwrap();
+        assert!(rows(&conn, 1, "tss", None, None, &[]).unwrap().is_empty());
+        assert!(
+            curves(&conn, 1, Channel::Power, None, None, None)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            curves(&conn, 1, Channel::Power, None, None, Some(id))
+                .unwrap()
+                .len(),
+            1
         );
     }
 }

@@ -7,8 +7,10 @@
   import type { AnyChart, ChartContext, ChartInstance, DataResult } from "../charts/types";
   import { withDefaults } from "./page";
   import type { Tile } from "./page";
+  import { effectiveConfig, tileDefaults } from "./tile-defaults";
 
-  let { tile, ctx, version }: { tile: Tile; ctx: ChartContext; version: number } = $props();
+  // `settingsKey` finds the tile's settings for the activity's sport or sub-sport.
+  let { tile, ctx, version, settingsKey = tile.id }: { tile: Tile; ctx: ChartContext; version: number; settingsKey?: string } = $props();
 
   let el: HTMLDivElement | undefined = $state();
   let error = $state<string | null>(null);
@@ -53,7 +55,7 @@
       error = `Unknown chart type “${tile.chart}”. Is its plugin installed and enabled?`;
       return;
     }
-    const config = withDefaults(chart, tile.config);
+    const config = withDefaults(chart, effectiveConfig($tileDefaults, settingsKey, ctx.activity, tile.config));
     let requests: unknown;
     try {
       requests = chart.requests(config, ctx);

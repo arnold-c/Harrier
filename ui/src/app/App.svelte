@@ -8,6 +8,7 @@
   import { dataVersion, selectedActivity, tab, units } from "../state/context";
   import { metricInfos } from "../lib/metrics";
   import { loadPlugins } from "../plugins/host";
+  import { loadTileDefaults } from "../layout/tile-defaults";
   import { FONT_STEPS, fontScale, restoreDisplay, setFontScale, setZoom, stepFrom, zoom } from "../lib/display";
   import { get } from "svelte/store";
   import type { Tab } from "../state/context";
@@ -77,6 +78,7 @@
     api.settingsGet("units").then((u) => (u === "imperial" || u === "metric") && units.set(u));
     loadPlugins().catch(() => {});
     restoreDisplay().catch(() => {});
+    loadTileDefaults().catch(() => {});
     const unMenu = onMenu(menu);
     const unDrop = getCurrentWebview().onDragDropEvent((e) => {
       if (e.payload.type === "enter" || e.payload.type === "over") dropping = true;

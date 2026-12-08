@@ -17,6 +17,9 @@
   import { get } from "svelte/store";
   import { selectedPages } from "../state/context";
   import type { PageTab } from "../state/context";
+  import { SPORT_LABELS, subSportLabel } from "../lib/format";
+  import { activeScope, effectiveConfig, kindKey, setTileDefault, tileDefaults, tileKey } from "./tile-defaults";
+  import type { ConfigScope } from "./tile-defaults";
 
   let { tab, ctx, version }: { tab: PageTab; ctx: ChartContext; version: number } = $props();
 
@@ -28,6 +31,8 @@
   let editing = $state(false);
   let dirty = $state(false);
   let configuring = $state<TileModel | null>(null);
+  /** Whose settings the tile settings form edits; see tile-defaults.ts. */
+  let configScope = $state<ConfigScope>("page");
   let picking = $state(false);
   let error = $state<string | null>(null);
   let gridEl: HTMLDivElement | undefined = $state();
@@ -196,6 +201,36 @@
     }
   }
 
+  const keyOf = (t: TileModel) => (page ? tileKey(page.id, page.base_id, t.id) : t.id);
+
+  function configure(t: TileModel) {
+    configScope = activeScope($tileDefaults, keyOf(t), ctx.activity);
+    configuring = t;
+  }
+
+  /** Scopes the settings form offers: the page, and on activity pages the activity's sport and sub-sport. */
+  const scopes = $derived.by(() => {
+    const a = ctx.activity;
+    const out: { scope: ConfigScope; label: string }[] = [{ scope: "page", label: "All activities" }];
+    if (tab !== "activities" || !a) return out;
+    out.push({ scope: "sport", label: `${SPORT_LABELS[a.sport]} only` });
+    if (a.sub_sport) out.push({ scope: "sub_sport", label: `${SPORT_LABELS[a.sport]} · ${subSportLabel(a.sub_sport)} only` });
+    return out;
+  });
+
+  /** The form's value for the chosen scope: its own settings, else what the tile shows now. */
+  function scopedConfig(t: TileModel, scope: ConfigScope): Record<string, unknown> {
+    const kind = ctx.activity ? kindKey(scope, ctx.activity) : null;
+    if (!kind) return t.config;
+    return $tileDefaults[kind]?.[keyOf(t)] ?? effectiveConfig($tileDefaults, keyOf(t), ctx.activity, t.config);
+  }
+
+  function changeConfig(t: TileModel, v: Record<string, unknown>) {
+    const kind = ctx.activity ? kindKey(configScope, ctx.activity) : null;
+    if (kind) setTileDefault(kind, keyOf(t), v).catch((e) => (error = errorMessage(e)));
+    else updateTileConfig(t.id, v);
+  }
+
   function updateTileConfig(id: string, config: Record<string, unknown>) {
     if (!spec) return;
     spec = { ...spec, tiles: spec.tiles.map((t) => (t.id === id ? { ...t, config } : t)) };
@@ -245,7 +280,7 @@
               {#if editing}
                 <div class="tile-bar row">
                   <span class="grow">{chartType(t.chart)?.name ?? t.chart}</span>
-                  <button onclick={() => (configuring = t)} title="Settings">⚙</button>
+                  <button onclick={() => configure(t)} title="Settings">⚙</button>
                   <button
                     onclick={() => {
                       spec = removeTile(spec!, t.id);
@@ -256,7 +291,7 @@
                 </div>
               {/if}
               <div class="tile-inner" class:with-bar={editing}>
-                <Tile tile={t} {ctx} {version} />
+                <Tile tile={t} {ctx} {version} settingsKey={keyOf(t)} />
               </div>
             </div>
           </div>
@@ -296,11 +331,29 @@
   <div class="modal-backdrop">
     <div class="modal">
       <h3>{chart?.name ?? configuring.chart}</h3>
+      {#if scopes.length > 1}
+        <div class="row scopes">
+          <label>
+            Settings for
+            <select bind:value={configScope}>
+              {#each scopes as s (s.scope)}<option value={s.scope}>{s.label}</option>{/each}
+            </select>
+          </label>
+          {#if configScope !== "page"}
+            {@const kind = ctx.activity ? kindKey(configScope, ctx.activity) : null}
+            {#if kind && $tileDefaults[kind]?.[keyOf(configuring)]}
+              <button onclick={() => setTileDefault(kind, keyOf(configuring!), null)}>Use the page's settings</button>
+            {:else}
+              <span class="muted">Uses the page's settings until changed.</span>
+            {/if}
+          {/if}
+        </div>
+      {/if}
       {#if chart}
         <ConfigForm
           schema={chart.configSchema}
-          value={withDefaults<Record<string, unknown>>(chart, configuring.config)}
-          onchange={(v) => updateTileConfig(configuring!.id, v)}
+          value={withDefaults<Record<string, unknown>>(chart, scopedConfig(configuring, configScope))}
+          onchange={(v) => changeConfig(configuring!, v)}
         />
       {/if}
       <div class="row" style="margin-top: 12px"><span class="grow"></span><button onclick={() => (configuring = null)}>Done</button></div>
@@ -362,5 +415,8 @@
   }
   .pick {
     padding: 4px 0;
+  }
+  .scopes {
+    margin-bottom: 10px;
   }
 </style>

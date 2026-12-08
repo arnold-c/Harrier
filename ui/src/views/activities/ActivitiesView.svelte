@@ -50,14 +50,14 @@
   // Rebuild the chart context only when what charts see changes, not on
   // every reload of the activity (editing notes would remount the tiles).
   const info = $derived(
-    activity ? `${activity.id}|${activity.sport}|${activityDate(activity.start_utc, activity.tz_offset_s)}` : "",
+    activity ? `${activity.id}|${activity.sport}|${activityDate(activity.start_utc, activity.tz_offset_s)}|${activity.sub_sport ?? ""}` : "",
   );
   const ctx = $derived.by(() => {
     void $xAxis;
     void $units;
     if (!info) return null;
-    const [id, sport, date] = info.split("|");
-    return makeContext({ activity: { id: Number(id), sport: sport as Sport, date }, range: null, season: null });
+    const [id, sport, date, sub] = info.split("|");
+    return makeContext({ activity: { id: Number(id), sport: sport as Sport, date, sub_sport: sub || null }, range: null, season: null });
   });
   const version = $derived($dataVersion);
 

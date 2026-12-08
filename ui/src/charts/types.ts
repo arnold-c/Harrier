@@ -29,7 +29,7 @@ export type JSONSchema = {
 export type Theme = "light" | "dark";
 
 /** The activity a chart on an activity page shows. */
-export type ActivityInfo = { id: number; sport: Sport; date: string };
+export type ActivityInfo = { id: number; sport: Sport; date: string; sub_sport?: string | null };
 
 /** The segment a chart on a segment page shows. */
 export type SegmentScope = { id: number; sport: Sport };

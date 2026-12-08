@@ -89,9 +89,10 @@ fn import(lib: &Library, paths: &[PathBuf], duplicates: &str, out: &mut impl Wri
             }
         }
     }
+    let computed = lib.recompute_stale(&mut |_, _| {})?;
     writeln!(
         out,
-        "{} files: {imported} imported, {other} not imported",
+        "{} files: {imported} imported, {other} not imported; metrics computed for {computed}",
         files.len()
     )?;
     Ok(())
@@ -135,6 +136,7 @@ fn show(lib: &Library, id: i64, out: &mut impl Write) -> Result<()> {
     let json = serde_json::json!({
         "activity": lib.activity(id)?,
         "laps": lib.laps(id)?,
+        "metrics": lib.activity_metrics(id)?,
         "channels": lib.available_channels(id)?,
     });
     writeln!(out, "{}", serde_json::to_string_pretty(&json)?)?;

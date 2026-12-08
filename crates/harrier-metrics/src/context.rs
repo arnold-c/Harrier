@@ -1,0 +1,180 @@
+//! What a metric sees: one activity's summary, streams, laps and sets, and
+//! the profile values in effect on its date.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+use chrono::NaiveDate;
+use harrier_core::profile::WeightUsed;
+use harrier_core::{
+    Activity, Channel, Lap, Profile, RawSet, Sport, Streams, ThresholdKind, ZoneKind, ZoneSet,
+};
+
+pub struct ActivityCtx<'a> {
+    pub sport: Sport,
+    pub sub_sport: Option<&'a str>,
+    pub date: NaiveDate,
+    pub duration_s: f64,
+    pub moving_s: f64,
+    pub distance_m: Option<f64>,
+    pub ascent_m: Option<f64>,
+    pub rpe: Option<f64>,
+    pub streams: &'a Streams,
+    pub laps: &'a [Lap],
+    pub sets: &'a [RawSet],
+    pub profile: &'a Profile,
+    values: RefCell<BTreeMap<String, f64>>,
+}
+
+impl<'a> ActivityCtx<'a> {
+    pub fn new(
+        a: &'a Activity,
+        streams: &'a Streams,
+        laps: &'a [Lap],
+        sets: &'a [RawSet],
+        profile: &'a Profile,
+    ) -> Self {
+        let f = &a.fields;
+        Self {
+            sport: f.sport,
+            sub_sport: f.sub_sport.as_deref(),
+            date: a.local_date(),
+            duration_s: f.duration_s,
+            moving_s: f.moving_s,
+            distance_m: f.distance_m,
+            ascent_m: f.ascent_m,
+            rpe: f.rpe,
+            streams,
+            laps,
+            sets,
+            profile,
+            values: RefCell::new(BTreeMap::new()),
+        }
+    }
+
+    pub fn channel(&self, c: Channel) -> Option<&'a [f32]> {
+        self.streams
+            .get(c)
+            .filter(|v| v.iter().any(|x| x.is_finite()))
+    }
+
+    /// True for samples that were recorded (not inside a pause or dropout).
+    pub fn recorded(&self) -> Vec<bool> {
+        let n = self.streams.len();
+        let finite_any: Vec<bool> = (0..n)
+            .map(|i| {
+                self.streams.channels().any(|(c, v)| {
+                    c != Channel::Moving && c != Channel::Distance && v[i].is_finite()
+                })
+            })
+            .collect();
+        finite_any
+    }
+
+    /// The `moving` mask as booleans, or all recorded samples without one.
+    pub fn moving(&self) -> Vec<bool> {
+        match self.streams.get(Channel::Moving) {
+            Some(m) => m.iter().map(|v| *v > 0.5).collect(),
+            None => self.recorded(),
+        }
+    }
+
+    pub fn threshold(&self, kind: ThresholdKind) -> Option<f64> {
+        self.profile
+            .threshold_value(kind, self.sport, self.sub_sport, self.date)
+    }
+
+    /// The zone set in effect and the value of its anchor threshold.
+    pub fn zones(&self, kind: ZoneKind) -> Option<(&'a ZoneSet, f64)> {
+        let z = self
+            .profile
+            .zones(kind, self.sport, self.sub_sport, self.date)?;
+        Some((z, self.threshold(z.anchor)?))
+    }
+
+    pub fn weight(&self) -> Option<WeightUsed> {
+        self.profile.weight(self.date)
+    }
+
+    pub fn weight_kg(&self) -> Option<f64> {
+        self.weight().map(|w| w.kg).filter(|kg| *kg > 0.0)
+    }
+
+    /// A metric computed earlier in this pass.
+    pub fn metric(&self, key: &str) -> Option<f64> {
+        self.values.borrow().get(key).copied()
+    }
+
+    pub(crate) fn set(&self, key: &str, v: f64) {
+        self.values.borrow_mut().insert(key.to_string(), v);
+    }
+
+    pub(crate) fn values(&self) -> BTreeMap<String, f64> {
+        self.values.borrow().clone()
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use chrono::{TimeZone, Utc};
+    use harrier_core::{NewActivity, SourceFormat};
+
+    /// Owns everything a context borrows, for tests.
+    pub struct Owned {
+        pub activity: Activity,
+        pub streams: Streams,
+        pub laps: Vec<Lap>,
+        pub sets: Vec<RawSet>,
+        pub profile: Profile,
+    }
+
+    impl Owned {
+        pub fn ctx(&self) -> ActivityCtx<'_> {
+            ActivityCtx::new(
+                &self.activity,
+                &self.streams,
+                &self.laps,
+                &self.sets,
+                &self.profile,
+            )
+        }
+    }
+
+    pub fn owned(sport: Sport, streams: Streams, profile: Profile) -> Owned {
+        let len = streams.len() as f64;
+        Owned {
+            activity: Activity {
+                id: 1,
+                fields: NewActivity {
+                    athlete_id: 1,
+                    start_utc: Utc.with_ymd_and_hms(2025, 6, 1, 8, 0, 0).unwrap(),
+                    tz_offset_s: 0,
+                    sport,
+                    sub_sport: None,
+                    name: "test".into(),
+                    duration_s: len,
+                    moving_s: len,
+                    distance_m: None,
+                    ascent_m: None,
+                    device: None,
+                    format: SourceFormat::Fit,
+                    file_hash: None,
+                    source_path: None,
+                    rpe: None,
+                    notes_md: String::new(),
+                    manual: false,
+                    is_test: false,
+                },
+            },
+            streams,
+            laps: vec![],
+            sets: vec![],
+            profile,
+        }
+    }
+
+    pub fn empty_ctx() -> Owned {
+        owned(Sport::Bike, Streams::new(0), Profile::default())
+    }
+}

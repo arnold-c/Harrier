@@ -126,7 +126,7 @@ impl Library {
     /// date affected, or `None` for everything. Metric recomputation hooks
     /// in here.
     pub(crate) fn profile_changed(&self, from: Option<NaiveDate>) -> Result<()> {
-        let _ = from;
+        harrier_store::metrics::mark_stale(&self.conn(), self.athlete(), from)?;
         Ok(())
     }
 }

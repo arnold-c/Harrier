@@ -1,0 +1,528 @@
+//! The built-in metrics, defined as a table of key, description and
+//! function.
+
+use harrier_core::geo::ascent_with_hysteresis;
+use harrier_core::{Channel, Sport, ThresholdKind, Unit, ZoneKind};
+
+use crate::context::ActivityCtx;
+use crate::{Metric, MetricInfo, formulas, series};
+
+type Compute = Box<dyn Fn(&ActivityCtx) -> Option<f64> + Send + Sync>;
+
+struct Builtin {
+    info: MetricInfo,
+    f: Compute,
+}
+
+impl Metric for Builtin {
+    fn info(&self) -> &MetricInfo {
+        &self.info
+    }
+    fn compute(&self, ctx: &ActivityCtx) -> Option<f64> {
+        (self.f)(ctx)
+    }
+}
+
+/// Highest zone count with its own time-in-zone metric.
+pub const MAX_ZONES: usize = 7;
+
+/// Durations of the peak-power metrics, in seconds, with their key suffix.
+pub const PEAK_DURATIONS: &[(usize, &str)] = &[
+    (5, "5s"),
+    (60, "1m"),
+    (300, "5m"),
+    (1200, "20m"),
+    (3600, "60m"),
+];
+
+struct Def {
+    key: String,
+    name: String,
+    unit: Unit,
+    group: &'static str,
+    sports: Vec<Sport>,
+    deps: Vec<String>,
+    description: String,
+    higher_is_better: bool,
+}
+
+fn def(key: impl Into<String>, name: impl Into<String>, unit: Unit, group: &'static str) -> Def {
+    Def {
+        key: key.into(),
+        name: name.into(),
+        unit,
+        group,
+        sports: vec![],
+        deps: vec![],
+        description: String::new(),
+        higher_is_better: true,
+    }
+}
+
+impl Def {
+    fn sports(mut self, s: &[Sport]) -> Self {
+        self.sports = s.to_vec();
+        self
+    }
+    fn deps(mut self, d: &[&str]) -> Self {
+        self.deps = d.iter().map(|s| s.to_string()).collect();
+        self
+    }
+    fn about(mut self, d: impl Into<String>) -> Self {
+        self.description = d.into();
+        self
+    }
+    fn lower_is_better(mut self) -> Self {
+        self.higher_is_better = false;
+        self
+    }
+    fn f(self, f: impl Fn(&ActivityCtx) -> Option<f64> + Send + Sync + 'static) -> Box<dyn Metric> {
+        Box::new(Builtin {
+            info: MetricInfo {
+                key: self.key,
+                name: self.name,
+                unit: self.unit,
+                sports: self.sports,
+                depends_on: self.deps,
+                version: 1,
+                group: self.group.into(),
+                description: self.description,
+                higher_is_better: self.higher_is_better,
+            },
+            f: Box::new(f),
+        })
+    }
+}
+
+/// Every built-in metric.
+pub fn all() -> Vec<Box<dyn Metric>> {
+    let mut v = basics();
+    v.extend(power());
+    v.extend(heart_rate());
+    v.extend(run());
+    v.extend(normalised());
+    v.extend(strength());
+    v.push(
+        def("load", "Training load", Unit::Score, "load")
+            .deps(&["tss", "rtss", "hrtss"])
+            .about("TSS-like load for the PMC: power TSS, else pace rTSS, else hrTSS.")
+            .f(|c| c.metric("tss").or(c.metric("rtss")).or(c.metric("hrtss"))),
+    );
+    v
+}
+
+fn channel_avg(key: &str, name: &str, ch: Channel) -> Box<dyn Metric> {
+    def(key, name, ch.unit(), "basics")
+        .f(move |c| series::masked_mean(c.channel(ch)?, &c.recorded()))
+}
+
+fn channel_max(key: &str, name: &str, ch: Channel) -> Box<dyn Metric> {
+    def(key, name, ch.unit(), "basics").f(move |c| series::max(c.channel(ch)?))
+}
+
+fn basics() -> Vec<Box<dyn Metric>> {
+    vec![
+        def("duration", "Duration", Unit::Seconds, "basics").f(|c| Some(c.duration_s)),
+        def("moving_time", "Moving time", Unit::Seconds, "basics").f(|c| Some(c.moving_s)),
+        def("distance", "Distance", Unit::Metres, "basics").f(|c| c.distance_m),
+        def("ascent", "Ascent", Unit::Metres, "basics")
+            .about("Total climb; from the file, else altitude with 3 m hysteresis.")
+            .f(|c| {
+                c.ascent_m
+                    .or_else(|| Some(ascent_with_hysteresis(c.channel(Channel::Alt)?, 3.0)))
+            }),
+        def(
+            "avg_speed",
+            "Average speed",
+            Unit::MetresPerSecond,
+            "basics",
+        )
+        .about("Distance over moving time.")
+        .f(|c| Some(c.distance_m? / c.moving_s).filter(|_| c.moving_s > 0.0)),
+        channel_max("max_speed", "Max speed", Channel::Speed),
+        channel_avg("avg_hr", "Average HR", Channel::Hr),
+        channel_max("max_hr", "Max HR", Channel::Hr),
+        channel_avg("avg_power", "Average power", Channel::Power),
+        channel_max("max_power", "Max power", Channel::Power),
+        def("avg_cadence", "Average cadence", Unit::Rpm, "basics")
+            .about("Mean of non-zero cadence.")
+            .f(|c| {
+                let cad = c.channel(Channel::Cadence)?;
+                let pedalling: Vec<bool> = cad.iter().map(|v| *v > 0.0).collect();
+                series::masked_mean(cad, &pedalling)
+            }),
+        channel_max("max_cadence", "Max cadence", Channel::Cadence),
+        channel_avg("avg_temp", "Average temperature", Channel::Temp),
+    ]
+}
+
+/// FTP then CP for most sports; running uses running CP first.
+fn power_threshold(c: &ActivityCtx) -> Option<f64> {
+    let (first, second) = match c.sport {
+        Sport::Run => (ThresholdKind::Cp, ThresholdKind::Ftp),
+        _ => (ThresholdKind::Ftp, ThresholdKind::Cp),
+    };
+    c.threshold(first)
+        .or_else(|| c.threshold(second))
+        .filter(|t| *t > 0.0)
+}
+
+fn time_in_zone(c: &ActivityCtx, kind: ZoneKind, ch: Channel, zone: usize) -> Option<f64> {
+    let values = c.channel(ch)?;
+    let (zones, anchor) = c.zones(kind)?;
+    if zone >= zones.bounds.len() {
+        return None;
+    }
+    let n = values
+        .iter()
+        .filter(|v| v.is_finite() && zones.zone_of(**v as f64, anchor) == Some(zone))
+        .count();
+    Some(n as f64)
+}
+
+fn power() -> Vec<Box<dyn Metric>> {
+    let mut v = vec![
+        def("np", "Normalised power", Unit::Watts, "power")
+            .about("30 s rolling average, fourth-power mean, fourth root.")
+            .f(|c| series::normalised(c.channel(Channel::Power)?, &c.recorded())),
+        def("if", "Intensity factor", Unit::Ratio, "power")
+            .deps(&["np"])
+            .about("NP over FTP (or CP; running CP for runs).")
+            .f(|c| Some(c.metric("np")? / power_threshold(c)?)),
+        def("tss", "TSS", Unit::Score, "power")
+            .deps(&["np"])
+            .about("Recorded seconds × NP × IF / (FTP × 3600) × 100.")
+            .f(|c| {
+                let power = c.channel(Channel::Power)?;
+                let seconds = power.iter().filter(|p| p.is_finite()).count() as f64;
+                Some(formulas::tss(seconds, c.metric("np")?, power_threshold(c)?))
+            }),
+        def("vi", "Variability index", Unit::Ratio, "power")
+            .deps(&["np", "avg_power"])
+            .lower_is_better()
+            .f(|c| Some(c.metric("np")? / c.metric("avg_power")?).filter(|v| v.is_finite())),
+        def("work", "Work", Unit::Kilojoules, "power").f(|c| {
+            Some(
+                c.channel(Channel::Power)?
+                    .iter()
+                    .map(|p| series::finite_or_zero(*p))
+                    .sum::<f64>()
+                    / 1000.0,
+            )
+        }),
+        def(
+            "w_prime_bal_min",
+            "Lowest W′ balance",
+            Unit::Joules,
+            "power",
+        )
+        .lower_is_better()
+        .about("Deepest point of W′ balance (Skiba differential model) using CP and W′.")
+        .f(|c| {
+            let cp = c.threshold(ThresholdKind::Cp)?;
+            let wp = c.threshold(ThresholdKind::WPrime)?;
+            formulas::w_prime_balance(c.channel(Channel::Power)?, cp, wp)
+                .into_iter()
+                .reduce(f64::min)
+        }),
+    ];
+    for (secs, label) in PEAK_DURATIONS {
+        let secs = *secs;
+        v.push(
+            def(
+                format!("peak_power_{label}"),
+                format!("Peak {label} power"),
+                Unit::Watts,
+                "curves",
+            )
+            .f(move |c| series::best_average(c.channel(Channel::Power)?, secs, true)),
+        );
+    }
+    for z in 0..MAX_ZONES {
+        v.push(
+            def(
+                format!("tiz_power_{}", z + 1),
+                format!("Time in power zone {}", z + 1),
+                Unit::Seconds,
+                "power",
+            )
+            .f(move |c| time_in_zone(c, ZoneKind::Power, Channel::Power, z)),
+        );
+    }
+    v
+}
+
+fn hr_reserve(c: &ActivityCtx) -> Option<(f64, f64, bool)> {
+    let rest = c.threshold(ThresholdKind::RestHr)?;
+    let max = c.threshold(ThresholdKind::MaxHr)?;
+    let female = c.profile.sex.as_deref() == Some("female");
+    (max > rest).then_some((rest, max, female))
+}
+
+fn heart_rate() -> Vec<Box<dyn Metric>> {
+    let mut v = vec![
+        def("trimp", "TRIMP", Unit::Score, "hr")
+            .about("Banister TRIMP from heart-rate reserve.")
+            .f(|c| {
+                let (rest, max, female) = hr_reserve(c)?;
+                Some(formulas::trimp(c.channel(Channel::Hr)?, rest, max, female))
+            }),
+        def("hrtss", "hrTSS", Unit::Score, "hr")
+            .deps(&["trimp"])
+            .about("TRIMP relative to an hour at LTHR, × 100.")
+            .f(|c| {
+                let (rest, max, female) = hr_reserve(c)?;
+                Some(formulas::hrtss(
+                    c.metric("trimp")?,
+                    c.threshold(ThresholdKind::Lthr)?,
+                    rest,
+                    max,
+                    female,
+                ))
+            }),
+    ];
+    for z in 0..MAX_ZONES {
+        v.push(
+            def(
+                format!("tiz_hr_{}", z + 1),
+                format!("Time in HR zone {}", z + 1),
+                Unit::Seconds,
+                "hr",
+            )
+            .f(move |c| time_in_zone(c, ZoneKind::Hr, Channel::Hr, z)),
+        );
+    }
+    v
+}
+
+fn run() -> Vec<Box<dyn Metric>> {
+    let foot = [Sport::Run, Sport::Walk, Sport::Hike];
+    vec![
+        def(
+            "ngp",
+            "Normalised graded pace",
+            Unit::MetresPerSecond,
+            "run",
+        )
+        .sports(&foot)
+        .about("Grade-adjusted speed (Minetti cost), 30 s rolled, fourth-power mean.")
+        .f(|c| {
+            let adj = formulas::grade_adjusted_speed(
+                c.channel(Channel::Speed)?,
+                c.channel(Channel::Grade),
+            );
+            series::normalised(&adj, &c.moving())
+        }),
+        def("rtss", "rTSS", Unit::Score, "run")
+            .sports(&foot)
+            .deps(&["ngp"])
+            .about("Pace TSS: moving seconds × (NGP / threshold pace)² / 36.")
+            .f(|c| {
+                let threshold = c
+                    .threshold(ThresholdKind::ThresholdPace)
+                    .filter(|t| *t > 0.0)?;
+                let intensity = c.metric("ngp")? / threshold;
+                Some(c.moving_s * intensity * intensity / 36.0)
+            }),
+    ]
+}
+
+fn per_kg(key: &str, name: &str, unit: Unit, source: &'static str, scale: f64) -> Box<dyn Metric> {
+    def(key, name, unit, "normalised")
+        .deps(&[source])
+        .f(move |c| Some(c.metric(source)? * scale / c.weight_kg()?))
+}
+
+fn normalised() -> Vec<Box<dyn Metric>> {
+    vec![
+        def("weight", "Body weight used", Unit::Kilograms, "normalised")
+            .about("Latest weight on or before the activity date, else the profile default.")
+            .f(|c| c.weight_kg()),
+        per_kg(
+            "avg_power_wkg",
+            "Average power (W/kg)",
+            Unit::WattsPerKg,
+            "avg_power",
+            1.0,
+        ),
+        per_kg("np_wkg", "NP (W/kg)", Unit::WattsPerKg, "np", 1.0),
+        per_kg(
+            "work_kjkg",
+            "Work (kJ/kg)",
+            Unit::KilojoulesPerKg,
+            "work",
+            1.0,
+        ),
+        per_kg(
+            "peak_power_5m_wkg",
+            "Peak 5m power (W/kg)",
+            Unit::WattsPerKg,
+            "peak_power_5m",
+            1.0,
+        ),
+        per_kg(
+            "peak_power_20m_wkg",
+            "Peak 20m power (W/kg)",
+            Unit::WattsPerKg,
+            "peak_power_20m",
+            1.0,
+        ),
+    ]
+}
+
+fn working_sets<'a>(c: &'a ActivityCtx) -> impl Iterator<Item = &'a harrier_core::RawSet> {
+    c.sets.iter().filter(|s| !s.warmup)
+}
+
+fn strength() -> Vec<Box<dyn Metric>> {
+    vec![
+        def(
+            "session_rpe_load",
+            "Session RPE load",
+            Unit::Score,
+            "strength",
+        )
+        .about("RPE × minutes (Foster). Not in TSS units; the PMC scales it.")
+        .f(|c| Some(c.rpe? * c.duration_s / 60.0)),
+        def("tonnage", "Tonnage", Unit::Kilograms, "strength")
+            .sports(&[Sport::Strength])
+            .about("Σ reps × load over working sets.")
+            .f(|c| {
+                let t: f64 = working_sets(c)
+                    .filter_map(|s| Some(s.reps? as f64 * s.load_kg?))
+                    .sum();
+                (!c.sets.is_empty()).then_some(t)
+            }),
+        def("working_sets", "Working sets", Unit::Count, "strength")
+            .sports(&[Sport::Strength])
+            .f(|c| (!c.sets.is_empty()).then(|| working_sets(c).count() as f64)),
+        def("hard_sets", "Hard sets", Unit::Count, "strength")
+            .sports(&[Sport::Strength])
+            .about("Working sets at RPE ≥ 7 or RIR ≤ 3; sets without either count as hard.")
+            .f(|c| {
+                let hard = |s: &&harrier_core::RawSet| match (s.rpe, s.rir) {
+                    (Some(rpe), _) => rpe >= 7.0,
+                    (None, Some(rir)) => rir <= 3.0,
+                    (None, None) => true,
+                };
+                (!c.sets.is_empty()).then(|| working_sets(c).filter(hard).count() as f64)
+            }),
+        def("total_reps", "Total reps", Unit::Count, "strength")
+            .sports(&[Sport::Strength])
+            .f(|c| {
+                (!c.sets.is_empty())
+                    .then(|| working_sets(c).filter_map(|s| s.reps).sum::<u32>() as f64)
+            }),
+        def(
+            "best_e1rm_ratio",
+            "Best e1RM ÷ body weight",
+            Unit::Ratio,
+            "strength",
+        )
+        .sports(&[Sport::Strength])
+        .about("Highest Epley e1RM of the session relative to body weight.")
+        .f(|c| {
+            let best = working_sets(c)
+                .filter_map(|s| Some(formulas::e1rm(s.load_kg?, s.reps?)))
+                .reduce(f64::max)?;
+            Some(best / c.weight_kg()?)
+        }),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Registry;
+    use crate::context::tests::owned;
+    use chrono::NaiveDate;
+    use harrier_core::{Profile, RawSet, Streams, Threshold};
+
+    fn threshold(kind: ThresholdKind, sport: Option<Sport>, value: f64) -> Threshold {
+        Threshold {
+            id: None,
+            sport,
+            sub_sport: None,
+            kind,
+            value,
+            valid_from: NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+            source: "test".into(),
+        }
+    }
+
+    fn profile() -> Profile {
+        Profile {
+            sex: None,
+            default_weight_kg: Some(75.0),
+            thresholds: vec![
+                threshold(ThresholdKind::Ftp, Some(Sport::Bike), 250.0),
+                threshold(ThresholdKind::Cp, Some(Sport::Bike), 260.0),
+                threshold(ThresholdKind::WPrime, Some(Sport::Bike), 20_000.0),
+                threshold(ThresholdKind::RestHr, None, 50.0),
+                threshold(ThresholdKind::MaxHr, None, 190.0),
+                threshold(ThresholdKind::Lthr, None, 170.0),
+                threshold(ThresholdKind::ThresholdPace, Some(Sport::Run), 4.0),
+            ],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn steady_hour_at_ftp() {
+        let mut s = Streams::new(3600);
+        s.insert(Channel::Power, vec![250.0; 3600]);
+        s.insert(Channel::Hr, vec![170.0; 3600]);
+        let o = owned(Sport::Bike, s, profile());
+        let m = Registry::builtin().compute(&o.ctx());
+        assert!((m["np"] - 250.0).abs() < 1e-6);
+        assert!((m["if"] - 1.0).abs() < 1e-9);
+        assert!((m["tss"] - 100.0).abs() < 1e-6);
+        assert!((m["load"] - 100.0).abs() < 1e-6);
+        assert!((m["hrtss"] - 100.0).abs() < 1e-6);
+        assert!((m["work"] - 900.0).abs() < 1e-6);
+        assert!((m["np_wkg"] - 250.0 / 75.0).abs() < 1e-9);
+        assert_eq!(m["weight"], 75.0);
+        assert_eq!(m["peak_power_20m"], 250.0);
+        assert_eq!(m["w_prime_bal_min"], 20_000.0);
+        assert!(!m.contains_key("ngp"), "run-only metric skipped for bikes");
+    }
+
+    #[test]
+    fn run_pace_load() {
+        let mut s = Streams::new(3600);
+        s.insert(Channel::Speed, vec![4.0; 3600]);
+        s.insert(Channel::Grade, vec![0.0; 3600]);
+        let o = owned(Sport::Run, s, profile());
+        let m = Registry::builtin().compute(&o.ctx());
+        assert!((m["ngp"] - 4.0).abs() < 1e-4);
+        assert!((m["rtss"] - 100.0).abs() < 0.1);
+        assert!((m["load"] - m["rtss"]).abs() < 1e-9);
+    }
+
+    #[test]
+    fn strength_session() {
+        let mut o = owned(Sport::Strength, Streams::new(0), profile());
+        o.activity.fields.rpe = Some(8.0);
+        o.activity.fields.duration_s = 3000.0;
+        let set = |reps, load, rpe, warmup| RawSet {
+            exercise: "back-squat".into(),
+            reps: Some(reps),
+            load_kg: Some(load),
+            rpe,
+            warmup,
+            ..Default::default()
+        };
+        o.sets = vec![
+            set(5, 60.0, None, true),
+            set(5, 100.0, Some(8.0), false),
+            set(5, 100.0, Some(6.0), false),
+        ];
+        let m = Registry::builtin().compute(&o.ctx());
+        assert_eq!(m["session_rpe_load"], 400.0);
+        assert_eq!(m["tonnage"], 1000.0);
+        assert_eq!(m["working_sets"], 2.0);
+        assert_eq!(m["hard_sets"], 1.0);
+        assert_eq!(m["total_reps"], 10.0);
+        assert!((m["best_e1rm_ratio"] - 100.0 * (1.0 + 5.0 / 30.0) / 75.0).abs() < 1e-9);
+    }
+}

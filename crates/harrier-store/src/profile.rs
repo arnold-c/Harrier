@@ -278,8 +278,10 @@ pub fn delete_zone_set(conn: &Connection, id: i64) -> Result<()> {
 
 /// Loads everything dated about an athlete.
 pub fn load_profile(conn: &Connection, athlete: AthleteId) -> Result<Profile> {
+    let a = self::athlete(conn, athlete)?;
     Ok(Profile {
-        default_weight_kg: self::athlete(conn, athlete)?.default_weight_kg,
+        sex: a.sex,
+        default_weight_kg: a.default_weight_kg,
         thresholds: thresholds(conn, athlete)?,
         zone_sets: zone_sets(conn, athlete)?,
         weights: body_metrics(conn, athlete, &["weight".into()], None, None)?,

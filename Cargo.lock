@@ -513,6 +513,14 @@ dependencies = [
 [[package]]
 name = "harrier-metrics"
 version = "0.1.0"
+dependencies = [
+ "chrono",
+ "harrier-core",
+ "proptest",
+ "serde",
+ "specta",
+ "thiserror",
+]
 
 [[package]]
 name = "harrier-query"
@@ -525,6 +533,7 @@ dependencies = [
  "chrono",
  "harrier-core",
  "harrier-import",
+ "harrier-metrics",
  "harrier-store",
  "hex",
  "serde",

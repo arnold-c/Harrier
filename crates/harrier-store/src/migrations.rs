@@ -6,5 +6,6 @@ pub fn migrations() -> Migrations<'static> {
     Migrations::new(vec![
         M::up(include_str!("migrations/001_activities.sql")),
         M::up(include_str!("migrations/002_profile.sql")),
+        M::up(include_str!("migrations/003_metrics.sql")),
     ])
 }

@@ -146,6 +146,8 @@ pub struct WeightUsed {
 /// Everything dated about an athlete, loaded once and queried per activity.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Profile {
+    /// "male", "female" or unset; selects TRIMP constants.
+    pub sex: Option<String>,
     pub default_weight_kg: Option<f64>,
     pub thresholds: Vec<Threshold>,
     pub zone_sets: Vec<ZoneSet>,

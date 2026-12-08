@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
-use harrier_core::{Activity, ActivityId, AthleteId, Channel, Lap, Streams};
+use harrier_core::{Activity, ActivityId, AthleteId, Channel, Lap, RawSet, Streams};
+use harrier_metrics::Registry;
 use harrier_store::activities::{self, ActivityFilter, ActivityPatch};
 use harrier_store::{Connection, DEFAULT_ATHLETE};
 
@@ -28,6 +29,7 @@ pub struct Library {
     root: PathBuf,
     conn: Mutex<Connection>,
     athlete: AthleteId,
+    pub(crate) registry: RwLock<Arc<Registry>>,
 }
 
 impl Library {
@@ -40,6 +42,7 @@ impl Library {
             root: root.to_path_buf(),
             conn: Mutex::new(conn),
             athlete: DEFAULT_ATHLETE,
+            registry: RwLock::new(Arc::new(Registry::builtin())),
         })
     }
 
@@ -73,6 +76,11 @@ impl Library {
     /// Loads the requested channels (all when empty).
     pub fn streams(&self, id: ActivityId, channels: &[Channel]) -> Result<Streams> {
         Ok(harrier_store::streams::load(&self.conn(), id, channels)?)
+    }
+
+    /// Strength sets of an activity.
+    pub fn sets(&self, _id: ActivityId) -> Result<Vec<RawSet>> {
+        Ok(Vec::new())
     }
 
     pub fn available_channels(&self, id: ActivityId) -> Result<Vec<Channel>> {

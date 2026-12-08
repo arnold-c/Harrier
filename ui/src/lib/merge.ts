@@ -3,7 +3,8 @@
 // several merges can be set up in one session. For Combine, position 1 is
 // the base (name, sport, laps); for Join, positions give the order.
 
-import type { Activity, Alignment, MergeMode, MergePlan } from "../api/bindings";
+import type { Activity, Alignment, LapRule, LapSource, MergeMode, MergePlan, PartLaps } from "../api/bindings";
+import { duration } from "./format";
 
 export type MergeLabel = { group: string; order: number | null };
 export type MergeGroup = { group: string; ids: number[] };
@@ -203,6 +204,53 @@ export function traceMeans(values: ArrayLike<number>, shift: number, from: numbe
     }
     return n ? sum / n : null;
   });
+}
+
+/** A lap rule as its device would put it: "1 km", "1 mi", "400 m", "5:00". */
+export function lapRuleText(rule: LapRule): string {
+  if (rule.by === "time") return duration(rule.seconds);
+  const miles = rule.metres / 1609.344;
+  if (Math.abs(miles - Math.round(miles)) < 1e-3) return `${Math.round(miles)} mi`;
+  return rule.metres >= 1000 && rule.metres % 1000 === 0 ? `${rule.metres / 1000} km` : `${Math.round(rule.metres)} m`;
+}
+
+/** Identifies a lap source, to tell choices apart. */
+export function lapKey(source: LapSource): string {
+  switch (source.kind) {
+    case "regular":
+      return source.rule.by === "time" ? `time:${source.rule.seconds}` : `distance:${source.rule.metres}`;
+    case "part":
+      return `part:${source.activity}`;
+    case "each":
+      return "each";
+  }
+}
+
+export type LapOption = { key: string; source: LapSource; label: string };
+
+/**
+ * The lap choices of a merge: rebuilding by each regular rule the parts
+ * follow; for Combine, one part's laps; for Join, each part's own.
+ */
+export function lapOptions(mode: MergeMode, activities: Activity[], laps: PartLaps[]): LapOption[] {
+  const option = (source: LapSource, label: string): LapOption => ({ key: lapKey(source), source, label });
+  const regular = laps
+    .map((l, i) => (l.rule ? option({ kind: "regular", rule: l.rule }, `Every ${lapRuleText(l.rule)} over the whole activity, as ${i + 1}. ${activities[i].name}`) : null))
+    .filter((o): o is LapOption => o !== null)
+    .filter((o, i, all) => all.findIndex((x) => x.key === o.key) === i);
+  const recorded =
+    mode === "join"
+      ? [option({ kind: "each" }, "Each part's own laps, one after another")]
+      : laps
+          .map((l, i) => ({ l, a: activities[i] }))
+          .filter(({ l }) => l.count > 0)
+          .map(({ l, a }) =>
+            option(
+              { kind: "part", activity: a.id },
+              `The ${l.count} laps of ${activities.indexOf(a) + 1}. ${a.name}${l.rule ? ` (every ${lapRuleText(l.rule)})` : ""}`,
+            ),
+          );
+  return [...regular, ...recorded];
 }
 
 /** `items` with the one at `index` moved by `by` places. */

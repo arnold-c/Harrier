@@ -6,6 +6,9 @@ import {
   joinGaps,
   labelAsGroup,
   labelProblems,
+  lapKey,
+  lapOptions,
+  lapRuleText,
   mergeGroups,
   moved,
   nextGroup,
@@ -107,6 +110,7 @@ describe("merge plans", () => {
       { activity: 3, offset_s: 210, alignment: { by: "sequence" } },
     ],
     sources: {},
+    laps: { kind: "each" },
   };
   const lengths = [100, 50, 30];
 
@@ -131,6 +135,28 @@ describe("merge plans", () => {
     const v = [1, 2, 3, NaN, 5, 6];
     // Placed 2 s in, over seconds 0–8 in four buckets of 2 s.
     expect(traceMeans(v, 2, 0, 8, 4)).toEqual([null, 1.5, 3, 5.5]);
+  });
+
+  it("offers rebuilt regular laps first, then recorded ones", () => {
+    expect(lapRuleText({ by: "distance", metres: 1000 })).toBe("1 km");
+    expect(lapRuleText({ by: "distance", metres: 1609.344 })).toBe("1 mi");
+    expect(lapRuleText({ by: "distance", metres: 400 })).toBe("400 m");
+    expect(lapRuleText({ by: "time", seconds: 300 })).toBe("5:00");
+
+    const acts = [activity(1, "2025-06-01T08:00:00Z", 3600), activity(2, "2025-06-01T08:00:00Z", 3600), activity(3, "2025-06-01T08:00:00Z", 3600)];
+    const km = { by: "distance" as const, metres: 1000 };
+    const laps = [
+      { count: 4, rule: null },
+      { count: 12, rule: km },
+      { count: 0, rule: null },
+    ];
+    const combine = lapOptions("combine", acts, laps);
+    expect(combine.map((o) => o.key)).toEqual(["distance:1000", "part:1", "part:2"]);
+    expect(combine[0].label).toBe("Every 1 km over the whole activity, as 2. Ride 2");
+    expect(combine[2].label).toBe("The 12 laps of 2. Ride 2 (every 1 km)");
+    const join = lapOptions("join", acts, [laps[1], laps[1], laps[0]]);
+    expect(join.map((o) => o.key)).toEqual(["distance:1000", "each"]);
+    expect(lapKey({ kind: "part", activity: 7 })).toBe("part:7");
   });
 
   it("reorders parts", () => {

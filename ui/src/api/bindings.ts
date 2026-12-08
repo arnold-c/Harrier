@@ -698,6 +698,24 @@ export type Lap = {
 	trigger: string | null,
 };
 
+/**  How a device split laps regularly. */
+export type LapRule = { by: "distance"; metres: number } | 
+/**  Every so many seconds of recording. */
+{ by: "time"; seconds: number };
+
+/**  Where the merged activity's laps come from. */
+export type LapSource = 
+/**  Rebuilt over the whole merged activity. */
+{ kind: "regular"; rule: LapRule } | 
+/**
+ *  One part's laps (Combine). Where other recordings run on well
+ *  before or after it, the longest one's laps there, with a lap
+ *  ending at each junction.
+ */
+{ kind: "part"; activity: number } | 
+/**  Each part's own laps in turn (Join). */
+{ kind: "each" };
+
 /**  What a PMC sums per day. */
 export type Lens = {
 	name: string,
@@ -778,8 +796,8 @@ export type MergePart = {
 export type MergePlan = {
 	mode: MergeMode,
 	/**
-	 *  Combine: the first part gives the name, sport and laps, and its
-	 *  streams win. Join: the parts in order.
+	 *  Combine: the first part gives the name and sport, and its streams
+	 *  win. Join: the parts in order.
 	 */
 	parts: MergePart[],
 	/**
@@ -787,6 +805,7 @@ export type MergePlan = {
 	 *  not listed comes from the first part that has it.
 	 */
 	sources: { [key in string]: number },
+	laps: LapSource,
 };
 
 /**  A suggested plan, with what the UI shows beside it. */
@@ -798,6 +817,8 @@ export type MergeSetup = {
 	lengths: number[],
 	/**  Each part's number of test intervals, in plan order. */
 	test_intervals: number[],
+	/**  Each part's laps, in plan order. */
+	laps: PartLaps[],
 	/**  Every stream of the parts, channels first; not the moving mask. */
 	streams: MergeStream[],
 };
@@ -900,6 +921,13 @@ export type Page = {
 	builtin: boolean,
 	/**  For a user copy of a built-in page, the built-in's id. */
 	base_id: string | null,
+};
+
+/**  A part's laps, as the merge view describes them. */
+export type PartLaps = {
+	count: number,
+	/**  The rule its laps follow, if they are regular. */
+	rule: LapRule | null,
 };
 
 export type PluginManifest = {

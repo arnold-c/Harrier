@@ -9,7 +9,7 @@
   import type { MergeRequest } from "../../app/review";
   import { notify } from "../../lib/ask";
   import { SPORT_COLOURS, activityTime, duration, signedDuration } from "../../lib/format";
-  import { alignmentText, joinGaps, moved, relativeOffsets, setJoinGap, setRelativeOffset } from "../../lib/merge";
+  import { alignmentText, joinGaps, lapKey, lapOptions, moved, relativeOffsets, setJoinGap, setRelativeOffset } from "../../lib/merge";
   import SplitView from "../../layout/SplitView.svelte";
   import { bumpData, selectedActivity } from "../../state/context";
   import ActivityPane from "../activities/ActivityPane.svelte";
@@ -45,6 +45,7 @@
   const offsets = $derived(plan ? relativeOffsets(plan) : []);
   const gaps = $derived(plan && setup ? joinGaps(plan, setup.lengths) : []);
   const names = $derived(new Map(setup?.activities.map((a, i) => [a.id, `${i + 1}. ${a.name}`]) ?? []));
+  const laps = $derived(setup ? lapOptions(mode, setup.activities, setup.laps) : []);
   const chartChannel = $derived(
     CHART_CHANNELS.find((c) => setup?.streams.some((s) => s.key === c && s.parts.includes(order[0]) && s.parts.includes(order[focus]))) ?? null,
   );
@@ -69,6 +70,8 @@
         for (const [key, id] of Object.entries(plan.sources)) {
           if (next.streams.some((s) => s.key === key && s.parts.includes(id))) next.plan.sources[key] = id;
         }
+        const kept = lapKey(plan.laps);
+        if (lapOptions(mode, next.activities, next.laps).some((o) => o.key === kept)) next.plan.laps = plan.laps;
       }
       setup = next;
       plan = next.plan;
@@ -99,6 +102,11 @@
   function setOffset(i: number, seconds: number) {
     if (!plan || !setup || !Number.isFinite(seconds)) return;
     plan = mode === "combine" ? setRelativeOffset(plan, i, seconds) : setJoinGap(plan, setup.lengths, i, seconds);
+  }
+
+  function setLaps(key: string) {
+    const option = laps.find((o) => o.key === key);
+    if (plan && option) plan = { ...plan, laps: option.source };
   }
 
   function setSource(key: string, id: number) {
@@ -218,6 +226,22 @@
             <div class="row">
               <button disabled={busy} onclick={suggest} title="Match the parts again, as at the start">Match again automatically</button>
             </div>
+            {#if laps.length}
+              <h4>Laps</h4>
+              <select value={lapKey(plan.laps)} onchange={(e) => setLaps((e.target as HTMLSelectElement).value)}>
+                {#each laps as o (o.key)}<option value={o.key}>{o.label}</option>{/each}
+              </select>
+              <p class="muted">
+                {#if plan.laps.kind === "regular"}
+                  Rebuilt over the whole merged activity, so there is no short lap where the recordings meet.
+                {:else if plan.laps.kind === "part"}
+                  Where another recording runs on well before or after this one, that recording's laps are used there,
+                  with a lap ending at the junction.
+                {:else}
+                  Each part keeps its laps; a part without laps is one lap.
+                {/if}
+              </p>
+            {/if}
             {#if mode === "combine" && chartChannel}
               <AlignChart base={order[0]} part={order[focus]} channel={chartChannel} offset={offsets[focus]} />
             {/if}

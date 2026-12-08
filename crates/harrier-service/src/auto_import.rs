@@ -61,6 +61,21 @@ pub struct StagedActivity {
     pub likely_duplicate: Option<Activity>,
 }
 
+/// How a folder lies relative to the library folder, if they overlap.
+fn overlap(folder: &Path, root: &Path) -> Option<&'static str> {
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let (folder, root) = (real(folder), real(root));
+    if folder == root {
+        Some("is the library folder")
+    } else if folder.starts_with(&root) {
+        Some("is inside the library folder")
+    } else if root.starts_with(&folder) {
+        Some("holds the library folder")
+    } else {
+        None
+    }
+}
+
 /// The hash of the whole file an activity came from.
 fn file_of(hash: &str) -> &str {
     hash.split_once('#').map_or(hash, |(h, _)| h)
@@ -83,7 +98,30 @@ impl Library {
         })
     }
 
+    /// The folders to watch: none when the auto-import is off, and never
+    /// the library folder, a folder inside it or one holding it (its
+    /// database changes all the time, and it keeps the original files).
+    pub fn watched_folders(&self, options: &AutoImport) -> Vec<PathBuf> {
+        options
+            .watched()
+            .iter()
+            .filter(|f| overlap(f, self.root()).is_none())
+            .cloned()
+            .collect()
+    }
+
+    /// Saves the options; fails for a folder that overlaps the library.
     pub fn set_auto_import(&self, options: &AutoImport) -> Result<()> {
+        if let Some((folder, how)) = options
+            .folders
+            .iter()
+            .find_map(|f| overlap(f, self.root()).map(|how| (f, how)))
+        {
+            return Err(ServiceError::Invalid(format!(
+                "{} {how}; choose a folder outside the library",
+                folder.display()
+            )));
+        }
         let value =
             serde_json::to_value(options).map_err(|e| ServiceError::Invalid(e.to_string()))?;
         self.set_setting(SETTING, &value)?;
@@ -307,6 +345,27 @@ mod tests {
         };
         lib.set_auto_import(&new).unwrap();
         assert_eq!(lib.auto_import().unwrap(), new);
+    }
+
+    #[test]
+    fn the_library_folder_is_never_watched() {
+        let (dir, lib) = library();
+        let inbox = dir.path().join("../inbox-beside-library");
+        for (folder, ok) in [
+            (dir.path().to_path_buf(), false),
+            (dir.path().join("originals"), false),
+            (dir.path().join("."), false),
+            (dir.path().parent().unwrap().to_path_buf(), false),
+            (inbox.clone(), true),
+        ] {
+            let options = AutoImport {
+                enabled: true,
+                folders: vec![folder.clone()],
+                ..Default::default()
+            };
+            assert_eq!(lib.set_auto_import(&options).is_ok(), ok, "{}", folder.display());
+            assert_eq!(lib.watched_folders(&options).len(), usize::from(ok));
+        }
     }
 
     #[test]

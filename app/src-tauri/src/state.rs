@@ -121,14 +121,14 @@ impl AppState {
     }
 
     /// Watches the auto-import's folders, or stops watching when it is
-    /// off or has none.
+    /// off or has none. Folders overlapping the library are left out.
     pub fn watch(&self, options: &AutoImport) -> harrier_service::Result<()> {
         let mut w = self.watcher.lock().unwrap_or_else(|p| p.into_inner());
         *w = None;
-        let folders = options.watched();
+        let folders = self.lib.watched_folders(options);
         if !folders.is_empty() {
             *w = Some(FolderWatcher::start(
-                folders,
+                &folders,
                 self.jobs.clone(),
                 options.review,
             )?);
@@ -139,10 +139,10 @@ impl AppState {
     /// Reads files added to the watched folders while they were not
     /// watched. Returns the job id, if there are folders.
     pub fn scan(&self, options: &AutoImport) -> Option<u64> {
-        let folders = options.watched();
+        let folders = self.lib.watched_folders(options);
         (!folders.is_empty()).then(|| {
             self.jobs.submit(Job::AutoImport {
-                paths: folders.to_vec(),
+                paths: folders,
                 review: options.review,
             })
         })

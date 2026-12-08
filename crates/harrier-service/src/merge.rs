@@ -26,7 +26,7 @@ use crate::import::insert;
 use crate::{Library, Result, ServiceError};
 
 mod laps;
-use laps::merged_laps;
+pub use laps::{LapRule, LapSource, PartLaps};
 
 /// The longest merged activity, in seconds, so a mistyped offset cannot
 /// build enormous streams.
@@ -77,12 +77,13 @@ pub struct MergePart {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct MergePlan {
     pub mode: MergeMode,
-    /// Combine: the first part gives the name, sport and laps, and its
-    /// streams win. Join: the parts in order.
+    /// Combine: the first part gives the name and sport, and its streams
+    /// win. Join: the parts in order.
     pub parts: Vec<MergePart>,
     /// Combine: the part each stream comes from, by stream name. A stream
     /// not listed comes from the first part that has it.
     pub sources: BTreeMap<String, ActivityId>,
+    pub laps: LapSource,
 }
 
 /// A stream some of the parts have.
@@ -105,6 +106,8 @@ pub struct MergeSetup {
     pub lengths: Vec<i64>,
     /// Each part's number of test intervals, in plan order.
     pub test_intervals: Vec<u32>,
+    /// Each part's laps, in plan order.
+    pub laps: Vec<PartLaps>,
     /// Every stream of the parts, channels first; not the moving mask.
     pub streams: Vec<MergeStream>,
 }
@@ -170,7 +173,9 @@ impl Library {
                 mode,
                 parts: placed,
                 sources,
+                laps: laps::default_source(mode, &parts),
             },
+            laps: parts.iter().map(laps::part_laps).collect(),
             lengths: parts.iter().map(|p| p.streams.len() as i64).collect(),
             test_intervals: parts
                 .iter()
@@ -196,7 +201,7 @@ impl Library {
         let parts = self.merge_parts(&ids)?;
         let offsets = normalised_offsets(plan)?;
         let placed: Vec<(&Part, usize)> = parts.iter().zip(offsets).collect();
-        let mut merged = assemble(plan.mode, &placed, &plan.sources);
+        let mut merged = assemble(plan.mode, &placed, &plan.sources, &plan.laps);
         merged.activity.athlete_id = self.athlete();
         merged.activity.places = crate::places::route_places(&merged.streams);
         let id = insert(&mut self.conn(), &merged, Stage::MergePreview)?;
@@ -438,6 +443,7 @@ pub(crate) fn assemble(
     mode: MergeMode,
     parts: &[(&Part, usize)],
     sources: &BTreeMap<String, ActivityId>,
+    lap_source: &LapSource,
 ) -> Normalised {
     let len = parts
         .iter()
@@ -510,7 +516,7 @@ pub(crate) fn assemble(
     }
     streams.insert(Channel::Moving, moving);
 
-    let laps = merged_laps(mode, parts);
+    let laps = laps::merged_laps(mode, parts, lap_source, &streams);
     let sets: Vec<RawSet> = match mode {
         MergeMode::Combine => parts
             .iter()
@@ -974,7 +980,12 @@ mod tests {
         assert!(matches!(placed[1].alignment, Alignment::Streams { .. }));
 
         let parts = [(&a, 0), (&b, 100)];
-        let merged = assemble(MergeMode::Combine, &parts, &BTreeMap::new());
+        let merged = assemble(
+            MergeMode::Combine,
+            &parts,
+            &BTreeMap::new(),
+            &LapSource::Part { activity: 1 },
+        );
         let st = &merged.streams;
         assert_eq!(st.len(), 600);
         assert!(st.get(Channel::Power).unwrap()[99].is_nan());
@@ -994,7 +1005,12 @@ mod tests {
 
         // Heart rate chosen from the second part.
         let sources = BTreeMap::from([("hr".to_string(), 2)]);
-        let merged = assemble(MergeMode::Combine, &parts, &sources);
+        let merged = assemble(
+            MergeMode::Combine,
+            &parts,
+            &sources,
+            &LapSource::Part { activity: 1 },
+        );
         let hr2 = merged.streams.get(Channel::Hr).unwrap();
         assert_eq!(hr2[150], hr[150] + 1.0);
         assert!(hr2[50].is_nan(), "only the source part's span");
@@ -1019,6 +1035,7 @@ mod tests {
             MergeMode::Join,
             &[(&a, 0), (&b, 160), (&c, 210)],
             &BTreeMap::new(),
+            &LapSource::Each,
         );
         let d = merged.streams.get(Channel::Distance).unwrap();
         assert_eq!(d.len(), 240);
@@ -1166,6 +1183,14 @@ mod tests {
             .unwrap();
         let part = &setup.plan.parts[1];
         assert_eq!(part.offset_s, 300, "{part:?}");
+        // The ride's device lapped every 5 km; the merge rebuilds them.
+        let rule = LapRule::Distance { metres: 5000.0 };
+        assert_eq!(setup.laps[0].rule, Some(rule));
+        assert_eq!(setup.plan.laps, LapSource::Regular { rule });
+        let preview = lib.preview_merge(&setup.plan, None).unwrap();
+        let laps = lib.laps(preview).unwrap();
+        assert_eq!(laps.len(), lib.laps(ride).unwrap().len());
+        assert!(laps.windows(2).all(|w| w[0].end_s == w[1].start_s));
         assert!(
             matches!(&part.alignment, Alignment::Streams { keys, .. } if keys == &[Channel::Hr])
         );

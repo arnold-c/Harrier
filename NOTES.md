@@ -156,13 +156,30 @@ cannot be finished from the sandbox.
     2 min of the start times' offset wins over one up to 0.05 better
     elsewhere (repeated intervals look alike). Otherwise by start times,
     or at the start when those are over 48 h apart. Each stream comes from
-    one part (the first that has it unless chosen); laps and sets from the
-    first part with any; summary distance and ascent from the parts that
+    one part (the first that has it unless chosen); sets from the first
+    part with any; summary distance and ascent from the parts that
     give distance and altitude.
   - **Join**: parts one after another in the chosen order, keeping the
     clock gap when a part starts after the previous ends (else straight
-    after it); distance carries on; each part's laps (or one lap per
-    part); distance and ascent summed.
+    after it); distance carries on; distance and ascent summed.
+  - **Laps** (`merge/laps.rs`, Review): a part's laps are regular when
+    all but the last match in distance (±2 %, at least 15 m; snapped to
+    common auto-lap distances such as 1 km or 1 mi) or else in time
+    (±0.5 %, at least 2 s; snapped to whole minutes), the last is no
+    longer, and at least two match. Regular laps are rebuilt over the
+    whole merged activity (time laps count only seconds some part
+    recorded, so the pause between Join parts is not lapped; distance
+    laps follow the merged distance). Defaults: Combine rebuilds by the
+    first regular rule in part order, else takes the first part with
+    laps; Join rebuilds when every part with laps follows the same rule,
+    else keeps each part's laps in turn (one lap per part without). The
+    merge view offers every regular rule, and for Combine each part's
+    laps: where another recording runs on more than max(2 min, 10 % of
+    the chosen part) before or after it, the longest such recording's
+    laps are used there, with a lap ending at the junction (trigger
+    `merge`); otherwise the chosen part's first or last lap stretches to
+    the end. Laps with pauses inside them are not detected as time laps
+    (elapsed, not timer, time).
   - Moving is the union of the parts' masks. Name, sport, RPE, notes and
     workout come from the first part (notes joined). Test intervals of
     every part are placed in the merge and measured again from the merged

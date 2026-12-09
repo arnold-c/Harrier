@@ -220,18 +220,10 @@ pub fn compile(def: &CustomMetricDef, engine: Arc<Engine>) -> Result<RhaiMetric,
 impl RhaiMetric {
     /// Runs the script, returning the error message on failure.
     pub fn evaluate(&self, ctx: &ActivityCtx) -> Result<Option<f64>, String> {
-        let thresholds = [
-            ("ftp", ThresholdKind::Ftp),
-            ("cp", ThresholdKind::Cp),
-            ("w_prime", ThresholdKind::WPrime),
-            ("lthr", ThresholdKind::Lthr),
-            ("max_hr", ThresholdKind::MaxHr),
-            ("rest_hr", ThresholdKind::RestHr),
-            ("threshold_pace", ThresholdKind::ThresholdPace),
-        ]
-        .into_iter()
-        .filter_map(|(name, kind)| Some((name, ctx.threshold(kind)?)))
-        .collect();
+        let thresholds = ThresholdKind::ALL
+            .iter()
+            .filter_map(|kind| Some((kind.as_str(), ctx.threshold(*kind)?)))
+            .collect();
         let snapshot = Snapshot {
             streams: ctx.streams.clone(),
             thresholds,

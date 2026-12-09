@@ -13,17 +13,25 @@ export const THRESHOLD_KINDS: { kind: ThresholdKind; label: string }[] = [
   { kind: "max_hr", label: "Max HR" },
   { kind: "rest_hr", label: "Resting HR" },
   { kind: "threshold_pace", label: "Threshold pace" },
+  { kind: "aet_hr", label: "AeT heart rate" },
+  { kind: "aet_power", label: "AeT power" },
+  { kind: "aet_pace", label: "AeT pace" },
 ];
+
+/** Thresholds stored as a speed and typed as a pace. */
+const isPace = (kind: ThresholdKind) => kind === "threshold_pace" || kind === "aet_pace";
 
 /** The unit a threshold is typed in. */
 export function inputUnit(kind: ThresholdKind, units: Units): string {
   switch (kind) {
     case "ftp":
     case "cp":
+    case "aet_power":
       return "W";
     case "w_prime":
       return "kJ";
     case "threshold_pace":
+    case "aet_pace":
       return units === "imperial" ? "min/mi" : "min/km";
     default:
       return "bpm";
@@ -35,7 +43,7 @@ const METRES = { metric: 1000, imperial: 1609.344 };
 /** Stored value (W, J, bpm, m/s) as typed text. */
 export function toInput(kind: ThresholdKind, value: number, units: Units): string {
   if (kind === "w_prime") return (value / 1000).toFixed(1);
-  if (kind === "threshold_pace") {
+  if (isPace(kind)) {
     const secs = Math.round(METRES[units] / value);
     return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   }
@@ -45,7 +53,7 @@ export function toInput(kind: ThresholdKind, value: number, units: Units): strin
 /** Typed text to the stored value; `null` when it cannot be read. */
 export function fromInput(kind: ThresholdKind, text: string, units: Units): number | null {
   const t = text.trim();
-  if (kind === "threshold_pace") {
+  if (isPace(kind)) {
     const m = /^(\d+):(\d{1,2})$/.exec(t);
     const secs = m ? Number(m[1]) * 60 + Number(m[2]) : Number(t) * 60;
     return Number.isFinite(secs) && secs > 0 ? METRES[units] / secs : null;
@@ -84,7 +92,7 @@ export function thresholdInEffect(list: Threshold[], kind: ThresholdKind, sport:
  */
 export function boundToInput(anchor: ThresholdKind, percent: number, anchorValue: number, units: Units): string {
   const value = (percent / 100) * anchorValue;
-  return anchor === "threshold_pace" && value <= 0 ? "" : toInput(anchor, value, units);
+  return isPace(anchor) && value <= 0 ? "" : toInput(anchor, value, units);
 }
 
 /** A bound typed in the anchor's unit, in percent of the anchor (to 0.1); `null` when it cannot be read. */

@@ -432,7 +432,13 @@ export type ThresholdKind =
 /**  Lactate threshold heart rate, bpm. */
 "lthr" | "max_hr" | "rest_hr" | 
 /**  Threshold pace as speed, m/s. */
-"threshold_pace";
+"threshold_pace" | 
+/**  Aerobic threshold heart rate (top of Uphill Athlete's Zone 2), bpm. */
+"aet_hr" | 
+/**  Power at the aerobic threshold heart rate, W. */
+"aet_power" | 
+/**  Pace at the aerobic threshold heart rate as speed, m/s. */
+"aet_pace";
 
 export type XAxis = "time" | "distance";
 

@@ -40,6 +40,12 @@ pub enum ThresholdKind {
     RestHr,
     /// Threshold pace as speed, m/s.
     ThresholdPace,
+    /// Aerobic threshold heart rate (top of Uphill Athlete's Zone 2), bpm.
+    AetHr,
+    /// Power at the aerobic threshold heart rate, W.
+    AetPower,
+    /// Pace at the aerobic threshold heart rate as speed, m/s.
+    AetPace,
 }
 
 crate::string_enum!(ThresholdKind, "threshold kind", {
@@ -50,6 +56,9 @@ crate::string_enum!(ThresholdKind, "threshold kind", {
     MaxHr => "max_hr",
     RestHr => "rest_hr",
     ThresholdPace => "threshold_pace",
+    AetHr => "aet_hr",
+    AetPower => "aet_power",
+    AetPace => "aet_pace",
 });
 
 /// A dated threshold. `sport: None` applies to every sport.

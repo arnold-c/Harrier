@@ -9,6 +9,11 @@ describe("threshold input", () => {
     expect(toInput("threshold_pace", mps, "metric")).toBe("4:10");
   });
 
+  it("types AeT pace as a pace", () => {
+    expect(fromInput("aet_pace", "6:00", "metric")).toBeCloseTo(1000 / 360);
+    expect(toInput("aet_pace", 1000 / 360, "metric")).toBe("6:00");
+  });
+
   it("never shows 60 seconds", () => {
     expect(toInput("threshold_pace", 1000 / 299.6, "metric")).toBe("5:00");
   });

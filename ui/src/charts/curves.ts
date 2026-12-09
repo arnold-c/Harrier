@@ -2,10 +2,10 @@
 // a histogram of a channel).
 
 import * as d3 from "d3";
-import type { StreamChannel as Channel, DataRequest, PowerUnits, Sport, ZoneKind } from "../api/bindings";
+import type { StreamChannel as Channel, DataRequest, PowerUnits, Sport } from "../api/bindings";
 import { duration } from "../lib/format";
 import type { ChartContext, ChartType, DataResult } from "./types";
-import { CHANNEL_COLOURS, ZONE_COLOURS, channelDisplay, errors, frame, message, pick, zoneBands } from "./util";
+import { CHANNEL_COLOURS, ZONE_COLOURS, channelDisplay, errors, frame, message, pick, zoneBands, zoneKindOf, zoneRange } from "./util";
 
 const SPORTS: Sport[] = ["bike", "run", "swim", "walk", "hike", "row", "ski", "strength", "other"];
 
@@ -137,10 +137,6 @@ export const meanMax: ChartType<CurveConfig> = {
 
 type DistConfig = { channel: Channel; mode: "zones" | "histogram"; bin_width: number; scope: "activity" | "range" };
 
-function zoneKindOf(c: Channel): ZoneKind | null {
-  return c === "hr" ? "hr" : c === "power" ? "power" : null;
-}
-
 export const distribution: ChartType<DistConfig> = {
   id: "distribution",
   name: "Distribution",
@@ -194,9 +190,11 @@ export const distribution: ChartType<DistConfig> = {
         const anchor = zr?.anchor_values[zr.sets.length - 1];
         if (!set || !anchor) return "No zones in effect on this date. Set them on the Athlete tab.";
         const bands = zoneBands(set, anchor);
+        // Standing still has no pace.
+        const counted = set.kind === "pace" ? values.filter((v) => v > 0) : values;
         return bands.map((b, i) => ({
-          label: `${b.name} (${Math.round(b.from)}–${b.to === Infinity ? "" : Math.round(b.to)})`,
-          seconds: values.filter((v) => v >= b.from && v < b.to).length,
+          label: `${b.name} (${zoneRange(set.kind, b, ctx.units)})`,
+          seconds: counted.filter((v) => v >= b.from && v < b.to).length,
           colour: ZONE_COLOURS[i % ZONE_COLOURS.length],
         }));
       }

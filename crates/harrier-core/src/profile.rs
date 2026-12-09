@@ -8,7 +8,7 @@ use chrono::{NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::{AthleteId, Sport};
+use crate::{AthleteId, Channel, Sport};
 
 /// Athlete settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -77,6 +77,18 @@ crate::string_enum!(ZoneKind, "zone kind", {
     Power => "power",
     Pace => "pace",
 });
+
+impl ZoneKind {
+    /// The channel a zone set of this kind divides: speed for pace, whose
+    /// zones are percentages of threshold pace as a speed.
+    pub fn channel(self) -> Channel {
+        match self {
+            ZoneKind::Hr => Channel::Hr,
+            ZoneKind::Power => Channel::Power,
+            ZoneKind::Pace => Channel::Speed,
+        }
+    }
+}
 
 /// A dated set of zones. Zone `i` starts at `bounds[i]` percent of the
 /// anchor threshold and runs to the next bound; the last zone is open.

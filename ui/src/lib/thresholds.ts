@@ -1,6 +1,8 @@
-// Threshold kinds with their display units and input conversion.
+// Threshold kinds with their display units and input conversion, the
+// threshold in effect for a sport and date, and zone bounds typed in a
+// threshold's units.
 
-import type { ThresholdKind } from "../api/bindings";
+import type { Sport, Threshold, ThresholdKind } from "../api/bindings";
 import type { Units } from "./format";
 
 export const THRESHOLD_KINDS: { kind: ThresholdKind; label: string }[] = [
@@ -34,8 +36,8 @@ const METRES = { metric: 1000, imperial: 1609.344 };
 export function toInput(kind: ThresholdKind, value: number, units: Units): string {
   if (kind === "w_prime") return (value / 1000).toFixed(1);
   if (kind === "threshold_pace") {
-    const secs = METRES[units] / value;
-    return `${Math.floor(secs / 60)}:${String(Math.round(secs % 60)).padStart(2, "0")}`;
+    const secs = Math.round(METRES[units] / value);
+    return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   }
   return String(Math.round(value));
 }
@@ -51,4 +53,42 @@ export function fromInput(kind: ThresholdKind, text: string, units: Units): numb
   const v = Number(t.replace(",", "."));
   if (!Number.isFinite(v) || v <= 0) return null;
   return kind === "w_prime" ? v * 1000 : v;
+}
+
+/** How well a threshold's sport fits: 2 for sport and sub-sport, 1 for the sport, 0 for all sports. */
+function specificity(t: Threshold, sport: Sport | null, sub: string | null): number | null {
+  if (t.sport === null) return 0;
+  if (t.sport !== sport) return null;
+  if (t.sub_sport === null) return 1;
+  return t.sub_sport === sub ? 2 : null;
+}
+
+/**
+ * The threshold of `kind` in effect on `date` for a sport (`null` for every
+ * sport) and sub-sport, picked as the backend does: the most specific, then
+ * the latest.
+ */
+export function thresholdInEffect(list: Threshold[], kind: ThresholdKind, sport: Sport | null, sub: string | null, date: string): Threshold | null {
+  let best: { t: Threshold; spec: number } | null = null;
+  for (const t of list) {
+    const spec = t.kind === kind && t.valid_from <= date ? specificity(t, sport, sub) : null;
+    if (spec === null) continue;
+    if (!best || spec > best.spec || (spec === best.spec && t.valid_from > best.t.valid_from)) best = { t, spec };
+  }
+  return best?.t ?? null;
+}
+
+/**
+ * A zone's lower bound, in percent of the anchor, as typed in the anchor's
+ * unit. Blank for a pace zone open at the slow end.
+ */
+export function boundToInput(anchor: ThresholdKind, percent: number, anchorValue: number, units: Units): string {
+  const value = (percent / 100) * anchorValue;
+  return anchor === "threshold_pace" && value <= 0 ? "" : toInput(anchor, value, units);
+}
+
+/** A bound typed in the anchor's unit, in percent of the anchor (to 0.1); `null` when it cannot be read. */
+export function boundFromInput(anchor: ThresholdKind, text: string, anchorValue: number, units: Units): number | null {
+  const value = fromInput(anchor, text, units);
+  return value === null || anchorValue <= 0 ? null : Math.round((value / anchorValue) * 1000) / 10;
 }

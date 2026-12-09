@@ -2,7 +2,7 @@ import { readable } from "svelte/store";
 import { describe, expect, it } from "vitest";
 import { chartType } from "../src/charts/registry";
 import type { ChartContext } from "../src/charts/types";
-import { nearestIndex, smooth, zoneBands } from "../src/charts/util";
+import { nearestIndex, smooth, zoneBands, zoneKindOf, zoneRange } from "../src/charts/util";
 
 function ctx(over: Partial<ChartContext> = {}): ChartContext {
   return {
@@ -23,11 +23,23 @@ function ctx(over: Partial<ChartContext> = {}): ChartContext {
   };
 }
 
+describe("zone labels", () => {
+  it("divides speed by pace zones and labels them as pace", () => {
+    expect(zoneKindOf("speed")).toBe("pace");
+    expect(zoneKindOf("cadence")).toBeNull();
+    expect(zoneRange("hr", { from: 150, to: 170.4 }, "metric")).toBe("150–170");
+    expect(zoneRange("power", { from: 300, to: Infinity }, "metric")).toBe("300–");
+    expect(zoneRange("pace", { from: 0, to: 1000 / 330 }, "metric")).toBe("–5:30 /km");
+    expect(zoneRange("pace", { from: 1000 / 330, to: 1000 / 300 }, "metric")).toBe("5:30–5:00 /km");
+  });
+});
+
 describe("chart requests", () => {
   it("activity series asks for streams, laps and zones", () => {
     const c = chartType("activity-series")!;
     const reqs = c.requests({ ...c.defaultConfig, panels: [["hr"], ["power", "speed"]] }, ctx());
-    expect(reqs.map((r) => r.kind)).toEqual(["streams", "laps", "zones", "zones"]);
+    expect(reqs.map((r) => r.kind)).toEqual(["streams", "laps", "zones", "zones", "zones"]);
+    expect(reqs.flatMap((r) => (r.kind === "zones" ? [r.zone_kind] : []))).toEqual(["hr", "power", "pace"]);
     expect(reqs[0]).toMatchObject({ kind: "streams", activity: 7, channels: ["hr", "power", "speed"], max_points: 3000 });
   });
 

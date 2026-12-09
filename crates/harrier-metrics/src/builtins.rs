@@ -167,17 +167,37 @@ fn power_threshold(c: &ActivityCtx) -> Option<f64> {
         .filter(|t| *t > 0.0)
 }
 
-fn time_in_zone(c: &ActivityCtx, kind: ZoneKind, ch: Channel, zone: usize) -> Option<f64> {
-    let values = c.channel(ch)?;
+/// Seconds in one zone of the zone set of `kind` in effect. Pace counts
+/// moving samples only: standing still has no pace.
+fn time_in_zone(c: &ActivityCtx, kind: ZoneKind, zone: usize) -> Option<f64> {
+    let values = c.channel(kind.channel())?;
     let (zones, anchor) = c.zones(kind)?;
     if zone >= zones.bounds.len() {
         return None;
     }
+    let moving = (kind == ZoneKind::Pace).then(|| c.moving());
     let n = values
         .iter()
-        .filter(|v| v.is_finite() && zones.zone_of(**v as f64, anchor) == Some(zone))
+        .enumerate()
+        .filter(|(i, _)| moving.as_ref().is_none_or(|m| m.get(*i) == Some(&true)))
+        .filter(|(_, v)| v.is_finite() && zones.zone_of(**v as f64, anchor) == Some(zone))
         .count();
     Some(n as f64)
+}
+
+/// `tiz_<kind>_1` to `tiz_<kind>_7`.
+fn times_in_zones(kind: ZoneKind, label: &str, group: &'static str) -> Vec<Box<dyn Metric>> {
+    (0..MAX_ZONES)
+        .map(|z| {
+            def(
+                format!("tiz_{}_{}", kind.as_str(), z + 1),
+                format!("Time in {label} zone {}", z + 1),
+                Unit::Seconds,
+                group,
+            )
+            .f(move |c| time_in_zone(c, kind, z))
+        })
+        .collect()
 }
 
 fn power() -> Vec<Box<dyn Metric>> {
@@ -238,17 +258,7 @@ fn power() -> Vec<Box<dyn Metric>> {
             .f(move |c| series::best_average(c.channel(Channel::Power)?, secs, true)),
         );
     }
-    for z in 0..MAX_ZONES {
-        v.push(
-            def(
-                format!("tiz_power_{}", z + 1),
-                format!("Time in power zone {}", z + 1),
-                Unit::Seconds,
-                "power",
-            )
-            .f(move |c| time_in_zone(c, ZoneKind::Power, Channel::Power, z)),
-        );
-    }
+    v.extend(times_in_zones(ZoneKind::Power, "power", "power"));
     v
 }
 
@@ -281,23 +291,13 @@ fn heart_rate() -> Vec<Box<dyn Metric>> {
                 ))
             }),
     ];
-    for z in 0..MAX_ZONES {
-        v.push(
-            def(
-                format!("tiz_hr_{}", z + 1),
-                format!("Time in HR zone {}", z + 1),
-                Unit::Seconds,
-                "hr",
-            )
-            .f(move |c| time_in_zone(c, ZoneKind::Hr, Channel::Hr, z)),
-        );
-    }
+    v.extend(times_in_zones(ZoneKind::Hr, "HR", "hr"));
     v
 }
 
 fn run() -> Vec<Box<dyn Metric>> {
     let foot = [Sport::Run, Sport::Walk, Sport::Hike];
-    vec![
+    let mut v = vec![
         def(
             "ngp",
             "Normalised graded pace",
@@ -324,7 +324,9 @@ fn run() -> Vec<Box<dyn Metric>> {
                 let intensity = c.metric("ngp")? / threshold;
                 Some(c.moving_s * intensity * intensity / 36.0)
             }),
-    ]
+    ];
+    v.extend(times_in_zones(ZoneKind::Pace, "pace", "run"));
+    v
 }
 
 fn per_kg(key: &str, name: &str, unit: Unit, source: &'static str, scale: f64) -> Box<dyn Metric> {
@@ -508,6 +510,47 @@ mod tests {
         assert!((m["ngp"] - 4.0).abs() < 1e-4);
         assert!((m["rtss"] - 100.0).abs() < 0.1);
         assert!((m["load"] - m["rtss"]).abs() < 1e-9);
+    }
+
+    fn run_pace_zones() -> harrier_core::ZoneSet {
+        let t = crate::zones::builtin_templates()
+            .into_iter()
+            .find(|t| t.id == "run-pace-5")
+            .unwrap();
+        crate::zones::propose(
+            &t,
+            None,
+            None,
+            NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+            "test",
+        )
+    }
+
+    #[test]
+    fn time_in_pace_zones_counts_moving_seconds() {
+        // Threshold pace is 4 m/s: a minute standing, ten easy (3 m/s, 75%),
+        // five at threshold (4 m/s, 100%).
+        let mut s = Streams::new(960);
+        let speed: Vec<f32> = (0..960)
+            .map(|i| match i {
+                0..60 => 0.0,
+                60..660 => 3.0,
+                _ => 4.0,
+            })
+            .collect();
+        s.insert(
+            Channel::Moving,
+            speed.iter().map(|v| f32::from(*v > 0.0)).collect(),
+        );
+        s.insert(Channel::Speed, speed);
+        let mut p = profile();
+        p.zone_sets.push(run_pace_zones());
+        let o = owned(Sport::Run, s, p);
+        let m = Registry::builtin().compute(&o.ctx());
+        assert_eq!(m["tiz_pace_1"], 600.0);
+        assert_eq!(m["tiz_pace_4"], 300.0);
+        assert_eq!(m["tiz_pace_2"], 0.0);
+        assert!(!m.contains_key("tiz_power_1"), "no power, no power zones");
     }
 
     #[test]

@@ -7,7 +7,7 @@
 
 import * as d3 from "d3";
 import type { Unsubscriber } from "svelte/store";
-import type { DataRequest, PowerUnits, StreamKey, ZoneKind } from "../api/bindings";
+import type { DataRequest, PowerUnits, StreamKey } from "../api/bindings";
 import type { DecodedSeries } from "../api/raw";
 import type { ChartContext, ChartType, DataResult } from "./types";
 import {
@@ -24,6 +24,7 @@ import {
   streamDisplay,
   streamLabel,
   zoneBands,
+  zoneKindOf,
 } from "./util";
 import { currentFontScale } from "../lib/display";
 
@@ -57,10 +58,6 @@ function streamsRequest(c: SeriesConfig, ctx: ChartContext, window?: [number, nu
   };
 }
 
-function zoneKind(c: StreamKey): ZoneKind | null {
-  return c === "hr" ? "hr" : c === "power" ? "power" : null;
-}
-
 export const activitySeries: ChartType<SeriesConfig> = {
   id: "activity-series",
   name: "Activity series",
@@ -88,7 +85,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
     const reqs: DataRequest[] = [streamsRequest(config, ctx), { kind: "laps", activity: ctx.activity.id }];
     if (config.shade_zones) {
       for (const c of channels(config)) {
-        const kind = zoneKind(c);
+        const kind = zoneKindOf(c);
         if (kind) {
           reqs.push({ kind: "zones", sport: ctx.activity.sport, zone_kind: kind, from: ctx.activity.date, to: ctx.activity.date });
         }
@@ -211,10 +208,10 @@ export const activitySeries: ChartType<SeriesConfig> = {
       });
 
       for (const p of panels) {
-        // Zone shading behind the first HR or power channel of the panel.
-        const zc = p.channels.find((c) => zoneKind(c) !== null);
+        // Zone shading behind the first HR, power or speed channel of the panel.
+        const zc = p.channels.find((c) => zoneKindOf(c) !== null);
         if (cfg.shade_zones && zc) {
-          const kind = zoneKind(zc);
+          const kind = zoneKindOf(zc);
           const zr = results.filter((r) => r.kind === "zones").find((r) => r.kind === "zones" && r.sets[0]?.kind === kind);
           if (zr && zr.kind === "zones" && zr.sets.length > 0) {
             const set = zr.sets[zr.sets.length - 1];

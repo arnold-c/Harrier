@@ -806,10 +806,25 @@ pub(crate) mod tests {
             weight_kg: Some(kg),
             ..Default::default()
         };
-        assert_eq!(update(&conn, id, &weigh(Some(71.5))).unwrap().fields.weight_kg, Some(71.5));
-        assert_eq!(update(&conn, id, &ActivityPatch::default()).unwrap().fields.weight_kg, Some(71.5));
+        assert_eq!(
+            update(&conn, id, &weigh(Some(71.5)))
+                .unwrap()
+                .fields
+                .weight_kg,
+            Some(71.5)
+        );
+        assert_eq!(
+            update(&conn, id, &ActivityPatch::default())
+                .unwrap()
+                .fields
+                .weight_kg,
+            Some(71.5)
+        );
         assert!(update(&conn, id, &weigh(Some(0.0))).is_err());
-        assert_eq!(update(&conn, id, &weigh(None)).unwrap().fields.weight_kg, None);
+        assert_eq!(
+            update(&conn, id, &weigh(None)).unwrap().fields.weight_kg,
+            None
+        );
     }
 
     #[test]

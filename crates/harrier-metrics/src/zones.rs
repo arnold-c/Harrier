@@ -39,7 +39,9 @@ fn template(
 }
 
 /// Built-in templates: the plan's 5-zone CP sets for bike (Coggan levels
-/// 1–4 with 5–7 merged) and run (Stryd), and a 5-zone LTHR set (Coggan).
+/// 1–4 with 5–7 merged) and run (Stryd), a 5-zone run pace set (Coggan's
+/// run pace zones, with the time percentages turned into speed ones), and
+/// a 5-zone LTHR set (Coggan).
 pub fn builtin_templates() -> Vec<ZoneTemplate> {
     vec![
         template(
@@ -70,6 +72,21 @@ pub fn builtin_templates() -> Vec<ZoneTemplate> {
                 "Z3 Threshold",
                 "Z4 Interval",
                 "Z5 Repetition",
+            ],
+        ),
+        template(
+            "run-pace-5",
+            "Run pace, 5 zones (% threshold pace)",
+            Some(Sport::Run),
+            ZoneKind::Pace,
+            ThresholdKind::ThresholdPace,
+            &[0.0, 78.0, 88.0, 95.0, 101.0],
+            &[
+                "Z1 Recovery",
+                "Z2 Endurance",
+                "Z3 Tempo",
+                "Z4 Threshold",
+                "Z5 VO2max+",
             ],
         ),
         template(

@@ -1,8 +1,9 @@
 // Helpers shared by the built-in charts.
 
 import * as d3 from "d3";
-import type { StreamChannel as Channel, StreamKey, XAxis, ZoneSet } from "../api/bindings";
+import type { StreamChannel as Channel, StreamKey, XAxis, ZoneKind, ZoneSet } from "../api/bindings";
 import type { DataResult } from "./types";
+import { duration } from "../lib/format";
 import type { Units } from "../lib/format";
 import { currentFontScale } from "../lib/display";
 import { fieldColour, fieldLabel } from "../scripts/runtime.js";
@@ -148,6 +149,19 @@ export function nearestIndex(xs: ArrayLike<number>, x: number): number {
   }
   if (lo > 0 && Math.abs(xs[lo - 1] - x) <= Math.abs(xs[lo] - x)) return lo - 1;
   return lo;
+}
+
+/** The kind of zones that divide a stream: pace zones divide speed. */
+export function zoneKindOf(c: StreamKey): ZoneKind | null {
+  return c === "hr" ? "hr" : c === "power" ? "power" : c === "speed" ? "pace" : null;
+}
+
+/** A zone band's range for a label: "150–170", or "6:24–5:41 /km" for pace. */
+export function zoneRange(kind: ZoneKind, band: { from: number; to: number }, units: Units): string {
+  if (kind !== "pace") return `${Math.round(band.from)}–${band.to === Infinity ? "" : Math.round(band.to)}`;
+  const metres = units === "imperial" ? 1609.344 : 1000;
+  const pace = (mps: number) => (mps > 0 && Number.isFinite(mps) ? duration(metres / mps) : "");
+  return `${pace(band.from)}–${pace(band.to)} /${units === "imperial" ? "mi" : "km"}`;
 }
 
 /** Zone bands in absolute units, lowest first. */

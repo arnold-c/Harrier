@@ -1,7 +1,7 @@
 <script lang="ts">
   // The shell: tabs, the app-wide actions (from key bindings and the menu),
-  // drag-and-drop import, and the full-screen import review and merge views,
-  // which replace the tabs while open.
+  // drag-and-drop import, the Settings dialog, and the full-screen import
+  // review and merge views, which replace the tabs while open.
   import { onMount } from "svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { api, errorMessage, inTauri, onMenu } from "../api/client";
@@ -24,6 +24,7 @@
   import ReviewView from "./ReviewView.svelte";
   import ScanDialog from "./ScanDialog.svelte";
   import { fullScreen, openReview, scanOpen, staged } from "./review";
+  import { closeSettings, openSettings, settingsTab } from "./settings";
   import MergeScreen from "../views/merge/MergeScreen.svelte";
   import SearchPalette from "./SearchPalette.svelte";
   import ActivitiesView from "../views/activities/ActivitiesView.svelte";
@@ -31,7 +32,7 @@
   import CalendarView from "../views/calendar/CalendarView.svelte";
   import SegmentsView from "../views/segments/SegmentsView.svelte";
   import AthleteView from "../views/athlete/AthleteView.svelte";
-  import SettingsView from "../views/settings/SettingsView.svelte";
+  import SettingsDialog from "../views/settings/SettingsDialog.svelte";
 
   const TABS: { id: Tab; label: string; action: ActionId }[] = [
     { id: "activities", label: "Activities", action: "tab-activities" },
@@ -39,7 +40,6 @@
     { id: "calendar", label: "Calendar", action: "tab-calendar" },
     { id: "segments", label: "Segments", action: "tab-segments" },
     { id: "athlete", label: "Athlete", action: "tab-athlete" },
-    { id: "settings", label: "Settings", action: "settings" },
   ];
 
   let searching = $state(false);
@@ -62,6 +62,7 @@
       ...Object.fromEntries(TABS.map((t) => [t.action, () => tab.set(t.id)])),
       "tab-next": () => stepTab(1),
       "tab-previous": () => stepTab(-1),
+      settings: () => openSettings(),
       search: () => (searching = true),
       "import-files": importFilesDialog,
       "import-folder": importFolderDialog,
@@ -123,7 +124,7 @@
 {:else if $fullScreen?.kind === "merge"}
   <MergeScreen queue={$fullScreen.queue} />
 {:else}
-  <div class="shell" class:dropping>
+  <div class="shell" class:dropping inert={$settingsTab !== null}>
     <nav>
       {#each TABS as t (t.id)}
         <button class:active={$tab === t.id} onclick={() => tab.set(t.id)} title={shortcutHint($bindings, t.action).trim()}>{t.label}</button>
@@ -134,6 +135,7 @@
       {/if}
       <button onclick={() => (searching = true)} title={shortcutHint($bindings, "search").trim()}>Search</button>
       <button class="primary" onclick={importFilesDialog}>Import…</button>
+      <button class="icon" onclick={() => openSettings()} title={`Settings${shortcutHint($bindings, "settings")}`} aria-label="Settings">⚙</button>
     </nav>
     <main>
       {#if $tab === "activities"}
@@ -144,13 +146,15 @@
         <CalendarView focus={calendarDate} />
       {:else if $tab === "segments"}
         <SegmentsView />
-      {:else if $tab === "athlete"}
-        <AthleteView />
       {:else}
-        <SettingsView />
+        <AthleteView />
       {/if}
     </main>
   </div>
+{/if}
+
+{#if $settingsTab}
+  <SettingsDialog tab={$settingsTab} onclose={closeSettings} />
 {/if}
 
 {#if dropping}

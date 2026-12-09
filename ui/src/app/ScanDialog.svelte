@@ -37,7 +37,7 @@
     try {
       const job = await api.autoImportScan(days);
       if (job === null) {
-        error = "The auto-import is off or has no folders. Set it up in Settings → Auto-import.";
+        error = "The auto-import is off or has no folders. Set it up in Settings → Import.";
         return;
       }
       notify(days === null ? "Scanning the watched folders…" : `Scanning files modified in the last ${days} days…`);

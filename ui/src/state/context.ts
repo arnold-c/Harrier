@@ -9,7 +9,7 @@ import type { EffortChoice } from "../lib/efforts";
 import { addDays, isoDate } from "../lib/format";
 import type { Units } from "../lib/format";
 
-export type Tab = "activities" | "overview" | "calendar" | "segments" | "athlete" | "settings";
+export type Tab = "activities" | "overview" | "calendar" | "segments" | "athlete";
 /** Tabs whose right side is a page of tiles. */
 export type PageTab = "activities" | "overview" | "segments";
 export type Theme = "light" | "dark";

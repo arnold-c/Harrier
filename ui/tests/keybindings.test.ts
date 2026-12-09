@@ -106,8 +106,8 @@ describe("bindings", () => {
   });
 
   it("removes one chord", () => {
-    const b = unassign(DEFAULT_BINDINGS, "settings", "Cmd+6");
-    expect(b.settings).toEqual(["Cmd+Comma"]);
+    const b = unassign(DEFAULT_BINDINGS, "zoom-in", "Shift+Cmd+Equal");
+    expect(b["zoom-in"]).toEqual(["Cmd+Equal"]);
   });
 });
 

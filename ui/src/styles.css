@@ -177,6 +177,12 @@ th.num {
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
 }
 
+/* Words the Settings search found; see lib/settings-search.ts. */
+::highlight(settings-search) {
+  background: rgba(255, 200, 0, 0.45);
+  color: inherit;
+}
+
 /* Suggestions under a text input; see lib/autocomplete.ts. */
 .autocomplete {
   position: fixed;

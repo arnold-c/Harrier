@@ -1,0 +1,26 @@
+// The Settings dialog: whether it is open, and on which tab.
+
+import { writable } from "svelte/store";
+
+export const SETTINGS_TABS = [
+  { id: "general", label: "General" },
+  { id: "library", label: "Library" },
+  { id: "import", label: "Import" },
+  { id: "maps", label: "Maps" },
+  { id: "charts", label: "Pages & charts" },
+  { id: "metrics", label: "Metrics" },
+  { id: "shortcuts", label: "Shortcuts" },
+] as const;
+
+export type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
+
+/** The tab the Settings dialog shows, or null while it is closed. */
+export const settingsTab = writable<SettingsTab | null>(null);
+
+export function openSettings(tab: SettingsTab = "general"): void {
+  settingsTab.set(tab);
+}
+
+export function closeSettings(): void {
+  settingsTab.set(null);
+}

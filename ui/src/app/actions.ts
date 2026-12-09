@@ -22,7 +22,7 @@ export const ACTIONS = [
   action("tab-calendar", "Calendar tab", "Go", ["Cmd+3"]),
   action("tab-segments", "Segments tab", "Go", ["Cmd+4"]),
   action("tab-athlete", "Athlete tab", "Go", ["Cmd+5"]),
-  action("settings", "Settings tab", "Go", ["Cmd+Comma", "Cmd+6"], true),
+  action("settings", "Settings…", "Go", ["Cmd+Comma"], true),
   action("tab-next", "Next tab", "Go"),
   action("tab-previous", "Previous tab", "Go"),
   action("search", "Search…", "Go", ["Cmd+K"], true),

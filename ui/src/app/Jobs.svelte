@@ -3,9 +3,9 @@
   import { onMount } from "svelte";
   import { onJobProgress } from "../api/client";
   import type { ImportReport, JobProgress } from "../api/client";
-  import { notices } from "../lib/ask";
+  import { notices, tell } from "../lib/ask";
   import { bumpData } from "../state/context";
-  import { autoImportNews, importError, importPaths, needsDecision, summarise } from "./import";
+  import { autoImportNews, importError, importPaths, needsDecision, nothingNewDetail, summarise } from "./import";
   import { openReview } from "./review";
 
   let running = $state<Record<number, JobProgress>>({});
@@ -28,7 +28,9 @@
       running = rest;
       bumpData();
       if (p.error) note(`${p.label} failed: ${p.error}`, true);
-      else if (p.label === "Import" || (p.label === "Auto-import" && autoImportNews(p.reports))) {
+      else if (p.label === "Folder scan" && !autoImportNews(p.reports)) {
+        tell("No new files to import", nothingNewDetail(p.reports));
+      } else if (p.label === "Import" || ((p.label === "Auto-import" || p.label === "Folder scan") && autoImportNews(p.reports))) {
         note(summarise(p.reports));
         for (const r of p.reports.filter((r) => r.outcome.status === "failed")) {
           note(`${r.path}: ${r.outcome.status === "failed" ? r.outcome.error : ""}`, true);

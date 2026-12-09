@@ -33,6 +33,9 @@ pub enum Job {
         paths: Vec<PathBuf>,
         mode: ReadMode,
         modified_since: Option<chrono::DateTime<chrono::Utc>>,
+        /// A scan of whole folders, rather than files seen appearing; it
+        /// reports as "Folder scan", so the UI can say when nothing is new.
+        scan: bool,
     },
     /// Match activities just accepted into the library against every
     /// segment.
@@ -147,6 +150,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             paths,
             mode,
             modified_since,
+            scan: _,
         } => {
             let files: Vec<PathBuf> = collect_files(paths)?
                 .into_iter()
@@ -177,6 +181,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
     })();
     let label = match job {
         Job::Import { .. } => "Import",
+        Job::AutoImport { scan: true, .. } => "Folder scan",
         Job::AutoImport { .. } => "Auto-import",
         Job::MatchSegments { .. } => "Segments",
         Job::Recompute => "Metrics",
@@ -245,5 +250,28 @@ pub(crate) mod tests {
         assert!(events.iter().any(|e| e.label == "Importing" && e.done == 3));
         assert!(events.iter().any(|e| e.job_id == id2 && e.finished));
         assert_eq!(lib.stale_count().unwrap(), 0);
+    }
+
+    #[test]
+    fn folder_scans_report_as_such_even_when_nothing_is_new() {
+        let dir = tempfile::tempdir().unwrap();
+        let inbox = tempfile::tempdir().unwrap();
+        let lib = Arc::new(Library::open(dir.path()).unwrap());
+        let sink = Arc::new(Collect::default());
+        let jobs = Jobs::start(lib.clone(), sink.clone());
+        let id = jobs.submit(Job::AutoImport {
+            paths: vec![inbox.path().to_path_buf()],
+            mode: ReadMode::REVIEW,
+            modified_since: None,
+            scan: true,
+        });
+        drop(jobs);
+        let events = sink.0.lock().unwrap();
+        let done = events
+            .iter()
+            .find(|e| e.job_id == id && e.finished)
+            .unwrap();
+        assert_eq!(done.label, "Folder scan");
+        assert!(done.reports.is_empty() && done.error.is_none());
     }
 }

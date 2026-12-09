@@ -147,7 +147,10 @@ cannot be finished from the sandbox.
   closed is therefore missed by such a scan. File → Scan Watched
   Folders… (action `import-scan`, bindable) scans on demand over a
   timeframe chosen in a dialog (all files by default), whether or not
-  start-up scans are on. A file with nothing readable is reported once and
+  start-up scans are on. Scans (manual and at start-up) report as
+  "Folder scan" jobs; one that finds nothing new says so in a dialog
+  with what it checked. Files the watcher sees appear stay silent when
+  already known. A file with nothing readable is reported once and
   listed as "unreadable" (by content, so a half-synced file is read again
   once complete).
 - **Fields** (Review): FIT `record` fields with no channel are kept under
@@ -424,7 +427,9 @@ cannot be finished from the sandbox.
   first chord (`set_menu_shortcuts`); the key handler leaves that chord
   to the menu. Only the tabs, Settings (⌘, and ⌘6), search, import,
   zoom and text size have defaults. Chords without ⌘ or ⌃ do nothing
-  in text fields. `src/menu.rs` was written without compiling here
+  in text fields. The import, scan, search and export items go at the
+  top of the default menu bar's File menu (above Close Window) rather
+  than in a second File menu. `src/menu.rs` was written without compiling here
   (needs WebKit); `bindings.ts` was edited by hand to match, so
   regenerate it on the Mac.
 - The auto-import, review and merge commands (`commands/review.rs`,

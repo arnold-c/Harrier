@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, distance, duration, metric, speed, subSportKey, subSportLabel, weight } from "../src/lib/format";
-import { autoImportNews, summarise } from "../src/app/import";
+import { autoImportNews, nothingNewDetail, summarise } from "../src/app/import";
 import { rolling } from "../src/state/context";
 
 describe("formatting", () => {
@@ -48,6 +48,18 @@ describe("import summaries", () => {
     ).toBe("1 imported, 1 already imported, 1 possible duplicates");
     expect(summarise([])).toBe("nothing to import");
     expect(summarise([{ path: "a", index: 0, outcome: { status: "staged", id: 2, likely_duplicate: null } }])).toBe("1 waiting for review");
+  });
+
+  it("says what a scan that found nothing checked", () => {
+    expect(nothingNewDetail([])).toBe("The watched folders have no files (modified in the chosen timeframe).");
+    expect(
+      nothingNewDetail([
+        { path: "a.fit", index: 0, outcome: { status: "duplicate", existing: 1 } },
+        { path: "b.tcx", index: 0, outcome: { status: "duplicate", existing: 2 } },
+        { path: "b.tcx", index: 1, outcome: { status: "duplicate", existing: 3 } },
+        { path: "c.fit", index: 0, outcome: { status: "ignored" } },
+      ]),
+    ).toBe("Checked 3 files: 2 already imported, 1 not offered again.");
   });
 
   it("tells when an auto-import found something", () => {

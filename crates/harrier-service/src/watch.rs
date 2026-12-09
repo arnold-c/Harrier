@@ -73,6 +73,7 @@ impl FolderWatcher {
                                     paths: ready,
                                     mode,
                                     modified_since: None,
+                                    scan: false,
                                 });
                             }
                         }

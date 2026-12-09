@@ -181,6 +181,7 @@ impl Library {
             paths,
             mode: options.mode(),
             modified_since: days.map(|d| Utc::now() - chrono::Duration::days(i64::from(d))),
+            scan: true,
         })
     }
 
@@ -500,6 +501,7 @@ mod tests {
             modified_since: None,
             paths,
             mode: ReadMode::REVIEW,
+            scan: true,
         }) = lib.scan_job(&options)
         else {
             panic!("all files by default")

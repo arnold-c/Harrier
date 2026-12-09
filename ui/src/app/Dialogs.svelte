@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Shows the first queued text or confirmation dialog from `lib/ask`.
+  // Shows the first queued text, confirmation or message dialog from
+  // `lib/ask`.
   import { asks } from "../lib/ask";
 
   const ask = $derived($asks[0] ?? null);
@@ -18,12 +19,14 @@
 
   function cancel() {
     if (ask?.kind === "text") ask.resolve(null);
-    else ask?.resolve(false);
+    else if (ask?.kind === "confirm") ask.resolve(false);
+    else ask?.resolve();
   }
 
   function accept() {
     if (ask?.kind === "text") ask.resolve(value);
-    else ask?.resolve(true);
+    else if (ask?.kind === "confirm") ask.resolve(true);
+    else ask?.resolve();
   }
 
   function keydown(e: KeyboardEvent) {
@@ -47,6 +50,13 @@
           <span class="grow"></span>
           <button onclick={cancel}>Cancel</button>
           <button class="primary" onclick={accept}>OK</button>
+        </div>
+      {:else if ask.kind === "tell"}
+        <h3>{ask.title}</h3>
+        {#if ask.detail}<p class="muted">{ask.detail}</p>{/if}
+        <div class="row actions">
+          <span class="grow"></span>
+          <button class="primary" onclick={accept} use:focus>OK</button>
         </div>
       {:else}
         <h3>{ask.title}</h3>

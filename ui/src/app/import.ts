@@ -39,6 +39,22 @@ export function autoImportNews(reports: ImportReport[]): boolean {
   return reports.some((r) => r.outcome.status !== "duplicate" && r.outcome.status !== "ignored");
 }
 
+/** What a folder scan that found nothing new checked, in a sentence. */
+export function nothingNewDetail(reports: ImportReport[]): string {
+  const files = (status: string) => new Set(reports.filter((r) => r.outcome.status === status).map((r) => r.path)).size;
+  const checked = new Set(reports.map((r) => r.path)).size;
+  if (checked === 0) return "The watched folders have no files (modified in the chosen timeframe).";
+  const parts = [
+    [files("duplicate"), "already imported"],
+    [files("ignored"), "not offered again"],
+  ] as const;
+  const which = parts
+    .filter(([n]) => n > 0)
+    .map(([n, label]) => `${n} ${label}`)
+    .join(", ");
+  return `Checked ${checked} ${checked === 1 ? "file" : "files"}: ${which}.`;
+}
+
 /** One-line summary of an import's outcomes. */
 export function summarise(reports: ImportReport[]): string {
   const count = (s: string) => reports.filter((r) => r.outcome.status === s).length;

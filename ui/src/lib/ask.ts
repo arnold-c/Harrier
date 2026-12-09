@@ -7,7 +7,8 @@ import { writable } from "svelte/store";
 
 export type Ask =
   | { kind: "text"; title: string; value: string; resolve: (value: string | null) => void }
-  | { kind: "confirm"; title: string; action: string; danger: boolean; resolve: (ok: boolean) => void };
+  | { kind: "confirm"; title: string; action: string; danger: boolean; resolve: (ok: boolean) => void }
+  | { kind: "tell"; title: string; detail: string; resolve: () => void };
 
 /** Open dialogs, oldest first; only the first is shown. */
 export const asks = writable<Ask[]>([]);
@@ -33,6 +34,11 @@ export function askText(title: string, value = ""): Promise<string | null> {
 /** Asks to go ahead with an action; false when cancelled. */
 export function askConfirm(title: string, opts: { action?: string; danger?: boolean } = {}): Promise<boolean> {
   return enqueue((resolve) => ({ kind: "confirm", title, action: opts.action ?? "OK", danger: opts.danger ?? false, resolve }));
+}
+
+/** Tells the user something worth stopping for, with an OK button. */
+export function tell(title: string, detail = ""): Promise<void> {
+  return enqueue<void>((resolve) => ({ kind: "tell", title, detail, resolve }));
 }
 
 export function notify(text: string): void {

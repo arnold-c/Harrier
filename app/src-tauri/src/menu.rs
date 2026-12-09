@@ -5,9 +5,9 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::menu::{
-    Menu, MenuItem, MenuItemBuilder, MenuItemKind, PredefinedMenuItem, SubmenuBuilder,
+    IsMenuItem, Menu, MenuItem, MenuItemBuilder, MenuItemKind, PredefinedMenuItem, Submenu,
 };
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Runtime, Wry};
 use tauri_specta::Event;
 
 use crate::error::AppResult;
@@ -25,19 +25,52 @@ pub struct MenuShortcut {
     pub accelerator: Option<String>,
 }
 
-/// Adds Settings… to the app menu and a File menu to the default menu bar.
+/// Adds Settings… to the app menu, and the import, search and export items
+/// to the top of the default menu bar's File menu (which holds Close
+/// Window), or to a new File menu if there is none.
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let item = |id: &str, text: &str| MenuItemBuilder::with_id(id, text).build(app);
-    let file = SubmenuBuilder::new(app, "File")
-        .item(&item("import-files", "Import Files…")?)
-        .item(&item("import-folder", "Import Folder…")?)
-        .item(&item("import-scan", "Scan Watched Folders…")?)
-        .separator()
-        .item(&item("search", "Search…")?)
-        .separator()
-        .item(&item("export-library", "Export Library…")?)
-        .build()?;
+    let import_files = item("import-files", "Import Files…")?;
+    let import_folder = item("import-folder", "Import Folder…")?;
+    let import_scan = item("import-scan", "Scan Watched Folders…")?;
+    let search = item("search", "Search…")?;
+    let export = item("export-library", "Export Library…")?;
+    let (sep1, sep2, sep3) = (
+        PredefinedMenuItem::separator(app)?,
+        PredefinedMenuItem::separator(app)?,
+        PredefinedMenuItem::separator(app)?,
+    );
+    let ours: [&dyn IsMenuItem<Wry>; 7] = [
+        &import_files,
+        &import_folder,
+        &import_scan,
+        &sep1,
+        &search,
+        &sep2,
+        &export,
+    ];
     let menu = Menu::default(app)?;
+    let existing = menu
+        .items()?
+        .iter()
+        .filter_map(|i| i.as_submenu().cloned())
+        .find(|s| s.text().is_ok_and(|t| t == "File"));
+    let file = match existing {
+        Some(file) => {
+            // Keep the default items (Close Window) below ours.
+            if !file.items()?.is_empty() {
+                file.insert(&sep3, 0)?;
+            }
+            file.insert_items(&ours, 0)?;
+            file
+        }
+        None => {
+            let file = Submenu::with_items(app, "File", true, &ours)?;
+            // After the app menu, before Edit.
+            menu.insert(&file, 1)?;
+            file
+        }
+    };
     let settings = item("settings", "Settings…")?;
     // macOS keeps Settings… in the app menu, after About; elsewhere it
     // heads the File menu.
@@ -50,8 +83,6 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         Some(m) => m.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?,
         None => file.insert(&settings, 0)?,
     }
-    // After the app menu, before Edit.
-    menu.insert(&file, 1)?;
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
         let _ = MenuAction(event.id().0.clone()).emit(app);

@@ -59,8 +59,8 @@
 {#if $scanOpen}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="modal-backdrop" onkeydown={(e) => e.key === "Escape" && close()}>
-    <div class="modal" role="dialog" aria-modal="true" aria-label="Scan the watched folders">
-      <h3>Scan the watched folders</h3>
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Scan watched folders">
+      <h3>Scan watched folders</h3>
       <p class="muted">
         Reads files Harrier has not seen yet: new activities are imported, or wait for review if review is on. Files
         already imported or not offered again are skipped. A shorter timeframe is quicker for a large folder.

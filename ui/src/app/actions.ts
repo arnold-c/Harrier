@@ -30,10 +30,10 @@ export const ACTIONS = [
 
   action("import-files", "Import files…", "File", ["Cmd+O"], true),
   action("import-folder", "Import folder…", "File", ["Shift+Cmd+O"], true),
+  action("import-scan", "Scan watched folders…", "File", [], true),
   action("export-library", "Export library…", "File", [], true),
   action("recompute-metrics", "Recompute stale metrics", "File"),
   action("import-review", "Review new activities…", "File"),
-  action("import-scan", "Scan the watched folders…", "File"),
 
   action("zoom-in", "Zoom in", "View", ["Cmd+Equal", "Shift+Cmd+Equal"]),
   action("zoom-out", "Zoom out", "View", ["Cmd+Minus"]),

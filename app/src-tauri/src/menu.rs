@@ -13,8 +13,8 @@ use tauri_specta::Event;
 use crate::error::AppResult;
 
 /// A menu item was chosen; the UI runs the action with that id
-/// ("import-files", "import-folder", "export-library", "search",
-/// "settings").
+/// ("import-files", "import-folder", "import-scan", "export-library",
+/// "search", "settings").
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct MenuAction(pub String);
 
@@ -31,6 +31,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let file = SubmenuBuilder::new(app, "File")
         .item(&item("import-files", "Import Files…")?)
         .item(&item("import-folder", "Import Folder…")?)
+        .item(&item("import-scan", "Scan Watched Folders…")?)
         .separator()
         .item(&item("search", "Search…")?)
         .separator()

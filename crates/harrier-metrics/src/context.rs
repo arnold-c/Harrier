@@ -1,11 +1,14 @@
 //! What a metric sees: one activity's summary, streams, laps and sets, and
 //! the profile values in effect on its date.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
 use harrier_core::profile::WeightUsed;
+
+use crate::drift::{self, Drift, DriftInput};
+use crate::formulas::grade_adjusted_speed;
 use harrier_core::{
     Activity, Channel, Lap, Profile, RawSet, Sport, Streams, ThresholdKind, ZoneKind, ZoneSet,
 };
@@ -26,6 +29,7 @@ pub struct ActivityCtx<'a> {
     pub sets: &'a [RawSet],
     pub profile: &'a Profile,
     values: RefCell<BTreeMap<String, f64>>,
+    aet_test: OnceCell<Option<Drift>>,
 }
 
 impl<'a> ActivityCtx<'a> {
@@ -52,6 +56,7 @@ impl<'a> ActivityCtx<'a> {
             sets,
             profile,
             values: RefCell::new(BTreeMap::new()),
+            aet_test: OnceCell::new(),
         }
     }
 
@@ -80,6 +85,33 @@ impl<'a> ActivityCtx<'a> {
             Some(m) => m.iter().map(|v| *v > 0.5).collect(),
             None => self.recorded(),
         }
+    }
+
+    /// Grade-adjusted speed where there is grade, else speed.
+    pub fn gap_speed(&self) -> Option<Vec<f32>> {
+        Some(grade_adjusted_speed(
+            self.channel(Channel::Speed)?,
+            self.channel(Channel::Grade),
+        ))
+    }
+
+    /// Runs `f` on the channels drift is measured on; `None` without HR.
+    pub fn with_drift_input<T>(&self, f: impl FnOnce(&DriftInput) -> T) -> Option<T> {
+        let speed = self.gap_speed();
+        let moving = self.moving();
+        Some(f(&DriftInput {
+            hr: self.channel(Channel::Hr)?,
+            power: self.channel(Channel::Power),
+            speed: speed.as_deref(),
+            moving: &moving,
+        }))
+    }
+
+    /// The aerobic threshold test stretch and its drift, worked out once.
+    pub fn aet_test(&self) -> Option<&Drift> {
+        self.aet_test
+            .get_or_init(|| self.with_drift_input(drift::aet_test).flatten())
+            .as_ref()
     }
 
     pub fn threshold(&self, kind: ThresholdKind) -> Option<f64> {

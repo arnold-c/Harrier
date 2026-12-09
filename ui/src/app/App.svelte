@@ -25,7 +25,7 @@
   import ScanDialog from "./ScanDialog.svelte";
   import { fullScreen, openReview, scanOpen, staged } from "./review";
   import { closeSettings, openSettings, settingsTab } from "./settings";
-  import { athleteSettingsOpen, bodyImportOpen, showOnAthleteTab } from "./athlete";
+  import { athleteSettingsOpen, bodyImportOpen, showOnAthleteTab, thresholdProposal } from "./athlete";
   import MergeScreen from "../views/merge/MergeScreen.svelte";
   import SearchPalette from "./SearchPalette.svelte";
   import ActivitiesView from "../views/activities/ActivitiesView.svelte";
@@ -35,6 +35,7 @@
   import AthleteView from "../views/athlete/AthleteView.svelte";
   import AthleteSettingsDialog from "../views/athlete/AthleteSettingsDialog.svelte";
   import BodyCsvImport from "../views/athlete/BodyCsvImport.svelte";
+  import SaveThresholdsDialog from "../views/athlete/SaveThresholdsDialog.svelte";
   import SettingsDialog from "../views/settings/SettingsDialog.svelte";
 
   const TABS: { id: Tab; label: string; action: ActionId }[] = [
@@ -169,6 +170,12 @@
 
 {#if $athleteSettingsOpen}
   <AthleteSettingsDialog onclose={() => athleteSettingsOpen.set(false)} />
+{/if}
+
+{#if $thresholdProposal}
+  {#key $thresholdProposal}
+    <SaveThresholdsDialog proposal={$thresholdProposal} onclose={() => thresholdProposal.set(null)} />
+  {/key}
 {/if}
 
 {#if $bodyImportOpen}

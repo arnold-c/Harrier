@@ -3,6 +3,7 @@
 import { get } from "svelte/store";
 import { api, inTauri, resolve } from "../api/client";
 import { createClock } from "../lib/clock";
+import { thresholdProposal } from "../app/athlete";
 import type { ActivityPatch, XAxis } from "../api/client";
 import type { ActivityInfo, ChartContext, HostActions, SegmentScope } from "../charts/types";
 import {
@@ -48,6 +49,7 @@ export function activityActions(id: number): HostActions {
       if (LISTED.some((k) => patch[k] !== undefined)) bumpData();
     },
     workoutCodes: () => api.workoutCodes(),
+    proposeThresholds: (p) => thresholdProposal.set(p),
     async addTestIntervalRange(startS, endS) {
       const t = await api.testIntervalAddRange(id, startS, endS);
       await reload();

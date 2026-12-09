@@ -2,6 +2,22 @@
 // threshold in effect for a sport and date.
 
 import type { Sport, Threshold, ThresholdKind } from "../api/bindings";
+
+/**
+ * Thresholds measured on an activity, offered for saving together (from
+ * the same date and source, so they stay linked): an AeT test's heart rate
+ * with the power and pace at it, or an AnT test's.
+ */
+export type ThresholdProposal = {
+  title: string;
+  detail: string;
+  values: { kind: ThresholdKind; value: number }[];
+  sport: Sport;
+  sub_sport: string | null;
+  date: string;
+  /** Such as "aet_test:12" for activity 12. */
+  source: string;
+};
 import type { Units } from "./format";
 
 export const THRESHOLD_KINDS: { kind: ThresholdKind; label: string }[] = [

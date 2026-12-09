@@ -8,6 +8,7 @@ import type { EffortChoice } from "../lib/efforts";
 import type { ActivityDetail, ActivityPatch, DataRequest, Sport, TestInterval, XAxis } from "../api/bindings";
 import type { DecodedResult } from "../api/raw";
 import type { Units } from "../lib/format";
+import type { ThresholdProposal } from "../lib/thresholds";
 
 export type { DecodedResult as DataResult } from "../api/raw";
 
@@ -48,6 +49,8 @@ export interface HostActions {
   deleteTestInterval(id: number): Promise<void>;
   /** Workout codes in use, most used first, for suggestions. */
   workoutCodes(): Promise<string[]>;
+  /** Offers thresholds measured on the activity for saving. */
+  proposeThresholds(p: ThresholdProposal): void;
 }
 
 export interface ChartContext {

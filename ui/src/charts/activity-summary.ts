@@ -1,6 +1,6 @@
 // Summary page tile: headline numbers, RPE, body weight, workout zone and
-// code, test marking, test intervals and the Markdown notes field (saved as
-// you type).
+// code, the aerobic threshold test (with saving its thresholds), test
+// marking, test intervals and the Markdown notes field (saved as you type).
 // Uses host actions, so it is built-in only.
 
 import type { Unsubscriber } from "svelte/store";
@@ -27,6 +27,7 @@ const HEADLINE: [string, string, MetricInfo["unit"]][] = [
   ["hrtss", "hrTSS", "score"],
   ["load", "Load", "score"],
   ["work", "Work", "kilojoules"],
+  ["hr_drift", "HR drift", "percent"],
   ["np_wkg", "NP/kg", "watts_per_kg"],
   ["avg_cadence", "Cadence", "rpm"],
   ["session_rpe_load", "sRPE load", "score"],
@@ -42,6 +43,29 @@ function options(pairs: [string, string][], current: string): string {
 
 const RPES: [string, string][] = [["", "–"], ...Array.from({ length: 10 }, (_, i): [string, string] => [String(i + 1), String(i + 1)])];
 const ZONES: [string, string][] = [["", "–"], ...WORKOUT_ZONES.map(({ zone, label }): [string, string] => [String(zone), label])];
+
+/** Drift marking the aerobic threshold (Uphill Athlete), %. */
+export const AET_DRIFT: [number, number] = [3.5, 5];
+
+/** What an AeT test's drift says, and whether its start is the aerobic threshold. */
+export function aetVerdict(drift: number): { found: boolean; text: string } {
+  if (drift < AET_DRIFT[0]) return { found: false, text: "Below the aerobic threshold: retest starting about 5 bpm higher." };
+  if (drift > AET_DRIFT[1]) return { found: false, text: "Above the aerobic threshold: retest starting lower." };
+  return { found: true, text: "The heart rate it started at is your aerobic threshold." };
+}
+
+/** The AeT test stretch with its drift and what it found, if the activity has one. */
+function aetTest(m: Record<string, number>, a: ActivityDetail["activity"], u: Units): string {
+  if (m.aet_drift === undefined) return "";
+  const at = [m.aet_power !== undefined ? metric(m.aet_power, "watts", u) : null, m.aet_speed !== undefined ? speed(m.aet_speed, u, a.sport) : null].filter(Boolean);
+  const v = aetVerdict(m.aet_drift);
+  return `<div class="aet${v.found ? " found" : ""}">
+    <b>AeT test</b>
+    <span class="muted">${duration(m.aet_start)}–${duration(m.aet_start + m.aet_duration)}, drift ${m.aet_drift.toFixed(1)} %</span>
+    <span>· ${Math.round(m.aet_hr)} bpm${at.length ? ` at ${esc(at.join(" / "))}` : ""}. ${esc(v.text)}</span>
+    <button class="save-aet${v.found ? " primary" : ""}">Save as AeT…</button>
+  </div>`;
+}
 
 /** A weight in kg as typed in the user's units; blank for none. */
 const weightText = (kg: number | null | undefined, units: Units) => (kg ? fromKg(kg, units).toFixed(1) : "");
@@ -131,6 +155,7 @@ export const activitySummary: ChartType<Config> = {
                 : ""
             }
           </div>
+          ${aetTest(m, a, u)}
           ${
             a.is_test
               ? `<div class="tests"><b>Test intervals</b> <span class="muted">(add from a lap, or brush a range on the plot)</span>
@@ -155,6 +180,24 @@ export const activitySummary: ChartType<Config> = {
         const v = (e.target as HTMLSelectElement).value;
         actions.updateActivity({ rpe: v ? Number(v) : null });
       };
+      const saveAet = el.querySelector<HTMLButtonElement>(".save-aet");
+      if (saveAet && ctx.activity) {
+        const date = ctx.activity.date;
+        saveAet.onclick = () =>
+          actions.proposeThresholds({
+            title: "Save the aerobic threshold",
+            detail: `From the steady ${duration(m.aet_duration)} starting at ${duration(m.aet_start)}, with ${m.aet_drift.toFixed(1)} % HR drift. The power and pace are the first half's, at that heart rate.`,
+            values: [
+              { kind: "aet_hr" as const, value: Math.round(m.aet_hr) },
+              ...(m.aet_power !== undefined ? [{ kind: "aet_power" as const, value: Math.round(m.aet_power) }] : []),
+              ...(m.aet_speed !== undefined ? [{ kind: "aet_pace" as const, value: m.aet_speed }] : []),
+            ],
+            sport: a.sport,
+            sub_sport: a.sub_sport,
+            date,
+            source: `aet_test:${a.id}`,
+          });
+      }
       const weight = q<HTMLInputElement>(".weight-kg");
       weight.onchange = () => {
         if (weight.value === weightText(a.weight_kg, u)) return;
@@ -198,6 +241,8 @@ export const activitySummary: ChartType<Config> = {
       .summary .session > span { color: var(--muted); }
       .summary .workout-code { width: 100%; }
       .summary .weight { white-space: nowrap; }
+      .summary .aet { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin: 8px 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; }
+      .summary .aet.found { border-color: var(--accent); background: var(--selection); }
       .summary .weight-kg { width: 6em; }
       .summary .device, .summary .places { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .summary .notes { margin-top: 8px; }`;

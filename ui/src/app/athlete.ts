@@ -3,6 +3,7 @@
 
 import { writable } from "svelte/store";
 import type { Sport, ZoneKind } from "../api/bindings";
+import type { ThresholdProposal } from "../lib/thresholds";
 import { tab } from "../state/context";
 import { closeSettings } from "./settings";
 
@@ -11,6 +12,9 @@ export const athleteSettingsOpen = writable(false);
 
 /** The body-metric CSV import. */
 export const bodyImportOpen = writable(false);
+
+/** Thresholds measured on an activity, waiting to be saved or dismissed. */
+export const thresholdProposal = writable<ThresholdProposal | null>(null);
 
 /** A part of the Athlete tab to bring forward: the thresholds, or the zones of a sport and kind to edit. */
 export type AthleteFocus = { section: "thresholds" } | { section: "zones"; sport: Sport | null; kind: ZoneKind };

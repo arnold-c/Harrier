@@ -1,6 +1,7 @@
 import { readable } from "svelte/store";
 import { describe, expect, it } from "vitest";
 import { chartType } from "../src/charts/registry";
+import { aetVerdict } from "../src/charts/activity-summary";
 import type { ChartContext } from "../src/charts/types";
 import { nearestIndex, smooth, zoneBands, zoneKindOf, zoneRange } from "../src/charts/util";
 
@@ -22,6 +23,16 @@ function ctx(over: Partial<ChartContext> = {}): ChartContext {
     ...over,
   };
 }
+
+describe("aerobic threshold test", () => {
+  it("finds the aerobic threshold at 3.5–5 % drift", () => {
+    expect(aetVerdict(2.1).found).toBe(false);
+    expect(aetVerdict(2.1).text).toMatch(/higher/);
+    expect(aetVerdict(3.5).found).toBe(true);
+    expect(aetVerdict(5).found).toBe(true);
+    expect(aetVerdict(6.2).text).toMatch(/lower/);
+  });
+});
 
 describe("zone labels", () => {
   it("divides speed by pace zones and labels them as pace", () => {

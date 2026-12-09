@@ -9,6 +9,7 @@ pub mod cp;
 pub mod curves;
 pub mod custom;
 pub mod derived;
+pub mod drift;
 pub mod formulas;
 pub mod pmc;
 pub mod series;

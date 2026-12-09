@@ -5,6 +5,7 @@ use harrier_core::geo::ascent_with_hysteresis;
 use harrier_core::{Channel, Sport, ThresholdKind, Unit, ZoneKind, zone_index};
 
 use crate::context::ActivityCtx;
+use crate::drift::{self, Drift};
 use crate::{Metric, MetricInfo, formulas, series};
 
 type Compute = Box<dyn Fn(&ActivityCtx) -> Option<f64> + Send + Sync>;
@@ -103,6 +104,7 @@ pub fn all() -> Vec<Box<dyn Metric>> {
     v.extend(normalised());
     v.extend(strength());
     v.extend(preferred_zones());
+    v.extend(aerobic());
     v.push(
         def("load", "Training load", Unit::Score, "load")
             .deps(&["tss", "rtss", "hrtss"])
@@ -200,6 +202,69 @@ fn time_in_zone(c: &ActivityCtx, kind: ZoneKind, zone: usize) -> Option<f64> {
         .filter(|(_, v)| v.is_finite() && zone_index(&bounds, **v as f64) == Some(zone))
         .count();
     Some(n as f64)
+}
+
+/// HR drift over the activity, and the aerobic threshold test: the drift
+/// over the longest steady 40 to 60 minutes after the first 10, with the
+/// first half's heart rate, power and grade-adjusted speed (what the
+/// aerobic threshold would be if the drift is 3.5 to 5 %).
+fn aerobic() -> Vec<Box<dyn Metric>> {
+    let test = |key: &str, name: &str, unit: Unit, about: &str, f: fn(&Drift) -> Option<f64>| {
+        def(key, name, unit, "aerobic")
+            .about(about)
+            .f(move |c| f(c.aet_test()?))
+    };
+    vec![
+        def("hr_drift", "HR drift", Unit::Percent, "aerobic")
+            .lower_is_better()
+            .about(
+                "Aerobic decoupling (Pw:HR, or Pa:HR on grade-adjusted pace without power) \
+                 leaving out the first and last 10 minutes.",
+            )
+            .f(|c| Some(c.with_drift_input(drift::activity_drift)??.percent)),
+        test(
+            "aet_drift",
+            "AeT test drift",
+            Unit::Percent,
+            "HR drift over the longest steady 40–60 minutes after the first 10; 3.5–5 % marks the aerobic threshold.",
+            |d| Some(d.percent),
+        ),
+        test(
+            "aet_hr",
+            "AeT test heart rate",
+            Unit::Bpm,
+            "Mean HR over the first half of the AeT test stretch.",
+            |d| Some(d.hr),
+        ),
+        test(
+            "aet_power",
+            "AeT test power",
+            Unit::Watts,
+            "Mean power over the first half of the AeT test stretch.",
+            |d| d.power,
+        ),
+        test(
+            "aet_speed",
+            "AeT test speed",
+            Unit::MetresPerSecond,
+            "Mean grade-adjusted speed over the first half of the AeT test stretch.",
+            |d| d.speed,
+        ),
+        test(
+            "aet_start",
+            "AeT test start",
+            Unit::Seconds,
+            "When the AeT test stretch starts.",
+            |d| Some(d.start_s),
+        ),
+        test(
+            "aet_duration",
+            "AeT test length",
+            Unit::Seconds,
+            "How long the AeT test stretch is.",
+            |d| Some(d.end_s - d.start_s),
+        ),
+    ]
 }
 
 /// `tiz_1` to `tiz_7`: time in the zones of the first kind in the
@@ -589,6 +654,38 @@ mod tests {
             m["tiz_1"], m["tiz_pace_1"],
             "pace comes before HR by default"
         );
+    }
+
+    #[test]
+    fn a_steady_run_is_an_aet_test() {
+        // 10 minutes' warm-up, then an hour at 3 m/s with HR rising 145 → 152.
+        let n = 4800;
+        let mut s = Streams::new(n);
+        s.insert(Channel::Speed, vec![3.0; n]);
+        s.insert(Channel::Moving, vec![1.0; n]);
+        s.insert(
+            Channel::Hr,
+            (0..n)
+                .map(|i| {
+                    if i < 600 {
+                        130.0
+                    } else {
+                        145.0 + 7.0 * (i - 600) as f32 / 4200.0
+                    }
+                })
+                .collect(),
+        );
+        let m = Registry::builtin().compute(&owned(Sport::Run, s, profile()).ctx());
+        assert_eq!((m["aet_start"], m["aet_duration"]), (600.0, 3600.0));
+        assert!(
+            m["aet_drift"] > 2.0 && m["aet_drift"] < 3.0,
+            "{}",
+            m["aet_drift"]
+        );
+        assert!((m["aet_speed"] - 3.0).abs() < 1e-6);
+        assert!(m["aet_hr"] > 145.0 && m["aet_hr"] < 147.0);
+        assert!(!m.contains_key("aet_power"));
+        assert!(m["hr_drift"] > 0.0);
     }
 
     #[test]

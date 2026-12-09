@@ -18,7 +18,7 @@ fn sport(s: Option<String>) -> Result<Option<Sport>> {
 
 pub fn athlete(conn: &Connection, id: AthleteId) -> Result<Athlete> {
     conn.query_row(
-        "SELECT id, name, sex, birth_year, default_weight_kg, units_pref FROM athlete WHERE id = ?1",
+        "SELECT id, name, sex, birth_year, height_cm, default_weight_kg FROM athlete WHERE id = ?1",
         [id],
         |r| {
             Ok(Athlete {
@@ -26,8 +26,8 @@ pub fn athlete(conn: &Connection, id: AthleteId) -> Result<Athlete> {
                 name: r.get(1)?,
                 sex: r.get(2)?,
                 birth_year: r.get(3)?,
-                default_weight_kg: r.get(4)?,
-                units_pref: r.get(5)?,
+                height_cm: r.get(4)?,
+                default_weight_kg: r.get(5)?,
             })
         },
     )
@@ -37,9 +37,9 @@ pub fn athlete(conn: &Connection, id: AthleteId) -> Result<Athlete> {
 
 pub fn update_athlete(conn: &Connection, a: &Athlete) -> Result<()> {
     conn.execute(
-        "UPDATE athlete SET name = ?2, sex = ?3, birth_year = ?4, default_weight_kg = ?5, units_pref = ?6
+        "UPDATE athlete SET name = ?2, sex = ?3, birth_year = ?4, height_cm = ?5, default_weight_kg = ?6
          WHERE id = ?1",
-        params![a.id, a.name, a.sex, a.birth_year, a.default_weight_kg, a.units_pref],
+        params![a.id, a.name, a.sex, a.birth_year, a.height_cm, a.default_weight_kg],
     )?;
     Ok(())
 }
@@ -342,7 +342,9 @@ mod tests {
         let conn = crate::open_in_memory().unwrap();
         let mut a = athlete(&conn, 1).unwrap();
         a.default_weight_kg = Some(75.0);
+        a.height_cm = Some(181.5);
         update_athlete(&conn, &a).unwrap();
+        assert_eq!(athlete(&conn, 1).unwrap(), a);
 
         let t = Threshold {
             id: None,

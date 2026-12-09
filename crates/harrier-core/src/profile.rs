@@ -17,10 +17,9 @@ pub struct Athlete {
     pub name: String,
     pub sex: Option<String>,
     pub birth_year: Option<i32>,
+    pub height_cm: Option<f64>,
     /// Used when no weight entry exists on or before a date.
     pub default_weight_kg: Option<f64>,
-    /// "metric" or "imperial".
-    pub units_pref: String,
 }
 
 /// Kinds of threshold.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, distance, duration, metric, speed, subSportKey, subSportLabel, weight } from "../src/lib/format";
+import { addDays, distance, duration, heightText, metric, parseHeight, speed, subSportKey, subSportLabel, weight } from "../src/lib/format";
 import { autoImportNews, nothingNewDetail, summarise } from "../src/app/import";
 import { rolling } from "../src/state/context";
 
@@ -34,6 +34,26 @@ describe("formatting", () => {
   it("does date arithmetic on local dates", () => {
     expect(addDays("2025-02-27", 2)).toBe("2025-03-01");
     expect(rolling("6w", new Date(2025, 2, 31)).range).toEqual({ from: "2025-02-18", to: "2025-03-31" });
+  });
+});
+
+describe("heights", () => {
+  it("reads centimetres, or feet and inches", () => {
+    expect(parseHeight("181", "metric")).toBe(181);
+    expect(parseHeight("5'11\"", "imperial")).toBeCloseTo(180.34);
+    expect(parseHeight("5 ft 11 in", "imperial")).toBeCloseTo(180.34);
+    expect(parseHeight("5' 11", "imperial")).toBeCloseTo(180.34);
+    expect(parseHeight("6'", "imperial")).toBeCloseTo(182.88);
+    expect(parseHeight("71", "imperial")).toBeCloseTo(180.34);
+    expect(parseHeight("", "metric")).toBeNull();
+    expect(parseHeight("tall", "imperial")).toBeNull();
+  });
+
+  it("writes what it reads", () => {
+    expect(heightText(180.34, "imperial")).toBe("5'11\"");
+    expect(parseHeight(heightText(180.34, "imperial"), "imperial")).toBeCloseTo(180.34);
+    expect(heightText(181.4, "metric")).toBe("181");
+    expect(heightText(null, "metric")).toBe("");
   });
 });
 

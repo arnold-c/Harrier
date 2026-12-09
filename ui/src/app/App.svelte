@@ -25,6 +25,7 @@
   import ScanDialog from "./ScanDialog.svelte";
   import { fullScreen, openReview, scanOpen, staged } from "./review";
   import { closeSettings, openSettings, settingsTab } from "./settings";
+  import { athleteSettingsOpen, bodyImportOpen } from "./athlete";
   import MergeScreen from "../views/merge/MergeScreen.svelte";
   import SearchPalette from "./SearchPalette.svelte";
   import ActivitiesView from "../views/activities/ActivitiesView.svelte";
@@ -32,6 +33,8 @@
   import CalendarView from "../views/calendar/CalendarView.svelte";
   import SegmentsView from "../views/segments/SegmentsView.svelte";
   import AthleteView from "../views/athlete/AthleteView.svelte";
+  import AthleteSettingsDialog from "../views/athlete/AthleteSettingsDialog.svelte";
+  import BodyCsvImport from "../views/athlete/BodyCsvImport.svelte";
   import SettingsDialog from "../views/settings/SettingsDialog.svelte";
 
   const TABS: { id: Tab; label: string; action: ActionId }[] = [
@@ -155,6 +158,14 @@
 
 {#if $settingsTab}
   <SettingsDialog tab={$settingsTab} onclose={closeSettings} />
+{/if}
+
+{#if $athleteSettingsOpen}
+  <AthleteSettingsDialog onclose={() => athleteSettingsOpen.set(false)} />
+{/if}
+
+{#if $bodyImportOpen}
+  <BodyCsvImport onclose={() => bodyImportOpen.set(false)} />
 {/if}
 
 {#if dropping}

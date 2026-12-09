@@ -64,6 +64,32 @@ export function fromKg(kg: number, units: Units): number {
   return units === "imperial" ? kg / KG_PER_LB : kg;
 }
 
+const CM_PER_IN = 2.54;
+
+/** A height as typed: centimetres, or feet and inches such as 5'11". */
+export function heightText(cm: number | null | undefined, units: Units): string {
+  if (cm == null || !isFinite(cm) || cm <= 0) return "";
+  if (units === "metric") return String(Math.round(cm));
+  const inches = Math.round(cm / CM_PER_IN);
+  return `${Math.floor(inches / 12)}'${inches % 12}"`;
+}
+
+/**
+ * A typed height in cm: centimetres, or in imperial units feet and inches
+ * (5'11", 5 ft 11 in, 5' 11) or inches alone (71). `null` when it cannot be
+ * read.
+ */
+export function parseHeight(text: string, units: Units): number | null {
+  const t = text.trim().replace(",", ".");
+  if (units === "metric") {
+    const cm = Number(t);
+    return t && Number.isFinite(cm) && cm > 0 ? cm : null;
+  }
+  const feet = /^(\d+(?:\.\d+)?)\s*(?:'|ft)\s*(?:(\d+(?:\.\d+)?)\s*(?:"|in)?)?$/.exec(t);
+  const inches = feet ? Number(feet[1]) * 12 + Number(feet[2] ?? 0) : /^\d+(?:\.\d+)?$/.test(t) ? Number(t) : NaN;
+  return Number.isFinite(inches) && inches > 0 ? inches * CM_PER_IN : null;
+}
+
 /** Formats a metric value by its unit. */
 export function metric(value: number | null | undefined, unit: Unit, units: Units, sport?: Sport | null): string {
   if (value == null || !isFinite(value)) return dash;

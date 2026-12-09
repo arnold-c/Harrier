@@ -294,10 +294,9 @@ export type Athlete = {
 	name: string,
 	sex: string | null,
 	birth_year: number | null,
+	height_cm: number | null,
 	/**  Used when no weight entry exists on or before a date. */
 	default_weight_kg: number | null,
-	/**  "metric" or "imperial". */
-	units_pref: string,
 };
 
 /**  Auto-import options. */

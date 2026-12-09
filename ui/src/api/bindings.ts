@@ -34,6 +34,12 @@ export const commands = {
 	 *  were not watched.
 	 */
 	autoImportSet: (autoImport: AutoImport, options?: InvokeOptions) => __TAURI_INVOKE<null>("auto_import_set", { autoImport }, options),
+	/**
+	 *  Reads the watched folders now for files not yet seen, only those
+	 *  modified within `days` (all when `null`). Returns the job id, or
+	 *  `null` when the auto-import is off or has no folders.
+	 */
+	autoImportScan: (days: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("auto_import_scan", { days }, options),
 	libraryLocation: (options?: InvokeOptions) => __TAURI_INVOKE<string>("library_location", undefined, options),
 	/**
 	 *  Moves to another library folder (an existing one, or an empty folder for

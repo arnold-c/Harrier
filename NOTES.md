@@ -130,7 +130,10 @@ cannot be finished from the sandbox.
   time is within N days, checked without reading them, for very large
   folders; files the watcher sees appear are read however old they are.
   A file copied in with an old modification time while Harrier is
-  closed is therefore missed by such a scan. A file with nothing readable is reported once and
+  closed is therefore missed by such a scan. "Scan now…" (Settings →
+  Auto-import, or the `import-scan` action) scans on demand over a
+  timeframe chosen in a dialog (all files by default), whether or not
+  start-up scans are on. A file with nothing readable is reported once and
   listed as "unreadable" (by content, so a half-synced file is read again
   once complete).
 - **Fields** (Review): FIT `record` fields with no channel are kept under

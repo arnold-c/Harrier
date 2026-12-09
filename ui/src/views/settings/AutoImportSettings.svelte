@@ -6,6 +6,7 @@
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { AutoImport, IgnoreReason, IgnoredFile } from "../../api/client";
   import { pickFolder } from "../../lib/dialog";
+  import { scanOpen } from "../../app/review";
 
   const DEFAULTS: Required<AutoImport> = { enabled: false, folders: [], review: true, scan_on_start: true, scan_days: null };
   const REASONS: Record<IgnoreReason, string> = {
@@ -78,7 +79,16 @@
     {:else}
       <p class="muted">No folders yet.</p>
     {/each}
-    <div class="row"><button onclick={addFolder}>Add folder…</button></div>
+    <div class="row">
+      <button onclick={addFolder}>Add folder…</button>
+      <button
+        disabled={!options.enabled || options.folders.length === 0}
+        onclick={() => scanOpen.set(true)}
+        title="Read the folders now for files Harrier has not seen"
+      >
+        Scan now…
+      </button>
+    </div>
   </div>
   <label class="check" title="Off: new files are imported at once, and likely duplicates are reported">
     <input type="checkbox" checked={options.review} onchange={(e) => save({ review: (e.target as HTMLInputElement).checked })} />

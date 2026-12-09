@@ -36,6 +36,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             library::settings_set,
             library::auto_import_get,
             library::auto_import_set,
+            library::auto_import_scan,
             library::library_location,
             library::set_library_location,
             library::export_library,

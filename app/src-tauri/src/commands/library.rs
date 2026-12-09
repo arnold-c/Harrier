@@ -65,6 +65,19 @@ pub fn auto_import_set(state: State<'_, AppState>, auto_import: AutoImport) -> A
     Ok(())
 }
 
+/// Reads the watched folders now for files not yet seen, only those
+/// modified within `days` (all when `null`). Returns the job id, or
+/// `null` when the auto-import is off or has no folders.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn auto_import_scan(state: State<'_, AppState>, days: Option<u32>) -> AppResult<Option<u32>> {
+    let options = state.lib.auto_import()?;
+    Ok(state
+        .lib
+        .scan_folders_job(&options, days)
+        .map(|job| state.jobs.submit(job) as u32))
+}
+
 #[tauri::command(async)]
 #[specta::specta]
 pub fn library_location(app: AppHandle) -> AppResult<String> {

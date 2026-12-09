@@ -33,6 +33,7 @@ export const ACTIONS = [
   action("export-library", "Export library…", "File", [], true),
   action("recompute-metrics", "Recompute stale metrics", "File"),
   action("import-review", "Review new activities…", "File"),
+  action("import-scan", "Scan the watched folders…", "File"),
 
   action("zoom-in", "Zoom in", "View", ["Cmd+Equal", "Shift+Cmd+Equal"]),
   action("zoom-out", "Zoom out", "View", ["Cmd+Minus"]),

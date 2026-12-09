@@ -22,7 +22,8 @@
   import Jobs from "./Jobs.svelte";
   import ReviewDialog from "./ReviewDialog.svelte";
   import ReviewView from "./ReviewView.svelte";
-  import { fullScreen, openReview, staged } from "./review";
+  import ScanDialog from "./ScanDialog.svelte";
+  import { fullScreen, openReview, scanOpen, staged } from "./review";
   import MergeScreen from "../views/merge/MergeScreen.svelte";
   import SearchPalette from "./SearchPalette.svelte";
   import ActivitiesView from "../views/activities/ActivitiesView.svelte";
@@ -65,6 +66,7 @@
       "import-files": importFilesDialog,
       "import-folder": importFolderDialog,
       "import-review": openReview,
+      "import-scan": () => scanOpen.set(true),
       "export-library": exportLibraryDialog,
       "recompute-metrics": () =>
         api
@@ -167,6 +169,7 @@
 {/if}
 
 <ReviewDialog />
+<ScanDialog />
 <Jobs />
 <Dialogs />
 

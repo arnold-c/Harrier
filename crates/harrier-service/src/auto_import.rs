@@ -137,13 +137,20 @@ impl Library {
     /// were not watched, if scanning is on and there are folders; with
     /// `scan_days`, only files modified within them.
     pub fn scan_job(&self, options: &AutoImport) -> Option<Job> {
+        options
+            .scan_on_start
+            .then(|| self.scan_folders_job(options, options.scan_days))
+            .flatten()
+    }
+
+    /// A job reading the watched folders now, only files modified within
+    /// `days` (all when `None`); `None` without folders to watch.
+    pub fn scan_folders_job(&self, options: &AutoImport, days: Option<u32>) -> Option<Job> {
         let paths = self.watched_folders(options);
-        (options.scan_on_start && !paths.is_empty()).then(|| Job::AutoImport {
+        (!paths.is_empty()).then(|| Job::AutoImport {
             paths,
             review: options.review,
-            modified_since: options
-                .scan_days
-                .map(|d| Utc::now() - chrono::Duration::days(i64::from(d))),
+            modified_since: days.map(|d| Utc::now() - chrono::Duration::days(i64::from(d))),
         })
     }
 
@@ -454,6 +461,16 @@ mod tests {
         assert!((since - week_ago).num_seconds().abs() < 60);
         options.scan_on_start = false;
         assert_eq!(lib.scan_job(&options), None);
+        // Scanning by hand works whether or not start-up scans are on.
+        let Some(Job::AutoImport {
+            modified_since: None,
+            ..
+        }) = lib.scan_folders_job(&options, None)
+        else {
+            panic!()
+        };
+        options.enabled = false;
+        assert_eq!(lib.scan_folders_job(&options, Some(3)), None);
     }
 
     #[test]

@@ -21,6 +21,8 @@ export const fullScreen = writable<FullScreen | null>(null);
 export const reviewOpen = writable(false);
 /** Activities waiting for review, oldest first. */
 export const staged = writable<StagedActivity[]>([]);
+/** The dialog that scans the watched folders now. */
+export const scanOpen = writable(false);
 /** Merge labels such as "A1" given in the review, by activity id. */
 export const mergeLabels = writable<Record<number, string>>({});
 

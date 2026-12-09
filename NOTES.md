@@ -115,6 +115,9 @@ cannot be finished from the sandbox.
   pane, in place of the tabs. With review off, files are imported at once
   (the old watched folder's behaviour; an old `watch_folder` setting is
   read as that).
+- A watched folder may not be the library folder, inside it or hold it
+  (refused when saved, left out when watching): the database changes
+  all the time and `originals/` holds every imported file.
 - The auto-import skips files already read (by whole-file hash, staged
   or not) and files in the ignore list, which also gets the files of
   deleted library activities and of merged-away activities, so "look for

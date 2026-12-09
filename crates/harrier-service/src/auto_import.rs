@@ -61,9 +61,16 @@ pub struct StagedActivity {
     pub likely_duplicate: Option<Activity>,
 }
 
+/// The path with links and `..` resolved as far as it exists.
+fn real(p: &Path) -> PathBuf {
+    std::fs::canonicalize(p).unwrap_or_else(|_| match (p.parent(), p.file_name()) {
+        (Some(parent), Some(name)) => real(parent).join(name),
+        _ => p.to_path_buf(),
+    })
+}
+
 /// How a folder lies relative to the library folder, if they overlap.
 fn overlap(folder: &Path, root: &Path) -> Option<&'static str> {
-    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let (folder, root) = (real(folder), real(root));
     if folder == root {
         Some("is the library folder")
@@ -363,7 +370,12 @@ mod tests {
                 folders: vec![folder.clone()],
                 ..Default::default()
             };
-            assert_eq!(lib.set_auto_import(&options).is_ok(), ok, "{}", folder.display());
+            assert_eq!(
+                lib.set_auto_import(&options).is_ok(),
+                ok,
+                "{}",
+                folder.display()
+            );
             assert_eq!(lib.watched_folders(&options).len(), usize::from(ok));
         }
     }

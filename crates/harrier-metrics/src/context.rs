@@ -19,6 +19,8 @@ pub struct ActivityCtx<'a> {
     pub distance_m: Option<f64>,
     pub ascent_m: Option<f64>,
     pub rpe: Option<f64>,
+    /// The activity's own weight, if set.
+    pub own_weight_kg: Option<f64>,
     pub streams: &'a Streams,
     pub laps: &'a [Lap],
     pub sets: &'a [RawSet],
@@ -44,6 +46,7 @@ impl<'a> ActivityCtx<'a> {
             distance_m: f.distance_m,
             ascent_m: f.ascent_m,
             rpe: f.rpe,
+            own_weight_kg: f.weight_kg,
             streams,
             laps,
             sets,
@@ -93,7 +96,7 @@ impl<'a> ActivityCtx<'a> {
     }
 
     pub fn weight(&self) -> Option<WeightUsed> {
-        self.profile.weight(self.date)
+        self.profile.activity_weight(self.own_weight_kg, self.date)
     }
 
     pub fn weight_kg(&self) -> Option<f64> {
@@ -162,6 +165,7 @@ pub(crate) mod tests {
                     file_hash: None,
                     source_path: None,
                     rpe: None,
+                    weight_kg: None,
                     workout_zone: None,
                     workout_code: None,
                     places: Vec::new(),

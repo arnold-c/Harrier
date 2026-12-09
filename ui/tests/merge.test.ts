@@ -39,6 +39,7 @@ function activity(id: number, start: string, duration_s: number): Activity {
     file_hash: null,
     source_path: null,
     rpe: null,
+    weight_kg: null,
     workout_zone: null,
     workout_code: null,
     places: [],

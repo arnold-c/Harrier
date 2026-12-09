@@ -87,6 +87,7 @@ pub fn normalise(raw: &RawActivity) -> Normalised {
         file_hash: None,
         source_path: None,
         rpe: raw.rpe,
+        weight_kg: None,
         workout_zone: None,
         workout_code: raw.workout_code.clone(),
         // Looked up when the activity is stored; see harrier_geo::place.

@@ -140,6 +140,8 @@ pub struct CurveRow {
     pub activity_id: ActivityId,
     pub date: NaiveDate,
     pub sport: Sport,
+    /// The activity's own weight, if set.
+    pub weight_kg: Option<f64>,
     pub curve: Vec<f32>,
 }
 
@@ -154,7 +156,8 @@ pub fn curves(
     activity: Option<ActivityId>,
 ) -> Result<Vec<CurveRow>> {
     let mut stmt = conn.prepare(
-        "SELECT a.id, a.local_date, a.sport, c.codec, c.data FROM mean_max c JOIN activity a ON a.id = c.activity_id
+        "SELECT a.id, a.local_date, a.sport, c.codec, c.data, a.weight_kg
+         FROM mean_max c JOIN activity a ON a.id = c.activity_id
          WHERE a.athlete_id = ?1 AND c.channel = ?2 AND a.local_date >= ?3 AND a.local_date <= ?4
            AND ((?5 IS NULL AND a.staged = 0) OR a.id = ?5)
          ORDER BY a.start_utc",
@@ -170,18 +173,20 @@ pub fn curves(
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
                 r.get::<_, Vec<u8>>(4)?,
+                r.get::<_, Option<f64>>(5)?,
             ))
         },
     )?;
     let mut out = Vec::new();
     for row in rows {
-        let (activity_id, date, sport, codec_name, data) = row?;
+        let (activity_id, date, sport, codec_name, data, weight_kg) = row?;
         out.push(CurveRow {
             activity_id,
             date: date
                 .parse()
                 .map_err(|_| crate::StoreError::Codec(format!("bad date {date}")))?,
             sport: sport.parse()?,
+            weight_kg,
             curve: codec::decode(&codec_name, &data)?,
         });
     }

@@ -242,6 +242,11 @@ export type ActivityPatch = {
 	sub_sport?: string | null,
 	/**  `null` clears the RPE; leaving it out keeps it. */
 	rpe?: number | null,
+	/**
+	 *  `null` clears the weight, so the weight entries apply; leaving it
+	 *  out keeps it.
+	 */
+	weight_kg?: number | null,
 	/**  `null` clears the zone; leaving it out keeps it. */
 	workout_zone?: number | null,
 	/**  `null` or blank text clears the code; leaving it out keeps it. */
@@ -922,6 +927,11 @@ export type NewActivity = {
 	file_hash: string | null,
 	source_path: string | null,
 	rpe: number | null,
+	/**
+	 *  Body weight for this activity, in place of the latest weight entry
+	 *  on or before its date.
+	 */
+	weight_kg: number | null,
 	/**  The training zone the session targeted, 1 to 5. */
 	workout_zone: number | null,
 	/**  The session plan in one line, such as "5x10min Z4 efforts". */

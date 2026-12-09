@@ -50,9 +50,10 @@ pub fn range_stats(
         });
     }
     let slice = |c| s.get(c).map(|v| &v[a..b]);
+    let activity = lib.activity(id)?;
     let weight = lib
         .profile()?
-        .weight(lib.activity(id)?.local_date())
+        .activity_weight(activity.fields.weight_kg, activity.local_date())
         .map(|w| w.kg)
         .filter(|w| *w > 0.0);
     let power = slice(Channel::Power);

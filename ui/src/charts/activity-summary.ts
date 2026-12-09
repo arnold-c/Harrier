@@ -1,5 +1,6 @@
-// Summary page tile: headline numbers, RPE, workout zone and code, test
-// marking, test intervals and the Markdown notes field (saved as you type).
+// Summary page tile: headline numbers, RPE, body weight, workout zone and
+// code, test marking, test intervals and the Markdown notes field (saved as
+// you type).
 // Uses host actions, so it is built-in only.
 
 import type { Unsubscriber } from "svelte/store";
@@ -7,7 +8,8 @@ import type { ActivityDetail, MetricInfo } from "../api/bindings";
 import { autocomplete } from "../lib/autocomplete";
 import type { Autocomplete } from "../lib/autocomplete";
 import { debounce, renderMarkdown } from "../lib/markdown";
-import { WORKOUT_ZONES, distance, duration, elevation, metric, placeName, speed } from "../lib/format";
+import { WORKOUT_ZONES, distance, duration, elevation, fromKg, metric, placeName, speed, toKg } from "../lib/format";
+import type { Units } from "../lib/format";
 import type { ChartType, HostActions } from "./types";
 import { esc, message } from "./util";
 
@@ -40,6 +42,20 @@ function options(pairs: [string, string][], current: string): string {
 
 const RPES: [string, string][] = [["", "–"], ...Array.from({ length: 10 }, (_, i): [string, string] => [String(i + 1), String(i + 1)])];
 const ZONES: [string, string][] = [["", "–"], ...WORKOUT_ZONES.map(({ zone, label }): [string, string] => [String(zone), label])];
+
+/** A weight in kg as typed in the user's units; blank for none. */
+const weightText = (kg: number | null | undefined, units: Units) => (kg ? fromKg(kg, units).toFixed(1) : "");
+
+/** The field for the activity's own weight, showing the weight it uses otherwise. */
+function weightField(own: number | null, used: number | undefined, units: Units): string {
+  const unit = units === "imperial" ? "lb" : "kg";
+  const title =
+    "Body weight for this activity's W/kg and other per-kg metrics. Leave it empty to use the latest weight entry on or before its date" +
+    (own === null && used ? ` (${weightText(used, units)} ${unit}).` : ".");
+  return `<label class="weight" title="${esc(title)}">Weight
+    <input class="weight-kg" type="number" min="0" step="0.1" aria-label="Body weight for this activity"
+      value="${weightText(own, units)}" placeholder="${weightText(used, units)}"> ${unit}</label>`;
+}
 
 export const activitySummary: ChartType<Config> = {
   id: "activity-summary",
@@ -100,6 +116,7 @@ export const activitySummary: ChartType<Config> = {
             <span>RPE</span>
             <div class="row">
               <select class="rpe" aria-label="RPE">${options(RPES, String(a.rpe ?? ""))}</select>
+              ${weightField(a.weight_kg, m.weight, u)}
               <label><input type="checkbox" class="is-test" ${a.is_test ? "checked" : ""}> Test effort</label>
               <span class="muted grow device">${esc(a.device ?? "")}</span>
             </div>
@@ -138,6 +155,12 @@ export const activitySummary: ChartType<Config> = {
         const v = (e.target as HTMLSelectElement).value;
         actions.updateActivity({ rpe: v ? Number(v) : null });
       };
+      const weight = q<HTMLInputElement>(".weight-kg");
+      weight.onchange = () => {
+        if (weight.value === weightText(a.weight_kg, u)) return;
+        const v = Number(weight.value);
+        actions.updateActivity({ weight_kg: weight.value && v > 0 ? toKg(v, u) : null });
+      };
       q<HTMLSelectElement>(".zone").onchange = (e) => {
         const v = (e.target as HTMLSelectElement).value;
         actions.updateActivity({ workout_zone: v ? Number(v) : null });
@@ -174,6 +197,8 @@ export const activitySummary: ChartType<Config> = {
       .summary .session { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: center; margin: 10px 0; }
       .summary .session > span { color: var(--muted); }
       .summary .workout-code { width: 100%; }
+      .summary .weight { white-space: nowrap; }
+      .summary .weight-kg { width: 6em; }
       .summary .device, .summary .places { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .summary .notes { margin-top: 8px; }`;
     function show() {

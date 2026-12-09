@@ -281,6 +281,7 @@ fn edits_of(a: &NewActivity) -> ActivityPatch {
         sport: Some(a.sport),
         sub_sport: Some(a.sub_sport.clone()),
         rpe: Some(a.rpe),
+        weight_kg: Some(a.weight_kg),
         workout_zone: Some(a.workout_zone),
         workout_code: Some(a.workout_code.clone()),
         notes_md: Some(a.notes_md.clone()),
@@ -633,6 +634,7 @@ fn summary(
         file_hash: None,
         source_path: joined(fields().filter_map(|a| a.source_path.as_deref()), " + "),
         rpe: b.rpe.or_else(|| fields().find_map(|a| a.rpe)),
+        weight_kg: b.weight_kg.or_else(|| fields().find_map(|a| a.weight_kg)),
         workout_zone: b
             .workout_zone
             .or_else(|| fields().find_map(|a| a.workout_zone)),
@@ -920,6 +922,7 @@ mod tests {
                     file_hash: Some(format!("hash{id}")),
                     source_path: None,
                     rpe: None,
+                    weight_kg: None,
                     workout_zone: None,
                     workout_code: None,
                     places: vec![],

@@ -302,8 +302,10 @@ fn streams(
         .find(|i| in_window(*i))
         .map_or(first, |i| i + 1);
     let weight = if units == PowerUnits::WattsPerKg {
-        let date = lib.activity(activity)?.local_date();
-        lib.profile()?.weight(date).map(|w| w.kg)
+        let a = lib.activity(activity)?;
+        lib.profile()?
+            .activity_weight(a.fields.weight_kg, a.local_date())
+            .map(|w| w.kg)
     } else {
         None
     };

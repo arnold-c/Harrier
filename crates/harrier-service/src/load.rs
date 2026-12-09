@@ -113,7 +113,7 @@ impl Library {
             .filter(|r| sports.is_empty() || sports.contains(&r.sport))
         {
             let scale = match &profile {
-                Some(p) => match p.weight(row.date) {
+                Some(p) => match p.activity_weight(row.weight_kg, row.date) {
                     Some(w) if w.kg > 0.0 => 1.0 / w.kg,
                     _ => continue,
                 },

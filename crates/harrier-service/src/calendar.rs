@@ -167,6 +167,7 @@ impl Library {
             file_hash: None,
             source_path: None,
             rpe: m.rpe,
+            weight_kg: None,
             workout_zone: None,
             workout_code: None,
             places: Vec::new(),

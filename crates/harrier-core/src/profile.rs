@@ -138,7 +138,8 @@ pub const BODY_METRIC_KINDS: &[(&str, &str)] = &[
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct WeightUsed {
     pub kg: f64,
-    /// The entry's date, or `None` for the profile default.
+    /// The entry's date (the activity's, for its own weight), or `None`
+    /// for the profile default.
     pub date: Option<NaiveDate>,
 }
 
@@ -253,6 +254,17 @@ impl Profile {
                 .default_weight_kg
                 .map(|kg| WeightUsed { kg, date: None }))
     }
+
+    /// The weight for an activity on `date`: its own weight if it has one,
+    /// else [`Profile::weight`].
+    pub fn activity_weight(&self, own_kg: Option<f64>, date: NaiveDate) -> Option<WeightUsed> {
+        own_kg
+            .map(|kg| WeightUsed {
+                kg,
+                date: Some(date),
+            })
+            .or_else(|| self.weight(date))
+    }
 }
 
 #[cfg(test)]
@@ -344,6 +356,14 @@ mod tests {
             })
         );
         assert_eq!(p.weight(d(3, 1)).unwrap().kg, 77.0);
+        assert_eq!(p.activity_weight(None, d(3, 1)).unwrap().kg, 77.0);
+        assert_eq!(
+            p.activity_weight(Some(75.5), d(3, 1)),
+            Some(WeightUsed {
+                kg: 75.5,
+                date: Some(d(3, 1))
+            })
+        );
     }
 
     #[test]

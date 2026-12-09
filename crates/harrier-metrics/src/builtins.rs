@@ -336,7 +336,7 @@ fn per_kg(key: &str, name: &str, unit: Unit, source: &'static str, scale: f64) -
 fn normalised() -> Vec<Box<dyn Metric>> {
     vec![
         def("weight", "Body weight used", Unit::Kilograms, "normalised")
-            .about("Latest weight on or before the activity date, else the profile default.")
+            .about("The activity's own weight, else the latest weight on or before its date, else the profile default.")
             .f(|c| c.weight_kg()),
         per_kg(
             "avg_power_wkg",
@@ -485,6 +485,17 @@ mod tests {
         assert_eq!(m["peak_power_20m"], 250.0);
         assert_eq!(m["w_prime_bal_min"], 20_000.0);
         assert!(!m.contains_key("ngp"), "run-only metric skipped for bikes");
+    }
+
+    #[test]
+    fn an_activitys_own_weight_beats_the_profile() {
+        let mut s = Streams::new(600);
+        s.insert(Channel::Power, vec![200.0; 600]);
+        let mut o = owned(Sport::Bike, s, profile());
+        o.activity.fields.weight_kg = Some(80.0);
+        let m = Registry::builtin().compute(&o.ctx());
+        assert_eq!(m["weight"], 80.0);
+        assert!((m["avg_power_wkg"] - 2.5).abs() < 1e-9);
     }
 
     #[test]

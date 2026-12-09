@@ -26,6 +26,9 @@ pub struct NewActivity {
     pub file_hash: Option<String>,
     pub source_path: Option<String>,
     pub rpe: Option<f64>,
+    /// Body weight for this activity, in place of the latest weight entry
+    /// on or before its date.
+    pub weight_kg: Option<f64>,
     /// The training zone the session targeted, 1 to 5.
     pub workout_zone: Option<u8>,
     /// The session plan in one line, such as "5x10min Z4 efforts".

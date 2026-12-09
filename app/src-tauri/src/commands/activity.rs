@@ -63,8 +63,12 @@ pub fn update_activity(
     patch: ActivityPatch,
 ) -> AppResult<Activity> {
     let a = state.lib.update_activity(id, &patch)?;
-    // Sport or RPE edits change metrics.
-    if patch.sport.is_some() || patch.rpe.is_some() || patch.sub_sport.is_some() {
+    // Sport, RPE and weight edits change metrics.
+    if patch.sport.is_some()
+        || patch.rpe.is_some()
+        || patch.sub_sport.is_some()
+        || patch.weight_kg.is_some()
+    {
         harrier_store::metrics::mark_activity_stale(&state.lib.conn(), id)?;
         state.jobs.submit(harrier_service::jobs::Job::Recompute);
     }

@@ -119,6 +119,7 @@ fn pmc_over_five_years() {
                 file_hash: None,
                 source_path: None,
                 rpe: None,
+                weight_kg: None,
                 workout_zone: None,
                 workout_code: None,
                 places: Vec::new(),

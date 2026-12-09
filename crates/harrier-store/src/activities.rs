@@ -48,6 +48,11 @@ pub struct ActivityPatch {
     #[serde(deserialize_with = "double_option")]
     #[specta(type = Option<f64>, optional)]
     pub rpe: Option<Option<f64>>,
+    /// `null` clears the weight, so the weight entries apply; leaving it
+    /// out keeps it.
+    #[serde(deserialize_with = "double_option")]
+    #[specta(type = Option<f64>, optional)]
+    pub weight_kg: Option<Option<f64>>,
     /// `null` clears the zone; leaving it out keeps it.
     #[serde(deserialize_with = "double_option")]
     #[specta(type = Option<u8>, optional)]
@@ -124,7 +129,7 @@ where
 
 const COLUMNS: &str = "id, athlete_id, start_utc, tz_offset_s, sport, sub_sport, name, \
     duration_s, moving_s, distance_m, ascent_m, device, format, file_hash, source_path, \
-    rpe, notes_md, manual, is_test, workout_zone, workout_code, places_json";
+    rpe, notes_md, manual, is_test, workout_zone, workout_code, places_json, weight_kg";
 
 /// A row with its enum and JSON columns still as text; see [`parse`].
 type RawRow = (Activity, String, String, Option<String>);
@@ -147,6 +152,7 @@ fn from_row(row: &Row) -> rusqlite::Result<RawRow> {
         file_hash: row.get(13)?,
         source_path: row.get(14)?,
         rpe: row.get(15)?,
+        weight_kg: row.get(22)?,
         workout_zone: row.get(19)?,
         workout_code: row.get(20)?,
         places: Vec::new(),
@@ -180,9 +186,10 @@ pub fn insert(conn: &Connection, a: &NewActivity) -> Result<ActivityId> {
     conn.execute(
         "INSERT INTO activity (athlete_id, start_utc, tz_offset_s, local_date, sport, sub_sport,
            name, duration_s, moving_s, distance_m, ascent_m, device, format, file_hash,
-           source_path, rpe, notes_md, manual, is_test, workout_zone, workout_code, places_json)
+           source_path, rpe, notes_md, manual, is_test, workout_zone, workout_code, places_json,
+           weight_kg)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-           ?20, ?21, ?22)",
+           ?20, ?21, ?22, ?23)",
         params![
             a.athlete_id,
             a.start_utc.timestamp(),
@@ -206,6 +213,7 @@ pub fn insert(conn: &Connection, a: &NewActivity) -> Result<ActivityId> {
             a.workout_zone,
             a.workout_code.as_deref().and_then(tidy_code),
             serde_json::to_string(&a.places)?,
+            a.weight_kg,
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -335,6 +343,12 @@ pub fn update(conn: &Connection, id: ActivityId, patch: &ActivityPatch) -> Resul
     if let Some(v) = patch.rpe {
         a.rpe = v;
     }
+    if let Some(v) = patch.weight_kg {
+        if v.is_some_and(|kg| !(kg.is_finite() && kg > 0.0)) {
+            return Err(StoreError::Invalid("a weight must be above zero".into()));
+        }
+        a.weight_kg = v;
+    }
     if let Some(v) = patch.workout_zone {
         if v.is_some_and(|z| !(1..=WORKOUT_ZONES).contains(&z)) {
             return Err(StoreError::Invalid(format!(
@@ -354,7 +368,7 @@ pub fn update(conn: &Connection, id: ActivityId, patch: &ActivityPatch) -> Resul
     }
     conn.execute(
         "UPDATE activity SET name = ?2, sport = ?3, sub_sport = ?4, rpe = ?5, notes_md = ?6,
-           is_test = ?7, workout_zone = ?8, workout_code = ?9 WHERE id = ?1",
+           is_test = ?7, workout_zone = ?8, workout_code = ?9, weight_kg = ?10 WHERE id = ?1",
         params![
             id,
             a.name,
@@ -365,6 +379,7 @@ pub fn update(conn: &Connection, id: ActivityId, patch: &ActivityPatch) -> Resul
             a.is_test,
             a.workout_zone,
             a.workout_code,
+            a.weight_kg,
         ],
     )?;
     get(conn, id)
@@ -555,6 +570,7 @@ pub(crate) mod tests {
             file_hash: Some(format!("hash-{}", start.timestamp())),
             source_path: None,
             rpe: None,
+            weight_kg: None,
             workout_zone: None,
             workout_code: None,
             places: Vec::new(),
@@ -785,6 +801,15 @@ pub(crate) mod tests {
         assert_eq!(a.fields.rpe, Some(7.0));
         assert!(a.fields.is_test);
         assert_eq!(a.fields.name, "Morning ride");
+
+        let weigh = |kg| ActivityPatch {
+            weight_kg: Some(kg),
+            ..Default::default()
+        };
+        assert_eq!(update(&conn, id, &weigh(Some(71.5))).unwrap().fields.weight_kg, Some(71.5));
+        assert_eq!(update(&conn, id, &ActivityPatch::default()).unwrap().fields.weight_kg, Some(71.5));
+        assert!(update(&conn, id, &weigh(Some(0.0))).is_err());
+        assert_eq!(update(&conn, id, &weigh(None)).unwrap().fields.weight_kg, None);
     }
 
     #[test]

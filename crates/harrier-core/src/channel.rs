@@ -7,6 +7,9 @@ use specta::Type;
 /// Units: distance and alt in m, lat and lon in degrees, hr in bpm, speed in
 /// m/s, power in W, cadence in rpm (or spm for running), temp in °C, grade in
 /// %, moving as 1.0 or 0.0.
+///
+/// The last three are derived: never stored, but worked out from stored
+/// channels when asked for (see [`Channel::sources`]).
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, Type,
 )]
@@ -26,6 +29,15 @@ pub enum Channel {
     Temp,
     Grade,
     Moving,
+    /// Grade-adjusted speed (Minetti's cost of running on grade), m/s.
+    #[serde(rename = "gap_speed")]
+    GapSpeed,
+    /// Power averaged over a rolling 30 s, the step before NP's fourth-power
+    /// mean, W.
+    #[serde(rename = "np_power")]
+    NpPower,
+    /// Power averaged with a 25 s exponential weighting (Skiba's xPower), W.
+    Xpower,
 }
 
 crate::string_enum!(Channel, "channel", {
@@ -40,6 +52,9 @@ crate::string_enum!(Channel, "channel", {
     Temp => "temp",
     Grade => "grade",
     Moving => "moving",
+    GapSpeed => "gap_speed",
+    NpPower => "np_power",
+    Xpower => "xpower",
 });
 
 /// Names a stream: a built-in channel, or a field kept from the file under
@@ -84,7 +99,20 @@ impl Channel {
         Channel::Cadence,
         Channel::Temp,
         Channel::Grade,
+        Channel::GapSpeed,
+        Channel::NpPower,
+        Channel::Xpower,
     ];
+
+    /// The stored channels a derived channel is worked out from, or `None`
+    /// for a stored channel.
+    pub fn sources(self) -> Option<&'static [Channel]> {
+        match self {
+            Channel::GapSpeed => Some(&[Channel::Speed, Channel::Grade]),
+            Channel::NpPower | Channel::Xpower => Some(&[Channel::Power]),
+            _ => None,
+        }
+    }
 
     pub fn unit(self) -> crate::Unit {
         use crate::Unit;
@@ -92,8 +120,8 @@ impl Channel {
             Channel::Distance | Channel::Alt => Unit::Metres,
             Channel::Lat | Channel::Lon => Unit::Degrees,
             Channel::Hr => Unit::Bpm,
-            Channel::Speed => Unit::MetresPerSecond,
-            Channel::Power => Unit::Watts,
+            Channel::Speed | Channel::GapSpeed => Unit::MetresPerSecond,
+            Channel::Power | Channel::NpPower | Channel::Xpower => Unit::Watts,
             Channel::Cadence => Unit::Rpm,
             Channel::Temp => Unit::Celsius,
             Channel::Grade => Unit::Percent,

@@ -14,7 +14,10 @@
     "date": { "type": ["string", "null"], "format": "date" },
     "sport": { "enum": ["bike", "run", "swim", "walk", "hike", "row", "ski", "strength", "other"] },
     "sports": { "type": "array", "items": { "$ref": "#/$defs/sport" }, "default": [] },
-    "channel": { "enum": ["distance", "lat", "lon", "alt", "hr", "speed", "power", "cadence", "temp", "grade", "moving"] },
+    "channel": {
+      "description": "gap_speed (grade-adjusted speed), np_power (30 s rolling power) and xpower (25 s exponentially weighted power) are worked out from the stored channels when asked for.",
+      "enum": ["distance", "lat", "lon", "alt", "hr", "speed", "power", "cadence", "temp", "grade", "moving", "gap_speed", "np_power", "xpower"]
+    },
     "stream": {
       "description": "A channel, or the key of a field kept from the activity's file under its own name (such as stance_time, or a Connect IQ field like Form Power). A stream-info request lists an activity's fields.",
       "anyOf": [{ "$ref": "#/$defs/channel" }, { "type": "string" }]

@@ -1217,8 +1217,20 @@ export type Stat = "sum" | "mean" | "max" | "min";
  *  Units: distance and alt in m, lat and lon in degrees, hr in bpm, speed in
  *  m/s, power in W, cadence in rpm (or spm for running), temp in °C, grade in
  *  %, moving as 1.0 or 0.0.
+ * 
+ *  The last three are derived: never stored, but worked out from stored
+ *  channels when asked for (see [`Channel::sources`]).
  */
-export type StreamChannel = "distance" | "lat" | "lon" | "alt" | "hr" | "speed" | "power" | "cadence" | "temp" | "grade" | "moving";
+export type StreamChannel = "distance" | "lat" | "lon" | "alt" | "hr" | "speed" | "power" | "cadence" | "temp" | "grade" | "moving" | 
+/**  Grade-adjusted speed (Minetti's cost of running on grade), m/s. */
+"gap_speed" | 
+/**
+ *  Power averaged over a rolling 30 s, the step before NP's fourth-power
+ *  mean, W.
+ */
+"np_power" | 
+/**  Power averaged with a 25 s exponential weighting (Skiba's xPower), W. */
+"xpower";
 
 /**
  *  Names a stream: a built-in channel, or a field kept from the file under

@@ -124,9 +124,14 @@ impl Library {
         Ok(activities::laps(&self.conn(), id)?)
     }
 
-    /// Loads the requested channels (all when empty).
+    /// Loads the requested channels (all stored ones when empty), working
+    /// out derived ones from their sources.
     pub fn streams(&self, id: ActivityId, channels: &[Channel]) -> Result<Streams> {
-        Ok(harrier_store::streams::load(&self.conn(), id, channels)?)
+        if channels.is_empty() {
+            return Ok(harrier_store::streams::load(&self.conn(), id, channels)?);
+        }
+        let keys: Vec<StreamKey> = channels.iter().map(|c| (*c).into()).collect();
+        self.streams_by_key(id, &keys)
     }
 
     /// Strength sets of an activity.
@@ -137,13 +142,42 @@ impl Library {
             .collect())
     }
 
-    /// Loads the requested channels and fields.
+    /// Loads the requested channels and fields, working out derived
+    /// channels from their sources.
     pub fn streams_by_key(&self, id: ActivityId, keys: &[StreamKey]) -> Result<Streams> {
-        Ok(harrier_store::streams::load_keys(&self.conn(), id, keys)?)
+        let derived: Vec<Channel> = keys
+            .iter()
+            .filter_map(|k| match k {
+                StreamKey::Channel(c) if c.sources().is_some() => Some(*c),
+                _ => None,
+            })
+            .collect();
+        let sources: Vec<StreamKey> = derived
+            .iter()
+            .flat_map(|c| c.sources().unwrap_or_default())
+            .map(|c| StreamKey::from(*c))
+            .filter(|k| !keys.contains(k))
+            .collect();
+        let mut s =
+            harrier_store::streams::load_keys(&self.conn(), id, &[keys, &sources].concat())?;
+        harrier_metrics::derived::add_derived(&mut s, &derived);
+        for k in &sources {
+            if let StreamKey::Channel(c) = k {
+                s.remove(*c);
+            }
+        }
+        Ok(s)
     }
 
+    /// Stored channels, and the derived ones their sources allow.
     pub fn available_channels(&self, id: ActivityId) -> Result<Vec<Channel>> {
-        Ok(harrier_store::streams::available(&self.conn(), id)?)
+        let mut stored = harrier_store::streams::available(&self.conn(), id)?;
+        let derived = Channel::ALL.iter().filter(|c| {
+            c.sources()
+                .is_some_and(|src| src.iter().all(|s| stored.contains(s)))
+        });
+        stored.extend(derived.copied().collect::<Vec<_>>());
+        Ok(stored)
     }
 
     /// The fields kept from the activity's file, by key.

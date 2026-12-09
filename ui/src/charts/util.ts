@@ -17,6 +17,9 @@ export const CHANNEL_COLOURS: Partial<Record<Channel, string>> = {
   temp: "#e67e22",
   grade: "#95a5a6",
   distance: "#34495e",
+  gap_speed: "#5b8fd1",
+  np_power: "#b07cc6",
+  xpower: "#6c3483",
 };
 
 export const CHANNEL_LABELS: Partial<Record<Channel, string>> = {
@@ -28,13 +31,31 @@ export const CHANNEL_LABELS: Partial<Record<Channel, string>> = {
   temp: "Temperature",
   grade: "Grade",
   distance: "Distance",
+  gap_speed: "Grade-adjusted speed",
+  np_power: "NP power (30 s)",
+  xpower: "xPower",
 };
 
 /** Every built-in channel; any other stream key names a field from the file. */
-export const CHANNELS: readonly Channel[] = ["distance", "lat", "lon", "alt", "hr", "speed", "power", "cadence", "temp", "grade", "moving"];
+export const CHANNELS: readonly Channel[] = [
+  "distance",
+  "lat",
+  "lon",
+  "alt",
+  "hr",
+  "speed",
+  "power",
+  "cadence",
+  "temp",
+  "grade",
+  "moving",
+  "gap_speed",
+  "np_power",
+  "xpower",
+];
 
-/** Channels worth plotting against time or distance. */
-export const PLOT_CHANNELS: readonly Channel[] = ["hr", "power", "speed", "alt", "cadence", "temp", "grade"];
+/** Channels worth plotting against time or distance; the last three are worked out from the others. */
+export const PLOT_CHANNELS: readonly Channel[] = ["hr", "power", "speed", "alt", "cadence", "temp", "grade", "gap_speed", "np_power", "xpower"];
 
 export function isChannel(key: StreamKey): key is Channel {
   return (CHANNELS as readonly string[]).includes(key);
@@ -81,12 +102,15 @@ export function channelDisplay(c: Channel, units: Units, perKg = false): { scale
   const imperial = units === "imperial";
   switch (c) {
     case "speed":
+    case "gap_speed":
       return imperial ? { scale: (v) => (v * 3.6) / 1.609344, unit: "mph" } : { scale: (v) => v * 3.6, unit: "km/h" };
     case "alt":
       return imperial ? { scale: (v) => v * 3.28084, unit: "ft" } : { scale: (v) => v, unit: "m" };
     case "distance":
       return imperial ? { scale: (v) => v / 1609.344, unit: "mi" } : { scale: (v) => v / 1000, unit: "km" };
     case "power":
+    case "np_power":
+    case "xpower":
       return { scale: (v) => v, unit: perKg ? "W/kg" : "W" };
     case "hr":
       return { scale: (v) => v, unit: "bpm" };
@@ -153,7 +177,7 @@ export function nearestIndex(xs: ArrayLike<number>, x: number): number {
 
 /** The kind of zones that divide a stream: pace zones divide speed. */
 export function zoneKindOf(c: StreamKey): ZoneKind | null {
-  return c === "hr" ? "hr" : c === "power" ? "power" : c === "speed" ? "pace" : null;
+  return c === "hr" ? "hr" : c === "power" ? "power" : c === "speed" || c === "gap_speed" ? "pace" : null;
 }
 
 /** A zone band's range for a label: "150–170", or "6:24–5:41 /km" for pace. */

@@ -311,7 +311,11 @@ fn streams(
     for c in channels {
         let Some(v) = s.get_key(c) else { continue };
         let scale = match (c, weight) {
-            (StreamKey::Channel(Channel::Power), Some(kg)) if kg > 0.0 => 1.0 / kg as f32,
+            (StreamKey::Channel(Channel::Power | Channel::NpPower | Channel::Xpower), Some(kg))
+                if kg > 0.0 =>
+            {
+                1.0 / kg as f32
+            }
             _ => 1.0,
         };
         let unit = match c {

@@ -3,6 +3,7 @@
 //! Built-in metrics and user-written ones go through the same [`Registry`],
 //! so charts, filters and the PMC can use any metric without special cases.
 
+pub mod ant;
 pub mod builtins;
 pub mod context;
 pub mod cp;

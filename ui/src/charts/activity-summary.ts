@@ -1,6 +1,7 @@
 // Summary page tile: headline numbers, RPE, body weight, workout zone and
-// code, the aerobic threshold test (with saving its thresholds), test
-// marking, test intervals and the Markdown notes field (saved as you type).
+// code, the aerobic and anaerobic threshold tests (with saving their
+// thresholds), test marking, test intervals and the Markdown notes field
+// (saved as you type).
 // Uses host actions, so it is built-in only.
 
 import type { Unsubscriber } from "svelte/store";
@@ -64,6 +65,24 @@ function aetTest(m: Record<string, number>, a: ActivityDetail["activity"], u: Un
     <span class="muted">${duration(m.aet_start)}–${duration(m.aet_start + m.aet_duration)}, drift ${m.aet_drift.toFixed(1)} %</span>
     <span>· ${Math.round(m.aet_hr)} bpm${at.length ? ` at ${esc(at.join(" / "))}` : ""}. ${esc(v.text)}</span>
     <button class="save-aet${v.found ? " primary" : ""}">Save as AeT…</button>
+  </div>`;
+}
+
+/** Whether to offer the hardest half hour as the anaerobic threshold: on a test, or above the LTHR in effect. */
+export function offersAnt(m: Record<string, number>, isTest: boolean): boolean {
+  return m.ant_hr !== undefined && (isTest || (m.ant_hr_over_lthr ?? 0) > 0);
+}
+
+/** The hardest half hour as an AnT test, if it is worth offering. */
+function antTest(m: Record<string, number>, a: ActivityDetail["activity"], u: Units): string {
+  if (!offersAnt(m, a.is_test)) return "";
+  const at = [m.ant_power !== undefined ? metric(m.ant_power, "watts", u) : null, m.ant_speed !== undefined ? speed(m.ant_speed, u, a.sport) : null].filter(Boolean);
+  const why = a.is_test ? "Marked as a test effort." : `${Math.round(m.ant_hr_over_lthr)} bpm above your LTHR.`;
+  return `<div class="aet found">
+    <b>AnT test</b>
+    <span class="muted">hardest 30 min from ${duration(m.ant_start)}</span>
+    <span>· ${Math.round(m.ant_hr)} bpm${at.length ? ` at ${esc(at.join(" / "))}` : ""}. ${esc(why)}</span>
+    <button class="save-ant primary">Save as AnT…</button>
   </div>`;
 }
 
@@ -156,6 +175,7 @@ export const activitySummary: ChartType<Config> = {
             }
           </div>
           ${aetTest(m, a, u)}
+          ${antTest(m, a, u)}
           ${
             a.is_test
               ? `<div class="tests"><b>Test intervals</b> <span class="muted">(add from a lap, or brush a range on the plot)</span>
@@ -196,6 +216,24 @@ export const activitySummary: ChartType<Config> = {
             sub_sport: a.sub_sport,
             date,
             source: `aet_test:${a.id}`,
+          });
+      }
+      const saveAnt = el.querySelector<HTMLButtonElement>(".save-ant");
+      if (saveAnt && ctx.activity) {
+        const date = ctx.activity.date;
+        saveAnt.onclick = () =>
+          actions.proposeThresholds({
+            title: "Save the anaerobic threshold",
+            detail: `Uphill Athlete's test: the means over the hardest 30 minutes, from ${duration(m.ant_start)}. AnT power is saved as FTP.`,
+            values: [
+              { kind: "lthr" as const, value: Math.round(m.ant_hr) },
+              ...(m.ant_power !== undefined ? [{ kind: "ftp" as const, value: Math.round(m.ant_power) }] : []),
+              ...(m.ant_speed !== undefined && a.sport !== "bike" ? [{ kind: "threshold_pace" as const, value: m.ant_speed }] : []),
+            ],
+            sport: a.sport,
+            sub_sport: a.sub_sport,
+            date,
+            source: `ant_test:${a.id}`,
           });
       }
       const weight = q<HTMLInputElement>(".weight-kg");

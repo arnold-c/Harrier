@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use chrono::NaiveDate;
 use harrier_core::profile::WeightUsed;
 
+use crate::ant::{self, AntTest};
 use crate::drift::{self, Drift, DriftInput};
 use crate::formulas::grade_adjusted_speed;
 use harrier_core::{
@@ -30,6 +31,7 @@ pub struct ActivityCtx<'a> {
     pub profile: &'a Profile,
     values: RefCell<BTreeMap<String, f64>>,
     aet_test: OnceCell<Option<Drift>>,
+    ant_test: OnceCell<Option<AntTest>>,
 }
 
 impl<'a> ActivityCtx<'a> {
@@ -57,6 +59,7 @@ impl<'a> ActivityCtx<'a> {
             profile,
             values: RefCell::new(BTreeMap::new()),
             aet_test: OnceCell::new(),
+            ant_test: OnceCell::new(),
         }
     }
 
@@ -111,6 +114,14 @@ impl<'a> ActivityCtx<'a> {
     pub fn aet_test(&self) -> Option<&Drift> {
         self.aet_test
             .get_or_init(|| self.with_drift_input(drift::aet_test).flatten())
+            .as_ref()
+    }
+
+    /// The hardest half hour, as an anaerobic threshold test, worked out
+    /// once.
+    pub fn ant_test(&self) -> Option<&AntTest> {
+        self.ant_test
+            .get_or_init(|| self.with_drift_input(ant::ant_test).flatten())
             .as_ref()
     }
 

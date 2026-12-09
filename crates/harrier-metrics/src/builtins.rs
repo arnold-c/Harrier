@@ -4,6 +4,7 @@
 use harrier_core::geo::ascent_with_hysteresis;
 use harrier_core::{Channel, Sport, ThresholdKind, Unit, ZoneKind, zone_index};
 
+use crate::ant::AntTest;
 use crate::context::ActivityCtx;
 use crate::drift::{self, Drift};
 use crate::{Metric, MetricInfo, formulas, series};
@@ -105,6 +106,7 @@ pub fn all() -> Vec<Box<dyn Metric>> {
     v.extend(strength());
     v.extend(preferred_zones());
     v.extend(aerobic());
+    v.extend(anaerobic());
     v.push(
         def("load", "Training load", Unit::Score, "load")
             .deps(&["tss", "rtss", "hrtss"])
@@ -264,6 +266,50 @@ fn aerobic() -> Vec<Box<dyn Metric>> {
             "How long the AeT test stretch is.",
             |d| Some(d.end_s - d.start_s),
         ),
+    ]
+}
+
+/// The hardest half hour as an anaerobic threshold test (Uphill Athlete's
+/// DIY test): its mean heart rate, power and grade-adjusted speed, where it
+/// starts, and how its heart rate compares with the LTHR in effect.
+fn anaerobic() -> Vec<Box<dyn Metric>> {
+    let test = |key: &str, name: &str, unit: Unit, about: &str, f: fn(&AntTest) -> Option<f64>| {
+        def(key, name, unit, "anaerobic")
+            .about(about)
+            .f(move |c| f(c.ant_test()?))
+    };
+    vec![
+        test(
+            "ant_hr",
+            "AnT test heart rate",
+            Unit::Bpm,
+            "Mean HR over the hardest 30 minutes (by power, else grade-adjusted pace).",
+            |t| Some(t.hr),
+        ),
+        test(
+            "ant_power",
+            "AnT test power",
+            Unit::Watts,
+            "Mean power over the hardest 30 minutes.",
+            |t| t.power,
+        ),
+        test(
+            "ant_speed",
+            "AnT test speed",
+            Unit::MetresPerSecond,
+            "Mean grade-adjusted speed over the hardest 30 minutes.",
+            |t| t.speed,
+        ),
+        test(
+            "ant_start",
+            "AnT test start",
+            Unit::Seconds,
+            "When the hardest 30 minutes start.",
+            |t| Some(t.start_s as f64),
+        ),
+        def("ant_hr_over_lthr", "AnT test HR over LTHR", Unit::Bpm, "anaerobic")
+            .about("The hardest 30 minutes' mean HR minus the LTHR in effect; above 0 suggests a higher LTHR.")
+            .f(|c| Some(c.ant_test()?.hr - c.threshold(ThresholdKind::Lthr)?)),
     ]
 }
 

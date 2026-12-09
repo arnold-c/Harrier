@@ -1,7 +1,7 @@
 import { readable } from "svelte/store";
 import { describe, expect, it } from "vitest";
 import { chartType } from "../src/charts/registry";
-import { aetVerdict } from "../src/charts/activity-summary";
+import { aetVerdict, offersAnt } from "../src/charts/activity-summary";
 import type { ChartContext } from "../src/charts/types";
 import { nearestIndex, smooth, zoneBands, zoneKindOf, zoneRange } from "../src/charts/util";
 
@@ -31,6 +31,14 @@ describe("aerobic threshold test", () => {
     expect(aetVerdict(3.5).found).toBe(true);
     expect(aetVerdict(5).found).toBe(true);
     expect(aetVerdict(6.2).text).toMatch(/lower/);
+  });
+
+  it("offers AnT on tests and efforts above LTHR", () => {
+    expect(offersAnt({ ant_hr: 160, ant_hr_over_lthr: -5 }, false)).toBe(false);
+    expect(offersAnt({ ant_hr: 160, ant_hr_over_lthr: -5 }, true)).toBe(true);
+    expect(offersAnt({ ant_hr: 170, ant_hr_over_lthr: 3 }, false)).toBe(true);
+    expect(offersAnt({ ant_hr: 170 }, false)).toBe(false);
+    expect(offersAnt({}, true)).toBe(false);
   });
 });
 

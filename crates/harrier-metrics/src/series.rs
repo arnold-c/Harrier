@@ -63,35 +63,57 @@ pub fn best_average(values: &[f32], window: usize, zero_gaps: bool) -> Option<f6
 
 /// [`best_average`] for many windows, sharing one prefix sum.
 pub fn best_averages(values: &[f32], windows: &[usize], zero_gaps: bool) -> Vec<Option<f64>> {
-    let n = values.len();
-    let mut sum = vec![0.0f64; n + 1];
-    let mut gaps = vec![0u32; n + 1];
-    for i in 0..n {
-        let finite = values[i].is_finite();
-        sum[i + 1] = sum[i] + if finite { values[i] as f64 } else { 0.0 };
-        gaps[i + 1] = gaps[i] + u32::from(!finite);
-    }
+    let sums = PrefixSums::new(values);
     windows
         .iter()
-        .map(|&w| {
-            if w == 0 || w > n {
-                return None;
-            }
-            let mut best: Option<f64> = None;
-            for start in 0..=n - w {
-                let end = start + w;
-                let gap_count = gaps[end] - gaps[start];
-                if gap_count == w as u32 || (!zero_gaps && gap_count > 0) {
-                    continue;
-                }
-                let avg = (sum[end] - sum[start]) / w as f64;
-                if best.is_none_or(|b| avg > b) {
-                    best = Some(avg);
-                }
-            }
-            best
-        })
+        .map(|&w| sums.best(w, zero_gaps).map(|(_, avg)| avg))
         .collect()
+}
+
+/// Where the best average over `window` samples starts, and the average,
+/// gaps counting as zero; the earliest of equal ones.
+pub fn best_window(values: &[f32], window: usize) -> Option<(usize, f64)> {
+    PrefixSums::new(values).best(window, true)
+}
+
+/// Running sums of values (gaps as zero) and of gaps.
+struct PrefixSums {
+    sum: Vec<f64>,
+    gaps: Vec<u32>,
+}
+
+impl PrefixSums {
+    fn new(values: &[f32]) -> Self {
+        let n = values.len();
+        let mut sum = vec![0.0f64; n + 1];
+        let mut gaps = vec![0u32; n + 1];
+        for i in 0..n {
+            let finite = values[i].is_finite();
+            sum[i + 1] = sum[i] + if finite { values[i] as f64 } else { 0.0 };
+            gaps[i + 1] = gaps[i] + u32::from(!finite);
+        }
+        Self { sum, gaps }
+    }
+
+    fn best(&self, w: usize, zero_gaps: bool) -> Option<(usize, f64)> {
+        let n = self.sum.len() - 1;
+        if w == 0 || w > n {
+            return None;
+        }
+        let mut best: Option<(usize, f64)> = None;
+        for start in 0..=n - w {
+            let end = start + w;
+            let gap_count = self.gaps[end] - self.gaps[start];
+            if gap_count == w as u32 || (!zero_gaps && gap_count > 0) {
+                continue;
+            }
+            let avg = (self.sum[end] - self.sum[start]) / w as f64;
+            if best.is_none_or(|(_, b)| avg > b) {
+                best = Some((start, avg));
+            }
+        }
+        best
+    }
 }
 
 #[cfg(test)]
@@ -121,5 +143,6 @@ mod tests {
         assert_eq!(best_average(&v, 3, false), None);
         assert_eq!(best_average(&v, 3, true), Some(800.0 / 3.0));
         assert_eq!(best_average(&v, 6, true), None);
+        assert_eq!(best_window(&v, 2), Some((3, 400.0)));
     }
 }

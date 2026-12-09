@@ -55,8 +55,8 @@ Charts are d3 code in a sandbox, and you can write your own in your own
 editor:
 
 - **Chart scripts:** in a page's "Add tile", choose "New chart script…".
-  Harrier writes a `.js` file to the scripts folder (Settings → Chart
-  scripts; `charts/` in the library by default) and opens it in your
+  Harrier writes a `.js` file to the scripts folder (Settings → Pages &
+  charts; `charts/` in the library by default) and opens it in your
   editor. Every save redraws the chart in place, without reloading its
   data. A chart names groups of streams (x, y, z, …) that its settings
   fill from the activity's streams, and gets their values as plain

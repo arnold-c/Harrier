@@ -307,8 +307,8 @@ Charts never call each other or the backend directly. They read from a shared co
 - **Overview (season overview):** the season pane on the left (seasons, events, CP fitting) and date-range pages on the right (PMC, weekly volume, mean-max and CP curve, strength progression, weight trend, plus user pages). Selecting a season filters every chart and table.
 - **Calendar:** month and week views.
 - **Segments:** release 3.
-- **Athlete:** profile, body metrics (entry, CSV import, trend), and the timeline of thresholds and zone sets.
-- **Settings:** units, data folder, map tiles, plugins.
+- **Athlete:** body metrics (entry, CSV import, trend), and the timeline of thresholds and zone sets. Profile details and zone priorities are in an athlete settings dialog, also reached from an Athlete menu.
+- **Settings** (a dialog over the app, not a tab, with a tab per area and a search): units, data folder, map tiles, plugins.
 
 **Context store** (Svelte stores): athlete, selected season and its date range, selected activity, x-axis mode, the selection range from the brush, the hover position, and theme and units. Every chart receives the context and subscribes to the parts it cares about.
 

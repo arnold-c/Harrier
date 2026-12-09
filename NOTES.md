@@ -37,7 +37,14 @@ cannot be finished from the sandbox.
    copies of the GPX/TCX revision (the main line keeps `97a27daf`). Run
    `jj abandon rsuswlwy zwzmrywt srustlnu 60a653ba 313de026`.
    Also run `jj file untrack .pi/sessions` so session logs stop landing in
-   revisions (`.gitignore` now lists them).
+   revisions (`.gitignore` now lists them). The settings dialog and
+   athlete work left one more empty revision: `jj abandon norykkzs`.
+7. **Check the Athlete menu and new bindings on macOS.** The Athlete
+   menu (`menu.rs`), the `weight_kg` activity edit and the athlete's
+   `height_cm` and `zone_priorities` were written without compiling the
+   Tauri crate; their entries in `bindings.ts` were copied from the
+   `ipc_types` export (`target/tmp/ipc-types.ts`). `cargo test -p
+   harrier-app` should leave `bindings.ts` unchanged.
 
 ## Layout and naming
 
@@ -99,7 +106,7 @@ cannot be finished from the sandbox.
   and fields it lacks, aligned by start time. (The duplicates prompt of a
   manual import still uses it; the merge view below is not offered there
   yet.)
-- **Auto-import** (Review): Settings → Auto-import watches any number of
+- **Auto-import** (Review): Settings → Import watches any number of
   folders (recursively; setting `auto_import`). With review on (the
   default) new files are **staged**: stored as activities with
   `activity.staged = 1`, metrics computed, so the regular pages show
@@ -243,8 +250,22 @@ cannot be finished from the sandbox.
   female constants from the profile; needs LTHR, max and resting HR.
 - NGP uses Minetti's cost of running on grade; rTSS uses threshold pace
   stored as speed (m/s), entered as min/km.
-- `load` = TSS, else rTSS, else hrTSS. Strength sessions feed the lifting
-  lens through `session_rpe_load` × a scale (default 1) set per PMC tile.
+- `load` = TSS, rTSS or hrTSS, the first there is in the athlete's
+  **zone priority** for the sport (Review): `ZonePriority` rows per
+  sport and sub-sport on the athlete (JSON column), most specific wins,
+  default power › pace › HR, so the default matches the old order. The
+  same order picks `tiz_1..7` ("preferred zones"): the first kind with
+  data and zones in effect. Strength sessions feed the lifting lens
+  through `session_rpe_load` × a scale (default 1) set per PMC tile.
+- **Pace zones** divide speed, as % of threshold pace stored as speed,
+  counting moving samples only (`tiz_pace_1..7`). The run pace template
+  turns Coggan's run pace zones (% of threshold pace *time*) into speed
+  percentages: 78, 88, 95, 101. The zone editor takes bounds in the
+  anchor's units using the threshold in effect on the set's date.
+- **Activity weight** (Review): `activity.weight_kg` overrides the
+  weight entries for that activity (`Profile::activity_weight`), for
+  metrics, range stats, W/kg streams and per-kg curves. A merge keeps the
+  first part's.
 - **PMC is computed on demand** from cached per-activity loads, not stored
   as a daily series (Review): five years take ~1 ms, so caching was not
   worth the invalidation logic.
@@ -258,7 +279,7 @@ cannot be finished from the sandbox.
   durations within the window; the 3-parameter model is fitted by
   Levenberg–Marquardt from the 2-parameter fit.
 - Zone templates are code for now (bike 5-zone Coggan, run 5-zone Stryd,
-  HR 5-zone %LTHR); users edit proposals before saving. Check the Stryd
+  run pace 5-zone, HR 5-zone %LTHR); users edit proposals before saving. Check the Stryd
   percentages before release, as the plan says.
 - Custom Rhai metrics run after all built-ins and can read them with
   `metric()`. `channel()` returns recorded samples (gaps left out) so the
@@ -267,6 +288,20 @@ cannot be finished from the sandbox.
   20 M operation limit.
 
 ## Data path and UI
+
+- **Settings dialog** (Review): Settings is a large dialog over the
+  dimmed, inert app (no longer a tab), with a tab per area. Its search
+  (`lib/settings-search.ts`) filters the rendered DOM: each section is
+  a `[data-section]`, its items the rows of `.form`/`.fields` and
+  table bodies, so new settings are searchable without an index. Words
+  found are marked with the CSS Custom Highlight API where available.
+- **Athlete** (Review): rarely changed details (name, sex, birth year,
+  height, default weight) and zone priorities are in the Athlete settings
+  dialog; the Athlete tab keeps the dated values. Units are only an app
+  setting; `athlete.units_pref` is left in the schema, unread. The
+  Athlete menu reaches the dialog, the body-metric import, thresholds and
+  each sport's zones. Multiple athlete profiles are not built yet: the
+  schema has `athlete_id` everywhere, but the app still uses athlete 1.
 
 - Charts get data only through data requests. The batch is resolved by
   `resolve_requests_raw`, which returns a binary envelope (JSON header +
@@ -419,13 +454,13 @@ cannot be finished from the sandbox.
 - **Keyboard shortcuts** (Review): every command is an action in
   `app/actions.ts`; the component that can run it registers a handler
   while mounted (`onActions`), so page actions act on the shown tab's
-  pages. Settings → Keyboard shortcuts binds any number of chords per
+  pages. Settings → Shortcuts binds any number of chords per
   action; changes from the defaults are saved as `keybindings`. Chords
   are physical keys (`KeyboardEvent.code`, e.g. `Shift+Cmd+O`), which
   is also the Tauri accelerator syntax: menu items (ids = action ids)
   start without accelerators and the UI sets each to its action's
   first chord (`set_menu_shortcuts`); the key handler leaves that chord
-  to the menu. Only the tabs, Settings (⌘, and ⌘6), search, import,
+  to the menu. Only the tabs, Settings (⌘,), search, import,
   zoom and text size have defaults. Chords without ⌘ or ⌃ do nothing
   in text fields. The import, scan, search and export items go at the
   top of the default menu bar's File menu (above Close Window) rather

@@ -210,6 +210,11 @@
           "description": "The channels and fields (key and the file's unit) an activity has.",
           "properties": { "kind": { "const": "stream-info" }, "activity": { "type": "integer" } },
           "required": ["kind", "activity"]
+        },
+        {
+          "description": "The zones an activity's time in zones uses: the first kind in the athlete's zone priority that it has data and zones for, with the zone set and its bounds on the activity's date (or null).",
+          "properties": { "kind": { "const": "activity-zones" }, "activity": { "type": "integer" } },
+          "required": ["kind", "activity"]
         }
       ]
     }

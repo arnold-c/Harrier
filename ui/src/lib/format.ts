@@ -188,13 +188,19 @@ export function subSportKey(text: string): string {
   return text.trim().toLowerCase().replace(/[\s-]+/g, "_");
 }
 
-/** The training zones a workout can target, named as in the 5-zone sets. */
+/**
+ * The training zones a workout can target, numbered from 1 at the bottom
+ * as in every zone set (see docs/zones.md). An activity names them after
+ * its zone set in effect where it has one.
+ */
 export const WORKOUT_ZONES: { zone: number; label: string }[] = [
   { zone: 1, label: "Z1 Recovery" },
   { zone: 2, label: "Z2 Endurance" },
   { zone: 3, label: "Z3 Tempo" },
   { zone: 4, label: "Z4 Threshold" },
   { zone: 5, label: "Z5 VO2max" },
+  { zone: 6, label: "Z6 Anaerobic" },
+  { zone: 7, label: "Z7 Sprint" },
 ];
 
 /** The place itself, without region and country: “Toronto, Ontario, CA” → “Toronto”. */

@@ -390,6 +390,25 @@ impl Profile {
             .map_or(&DEFAULT_ZONE_ORDER, |(_, p)| p.kinds.as_slice())
     }
 
+    /// The zones an activity's time in zones uses: the first kind in
+    /// [`Profile::zone_order`] that it has data for (`has`) and whose zone
+    /// set in effect can be worked out, with the set and its bounds.
+    pub fn preferred_zones(
+        &self,
+        sport: Sport,
+        sub: Option<&str>,
+        date: NaiveDate,
+        has: impl Fn(ZoneKind) -> bool,
+    ) -> Option<(ZoneKind, &ZoneSet, Vec<f64>)> {
+        self.zone_order(sport, sub)
+            .iter()
+            .filter(|k| has(**k))
+            .find_map(|k| {
+                let z = self.zones(*k, sport, sub, date)?;
+                Some((*k, z, self.zone_bounds(z, sport, sub, date)?))
+            })
+    }
+
     /// The latest weight on or before `date`, else the profile default.
     pub fn weight(&self, date: NaiveDate) -> Option<WeightUsed> {
         self.weights

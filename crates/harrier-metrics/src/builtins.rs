@@ -313,10 +313,44 @@ fn anaerobic() -> Vec<Box<dyn Metric>> {
     ]
 }
 
+/// Share of the time in zones, at a zone or above it, that makes it the
+/// zone a session targeted.
+const SESSION_ZONE_SHARE: f64 = 0.2;
+
+/// The zone (from 1) a session most likely targeted, from its seconds in
+/// each zone: the highest holding at least [`SESSION_ZONE_SHARE`] of the
+/// time, counting the time above it. Five 10-minute efforts in Z4 within
+/// an hour make it Z4, though most of the hour is easier.
+pub fn session_zone(seconds: &[f64]) -> Option<usize> {
+    let total: f64 = seconds.iter().sum();
+    (total > 0.0).then_some(())?;
+    (0..seconds.len())
+        .rev()
+        .find(|z| seconds[*z..].iter().sum::<f64>() >= SESSION_ZONE_SHARE * total)
+        .map(|z| z + 1)
+}
+
 /// `tiz_1` to `tiz_7`: time in the zones of the first kind in the
-/// athlete's zone priority that the activity has data and zones for.
+/// athlete's zone priority that the activity has data and zones for; and
+/// the zone the session most likely targeted.
 fn preferred_zones() -> Vec<Box<dyn Metric>> {
-    (0..MAX_ZONES)
+    let keys: Vec<String> = (1..=MAX_ZONES).map(|z| format!("tiz_{z}")).collect();
+    let deps: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let suggested = def(
+        "suggested_zone",
+        "Suggested workout zone",
+        Unit::Count,
+        "zones",
+    )
+    .deps(&deps)
+    .about(
+        "The highest zone holding at least 20 % of the time in zones, counting the time above it.",
+    )
+    .f(move |c| {
+        let seconds: Vec<f64> = keys.iter().map(|k| c.metric(k).unwrap_or(0.0)).collect();
+        session_zone(&seconds).map(|z| z as f64)
+    });
+    let mut v: Vec<Box<dyn Metric>> = (0..MAX_ZONES)
         .map(|z| {
             def(
                 format!("tiz_{}", z + 1),
@@ -327,7 +361,9 @@ fn preferred_zones() -> Vec<Box<dyn Metric>> {
             .about("In power, pace or HR zones: the first the activity has, in the athlete's zone priority for the sport.")
             .f(move |c| time_in_zone(c, c.preferred_zones()?, z))
         })
-        .collect()
+        .collect();
+    v.push(suggested);
+    v
 }
 
 /// `tiz_<kind>_1` to `tiz_<kind>_7`.
@@ -700,6 +736,15 @@ mod tests {
             m["tiz_1"], m["tiz_pace_1"],
             "pace comes before HR by default"
         );
+    }
+
+    #[test]
+    fn a_session_targets_its_highest_substantial_zone() {
+        // An hour: 35 minutes easy, five 5-minute efforts in Z4.
+        assert_eq!(session_zone(&[600.0, 1500.0, 0.0, 1500.0, 0.0]), Some(4));
+        // A steady Z2 run with a little Z3.
+        assert_eq!(session_zone(&[300.0, 3000.0, 200.0, 0.0, 0.0]), Some(2));
+        assert_eq!(session_zone(&[0.0; 5]), None);
     }
 
     #[test]

@@ -137,10 +137,11 @@ impl<'a> ActivityCtx<'a> {
 
     /// The first kind in [`Self::zone_order`] with data and zones in effect.
     pub fn preferred_zones(&self) -> Option<ZoneKind> {
-        self.zone_order()
-            .iter()
-            .copied()
-            .find(|k| self.channel(k.channel()).is_some() && self.zones(*k).is_some())
+        self.profile
+            .preferred_zones(self.sport, self.sub_sport, self.date, |k| {
+                self.channel(k.channel()).is_some()
+            })
+            .map(|(k, _, _)| k)
     }
 
     /// The zone set in effect and its lower bounds for this activity.

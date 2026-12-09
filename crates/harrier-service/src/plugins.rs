@@ -32,6 +32,7 @@ pub const REQUEST_KINDS: &[&str] = &[
     "activity-efforts",
     "segment",
     "stream-info",
+    "activity-zones",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

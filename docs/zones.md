@@ -3,7 +3,10 @@
 Harrier numbers zones from 1 at the bottom in every system, so Z3 is
 always the third zone up. Where a system numbers or names its zones
 otherwise, the zone's name keeps the original in brackets, such as
-"Z3 Aerobic, up to AeT (UA 2)".
+"Z3 Aerobic, up to AeT (UA 2)". An activity without a workout zone
+suggests one in this numbering, named after the zone set in effect: the
+highest zone holding at least 20 % of its time in zones, counting the time
+above it.
 
 A zone starts at a rule, which moves with the thresholds it names, or at
 a fixed value. Rules are a percentage of:

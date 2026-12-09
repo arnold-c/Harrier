@@ -11,7 +11,7 @@ import type { Autocomplete } from "../lib/autocomplete";
 import { debounce, renderMarkdown } from "../lib/markdown";
 import { WORKOUT_ZONES, distance, duration, elevation, fromKg, metric, placeName, speed, toKg } from "../lib/format";
 import type { Units } from "../lib/format";
-import type { ChartType, HostActions } from "./types";
+import type { ChartType, DataResult, HostActions } from "./types";
 import { esc, message } from "./util";
 
 type Config = { metrics: string[] };
@@ -43,7 +43,22 @@ function options(pairs: [string, string][], current: string): string {
 }
 
 const RPES: [string, string][] = [["", "–"], ...Array.from({ length: 10 }, (_, i): [string, string] => [String(i + 1), String(i + 1)])];
-const ZONES: [string, string][] = [["", "–"], ...WORKOUT_ZONES.map(({ zone, label }): [string, string] => [String(zone), label])];
+/** A workout zone's name: from the activity's zone set where it has one (with its system's own name), else the generic one. */
+export function zoneLabel(zone: number, names: string[] | null): string {
+  return names?.[zone - 1] ?? WORKOUT_ZONES.find((z) => z.zone === zone)?.label ?? `Z${zone}`;
+}
+
+/** The zone choices: the zone set's zones (or all), and the current one. */
+function zoneOptions(names: string[] | null, current: number | null): [string, string][] {
+  const zones = WORKOUT_ZONES.map((z) => z.zone).filter((z) => !names || z <= names.length || z === current);
+  return [["", "–"], ...zones.map((z): [string, string] => [String(z), zoneLabel(z, names)])];
+}
+
+/** The zone names of an activity-zones result. */
+function zoneNames(data: DataResult[]): string[] | null {
+  const r = data.find((d) => d.kind === "activity-zones");
+  return r?.kind === "activity-zones" ? (r.zones?.set.names ?? null) : null;
+}
 
 /** Drift marking the aerobic threshold (Uphill Athlete), %. */
 export const AET_DRIFT: [number, number] = [3.5, 5];
@@ -109,11 +124,12 @@ export const activitySummary: ChartType<Config> = {
     properties: { metrics: { type: "array", title: "Extra metrics", items: { type: "string" }, format: "metric" } },
   },
   defaultConfig: { metrics: [] },
-  requests: () => [],
+  requests: (_c, ctx) => (ctx.activity ? [{ kind: "activity-zones", activity: ctx.activity.id }] : []),
 
-  mount(el, _data, config, ctx) {
+  mount(el, data, config, ctx) {
     let cfg = config;
     let detail: ActivityDetail | null = null;
+    let names = zoneNames(data);
     if (!ctx.actions) {
       message(el, "The summary is only available as a built-in tile.");
       return { update() {}, resize() {}, destroy() {} };
@@ -164,7 +180,14 @@ export const activitySummary: ChartType<Config> = {
               <span class="muted grow device">${esc(a.device ?? "")}</span>
             </div>
             <span>Zone</span>
-            <div class="row"><select class="zone" aria-label="Workout zone">${options(ZONES, String(a.workout_zone ?? ""))}</select></div>
+            <div class="row">
+              <select class="zone" aria-label="Workout zone">${options(zoneOptions(names, a.workout_zone), String(a.workout_zone ?? ""))}</select>
+              ${
+                a.workout_zone === null && m.suggested_zone
+                  ? `<span class="muted">Suggested: ${esc(zoneLabel(m.suggested_zone, names))}</span><button class="use-zone">Use</button>`
+                  : ""
+              }
+            </div>
             <span>Workout</span>
             <input class="workout-code" type="text" aria-label="Workout code" value="${esc(a.workout_code ?? "")}"
               placeholder="The session in one line, e.g. 5x10min Z4 efforts">
@@ -242,6 +265,8 @@ export const activitySummary: ChartType<Config> = {
         const v = Number(weight.value);
         actions.updateActivity({ weight_kg: weight.value && v > 0 ? toKg(v, u) : null });
       };
+      const useZone = el.querySelector<HTMLButtonElement>(".use-zone");
+      if (useZone) useZone.onclick = () => actions.updateActivity({ workout_zone: m.suggested_zone });
       q<HTMLSelectElement>(".zone").onchange = (e) => {
         const v = (e.target as HTMLSelectElement).value;
         actions.updateActivity({ workout_zone: v ? Number(v) : null });
@@ -298,8 +323,9 @@ export const activitySummary: ChartType<Config> = {
     });
 
     return {
-      update(_d, next) {
+      update(d, next) {
         cfg = next;
+        names = zoneNames(d);
         if (!editing()) show();
       },
       resize() {},

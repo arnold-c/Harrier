@@ -211,6 +211,11 @@ pub enum DataRequest {
     StreamInfo {
         activity: ActivityId,
     },
+    /// The zones an activity's time in zones uses: the first kind in the
+    /// athlete's zone priority that it has data and zones for.
+    ActivityZones {
+        activity: ActivityId,
+    },
 }
 
 /// A built-in lens by name, or a full definition.
@@ -345,9 +350,21 @@ pub enum DataResult {
         channels: Vec<Channel>,
         fields: Vec<FieldInfo>,
     },
+    ActivityZones {
+        zones: Option<PreferredZones>,
+    },
     Error {
         message: String,
     },
+}
+
+/// An activity's zones: their kind, the set in effect and its lower bounds
+/// on the activity's date.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct PreferredZones {
+    pub kind: ZoneKind,
+    pub set: ZoneSet,
+    pub bound_values: Vec<f64>,
 }
 
 /// A result with the id of its request.

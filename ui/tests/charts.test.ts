@@ -1,7 +1,7 @@
 import { readable } from "svelte/store";
 import { describe, expect, it } from "vitest";
 import { chartType } from "../src/charts/registry";
-import { aetVerdict, offersAnt } from "../src/charts/activity-summary";
+import { aetVerdict, offersAnt, zoneLabel } from "../src/charts/activity-summary";
 import type { ChartContext } from "../src/charts/types";
 import { nearestIndex, smooth, zoneBands, zoneKindOf, zoneRange } from "../src/charts/util";
 
@@ -39,6 +39,20 @@ describe("aerobic threshold test", () => {
     expect(offersAnt({ ant_hr: 170, ant_hr_over_lthr: 3 }, false)).toBe(true);
     expect(offersAnt({ ant_hr: 170 }, false)).toBe(false);
     expect(offersAnt({}, true)).toBe(false);
+  });
+});
+
+describe("workout zones", () => {
+  it("names a zone after the activity's zone set, else generically", () => {
+    const ua = ["Z1 Recovery (UA recovery)", "Z2 Easy aerobic (UA 1)", "Z3 Aerobic, up to AeT (UA 2)"];
+    expect(zoneLabel(3, ua)).toBe("Z3 Aerobic, up to AeT (UA 2)");
+    expect(zoneLabel(3, null)).toBe("Z3 Tempo");
+    expect(zoneLabel(6, ua)).toBe("Z6 Anaerobic");
+  });
+
+  it("asks for the activity's zones", () => {
+    const c = chartType("activity-summary")!;
+    expect(c.requests(c.defaultConfig, ctx())).toEqual([{ kind: "activity-zones", activity: 7 }]);
   });
 });
 

@@ -20,7 +20,7 @@ pub struct ActivityFilter {
     pub sub_sports: Vec<String>,
     /// Whole RPE values; an RPE of 6.5 counts as 7.
     pub rpes: Vec<u8>,
-    /// Training zones, 1 to 5.
+    /// Training zones, 1 to 7.
     pub workout_zones: Vec<u8>,
     /// Every word must appear in the workout code.
     pub workout_code: Option<String>,
@@ -65,8 +65,8 @@ pub struct ActivityPatch {
     pub is_test: Option<bool>,
 }
 
-/// Training zones run from 1 to this.
-pub const WORKOUT_ZONES: u8 = 5;
+/// Training zones run from 1 to this, as in the 7-zone systems.
+pub const WORKOUT_ZONES: u8 = 7;
 
 /// Where an activity stands: in the library, or waiting outside it.
 /// Activities outside the library can be shown and edited like any other,
@@ -767,7 +767,7 @@ pub(crate) mod tests {
         assert_eq!((a.fields.workout_zone, a.fields.workout_code), (None, None));
 
         let bad = ActivityPatch {
-            workout_zone: Some(Some(6)),
+            workout_zone: Some(Some(8)),
             ..Default::default()
         };
         assert!(matches!(

@@ -258,6 +258,22 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
         DataRequest::Segment { segment } => DataResult::Segment {
             segment: lib.segment(*segment)?,
         },
+        DataRequest::ActivityZones { activity } => {
+            let a = lib.activity(*activity)?;
+            let channels = lib.available_channels(*activity)?;
+            let profile = lib.profile()?;
+            let f = &a.fields;
+            let zones = profile
+                .preferred_zones(f.sport, f.sub_sport.as_deref(), a.local_date(), |k| {
+                    channels.contains(&k.channel())
+                })
+                .map(|(kind, set, bound_values)| PreferredZones {
+                    kind,
+                    set: set.clone(),
+                    bound_values,
+                });
+            DataResult::ActivityZones { zones }
+        }
         DataRequest::StreamInfo { activity } => DataResult::StreamInfo {
             channels: {
                 let mut c = lib.available_channels(*activity)?;

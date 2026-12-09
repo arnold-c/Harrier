@@ -218,7 +218,7 @@ export type ActivityFilter = {
 	sub_sports?: string[],
 	/**  Whole RPE values; an RPE of 6.5 counts as 7. */
 	rpes?: number[],
-	/**  Training zones, 1 to 5. */
+	/**  Training zones, 1 to 7. */
 	workout_zones?: number[],
 	/**  Every word must appear in the workout code. */
 	workout_code?: string | null,
@@ -570,7 +570,12 @@ event_kinds?: EventKind[] } | { kind: "laps"; activity: number } | { kind: "rout
 /**  A segment's geometry and summary. */
 { kind: "segment"; segment: number } | 
 /**  The channels and fields an activity has. */
-{ kind: "stream-info"; activity: number };
+{ kind: "stream-info"; activity: number } | 
+/**
+ *  The zones an activity's time in zones uses: the first kind in the
+ *  athlete's zone priority that it has data and zones for.
+ */
+{ kind: "activity-zones"; activity: number };
 
 /**  The result for one request, tagged with the same kind. */
 export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; length: number } | { kind: "metric-series"; metric: string; points: MetricPoint[] } | { kind: "activities"; rows: ActivityRow[] } | { kind: "pmc"; lens: string; points: PmcPoint[] } | { kind: "mean-max"; curve: MeanMaxCurve } | { kind: "cp-fit"; id: number | null; fit: CpFit | null } | { kind: "sets"; rows: SetRow[] } | { kind: "strength-progress"; exercise: string; points: StrengthPoint[] } | { kind: "body-metrics"; points: BodyPoint[] } | 
@@ -579,7 +584,7 @@ export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; len
  *  the thresholds in effect on the request's `from` date (or the set's
  *  own date), or `null` when one it needs is missing.
  */
-{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "error"; message: string };
+{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "activity-zones"; zones: PreferredZones | null } | { kind: "error"; message: string };
 
 /**  Free text for a day, with tags such as `sick`, `travel`, `poor-sleep`. */
 export type DayNote = {
@@ -973,7 +978,7 @@ export type NewActivity = {
 	 *  on or before its date.
 	 */
 	weight_kg: number | null,
-	/**  The training zone the session targeted, 1 to 5. */
+	/**  The training zone the session targeted, 1 to 7. */
 	workout_zone: number | null,
 	/**  The session plan in one line, such as "5x10min Z4 efforts". */
 	workout_code: string | null,
@@ -1043,6 +1048,16 @@ export type PmcPoint = {
 };
 
 export type PowerUnits = "watts" | "watts_per_kg";
+
+/**
+ *  An activity's zones: their kind, the set in effect and its lower bounds
+ *  on the activity's date.
+ */
+export type PreferredZones = {
+	kind: ZoneKind,
+	set: ZoneSet,
+	bound_values: number[],
+};
 
 export type Priority = "A" | "B" | "C";
 

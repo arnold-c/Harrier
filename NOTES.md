@@ -37,14 +37,21 @@ cannot be finished from the sandbox.
    copies of the GPX/TCX revision (the main line keeps `97a27daf`). Run
    `jj abandon rsuswlwy zwzmrywt srustlnu 60a653ba 313de026`.
    Also run `jj file untrack .pi/sessions` so session logs stop landing in
-   revisions (`.gitignore` now lists them). The settings dialog and
-   athlete work left one more empty revision: `jj abandon norykkzs`.
+   revisions (`.gitignore` now lists them). The zones and thresholds
+   work left more debris: `lllsvlrr` combined two revisions before they
+   were rebuilt as `slurlxlz` and `kxymmlql`, and four are empty:
+   `jj abandon lllsvlrr zylzrsnq ssytkymw uvzpqzty xyrpktto`. jj here
+   sometimes reads a stale operation right after another command (the
+   sandbox mount syncs with a delay), so the sandbox now names
+   revisions explicitly and waits between jj commands.
 7. **Check the Athlete menu and new bindings on macOS.** The Athlete
    menu (`menu.rs`), the `weight_kg` activity edit and the athlete's
    `height_cm` and `zone_priorities` were written without compiling the
    Tauri crate; their entries in `bindings.ts` were copied from the
-   `ipc_types` export (`target/tmp/ipc-types.ts`). `cargo test -p
-   harrier-app` should leave `bindings.ts` unchanged.
+   `ipc_types` export (`target/tmp/ipc-types.ts`), as were the zone
+   rules, AeT thresholds, derived channels, drift and activity-zones
+   types since. `cargo test -p harrier-app` should leave `bindings.ts`
+   unchanged.
 
 ## Layout and naming
 
@@ -258,10 +265,27 @@ cannot be finished from the sandbox.
   data and zones in effect. Strength sessions feed the lifting lens
   through `session_rpe_load` × a scale (default 1) set per PMC tile.
 - **Pace zones** divide speed, as % of threshold pace stored as speed,
-  counting moving samples only (`tiz_pace_1..7`). The run pace template
-  turns Coggan's run pace zones (% of threshold pace *time*) into speed
-  percentages: 78, 88, 95, 101. The zone editor takes bounds in the
-  anchor's units using the threshold in effect on the set's date.
+  counting moving samples only (`tiz_pace_1..7`).
+- **Zone rules** (Review): each zone bound is a percentage of a threshold,
+  of heart rate reserve or of CP30 (CP + W′/1800, near AnT), or a fixed
+  value; `Profile::zone_bounds` works out the values for an activity.
+  Templates cover Friel, 80/20, Coggan, Stryd, Karvonen, % max HR and
+  Uphill Athlete, numbered from 1 at the bottom with the system's own
+  name in brackets; `docs/zones.md` has the translation. Uphill
+  Athlete's power and pace zones reuse its HR percentages of AeT.
+- **AeT and AnT** (Review): `aet_*` metrics find the longest steady
+  40–60 min after the first 10 (98 % moving, 1-min output within ±10 %
+  for 90 % of minutes, HR settled ±5 bpm over 5 min) and its HR drift on
+  power, else grade-adjusted pace; 3.5–5 % suggests saving AeT HR with
+  the first half's power and pace (one source, `aet_test:<id>`, links
+  them). `ant_*` take the hardest 30 min (Uphill Athlete's DIY test),
+  offered on tests or when its HR beats LTHR; AnT power is saved as FTP.
+  Selections show their drift and can save either. `hr_drift` is the
+  whole activity's, without the first and last 10 min.
+- **Derived channels**: `gap_speed`, `np_power` (30 s rolling) and
+  `xpower` (25 s EWMA) are worked out on load, never stored.
+- **Suggested workout zone**: the highest zone with ≥ 20 % of the time in
+  zones at or above it; workout zones now run to 7.
 - **Activity weight** (Review): `activity.weight_kg` overrides the
   weight entries for that activity (`Profile::activity_weight`), for
   metrics, range stats, W/kg streams and per-kg curves. A merge keeps the

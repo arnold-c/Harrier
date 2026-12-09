@@ -2,6 +2,9 @@
 //! staged activities that wait for the user to accept, edit, merge or skip
 //! them, or, without review, imported at once. Files skipped for good,
 //! merged or deleted are listed in the ignore list and not offered again.
+//! With "leave originals", a file is read where it is instead of being
+//! copied into the library; a scan that finds it moved within the watched
+//! folders records its new place.
 
 use std::path::{Path, PathBuf};
 
@@ -39,6 +42,29 @@ pub struct AutoImport {
     /// large folder is quick to check; all files when unset. Files that
     /// appear while Harrier runs are always read.
     pub scan_days: Option<u32>,
+    /// Leave files where they are instead of copying them into the
+    /// library; their activities record where they are, for re-reading.
+    pub leave_originals: bool,
+}
+
+/// How the auto-import reads a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ReadMode {
+    /// Stage the file's activities for review; otherwise import them.
+    pub review: bool,
+    /// Leave the file where it is instead of copying it into the library.
+    pub leave_originals: bool,
+}
+
+impl ReadMode {
+    pub const REVIEW: ReadMode = ReadMode {
+        review: true,
+        leave_originals: false,
+    };
+    pub const IMPORT: ReadMode = ReadMode {
+        review: false,
+        leave_originals: false,
+    };
 }
 
 impl Default for AutoImport {
@@ -49,6 +75,7 @@ impl Default for AutoImport {
             review: true,
             scan_on_start: true,
             scan_days: None,
+            leave_originals: false,
         }
     }
 }
@@ -57,6 +84,13 @@ impl AutoImport {
     /// The folders to watch, none when disabled.
     pub fn watched(&self) -> &[PathBuf] {
         if self.enabled { &self.folders } else { &[] }
+    }
+
+    pub fn mode(&self) -> ReadMode {
+        ReadMode {
+            review: self.review,
+            leave_originals: self.leave_originals,
+        }
     }
 }
 
@@ -69,7 +103,7 @@ pub struct StagedActivity {
 }
 
 /// The path with links and `..` resolved as far as it exists.
-fn real(p: &Path) -> PathBuf {
+pub(crate) fn real(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| match (p.parent(), p.file_name()) {
         (Some(parent), Some(name)) => real(parent).join(name),
         _ => p.to_path_buf(),
@@ -98,11 +132,6 @@ pub fn modified_since(path: &Path, since: DateTime<Utc>) -> bool {
         .map_or(true, |t| DateTime::<Utc>::from(t) >= since)
 }
 
-/// The hash of the whole file an activity came from.
-fn file_of(hash: &str) -> &str {
-    hash.split_once('#').map_or(hash, |(h, _)| h)
-}
-
 impl Library {
     pub fn auto_import(&self) -> Result<AutoImport> {
         if let Some(v) = self.setting(SETTING)? {
@@ -116,6 +145,7 @@ impl Library {
                 review: false,
                 scan_on_start: false,
                 scan_days: None,
+                leave_originals: false,
             },
             _ => AutoImport::default(),
         })
@@ -149,7 +179,7 @@ impl Library {
         let paths = self.watched_folders(options);
         (!paths.is_empty()).then(|| Job::AutoImport {
             paths,
-            review: options.review,
+            mode: options.mode(),
             modified_since: days.map(|d| Utc::now() - chrono::Duration::days(i64::from(d))),
         })
     }
@@ -173,11 +203,11 @@ impl Library {
     }
 
     /// Reads a file found in a watched folder. Files in the ignore list or
-    /// already read are left alone; others are staged for review, or with
-    /// `review` false, imported (likely duplicates are reported, not
-    /// imported). A file with nothing readable is reported once, then
-    /// ignored.
-    pub fn auto_import_file(&self, path: &Path, review: bool) -> Vec<ImportReport> {
+    /// already read are left alone (a file left in place that moved is
+    /// relinked); others are staged for review, or without review,
+    /// imported (likely duplicates are reported, not imported). A file with
+    /// nothing readable is reported once, then ignored.
+    pub fn auto_import_file(&self, path: &Path, mode: ReadMode) -> Vec<ImportReport> {
         let shown = path.display().to_string();
         let report = |outcome| {
             vec![ImportReport {
@@ -195,13 +225,16 @@ impl Library {
                     return Ok(report(ImportOutcome::Ignored));
                 }
                 if let Some(existing) = activities::find_file(&conn, self.athlete(), &hash)? {
+                    drop(conn);
+                    self.relink(existing, &hash, &shown)?;
                     return Ok(report(ImportOutcome::Duplicate { existing }));
                 }
                 drop(conn);
-                let read = if review {
-                    self.stage_bytes(&bytes, Some(&shown))
+                let keep = !mode.leave_originals;
+                let read = if mode.review {
+                    self.stage_bytes(&bytes, Some(&shown), keep)
                 } else {
-                    self.import_bytes(&bytes, Some(&shown), DuplicatePolicy::Ask)
+                    self.import_bytes_keeping(&bytes, Some(&shown), DuplicatePolicy::Ask, keep)
                 };
                 let unreadable = match &read {
                     Err(ServiceError::Import(_)) => true,
@@ -226,11 +259,32 @@ impl Library {
         })
     }
 
-    /// Stores every activity in `bytes` for review.
+    /// Records `path` as where a file left in place now is, when the
+    /// library has no copy and its recorded place no longer holds it.
+    fn relink(&self, existing: ActivityId, hash: &str, path: &str) -> Result<()> {
+        if originals::stored(self.root(), hash).is_some() {
+            return Ok(());
+        }
+        let recorded = self.activity(existing)?.fields.source_path;
+        let holds = |p: &str| std::fs::read(p).is_ok_and(|b| originals::hash(&b) == hash);
+        if recorded.as_deref() == Some(path) || recorded.as_deref().is_some_and(holds) {
+            return Ok(());
+        }
+        Ok(activities::set_file_path(
+            &self.conn(),
+            self.athlete(),
+            hash,
+            path,
+        )?)
+    }
+
+    /// Stores every activity in `bytes` for review, copying the file into
+    /// the library when `keep_original`.
     pub fn stage_bytes(
         &self,
         bytes: &[u8],
         source_path: Option<&str>,
+        keep_original: bool,
     ) -> Result<Vec<ImportReport>> {
         let file = self.read_bytes(bytes, source_path)?;
         let mut conn = self.conn();
@@ -251,9 +305,10 @@ impl Library {
             });
         }
         drop(conn);
-        if reports
-            .iter()
-            .any(|r| matches!(r.outcome, ImportOutcome::Staged { .. }))
+        if keep_original
+            && reports
+                .iter()
+                .any(|r| matches!(r.outcome, ImportOutcome::Staged { .. }))
         {
             originals::keep(self.root(), &file.hash, &file.ext, bytes)?;
         }
@@ -327,7 +382,7 @@ impl Library {
             imports::ignore(
                 &self.conn(),
                 self.athlete(),
-                file_of(hash),
+                originals::whole_file(hash),
                 a.source_path.as_deref(),
                 reason,
             )?;
@@ -444,7 +499,7 @@ mod tests {
         let Some(Job::AutoImport {
             modified_since: None,
             paths,
-            review: true,
+            mode: ReadMode::REVIEW,
         }) = lib.scan_job(&options)
         else {
             panic!("all files by default")
@@ -476,7 +531,7 @@ mod tests {
     #[test]
     fn staged_files_wait_outside_the_library_until_accepted() {
         let (dir, lib) = library();
-        let reports = lib.auto_import_file(&fixture(RIDE), true);
+        let reports = lib.auto_import_file(&fixture(RIDE), ReadMode::REVIEW);
         let id = staged_id(&reports);
         assert!(lib.list_activities(&Default::default()).unwrap().is_empty());
         let staged = lib.staged().unwrap();
@@ -490,7 +545,7 @@ mod tests {
 
         // Seen again, the file is known.
         assert_eq!(
-            lib.auto_import_file(&fixture(RIDE), true)[0].outcome,
+            lib.auto_import_file(&fixture(RIDE), ReadMode::REVIEW)[0].outcome,
             ImportOutcome::Duplicate { existing: id }
         );
 
@@ -503,14 +558,14 @@ mod tests {
     #[test]
     fn skipping_once_offers_the_file_again_and_skipping_for_good_does_not() {
         let (_dir, lib) = library();
-        let once = staged_id(&lib.auto_import_file(&fixture(RIDE), true));
+        let once = staged_id(&lib.auto_import_file(&fixture(RIDE), ReadMode::REVIEW));
         lib.skip_staged(&[once], false).unwrap();
         assert!(lib.activity(once).is_err());
 
-        let again = staged_id(&lib.auto_import_file(&fixture(RIDE), true));
+        let again = staged_id(&lib.auto_import_file(&fixture(RIDE), ReadMode::REVIEW));
         lib.skip_staged(&[again], true).unwrap();
         assert_eq!(
-            lib.auto_import_file(&fixture(RIDE), true)[0].outcome,
+            lib.auto_import_file(&fixture(RIDE), ReadMode::REVIEW)[0].outcome,
             ImportOutcome::Ignored
         );
         let ignored = lib.ignored_files().unwrap();
@@ -532,11 +587,11 @@ mod tests {
         let junk = dir.path().join("notes.txt");
         std::fs::write(&junk, "not an activity").unwrap();
         assert!(matches!(
-            lib.auto_import_file(&junk, true)[0].outcome,
+            lib.auto_import_file(&junk, ReadMode::REVIEW)[0].outcome,
             ImportOutcome::Failed { .. }
         ));
         assert_eq!(
-            lib.auto_import_file(&junk, true)[0].outcome,
+            lib.auto_import_file(&junk, ReadMode::REVIEW)[0].outcome,
             ImportOutcome::Ignored
         );
         assert_eq!(
@@ -548,7 +603,7 @@ mod tests {
     #[test]
     fn without_review_files_are_imported_at_once() {
         let (_dir, lib) = library();
-        let r = lib.auto_import_file(&fixture(SKI), false);
+        let r = lib.auto_import_file(&fixture(SKI), ReadMode::IMPORT);
         assert!(
             matches!(r[0].outcome, ImportOutcome::Imported { .. }),
             "{r:?}"
@@ -565,7 +620,7 @@ mod tests {
         n.activity.file_hash = Some("other-device".into());
         let stored = insert(&mut lib.conn(), &n, Stage::Library).unwrap();
 
-        let r = lib.stage_bytes(&bytes, Some("edge.fit")).unwrap();
+        let r = lib.stage_bytes(&bytes, Some("edge.fit"), true).unwrap();
         assert!(
             matches!(r[0].outcome, ImportOutcome::Staged { likely_duplicate: Some(d), .. } if d == stored),
             "{r:?}"
@@ -583,11 +638,11 @@ mod tests {
     #[test]
     fn deleting_an_imported_activity_keeps_the_auto_import_away() {
         let (_dir, lib) = library();
-        let id = staged_id(&lib.auto_import_file(&fixture(SKI), true));
+        let id = staged_id(&lib.auto_import_file(&fixture(SKI), ReadMode::REVIEW));
         lib.accept_staged(&[id]).unwrap();
         lib.delete_activity(id).unwrap();
         assert_eq!(
-            lib.auto_import_file(&fixture(SKI), true)[0].outcome,
+            lib.auto_import_file(&fixture(SKI), ReadMode::REVIEW)[0].outcome,
             ImportOutcome::Ignored
         );
         assert_eq!(

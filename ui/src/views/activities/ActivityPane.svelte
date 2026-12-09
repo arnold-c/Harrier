@@ -108,7 +108,7 @@
 
   async function remove() {
     if (!deletable || !activity) return;
-    if (!(await askConfirm(`Delete “${activity.name}”? The original file stays in the library.`, { action: "Delete", danger: true }))) return;
+    if (!(await askConfirm(`Delete “${activity.name}”? Its original file is kept, so it can be imported again.`, { action: "Delete", danger: true }))) return;
     await api.deleteActivity(activity.id);
     onremoved?.();
     bumpData();

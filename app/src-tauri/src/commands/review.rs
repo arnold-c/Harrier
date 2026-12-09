@@ -1,8 +1,10 @@
-//! The auto-import's review list and its ignore list.
+//! The auto-import's review list, its ignore list, and library copies of
+//! files left in watched folders.
 
 use harrier_core::ActivityId;
 use harrier_service::auto_import::StagedActivity;
 use harrier_service::jobs::Job;
+use harrier_service::sources::CopyCleanup;
 use harrier_store::imports::IgnoredFile;
 use tauri::State;
 
@@ -49,4 +51,12 @@ pub fn ignored_files_list(state: State<'_, AppState>) -> AppResult<Vec<IgnoredFi
 #[specta::specta]
 pub fn ignored_files_allow(state: State<'_, AppState>, file_hash: String) -> AppResult<()> {
     Ok(state.lib.unignore_file(&file_hash)?)
+}
+
+/// Library copies of original files that are also in a watched folder at
+/// their recorded path; with `remove`, deletes those copies.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn originals_redundant(state: State<'_, AppState>, remove: bool) -> AppResult<CopyCleanup> {
+    Ok(state.lib.redundant_copies(remove)?)
 }

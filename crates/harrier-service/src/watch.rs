@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use notify::{EventKind, RecursiveMode, Watcher};
 
+use crate::auto_import::ReadMode;
 use crate::jobs::{Job, Jobs};
 use crate::{Result, ServiceError};
 
@@ -30,8 +31,8 @@ fn importable(p: &Path) -> bool {
 
 impl FolderWatcher {
     /// Watches `folders` and their subfolders. New files are staged for
-    /// review, or without `review` imported.
-    pub fn start(folders: &[PathBuf], jobs: Arc<Jobs>, review: bool) -> Result<Self> {
+    /// review or imported, as `mode` says.
+    pub fn start(folders: &[PathBuf], jobs: Arc<Jobs>, mode: ReadMode) -> Result<Self> {
         let (tx, rx) = channel::<PathBuf>();
         let mut watcher =
             notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
@@ -70,7 +71,7 @@ impl FolderWatcher {
                                 // New to the folder, however old the file.
                                 jobs.submit(Job::AutoImport {
                                     paths: ready,
-                                    review,
+                                    mode,
                                     modified_since: None,
                                 });
                             }
@@ -100,7 +101,11 @@ mod tests {
         std::fs::create_dir_all(&other).unwrap();
         let sink = Arc::new(Collect::default());
         let jobs = Arc::new(Jobs::start(lib.clone(), sink.clone()));
-        let _w = FolderWatcher::start(&[other, inbox.clone()], jobs.clone(), review).unwrap();
+        let mode = ReadMode {
+            review,
+            leave_originals: false,
+        };
+        let _w = FolderWatcher::start(&[other, inbox.clone()], jobs.clone(), mode).unwrap();
 
         let src = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../activities/20240920-091232-activity_17083981009.fit");

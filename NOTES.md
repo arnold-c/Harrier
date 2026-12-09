@@ -115,6 +115,20 @@ cannot be finished from the sandbox.
   pane, in place of the tabs. With review off, files are imported at once
   (the old watched folder's behaviour; an old `watch_folder` setting is
   read as that).
+- **Leave originals** (Review; setting `leave_originals`, off by default,
+  watched folders only): files the auto-import reads are not copied into
+  `originals/`; their activities' `source_path` says where they are.
+  Re-reading (`Library::original_bytes`) takes the library copy, else
+  the file at that path if it still hashes the same, else gives up (the
+  activity keeps its data, as when an original is missing). A scan that
+  finds a known file at another path, with no library copy and the
+  recorded path no longer holding it, records the new path, so files
+  moved within the watched folders stay readable. Backups copy in the
+  files still in place. "Remove library copies of files in the watched
+  folders…" deletes copies whose file is in a watched folder at its
+  recorded path and hashes the same (one-off, after a confirmation with
+  the count and size). Imports by hand always copy. Turning the setting
+  off does not copy back files left in place.
 - A watched folder may not be the library folder, inside it or hold it
   (refused when saved, left out when watching): the database changes
   all the time and `originals/` holds every imported file.

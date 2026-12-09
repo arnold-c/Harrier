@@ -54,6 +54,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             review::staged_skip,
             review::ignored_files_list,
             review::ignored_files_allow,
+            review::originals_redundant,
             merge::merge_suggest,
             merge::merge_preview,
             merge::merge_commit,

@@ -5,9 +5,17 @@
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { AutoImport, IgnoreReason, IgnoredFile } from "../../api/client";
+  import { askConfirm, notify } from "../../lib/ask";
   import { pickFolder } from "../../lib/dialog";
 
-  const DEFAULTS: Required<AutoImport> = { enabled: false, folders: [], review: true, scan_on_start: true, scan_days: null };
+  const DEFAULTS: Required<AutoImport> = {
+    enabled: false,
+    folders: [],
+    review: true,
+    scan_on_start: true,
+    scan_days: null,
+    leave_originals: false,
+  };
   const REASONS: Record<IgnoreReason, string> = {
     skipped: "skipped for good",
     merged: "merged into another activity",
@@ -50,6 +58,27 @@
     try {
       await api.ignoredFilesAllow(file.file_hash);
       ignored = ignored.filter((f) => f !== file);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
+
+  async function removeCopies() {
+    try {
+      const found = await api.originalsRedundant(false);
+      if (found.files === 0) {
+        notify("No library copies of files in the watched folders.");
+        return;
+      }
+      const ask =
+        `Remove the library's copies of ${found.files} ${found.files === 1 ? "file" : "files"} (${megabytes(found.bytes)}) that are ` +
+        "also in the watched folders? Their activities then re-read the files where they are; if you delete or edit a file " +
+        "there, its activity keeps its data but can no longer be re-read.";
+      if (!(await askConfirm(ask, { action: "Remove copies", danger: true }))) return;
+      const removed = await api.originalsRedundant(true);
+      notify(`Removed ${removed.files} ${removed.files === 1 ? "copy" : "copies"} (${megabytes(removed.bytes)}).`);
     } catch (e) {
       error = errorMessage(e);
     }
@@ -111,6 +140,24 @@
       days (empty for all)
     </label>
   {/if}
+  <label class="check" title="Off: each file is copied into the library, so it can be re-read even after you delete it">
+    <input
+      type="checkbox"
+      checked={options.leave_originals}
+      onchange={(e) => save({ leave_originals: (e.target as HTMLInputElement).checked })}
+    />
+    Leave files in the watched folders instead of copying them into the library
+  </label>
+  {#if options.leave_originals}
+    <div class="indent note">
+      <p class="muted">
+        Activities keep all their data either way. A file left in place is only needed to re-read it when Harrier learns
+        to read more from files; if you delete or edit it, that cannot happen. Files moved within the watched folders are
+        found again by the next scan, and backups copy in the files still there. Files imported by hand are always copied.
+      </p>
+      <button onclick={removeCopies} title="For files imported earlier, with copies">Remove library copies of files in the watched folders…</button>
+    </div>
+  {/if}
   <div>
     <button onclick={() => (showIgnored = !showIgnored)}>
       {showIgnored ? "Hide" : "Show"} files not offered again ({ignored.length})
@@ -146,6 +193,14 @@
   }
   .indent {
     padding-left: 22px;
+  }
+  .note {
+    display: grid;
+    gap: 4px;
+    justify-items: start;
+  }
+  .note p {
+    margin: 0;
   }
   .days {
     width: 5em;

@@ -255,6 +255,54 @@ pub fn staged(conn: &Connection, athlete: AthleteId, stage: Stage) -> Result<Vec
     rows.map(|r| parse(r?)).collect()
 }
 
+/// Records where the file with `file_hash` now is, on every activity
+/// that came from it.
+pub fn set_file_path(
+    conn: &Connection,
+    athlete: AthleteId,
+    file_hash: &str,
+    path: &str,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE activity SET source_path = ?3 WHERE athlete_id = ?1
+           AND (file_hash = ?2 OR substr(file_hash, 1, length(?2) + 1) = ?2 || '#')",
+        params![athlete, file_hash, path],
+    )?;
+    Ok(())
+}
+
+/// Where each file activities came from was last seen: the whole-file
+/// hash, the recorded path and the format, one row per file.
+pub fn file_sources(
+    conn: &Connection,
+    athlete: AthleteId,
+) -> Result<Vec<(String, Option<String>, harrier_core::SourceFormat)>> {
+    let mut stmt = conn.prepare(
+        "SELECT file_hash, source_path, format FROM activity
+         WHERE athlete_id = ?1 AND file_hash IS NOT NULL ORDER BY id",
+    )?;
+    let rows = stmt.query_map([athlete], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, Option<String>>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for row in rows {
+        let (hash, path, format) = row?;
+        let whole = hash
+            .split_once('#')
+            .map_or(hash.as_str(), |(h, _)| h)
+            .to_string();
+        if seen.insert(whole.clone()) {
+            out.push((whole, path, format.parse()?));
+        }
+    }
+    Ok(out)
+}
+
 /// An activity, in the library or staged, that came from the file with
 /// `file_hash` (an activity of a file with several has `<hash>#<index>`).
 pub fn find_file(

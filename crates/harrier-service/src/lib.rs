@@ -22,6 +22,7 @@ pub mod plugins;
 mod profile;
 mod reread;
 pub mod segments;
+pub mod sources;
 pub mod strength;
 pub mod watch;
 

@@ -1,5 +1,6 @@
 //! Library backups: a folder with a consistent copy of the database (SQLite
-//! `VACUUM INTO`), the original files, the plugins and the chart scripts.
+//! `VACUUM INTO`), the original files (those left in watched folders
+//! too), the plugins and the chart scripts.
 //! Scripts are backed up from wherever their folder is and restored into
 //! the library's own `charts`, so a restore never writes into a folder
 //! outside the library.
@@ -41,6 +42,9 @@ impl Library {
         for sub in ["originals", "plugins"] {
             copy_tree(&self.root().join(sub), &dest.join(sub)).map_err(io)?;
         }
+        // Originals left in watched folders go in too, so the backup is
+        // whole (restored, they are library copies).
+        self.back_up_left_originals(dest)?;
         copy_tree(&self.charts_folder()?, &dest.join("charts")).map_err(io)?;
         Ok(())
     }

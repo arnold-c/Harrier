@@ -1071,7 +1071,7 @@ mod tests {
             panic!()
         };
         let ImportOutcome::Staged { id: ski, .. } =
-            lib.auto_import_file(&fixture(SKI), true)[0].outcome
+            lib.auto_import_file(&fixture(SKI), crate::auto_import::ReadMode::REVIEW)[0].outcome
         else {
             panic!()
         };
@@ -1146,7 +1146,7 @@ mod tests {
         assert!(listed.contains(&ride) && listed.contains(&second));
         assert!(lib.activity(ski).is_err());
         assert_eq!(
-            lib.auto_import_file(&fixture(SKI), true)[0].outcome,
+            lib.auto_import_file(&fixture(SKI), crate::auto_import::ReadMode::REVIEW)[0].outcome,
             ImportOutcome::Ignored
         );
         assert!(

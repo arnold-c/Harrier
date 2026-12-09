@@ -31,7 +31,7 @@ export const commands = {
 	/**
 	 *  Saves the auto-import options and watches their folders. With
 	 *  `scan_on_start`, the folders are also read for files added while they
-	 *  were not watched.
+	 *  were not watched (with `scan_days`, those modified lately).
 	 */
 	autoImportSet: (autoImport: AutoImport, options?: InvokeOptions) => __TAURI_INVOKE<null>("auto_import_set", { autoImport }, options),
 	/**
@@ -77,6 +77,11 @@ export const commands = {
 	ignoredFilesList: (options?: InvokeOptions) => __TAURI_INVOKE<IgnoredFile[]>("ignored_files_list", undefined, options),
 	/**  Lets the auto-import offer a file again. */
 	ignoredFilesAllow: (fileHash: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("ignored_files_allow", { fileHash }, options),
+	/**
+	 *  Library copies of original files that are also in a watched folder at
+	 *  their recorded path; with `remove`, deletes those copies.
+	 */
+	originalsRedundant: (remove: boolean, options?: InvokeOptions) => __TAURI_INVOKE<CopyCleanup>("originals_redundant", { remove }, options),
 	/**
 	 *  Suggests how to merge activities, in the order given: for Combine the
 	 *  first is the base, for Join they follow one another.
@@ -313,6 +318,11 @@ export type AutoImport = {
 	 *  appear while Harrier runs are always read.
 	 */
 	scan_days?: number | null,
+	/**
+	 *  Leave files where they are instead of copying them into the
+	 *  library; their activities record where they are, for re-reading.
+	 */
+	leave_originals?: boolean,
 };
 
 export type BodyCsvMapping = {
@@ -446,6 +456,12 @@ export type ChartScriptError = {
 	line: number,
 	column: number,
 	message: string,
+};
+
+/**  Library copies of original files that are also in a watched folder. */
+export type CopyCleanup = {
+	files: number,
+	bytes: number,
 };
 
 export type CpFit = {
@@ -773,8 +789,8 @@ export type MeanMaxCurve = {
 
 /**
  *  A menu item was chosen; the UI runs the action with that id
- *  ("import-files", "import-folder", "export-library", "search",
- *  "settings").
+ *  ("import-files", "import-folder", "import-scan", "export-library",
+ *  "search", "settings").
  */
 export type MenuAction = string;
 

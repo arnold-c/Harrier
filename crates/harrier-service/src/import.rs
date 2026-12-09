@@ -121,6 +121,19 @@ impl Library {
         source_path: Option<&str>,
         policy: DuplicatePolicy,
     ) -> Result<Vec<ImportReport>> {
+        self.import_bytes_keeping(bytes, source_path, policy, true)
+    }
+
+    /// Imports every activity in `bytes`, copying the file into the
+    /// library when `keep_original`; otherwise only `source_path` says
+    /// where it is.
+    pub(crate) fn import_bytes_keeping(
+        &self,
+        bytes: &[u8],
+        source_path: Option<&str>,
+        policy: DuplicatePolicy,
+        keep_original: bool,
+    ) -> Result<Vec<ImportReport>> {
         let file = self.read_bytes(bytes, source_path)?;
         let reports: Vec<ImportReport> = file
             .activities
@@ -136,14 +149,16 @@ impl Library {
                     }),
             })
             .collect();
-        if reports.iter().any(|r| {
-            matches!(
-                r.outcome,
-                ImportOutcome::Imported { .. }
-                    | ImportOutcome::Replaced { .. }
-                    | ImportOutcome::Merged { .. }
-            )
-        }) {
+        if keep_original
+            && reports.iter().any(|r| {
+                matches!(
+                    r.outcome,
+                    ImportOutcome::Imported { .. }
+                        | ImportOutcome::Replaced { .. }
+                        | ImportOutcome::Merged { .. }
+                )
+            })
+        {
             originals::keep(self.root(), &file.hash, &file.ext, bytes)?;
         }
         Ok(reports)
@@ -170,13 +185,8 @@ impl Library {
                 n
             })
             .collect();
-        let gz = if bytes.starts_with(&[0x1f, 0x8b]) {
-            ".gz"
-        } else {
-            ""
-        };
         Ok(ReadFile {
-            ext: format!("{}{gz}", format.source().extension()),
+            ext: originals::extension(format.source().extension(), bytes),
             hash: file_hash,
             activities,
         })

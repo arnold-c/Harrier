@@ -1,13 +1,14 @@
 //! Re-reads stored activities from their original files after the readers
 //! learn to keep more (see [`harrier_import::READER_VERSION`]), adding the
-//! channels and fields the store lacks. Nothing stored is changed.
+//! channels and fields the store lacks. Nothing stored is changed. Files
+//! left in watched folders are read where they are, if still there.
 
 use harrier_core::{Activity, ActivityId, Streams};
 use harrier_import::{READER_VERSION, normalise};
 use harrier_store::activities;
 
 use crate::import::merge_streams;
-use crate::{Library, Result, originals};
+use crate::{Library, Result};
 
 impl Library {
     /// Re-reads every activity an older reader read, reporting progress as
@@ -37,19 +38,15 @@ impl Library {
     }
 
     /// The streams the current readers make of the activity's original
-    /// file, if it is stored and still reads.
+    /// file, if it is stored or still where it was left, and still reads.
     fn original_streams(&self, a: &Activity) -> Option<Streams> {
         let stored = a.fields.file_hash.as_deref()?;
         // Files with several activities have `<hash>#<index>`.
-        let (hash, index) = match stored.split_once('#') {
-            Some((h, i)) => (h, i.parse::<usize>().ok()?),
-            None => (stored, 0),
+        let index = match stored.split_once('#') {
+            Some((_, i)) => i.parse::<usize>().ok()?,
+            None => 0,
         };
-        let ext = a.fields.format.extension();
-        let bytes = [ext.to_string(), format!("{ext}.gz")]
-            .iter()
-            .map(|e| originals::path_for(self.root(), hash, e))
-            .find_map(|p| std::fs::read(p).ok())?;
+        let bytes = self.original_bytes(stored, a.fields.source_path.as_deref())?;
         let (_, raws) = harrier_import::parse(&bytes).ok()?;
         Some(normalise(raws.get(index)?).streams)
     }

@@ -128,7 +128,7 @@ impl AppState {
             *w = Some(FolderWatcher::start(
                 &folders,
                 self.jobs.clone(),
-                options.review,
+                options.mode(),
             )?);
         }
         Ok(())

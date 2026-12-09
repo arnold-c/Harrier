@@ -609,6 +609,30 @@ export type Diagnostics = {
 	sample_value: number | null,
 };
 
+/**  Drift over a stretch of an activity, with the first half's averages. */
+export type Drift = {
+	/**  First half's output per beat minus the second's, over the first's, %. */
+	percent: number,
+	basis: DriftBasis,
+	/**  The stretch, in seconds from the start. */
+	start_s: number,
+	end_s: number,
+	/**  Mean heart rate over the first half, bpm. */
+	hr: number,
+	/**  Mean power over the first half, W, where there is power. */
+	power: number | null,
+	/**
+	 *  Mean grade-adjusted speed over the first half, m/s, where there is
+	 *  speed.
+	 */
+	speed: number | null,
+};
+
+/**  What drift is measured against. */
+export type DriftBasis = "power" | 
+/**  Grade-adjusted speed. */
+"pace";
+
 /**
  *  What to do when an activity looks like one already stored (same sport,
  *  start within 60 s, duration within 5%).
@@ -1035,6 +1059,10 @@ export type RangeStats = {
 	work_kj: number | null,
 	avg_power_wkg: number | null,
 	np_wkg: number | null,
+	/**  Mean grade-adjusted speed, m/s (moving samples). */
+	avg_gap_speed: number | null,
+	/**  HR drift between the range's halves. */
+	drift: Drift | null,
 	channels: ChannelStats[],
 };
 

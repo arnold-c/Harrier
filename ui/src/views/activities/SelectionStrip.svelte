@@ -1,15 +1,20 @@
 <script lang="ts">
-  // Numbers for the brushed range, and actions on it: add as a test
-  // interval, create a segment.
+  // Numbers for the brushed range, with its HR drift, and actions on it:
+  // add as a test interval, create a segment, save the aerobic threshold
+  // (drift test) or the anaerobic threshold (Uphill Athlete's all-out test:
+  // the range's mean HR, power and grade-adjusted pace).
   import { onMount } from "svelte";
   import { api, errorMessage, getStreams } from "../../api/client";
   import { onActions } from "../../app/actions";
   import type { RangeStats } from "../../api/client";
   import { nearestIndex } from "../../charts/util";
-  import { distance, duration, elevation, speed } from "../../lib/format";
+  import { activityDate, distance, duration, elevation, speed } from "../../lib/format";
   import { activityDetail, bumpData, selection, units, xAxis } from "../../state/context";
   import { activityActions } from "../../layout/context";
   import { askText, notify } from "../../lib/ask";
+  import { thresholdProposal } from "../../app/athlete";
+  import { aetVerdict } from "../../charts/activity-summary";
+  import type { ThresholdKind } from "../../api/client";
 
   let stats = $state<RangeStats | null>(null);
   let seconds = $state<[number, number] | null>(null);
@@ -69,6 +74,48 @@
     }
   }
 
+  const kept = (values: { kind: ThresholdKind; value: number | null | undefined }[]) =>
+    values.filter((v): v is { kind: ThresholdKind; value: number } => v.value != null && v.value > 0);
+
+  function saveAet() {
+    const d = stats?.drift;
+    const a = $activityDetail?.activity;
+    if (!d || !a || !seconds) return;
+    thresholdProposal.set({
+      title: "Save the aerobic threshold",
+      detail: `From the selection's ${d.percent.toFixed(1)} % HR drift. ${aetVerdict(d.percent).text} The power and pace are the first half's, at that heart rate.`,
+      values: kept([
+        { kind: "aet_hr", value: Math.round(d.hr) },
+        { kind: "aet_power", value: d.power && Math.round(d.power) },
+        { kind: "aet_pace", value: d.speed },
+      ]),
+      sport: a.sport,
+      sub_sport: a.sub_sport,
+      date: activityDate(a.start_utc, a.tz_offset_s),
+      source: `aet_test:${a.id}`,
+    });
+  }
+
+  function saveAnt() {
+    const a = $activityDetail?.activity;
+    const hr = ch("hr")?.avg;
+    if (!stats || !a || !hr) return;
+    const power = ch("power")?.avg;
+    thresholdProposal.set({
+      title: "Save the anaerobic threshold",
+      detail: `Uphill Athlete's test: the mean over ${duration(stats.duration_s)} at the hardest pace you can hold (30–60 minutes). AnT power is saved as FTP.`,
+      values: kept([
+        { kind: "lthr", value: Math.round(hr) },
+        { kind: "ftp", value: power && Math.round(power) },
+        { kind: "threshold_pace", value: a.sport === "bike" ? null : stats.avg_gap_speed },
+      ]),
+      sport: a.sport,
+      sub_sport: a.sub_sport,
+      date: activityDate(a.start_utc, a.tz_offset_s),
+      source: `ant_test:${a.id}`,
+    });
+  }
+
   onMount(() =>
     onActions({
       "selection-clear": () => selection.set(null),
@@ -91,8 +138,19 @@
     {#if stats.np_wkg}<span>{stats.np_wkg.toFixed(2)} W/kg</span>{/if}
     {#if stats.ascent_m}<span>↑ {elevation(stats.ascent_m, $units)}</span>{/if}
     {#if stats.vam && stats.ascent_m && stats.ascent_m > 20}<span>VAM {Math.round(stats.vam)} m/h</span>{/if}
+    {#if stats.drift}
+      <span title={`HR drift between the selection's halves, on ${stats.drift.basis === "power" ? "power" : "grade-adjusted pace"}. 3.5–5 % marks the aerobic threshold.`}>
+        Drift {stats.drift.percent.toFixed(1)} %
+      </span>
+    {/if}
     <span class="grow"></span>
     {#if info}<span class="muted">{info}</span>{/if}
+    {#if stats.drift}
+      <button class:primary={aetVerdict(stats.drift.percent).found} onclick={saveAet} title="Save the HR this selection started at as your aerobic threshold">Save as AeT…</button>
+    {/if}
+    {#if ch("hr")?.avg && stats.duration_s >= 1200}
+      <button onclick={saveAnt} title="Save this all-out effort's mean HR, power and pace as your anaerobic threshold">Save as AnT…</button>
+    {/if}
     {#if a.is_test}<button onclick={addTest}>Add as test interval</button>{/if}
     {#if $activityDetail.channels.includes("lat")}<button onclick={createSegment}>Create segment</button>{/if}
     <button onclick={() => selection.set(null)}>Clear</button>

@@ -2,6 +2,8 @@
 
 use harrier_core::geo::ascent_with_hysteresis;
 use harrier_core::{ActivityId, Channel};
+use harrier_metrics::drift::{self, Drift, DriftInput};
+use harrier_metrics::formulas::grade_adjusted_speed;
 use harrier_metrics::series;
 use harrier_service::{Library, ServiceError};
 use serde::{Deserialize, Serialize};
@@ -29,6 +31,10 @@ pub struct RangeStats {
     pub work_kj: Option<f64>,
     pub avg_power_wkg: Option<f64>,
     pub np_wkg: Option<f64>,
+    /// Mean grade-adjusted speed, m/s (moving samples).
+    pub avg_gap_speed: Option<f64>,
+    /// HR drift between the range's halves.
+    pub drift: Option<Drift>,
     pub channels: Vec<ChannelStats>,
 }
 
@@ -67,6 +73,25 @@ pub fn range_stats(
         let last = d.iter().rev().find(|v| v.is_finite())?;
         Some((last - first) as f64)
     });
+    let gap = s
+        .get(Channel::Speed)
+        .map(|sp| grade_adjusted_speed(sp, s.get(Channel::Grade)));
+    let moving: Vec<bool> = match s.get(Channel::Moving) {
+        Some(m) => m.iter().map(|v| *v > 0.5).collect(),
+        None => vec![true; s.len()],
+    };
+    let drift = s.get(Channel::Hr).and_then(|hr| {
+        let input = DriftInput {
+            hr,
+            power: s.get(Channel::Power),
+            speed: gap.as_deref(),
+            moving: &moving,
+        };
+        drift::drift(&input, a, b)
+    });
+    let avg_gap_speed = gap
+        .as_deref()
+        .and_then(|g| series::masked_mean(&g[a..b], &moving[a..b]));
     let channels = [
         Channel::Hr,
         Channel::Power,
@@ -104,6 +129,8 @@ pub fn range_stats(
         work_kj: power.map(|p| p.iter().map(|v| series::finite_or_zero(*v)).sum::<f64>() / 1000.0),
         avg_power_wkg: avg_power.zip(weight).map(|(p, w)| p / w),
         np_wkg: np.zip(weight).map(|(p, w)| p / w),
+        avg_gap_speed,
+        drift,
         channels,
     })
 }

@@ -87,6 +87,19 @@ impl<'a> ActivityCtx<'a> {
             .threshold_value(kind, self.sport, self.sub_sport, self.date)
     }
 
+    /// The zone kinds to try for this activity, most preferred first.
+    pub fn zone_order(&self) -> &'a [ZoneKind] {
+        self.profile.zone_order(self.sport, self.sub_sport)
+    }
+
+    /// The first kind in [`Self::zone_order`] with data and zones in effect.
+    pub fn preferred_zones(&self) -> Option<ZoneKind> {
+        self.zone_order()
+            .iter()
+            .copied()
+            .find(|k| self.channel(k.channel()).is_some() && self.zones(*k).is_some())
+    }
+
     /// The zone set in effect and the value of its anchor threshold.
     pub fn zones(&self, kind: ZoneKind) -> Option<(&'a ZoneSet, f64)> {
         let z = self

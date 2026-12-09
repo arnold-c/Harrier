@@ -20,6 +20,8 @@ pub struct Athlete {
     pub height_cm: Option<f64>,
     /// Used when no weight entry exists on or before a date.
     pub default_weight_kg: Option<f64>,
+    /// Which zones each sport uses first; see [`Profile::zone_order`].
+    pub zone_priorities: Vec<ZonePriority>,
 }
 
 /// Kinds of threshold.
@@ -89,6 +91,19 @@ impl ZoneKind {
         }
     }
 }
+
+/// The zone kinds an activity's time in zones and training load use, most
+/// preferred first: the first kind the activity has data and zones for.
+/// Kinds left out are not used. `sport: None` applies to every sport.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct ZonePriority {
+    pub sport: Option<Sport>,
+    pub sub_sport: Option<String>,
+    pub kinds: Vec<ZoneKind>,
+}
+
+/// The order where no [`ZonePriority`] applies.
+pub const DEFAULT_ZONE_ORDER: [ZoneKind; 3] = [ZoneKind::Power, ZoneKind::Pace, ZoneKind::Hr];
 
 /// A dated set of zones. Zone `i` starts at `bounds[i]` percent of the
 /// anchor threshold and runs to the next bound; the last zone is open.
@@ -165,6 +180,7 @@ pub struct Profile {
     pub zone_sets: Vec<ZoneSet>,
     /// Weight entries only.
     pub weights: Vec<BodyMetric>,
+    pub zone_priorities: Vec<ZonePriority>,
 }
 
 /// How well a dated record's sport fits an activity: 2 for sport and
@@ -250,6 +266,16 @@ impl Profile {
             sub,
             date,
         )
+    }
+
+    /// The zone kinds to try for a sport, most preferred first: the most
+    /// specific [`ZonePriority`], else [`DEFAULT_ZONE_ORDER`].
+    pub fn zone_order(&self, sport: Sport, sub: Option<&str>) -> &[ZoneKind] {
+        self.zone_priorities
+            .iter()
+            .filter_map(|p| Some((specificity(p.sport, p.sub_sport.as_deref(), sport, sub)?, p)))
+            .max_by_key(|(spec, _)| *spec)
+            .map_or(&DEFAULT_ZONE_ORDER, |(_, p)| p.kinds.as_slice())
     }
 
     /// The latest weight on or before `date`, else the profile default.
@@ -375,6 +401,31 @@ mod tests {
                 kg: 75.5,
                 date: Some(d(3, 1))
             })
+        );
+    }
+
+    #[test]
+    fn zone_order_uses_the_most_specific_priority() {
+        let priority = |sport, sub: Option<&str>, kinds: &[ZoneKind]| ZonePriority {
+            sport,
+            sub_sport: sub.map(str::to_string),
+            kinds: kinds.to_vec(),
+        };
+        let mut p = Profile::default();
+        assert_eq!(p.zone_order(Sport::Run, None), DEFAULT_ZONE_ORDER);
+        p.zone_priorities = vec![
+            priority(None, None, &[ZoneKind::Hr, ZoneKind::Power]),
+            priority(Some(Sport::Run), None, &[ZoneKind::Pace, ZoneKind::Hr]),
+            priority(Some(Sport::Run), Some("trail"), &[ZoneKind::Hr]),
+        ];
+        assert_eq!(
+            p.zone_order(Sport::Run, None),
+            [ZoneKind::Pace, ZoneKind::Hr]
+        );
+        assert_eq!(p.zone_order(Sport::Run, Some("trail")), [ZoneKind::Hr]);
+        assert_eq!(
+            p.zone_order(Sport::Bike, None),
+            [ZoneKind::Hr, ZoneKind::Power]
         );
     }
 

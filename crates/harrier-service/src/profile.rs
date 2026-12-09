@@ -1,7 +1,7 @@
 //! Athlete profile operations: settings, body metrics, thresholds, zones.
 
 use chrono::NaiveDate;
-use harrier_core::{Athlete, BodyMetric, Profile, Threshold, ZoneSet};
+use harrier_core::{Athlete, BodyMetric, Profile, Threshold, ZonePriority, ZoneSet};
 use harrier_store::profile as repo;
 
 use crate::{Library, Result};
@@ -14,6 +14,7 @@ impl Library {
     pub fn update_athlete_settings(&self, a: &Athlete) -> Result<Athlete> {
         let a = Athlete {
             id: self.athlete(),
+            zone_priorities: a.zone_priorities.iter().map(without_repeats).collect(),
             ..a.clone()
         };
         repo::update_athlete(&self.conn(), &a)?;
@@ -131,6 +132,17 @@ impl Library {
     }
 }
 
+/// A priority naming each kind once, where it first appears.
+fn without_repeats(p: &ZonePriority) -> ZonePriority {
+    let mut kinds = Vec::new();
+    for k in &p.kinds {
+        if !kinds.contains(k) {
+            kinds.push(*k);
+        }
+    }
+    ZonePriority { kinds, ..p.clone() }
+}
+
 fn earliest(a: NaiveDate, b: Option<NaiveDate>) -> NaiveDate {
     b.map_or(a, |b| a.min(b))
 }
@@ -138,7 +150,7 @@ fn earliest(a: NaiveDate, b: Option<NaiveDate>) -> NaiveDate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use harrier_core::{Sport, ThresholdKind};
+    use harrier_core::{Sport, ThresholdKind, ZoneKind};
 
     #[test]
     fn profile_operations() {
@@ -146,7 +158,16 @@ mod tests {
         let lib = Library::open(dir.path()).unwrap();
         let mut a = lib.athlete_settings().unwrap();
         a.default_weight_kg = Some(70.0);
+        a.zone_priorities = vec![ZonePriority {
+            sport: None,
+            sub_sport: None,
+            kinds: vec![ZoneKind::Hr, ZoneKind::Power, ZoneKind::Hr],
+        }];
         lib.update_athlete_settings(&a).unwrap();
+        assert_eq!(
+            lib.athlete_settings().unwrap().zone_priorities[0].kinds,
+            [ZoneKind::Hr, ZoneKind::Power]
+        );
 
         let d = NaiveDate::from_ymd_opt(2025, 1, 1).unwrap();
         let w = BodyMetric {

@@ -135,7 +135,13 @@ export const meanMax: ChartType<CurveConfig> = {
   },
 };
 
-type DistConfig = { channel: Channel; mode: "zones" | "histogram"; bin_width: number; scope: "activity" | "range" };
+/** `zones`: time in the zones each activity's sport prefers (`tiz_N`). */
+type DistConfig = { channel: Channel | "zones"; mode: "zones" | "histogram"; bin_width: number; scope: "activity" | "range" };
+
+/** One series per zone of the time-in-zone metrics with this prefix. */
+function zoneSeries(prefix: string, aggregation: "none" | "month", from: string | null, to: string | null): DataRequest[] {
+  return Array.from({ length: 7 }, (_, i) => ({ kind: "metric-series", metric: `${prefix}${i + 1}`, aggregation, stat: "sum", from, to }));
+}
 
 export const distribution: ChartType<DistConfig> = {
   id: "distribution",
@@ -144,7 +150,12 @@ export const distribution: ChartType<DistConfig> = {
   configSchema: {
     type: "object",
     properties: {
-      channel: { type: "string", title: "Channel", enum: ["hr", "power", "speed", "cadence"] },
+      channel: {
+        type: "string",
+        title: "Channel",
+        enum: ["zones", "hr", "power", "speed", "cadence"],
+        enumTitles: ["Preferred zones", "Heart rate", "Power", "Speed", "Cadence"],
+      },
       mode: { type: "string", title: "Show", enum: ["zones", "histogram"], enumTitles: ["Time in zones", "Histogram"] },
       bin_width: { type: "number", title: "Bin width" },
       scope: { type: "string", title: "Scope", enum: ["activity", "range"], enumTitles: ["This activity", "Date range"] },
@@ -152,6 +163,11 @@ export const distribution: ChartType<DistConfig> = {
   },
   defaultConfig: { channel: "hr", mode: "zones", bin_width: 10, scope: "activity" },
   requests(c, ctx) {
+    if (c.channel === "zones") {
+      // The kind of zones differs by activity, so only the metrics know it.
+      if (c.scope === "range") return zoneSeries("tiz_", "month", ctx.range?.from ?? null, ctx.range?.to ?? null);
+      return ctx.activity ? zoneSeries("tiz_", "none", ctx.activity.date, ctx.activity.date) : [];
+    }
     const kind = zoneKindOf(c.channel);
     if (c.scope === "activity") {
       if (!ctx.activity) return [];
@@ -159,15 +175,7 @@ export const distribution: ChartType<DistConfig> = {
       if (c.mode === "zones" && kind) reqs.push({ kind: "zones", sport: ctx.activity.sport, zone_kind: kind, from: ctx.activity.date, to: ctx.activity.date });
       return reqs;
     }
-    if (!kind) return [];
-    return Array.from({ length: 7 }, (_, i) => ({
-      kind: "metric-series" as const,
-      metric: `tiz_${kind}_${i + 1}`,
-      aggregation: "month" as const,
-      stat: "sum" as const,
-      from: ctx.range?.from ?? null,
-      to: ctx.range?.to ?? null,
-    }));
+    return kind ? zoneSeries(`tiz_${kind}_`, "month", ctx.range?.from ?? null, ctx.range?.to ?? null) : [];
   },
   mount(el, data, config, ctx) {
     let cfg = config;
@@ -175,10 +183,12 @@ export const distribution: ChartType<DistConfig> = {
     let width = el.clientWidth || 300;
     let height = el.clientHeight || 200;
     function bars(): { label: string; seconds: number; colour: string }[] | string {
-      if (cfg.scope === "range") {
+      if (cfg.scope === "range" || cfg.channel === "zones") {
+        // For one activity, its own points among that day's.
+        const mine = (p: { activity_id: number | null }) => cfg.scope === "range" || p.activity_id === ctx.activity?.id;
         const series = current.filter((d) => d.kind === "metric-series");
-        const totals = series.map((s) => (s.kind === "metric-series" ? d3.sum(s.points, (p) => p.value) : 0));
-        if (totals.every((t) => t === 0)) return "No zone times in this range. Set zones on the Athlete tab.";
+        const totals = series.map((s) => (s.kind === "metric-series" ? d3.sum(s.points.filter(mine), (p) => p.value) : 0));
+        if (totals.every((t) => t === 0)) return `No zone times in this ${cfg.scope === "range" ? "range" : "activity"}. Set zones on the Athlete tab.`;
         return totals.map((t, i) => ({ label: `Z${i + 1}`, seconds: t, colour: ZONE_COLOURS[i] })).filter((b, i) => b.seconds > 0 || i < 5);
       }
       const s = pick(current, "streams")?.series[0];
@@ -198,13 +208,14 @@ export const distribution: ChartType<DistConfig> = {
           colour: ZONE_COLOURS[i % ZONE_COLOURS.length],
         }));
       }
-      const disp = channelDisplay(cfg.channel, ctx.units);
+      const channel = cfg.channel;
+      const disp = channelDisplay(channel, ctx.units);
       const shown = values.map(disp.scale);
       const bin = cfg.bin_width > 0 ? cfg.bin_width : 10;
       const groups = d3.rollup(shown, (v) => v.length, (v) => Math.floor(v / bin) * bin);
       return [...groups.entries()]
         .sort((a, b) => a[0] - b[0])
-        .map(([k, n]) => ({ label: `${k}–${k + bin} ${disp.unit}`, seconds: n, colour: CHANNEL_COLOURS[cfg.channel] ?? "steelblue" }));
+        .map(([k, n]) => ({ label: `${k}–${k + bin} ${disp.unit}`, seconds: n, colour: CHANNEL_COLOURS[channel] ?? "steelblue" }));
     }
     function render() {
       const b = bars();

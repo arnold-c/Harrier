@@ -35,6 +35,15 @@ describe("zone labels", () => {
 });
 
 describe("chart requests", () => {
+  it("time in preferred zones reads the tiz metrics", () => {
+    const c = chartType("distribution")!;
+    const metrics = (scope: string) =>
+      c.requests({ ...c.defaultConfig, channel: "zones", scope }, ctx()).map((r) => (r.kind === "metric-series" ? [r.metric, r.aggregation, r.from] : r.kind));
+    expect(metrics("activity")[0]).toEqual(["tiz_1", "none", "2025-06-01"]);
+    expect(metrics("range")[6]).toEqual(["tiz_7", "month", "2025-01-01"]);
+    expect(c.requests({ ...c.defaultConfig, channel: "speed", scope: "range" }, ctx())[0]).toMatchObject({ metric: "tiz_pace_1" });
+  });
+
   it("activity series asks for streams, laps and zones", () => {
     const c = chartType("activity-series")!;
     const reqs = c.requests({ ...c.defaultConfig, panels: [["hr"], ["power", "speed"]] }, ctx());

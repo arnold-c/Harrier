@@ -302,6 +302,8 @@ export type Athlete = {
 	height_cm: number | null,
 	/**  Used when no weight entry exists on or before a date. */
 	default_weight_kg: number | null,
+	/**  Which zones each sport uses first; see [`Profile::zone_order`]. */
+	zone_priorities: ZonePriority[],
 };
 
 /**  Auto-import options. */
@@ -1289,6 +1291,17 @@ export type XAxis = "time" | "distance";
 
 /**  What a zone set divides. */
 export type ZoneKind = "hr" | "power" | "pace";
+
+/**
+ *  The zone kinds an activity's time in zones and training load use, most
+ *  preferred first: the first kind the activity has data and zones for.
+ *  Kinds left out are not used. `sport: None` applies to every sport.
+ */
+export type ZonePriority = {
+	sport: Sport | null,
+	sub_sport: string | null,
+	kinds: ZoneKind[],
+};
 
 /**
  *  A dated set of zones. Zone `i` starts at `bounds[i]` percent of the

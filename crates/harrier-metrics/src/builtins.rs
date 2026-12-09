@@ -102,13 +102,30 @@ pub fn all() -> Vec<Box<dyn Metric>> {
     v.extend(run());
     v.extend(normalised());
     v.extend(strength());
+    v.extend(preferred_zones());
     v.push(
         def("load", "Training load", Unit::Score, "load")
             .deps(&["tss", "rtss", "hrtss"])
-            .about("TSS-like load for the PMC: power TSS, else pace rTSS, else hrTSS.")
-            .f(|c| c.metric("tss").or(c.metric("rtss")).or(c.metric("hrtss"))),
+            .about(
+                "TSS-like load for the PMC: power TSS, pace rTSS or hrTSS, the first there is \
+                 in the athlete's zone priority for the sport (power, pace, HR unless set).",
+            )
+            .f(|c| {
+                c.zone_order()
+                    .iter()
+                    .find_map(|k| c.metric(load_metric(*k)))
+            }),
     );
     v
+}
+
+/// The load metric computed from the data a zone kind divides.
+fn load_metric(kind: ZoneKind) -> &'static str {
+    match kind {
+        ZoneKind::Power => "tss",
+        ZoneKind::Pace => "rtss",
+        ZoneKind::Hr => "hrtss",
+    }
 }
 
 fn channel_avg(key: &str, name: &str, ch: Channel) -> Box<dyn Metric> {
@@ -183,6 +200,23 @@ fn time_in_zone(c: &ActivityCtx, kind: ZoneKind, zone: usize) -> Option<f64> {
         .filter(|(_, v)| v.is_finite() && zones.zone_of(**v as f64, anchor) == Some(zone))
         .count();
     Some(n as f64)
+}
+
+/// `tiz_1` to `tiz_7`: time in the zones of the first kind in the
+/// athlete's zone priority that the activity has data and zones for.
+fn preferred_zones() -> Vec<Box<dyn Metric>> {
+    (0..MAX_ZONES)
+        .map(|z| {
+            def(
+                format!("tiz_{}", z + 1),
+                format!("Time in zone {}", z + 1),
+                Unit::Seconds,
+                "zones",
+            )
+            .about("In power, pace or HR zones: the first the activity has, in the athlete's zone priority for the sport.")
+            .f(move |c| time_in_zone(c, c.preferred_zones()?, z))
+        })
+        .collect()
 }
 
 /// `tiz_<kind>_1` to `tiz_<kind>_7`.
@@ -551,6 +585,44 @@ mod tests {
         assert_eq!(m["tiz_pace_4"], 300.0);
         assert_eq!(m["tiz_pace_2"], 0.0);
         assert!(!m.contains_key("tiz_power_1"), "no power, no power zones");
+        assert_eq!(
+            m["tiz_1"], m["tiz_pace_1"],
+            "pace comes before HR by default"
+        );
+    }
+
+    #[test]
+    fn zone_priority_picks_time_in_zones_and_load() {
+        let mut s = Streams::new(3600);
+        s.insert(Channel::Power, vec![250.0; 3600]);
+        s.insert(Channel::Hr, vec![170.0; 3600]);
+        let mut p = profile();
+        let hr = crate::zones::builtin_templates()
+            .into_iter()
+            .find(|t| t.id == "hr-lthr-5")
+            .unwrap();
+        p.zone_sets.push(crate::zones::propose(
+            &hr,
+            None,
+            None,
+            NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+            "test",
+        ));
+        let o = owned(Sport::Bike, s.clone(), p.clone());
+        let m = Registry::builtin().compute(&o.ctx());
+        // No power zones: time in zones falls back to HR; load stays TSS.
+        assert_eq!(m["tiz_4"], 3600.0);
+        assert_eq!(m["tiz_hr_4"], 3600.0);
+        assert!((m["load"] - m["tss"]).abs() < 1e-9);
+
+        p.zone_priorities = vec![harrier_core::ZonePriority {
+            sport: Some(Sport::Bike),
+            sub_sport: None,
+            kinds: vec![ZoneKind::Hr],
+        }];
+        let o = owned(Sport::Bike, s, p);
+        let m = Registry::builtin().compute(&o.ctx());
+        assert!((m["load"] - m["hrtss"]).abs() < 1e-9);
     }
 
     #[test]

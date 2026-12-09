@@ -17,29 +17,47 @@ fn sport(s: Option<String>) -> Result<Option<Sport>> {
 }
 
 pub fn athlete(conn: &Connection, id: AthleteId) -> Result<Athlete> {
-    conn.query_row(
-        "SELECT id, name, sex, birth_year, height_cm, default_weight_kg FROM athlete WHERE id = ?1",
-        [id],
-        |r| {
-            Ok(Athlete {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                sex: r.get(2)?,
-                birth_year: r.get(3)?,
-                height_cm: r.get(4)?,
-                default_weight_kg: r.get(5)?,
-            })
-        },
-    )
-    .optional()?
-    .ok_or_else(|| StoreError::NotFound(format!("athlete {id}")))
+    let (a, priorities) = conn
+        .query_row(
+            "SELECT id, name, sex, birth_year, height_cm, default_weight_kg, zone_priority_json
+             FROM athlete WHERE id = ?1",
+            [id],
+            |r| {
+                Ok((
+                    Athlete {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        sex: r.get(2)?,
+                        birth_year: r.get(3)?,
+                        height_cm: r.get(4)?,
+                        default_weight_kg: r.get(5)?,
+                        zone_priorities: Vec::new(),
+                    },
+                    r.get::<_, String>(6)?,
+                ))
+            },
+        )
+        .optional()?
+        .ok_or_else(|| StoreError::NotFound(format!("athlete {id}")))?;
+    Ok(Athlete {
+        zone_priorities: serde_json::from_str(&priorities)?,
+        ..a
+    })
 }
 
 pub fn update_athlete(conn: &Connection, a: &Athlete) -> Result<()> {
     conn.execute(
-        "UPDATE athlete SET name = ?2, sex = ?3, birth_year = ?4, height_cm = ?5, default_weight_kg = ?6
-         WHERE id = ?1",
-        params![a.id, a.name, a.sex, a.birth_year, a.height_cm, a.default_weight_kg],
+        "UPDATE athlete SET name = ?2, sex = ?3, birth_year = ?4, height_cm = ?5, default_weight_kg = ?6,
+           zone_priority_json = ?7 WHERE id = ?1",
+        params![
+            a.id,
+            a.name,
+            a.sex,
+            a.birth_year,
+            a.height_cm,
+            a.default_weight_kg,
+            serde_json::to_string(&a.zone_priorities)?,
+        ],
     )?;
     Ok(())
 }
@@ -285,6 +303,7 @@ pub fn load_profile(conn: &Connection, athlete: AthleteId) -> Result<Profile> {
         thresholds: thresholds(conn, athlete)?,
         zone_sets: zone_sets(conn, athlete)?,
         weights: body_metrics(conn, athlete, &["weight".into()], None, None)?,
+        zone_priorities: a.zone_priorities,
     })
 }
 
@@ -343,6 +362,11 @@ mod tests {
         let mut a = athlete(&conn, 1).unwrap();
         a.default_weight_kg = Some(75.0);
         a.height_cm = Some(181.5);
+        a.zone_priorities = vec![harrier_core::ZonePriority {
+            sport: Some(Sport::Run),
+            sub_sport: None,
+            kinds: vec![ZoneKind::Pace, ZoneKind::Hr],
+        }];
         update_athlete(&conn, &a).unwrap();
         assert_eq!(athlete(&conn, 1).unwrap(), a);
 
@@ -372,6 +396,10 @@ mod tests {
 
         let p = load_profile(&conn, 1).unwrap();
         assert_eq!(p.default_weight_kg, Some(75.0));
+        assert_eq!(
+            p.zone_order(Sport::Run, None),
+            [ZoneKind::Pace, ZoneKind::Hr]
+        );
         assert_eq!(
             p.thresholds,
             vec![Threshold {

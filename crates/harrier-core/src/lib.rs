@@ -16,7 +16,9 @@ pub mod units;
 
 pub use activity::{Activity, ActivityId, AthleteId, Lap, NewActivity};
 pub use channel::{Channel, FieldInfo, StreamKey};
-pub use profile::{Athlete, BodyMetric, Profile, Threshold, ThresholdKind, ZoneKind, ZoneSet};
+pub use profile::{
+    Athlete, BodyMetric, Profile, Threshold, ThresholdKind, ZoneKind, ZonePriority, ZoneSet,
+};
 pub use raw::{RawActivity, RawField, RawLap, RawSample, RawSet, RawTotals, SourceFormat};
 pub use sport::Sport;
 pub use streams::Streams;

@@ -796,7 +796,8 @@ export type MeanMaxCurve = {
 /**
  *  A menu item was chosen; the UI runs the action with that id
  *  ("import-files", "import-folder", "import-scan", "export-library",
- *  "search", "settings").
+ *  "search", "settings", and the Athlete menu's "athlete-settings",
+ *  "body-import", "thresholds-edit" and "zones-…").
  */
 export type MenuAction = string;
 

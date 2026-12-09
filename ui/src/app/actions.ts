@@ -9,7 +9,7 @@ import { get, writable } from "svelte/store";
 import { api, inTauri } from "../api/client";
 import { actsInFields, chordOf, formatChord, isTextEntry } from "../lib/keys";
 
-export const GROUPS = ["Go", "File", "View", "Pages", "Activities", "Calendar", "Overview", "Segments"] as const;
+export const GROUPS = ["Go", "File", "View", "Athlete", "Pages", "Activities", "Calendar", "Overview", "Segments"] as const;
 export type Group = (typeof GROUPS)[number];
 
 const action = <const I extends string>(id: I, label: string, group: Group, keys: string[] = [], menu = false) => ({ id, label, group, keys, menu });
@@ -42,6 +42,14 @@ export const ACTIONS = [
   action("text-smaller", "Smaller text", "View", ["Alt+Cmd+Minus"]),
   action("text-reset", "Default text size", "View", ["Alt+Cmd+0"]),
   action("units-toggle", "Switch metric and imperial units", "View"),
+
+  action("athlete-settings", "Athlete settings…", "Athlete", [], true),
+  action("body-import", "Import body metrics…", "Athlete", [], true),
+  action("thresholds-edit", "Edit thresholds…", "Athlete", [], true),
+  action("zones-bike-power", "Edit bike power zones…", "Athlete", [], true),
+  action("zones-run-power", "Edit run power zones…", "Athlete", [], true),
+  action("zones-run-pace", "Edit run pace zones…", "Athlete", [], true),
+  action("zones-hr", "Edit heart rate zones…", "Athlete", [], true),
 
   action("page-next", "Next page", "Pages"),
   action("page-previous", "Previous page", "Pages"),

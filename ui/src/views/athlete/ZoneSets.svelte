@@ -5,6 +5,7 @@
   // in effect on the set's date.
   import { api, errorMessage } from "../../api/client";
   import type { Sport, Threshold, ThresholdKind, ZoneKind, ZoneSet, ZoneTemplate } from "../../api/client";
+  import { athleteFocus } from "../../app/athlete";
   import { askConfirm } from "../../lib/ask";
   import { SPORT_LABELS, isoDate } from "../../lib/format";
   import { THRESHOLD_KINDS, boundFromInput, boundToInput, inputUnit, thresholdInEffect } from "../../lib/thresholds";
@@ -14,6 +15,7 @@
   let templates = $state<ZoneTemplate[]>([]);
   let thresholds = $state<Threshold[]>([]);
   let editing = $state<ZoneSet | null>(null);
+  let loaded = $state(false);
   let error = $state<string | null>(null);
 
   $effect(() => {
@@ -23,6 +25,7 @@
         sets = s.sort((a, b) => b.valid_from.localeCompare(a.valid_from));
         templates = z;
         thresholds = t;
+        loaded = true;
       })
       .catch((e) => (error = errorMessage(e)));
   });
@@ -40,6 +43,30 @@
     editing ? (thresholdInEffect(thresholds, editing.anchor, editing.sport, editing.sub_sport, editing.valid_from)?.value ?? null) : null,
   );
   const unit = $derived(editing ? inputUnit(editing.anchor, $units) : "");
+
+  // Brought here by Athlete → Edit Zones: edit the latest set of that sport
+  // and kind, or start one.
+  $effect(() => {
+    const f = $athleteFocus;
+    if (f?.section !== "zones" || !loaded) return;
+    athleteFocus.set(null);
+    startEditing(f.sport, f.kind);
+  });
+
+  function startEditing(sport: Sport | null, kind: ZoneKind) {
+    const latest = sets.find((z) => z.sport === sport && z.sub_sport === null && z.kind === kind);
+    if (latest) {
+      editing = $state.snapshot(latest);
+      return;
+    }
+    const template = templates.find((t) => t.sport === sport && t.kind === kind);
+    if (template) {
+      fromTemplate(template.id);
+      return;
+    }
+    const anchor = kindOf(kind).anchors[0];
+    editing = { id: null, sport, sub_sport: null, kind, anchor, bounds: [0], names: ["Z1"], valid_from: isoDate(new Date()), source: "manual" };
+  }
 
   async function fromTemplate(id: string) {
     if (!id) return;

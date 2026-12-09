@@ -25,7 +25,7 @@
   import ScanDialog from "./ScanDialog.svelte";
   import { fullScreen, openReview, scanOpen, staged } from "./review";
   import { closeSettings, openSettings, settingsTab } from "./settings";
-  import { athleteSettingsOpen, bodyImportOpen } from "./athlete";
+  import { athleteSettingsOpen, bodyImportOpen, showOnAthleteTab } from "./athlete";
   import MergeScreen from "../views/merge/MergeScreen.svelte";
   import SearchPalette from "./SearchPalette.svelte";
   import ActivitiesView from "../views/activities/ActivitiesView.svelte";
@@ -84,6 +84,13 @@
       "text-smaller": () => setFontScale(stepFrom(get(fontScale), -1, FONT_STEPS)),
       "text-reset": () => setFontScale(1),
       "units-toggle": () => setUnits(get(units) === "metric" ? "imperial" : "metric"),
+      "athlete-settings": () => athleteSettingsOpen.set(true),
+      "body-import": () => bodyImportOpen.set(true),
+      "thresholds-edit": () => showOnAthleteTab({ section: "thresholds" }),
+      "zones-bike-power": () => showOnAthleteTab({ section: "zones", sport: "bike", kind: "power" }),
+      "zones-run-power": () => showOnAthleteTab({ section: "zones", sport: "run", kind: "power" }),
+      "zones-run-pace": () => showOnAthleteTab({ section: "zones", sport: "run", kind: "pace" }),
+      "zones-hr": () => showOnAthleteTab({ section: "zones", sport: null, kind: "hr" }),
     }),
   );
 

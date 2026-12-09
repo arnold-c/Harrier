@@ -4,7 +4,7 @@
   // zone sets.
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { Athlete, BodyMetric } from "../../api/client";
-  import { athleteSettingsOpen, bodyImportOpen } from "../../app/athlete";
+  import { athleteFocus, athleteSettingsOpen, bodyImportOpen } from "../../app/athlete";
   import { heightText, isoDate, toKg, weight } from "../../lib/format";
   import { makeContext } from "../../layout/context";
   import Tile from "../../layout/Tile.svelte";
@@ -17,6 +17,17 @@
   let weightText = $state("");
   let weightDate = $state(isoDate(new Date()));
   let error = $state<string | null>(null);
+  let thresholdsPanel = $state<HTMLElement>();
+  let flash = $state(false);
+
+  // Brought here by Athlete → Edit Thresholds…; zone focus is ZoneSets'.
+  $effect(() => {
+    if ($athleteFocus?.section !== "thresholds" || !thresholdsPanel) return;
+    athleteFocus.set(null);
+    thresholdsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
+    flash = true;
+    setTimeout(() => (flash = false), 1200);
+  });
 
   $effect(() => {
     void $dataVersion;
@@ -105,7 +116,7 @@
   </div>
 
   <div class="cols">
-    <section class="panel"><Thresholds /></section>
+    <section class="panel" class:flash bind:this={thresholdsPanel}><Thresholds /></section>
     <section class="panel"><ZoneSets /></section>
   </div>
 </div>
@@ -142,5 +153,9 @@
   .trend {
     position: relative;
     height: 280px;
+  }
+  .flash {
+    outline: 2px solid var(--accent);
+    transition: outline-color 0.6s;
   }
 </style>

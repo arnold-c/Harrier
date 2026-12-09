@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Dated zone sets: start one from a template, then edit it in
-  // ZoneSetEditor.
+  // Dated zone sets: start one from a zone system in ZoneTemplatePicker,
+  // then edit it in ZoneSetEditor.
   import { api, errorMessage } from "../../api/client";
   import type { Sport, Threshold, ZoneKind, ZoneSet, ZoneTemplate } from "../../api/client";
   import { athleteFocus } from "../../app/athlete";
@@ -9,11 +9,14 @@
   import { boundText } from "../../lib/zone-rules";
   import { bumpData, dataVersion, units } from "../../state/context";
   import ZoneSetEditor from "./ZoneSetEditor.svelte";
+  import ZoneTemplatePicker from "./ZoneTemplatePicker.svelte";
 
   let sets = $state<ZoneSet[]>([]);
   let templates = $state<ZoneTemplate[]>([]);
   let thresholds = $state<Threshold[]>([]);
   let editing = $state<ZoneSet | null>(null);
+  /** The picker's starting kind and sport while it is open. */
+  let picking = $state<{ kind: ZoneKind; sport: Sport | null } | null>(null);
   let loaded = $state(false);
   let error = $state<string | null>(null);
 
@@ -46,18 +49,15 @@
       editing = $state.snapshot(latest);
       return;
     }
-    const template = templates.find((t) => t.sport === sport && t.kind === kind);
-    if (template) {
-      fromTemplate(template.id);
-      return;
-    }
-    editing = { id: null, sport, sub_sport: null, kind, bounds: [{ value: 0 }], names: ["Z1"], valid_from: isoDate(new Date()), source: "manual" };
+    picking = { kind, sport };
   }
 
-  async function fromTemplate(id: string) {
-    if (!id) return;
+  /** Opens a template's zones in the editor, for `sport` if given. */
+  async function fromTemplate(id: string, sport: Sport | null = null) {
     try {
-      editing = await api.zoneSetsPropose(id, null, isoDate(new Date()));
+      const z = await api.zoneSetsPropose(id, null, isoDate(new Date()));
+      editing = { ...z, sport: sport ?? z.sport };
+      picking = null;
     } catch (e) {
       error = errorMessage(e);
     }
@@ -84,10 +84,7 @@
 <section>
   <div class="row">
     <h3 class="grow">Zones</h3>
-    <select onchange={(e) => fromTemplate((e.target as HTMLSelectElement).value)}>
-      <option value="">New from template…</option>
-      {#each templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-    </select>
+    <button onclick={() => (picking = { kind: "hr", sport: null })}>New zone set…</button>
   </div>
   {#if error}<p class="error">{error}</p>{/if}
   <table>
@@ -107,6 +104,17 @@
     </tbody>
   </table>
 </section>
+
+{#if picking}
+  <ZoneTemplatePicker
+    {templates}
+    {thresholds}
+    kind={picking.kind}
+    sport={picking.sport}
+    onpick={(t, sport) => fromTemplate(t.id, sport)}
+    oncancel={() => (picking = null)}
+  />
+{/if}
 
 {#if editing}
   {#key editing}

@@ -1357,7 +1357,14 @@ export type ZoneSet = {
 
 export type ZoneTemplate = {
 	id: string,
+	/**  The system and what it is based on, such as "Friel (run) · LTHR". */
 	name: string,
+	/**  Who published the zones, such as "Friel" or "Uphill Athlete". */
+	system: string,
+	/**  What the zones are worked out from, such as "LTHR" or "AeT and AnT". */
+	basis: string,
+	/**  Where the zones come from. */
+	reference: string,
 	sport: Sport | null,
 	kind: ZoneKind,
 	/**  Lower bound of each zone. */

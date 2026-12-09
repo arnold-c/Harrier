@@ -13,6 +13,7 @@ use specta::Type;
 
 use harrier_core::ActivityId;
 
+use crate::auto_import::modified_since as modified_since_at;
 use crate::import::collect_files;
 use crate::{DuplicatePolicy, ImportOutcome, ImportReport, Library};
 
@@ -26,8 +27,13 @@ pub enum Job {
     },
     /// Read new files from watched folders: stage them for review, or
     /// without `review` import them. Files already read or in the ignore
-    /// list are left alone.
-    AutoImport { paths: Vec<PathBuf>, review: bool },
+    /// list are left alone, and with `modified_since`, files modified
+    /// before it.
+    AutoImport {
+        paths: Vec<PathBuf>,
+        review: bool,
+        modified_since: Option<chrono::DateTime<chrono::Utc>>,
+    },
     /// Match activities just accepted into the library against every
     /// segment.
     MatchSegments { activities: Vec<ActivityId> },
@@ -137,8 +143,15 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             }
             after_import(reports)
         }
-        Job::AutoImport { paths, review } => {
-            let files = collect_files(paths)?;
+        Job::AutoImport {
+            paths,
+            review,
+            modified_since,
+        } => {
+            let files: Vec<PathBuf> = collect_files(paths)?
+                .into_iter()
+                .filter(|f| modified_since.is_none_or(|since| modified_since_at(f, since)))
+                .collect();
             let mut reports = Vec::new();
             for (i, f) in files.iter().enumerate() {
                 reports.extend(lib.auto_import_file(f, *review));

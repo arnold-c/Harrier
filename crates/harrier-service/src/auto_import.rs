@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use chrono::{DateTime, Utc};
 use harrier_core::{Activity, ActivityId};
 use harrier_store::activities::{self, Stage};
 use harrier_store::imports::{self, IgnoreReason, IgnoredFile};
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::import::{insert, likely_duplicate};
+use crate::jobs::Job;
 use crate::{
     DuplicatePolicy, ImportOutcome, ImportReport, Library, Result, ServiceError, originals,
 };
@@ -33,6 +35,10 @@ pub struct AutoImport {
     /// Look for files added while Harrier was closed, at start-up and when
     /// the folders change.
     pub scan_on_start: bool,
+    /// Those scans read only files modified within this many days, so a
+    /// large folder is quick to check; all files when unset. Files that
+    /// appear while Harrier runs are always read.
+    pub scan_days: Option<u32>,
 }
 
 impl Default for AutoImport {
@@ -42,6 +48,7 @@ impl Default for AutoImport {
             folders: Vec::new(),
             review: true,
             scan_on_start: true,
+            scan_days: None,
         }
     }
 }
@@ -83,6 +90,14 @@ fn overlap(folder: &Path, root: &Path) -> Option<&'static str> {
     }
 }
 
+/// Whether the file was modified at or after `since`; true when that
+/// cannot be told, so the file is read.
+pub fn modified_since(path: &Path, since: DateTime<Utc>) -> bool {
+    std::fs::metadata(path)
+        .and_then(|m| m.modified())
+        .map_or(true, |t| DateTime::<Utc>::from(t) >= since)
+}
+
 /// The hash of the whole file an activity came from.
 fn file_of(hash: &str) -> &str {
     hash.split_once('#').map_or(hash, |(h, _)| h)
@@ -100,6 +115,7 @@ impl Library {
                 folders: vec![folder.into()],
                 review: false,
                 scan_on_start: false,
+                scan_days: None,
             },
             _ => AutoImport::default(),
         })
@@ -115,6 +131,20 @@ impl Library {
             .filter(|f| overlap(f, self.root()).is_none())
             .cloned()
             .collect()
+    }
+
+    /// The job that reads files added to the watched folders while they
+    /// were not watched, if scanning is on and there are folders; with
+    /// `scan_days`, only files modified within them.
+    pub fn scan_job(&self, options: &AutoImport) -> Option<Job> {
+        let paths = self.watched_folders(options);
+        (options.scan_on_start && !paths.is_empty()).then(|| Job::AutoImport {
+            paths,
+            review: options.review,
+            modified_since: options
+                .scan_days
+                .map(|d| Utc::now() - chrono::Duration::days(i64::from(d))),
+        })
     }
 
     /// Saves the options; fails for a folder that overlaps the library.
@@ -378,6 +408,52 @@ mod tests {
             );
             assert_eq!(lib.watched_folders(&options).len(), usize::from(ok));
         }
+    }
+
+    #[test]
+    fn scans_can_skip_files_not_modified_lately() {
+        let (_dir, lib) = library();
+        let downloads = tempfile::tempdir().unwrap();
+        let inbox = downloads.path().to_path_buf();
+        let old = inbox.join("old.fit");
+        std::fs::write(&old, b"x").unwrap();
+        let month_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(30 * 86_400);
+        std::fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(month_ago)
+            .unwrap();
+        let week_ago = Utc::now() - chrono::Duration::days(7);
+        assert!(!modified_since(&old, week_ago));
+        assert!(modified_since(&old, week_ago - chrono::Duration::days(30)));
+        assert!(modified_since(&inbox.join("missing.fit"), week_ago));
+
+        let mut options = AutoImport {
+            enabled: true,
+            folders: vec![inbox.clone()],
+            ..Default::default()
+        };
+        let Some(Job::AutoImport {
+            modified_since: None,
+            paths,
+            review: true,
+        }) = lib.scan_job(&options)
+        else {
+            panic!("all files by default")
+        };
+        assert_eq!(paths, vec![inbox.clone()]);
+        options.scan_days = Some(7);
+        let Some(Job::AutoImport {
+            modified_since: Some(since),
+            ..
+        }) = lib.scan_job(&options)
+        else {
+            panic!()
+        };
+        assert!((since - week_ago).num_seconds().abs() < 60);
+        options.scan_on_start = false;
+        assert_eq!(lib.scan_job(&options), None);
     }
 
     #[test]

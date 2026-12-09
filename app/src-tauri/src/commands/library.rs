@@ -55,15 +55,13 @@ pub fn auto_import_get(state: State<'_, AppState>) -> AppResult<AutoImport> {
 
 /// Saves the auto-import options and watches their folders. With
 /// `scan_on_start`, the folders are also read for files added while they
-/// were not watched.
+/// were not watched (with `scan_days`, those modified lately).
 #[tauri::command(async)]
 #[specta::specta]
 pub fn auto_import_set(state: State<'_, AppState>, auto_import: AutoImport) -> AppResult<()> {
     state.lib.set_auto_import(&auto_import)?;
     state.watch(&auto_import)?;
-    if auto_import.scan_on_start {
-        state.scan(&auto_import);
-    }
+    state.scan(&auto_import);
     Ok(())
 }
 

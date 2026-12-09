@@ -96,9 +96,7 @@ impl AppState {
         // A missing watched folder only disables the auto-import.
         if let Ok(options) = state.lib.auto_import() {
             let _ = state.watch(&options);
-            if options.scan_on_start {
-                state.scan(&options);
-            }
+            state.scan(&options);
         }
         // Catch up on metrics left stale by a previous session.
         state.jobs.submit(Job::Recompute);
@@ -137,14 +135,8 @@ impl AppState {
     }
 
     /// Reads files added to the watched folders while they were not
-    /// watched. Returns the job id, if there are folders.
+    /// watched, if the options ask for it. Returns the job id.
     pub fn scan(&self, options: &AutoImport) -> Option<u64> {
-        let folders = self.lib.watched_folders(options);
-        (!folders.is_empty()).then(|| {
-            self.jobs.submit(Job::AutoImport {
-                paths: folders,
-                review: options.review,
-            })
-        })
+        self.lib.scan_job(options).map(|job| self.jobs.submit(job))
     }
 }

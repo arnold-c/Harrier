@@ -67,9 +67,11 @@ impl FolderWatcher {
                                 .filter(|p| importable(p))
                                 .collect();
                             if !ready.is_empty() {
+                                // New to the folder, however old the file.
                                 jobs.submit(Job::AutoImport {
                                     paths: ready,
                                     review,
+                                    modified_since: None,
                                 });
                             }
                         }

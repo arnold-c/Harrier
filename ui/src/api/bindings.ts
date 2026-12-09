@@ -301,6 +301,12 @@ export type AutoImport = {
 	 *  the folders change.
 	 */
 	scan_on_start?: boolean,
+	/**
+	 *  Those scans read only files modified within this many days, so a
+	 *  large folder is quick to check; all files when unset. Files that
+	 *  appear while Harrier runs are always read.
+	 */
+	scan_days?: number | null,
 };
 
 export type BodyCsvMapping = {

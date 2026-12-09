@@ -125,7 +125,12 @@ cannot be finished from the sandbox.
   start-up and when the options change, on by default) does not bring
   them back. Importing by hand ignores the list; Settings lists it with
   "Offer again". A file found while scanning is read in full only when
-  its hash is new. A file with nothing readable is reported once and
+  its hash is new. "Only files modified in the last N days"
+  (`scan_days`, default all) limits scans to files whose modification
+  time is within N days, checked without reading them, for very large
+  folders; files the watcher sees appear are read however old they are.
+  A file copied in with an old modification time while Harrier is
+  closed is therefore missed by such a scan. A file with nothing readable is reported once and
   listed as "unreadable" (by content, so a half-synced file is read again
   once complete).
 - **Fields** (Review): FIT `record` fields with no channel are kept under

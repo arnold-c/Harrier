@@ -7,7 +7,7 @@
   import type { AutoImport, IgnoreReason, IgnoredFile } from "../../api/client";
   import { pickFolder } from "../../lib/dialog";
 
-  const DEFAULTS: Required<AutoImport> = { enabled: false, folders: [], review: true, scan_on_start: true };
+  const DEFAULTS: Required<AutoImport> = { enabled: false, folders: [], review: true, scan_on_start: true, scan_days: null };
   const REASONS: Record<IgnoreReason, string> = {
     skipped: "skipped for good",
     merged: "merged into another activity",
@@ -92,6 +92,24 @@
     />
     Look for files added while Harrier was closed
   </label>
+  {#if options.scan_on_start}
+    <label class="check indent" title="Files modified earlier are not read when looking, which keeps start-up quick with a large folder. Files that appear while Harrier runs are always read">
+      Only files modified in the last
+      <input
+        class="days"
+        type="number"
+        min="1"
+        step="1"
+        placeholder="all"
+        value={options.scan_days ?? ""}
+        onchange={(e) => {
+          const days = Math.round(Number((e.target as HTMLInputElement).value));
+          save({ scan_days: days >= 1 ? days : null });
+        }}
+      />
+      days (empty for all)
+    </label>
+  {/if}
   <div>
     <button onclick={() => (showIgnored = !showIgnored)}>
       {showIgnored ? "Hide" : "Show"} files not offered again ({ignored.length})
@@ -124,6 +142,12 @@
     display: flex;
     gap: 6px;
     align-items: center;
+  }
+  .indent {
+    padding-left: 22px;
+  }
+  .days {
+    width: 5em;
   }
   .folders {
     display: grid;

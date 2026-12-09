@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Threshold } from "../src/api/bindings";
-import { boundFromInput, boundToInput, fromInput, thresholdInEffect, toInput } from "../src/lib/thresholds";
+import { fromInput, thresholdInEffect, toInput } from "../src/lib/thresholds";
 
 describe("threshold input", () => {
   it("round-trips pace", () => {
@@ -49,22 +49,5 @@ describe("threshold in effect", () => {
     expect(thresholdInEffect(list, "ftp", null, null, "2025-06-01")?.value).toBe(200);
     expect(thresholdInEffect(list, "ftp", "run", null, "2025-04-01")).toBeNull();
     expect(thresholdInEffect(list, "cp", "bike", null, "2025-06-01")).toBeNull();
-  });
-});
-
-describe("zone bounds", () => {
-  it("types power and heart-rate bounds in their units", () => {
-    expect(boundToInput("cp", 55, 300, "metric")).toBe("165");
-    expect(boundFromInput("cp", "165", 300, "metric")).toBe(55);
-    expect(boundFromInput("lthr", "abc", 170, "metric")).toBeNull();
-  });
-
-  it("types pace bounds as pace, open at the slow end", () => {
-    // Threshold pace 4:00 /km is 4.17 m/s; 80% of that speed is 5:00 /km.
-    const threshold = 1000 / 240;
-    expect(boundToInput("threshold_pace", 80, threshold, "metric")).toBe("5:00");
-    expect(boundFromInput("threshold_pace", "5:00", threshold, "metric")).toBe(80);
-    expect(boundToInput("threshold_pace", 0, threshold, "metric")).toBe("");
-    expect(boundToInput("threshold_pace", 80, threshold, "imperial")).toBe("8:03");
   });
 });

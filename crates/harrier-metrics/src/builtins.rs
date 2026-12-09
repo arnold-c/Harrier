@@ -2,7 +2,7 @@
 //! function.
 
 use harrier_core::geo::ascent_with_hysteresis;
-use harrier_core::{Channel, Sport, ThresholdKind, Unit, ZoneKind};
+use harrier_core::{Channel, Sport, ThresholdKind, Unit, ZoneKind, zone_index};
 
 use crate::context::ActivityCtx;
 use crate::{Metric, MetricInfo, formulas, series};
@@ -188,8 +188,8 @@ fn power_threshold(c: &ActivityCtx) -> Option<f64> {
 /// moving samples only: standing still has no pace.
 fn time_in_zone(c: &ActivityCtx, kind: ZoneKind, zone: usize) -> Option<f64> {
     let values = c.channel(kind.channel())?;
-    let (zones, anchor) = c.zones(kind)?;
-    if zone >= zones.bounds.len() {
+    let (_, bounds) = c.zones(kind)?;
+    if zone >= bounds.len() {
         return None;
     }
     let moving = (kind == ZoneKind::Pace).then(|| c.moving());
@@ -197,7 +197,7 @@ fn time_in_zone(c: &ActivityCtx, kind: ZoneKind, zone: usize) -> Option<f64> {
         .iter()
         .enumerate()
         .filter(|(i, _)| moving.as_ref().is_none_or(|m| m.get(*i) == Some(&true)))
-        .filter(|(_, v)| v.is_finite() && zones.zone_of(**v as f64, anchor) == Some(zone))
+        .filter(|(_, v)| v.is_finite() && zone_index(&bounds, **v as f64) == Some(zone))
         .count();
     Some(n as f64)
 }

@@ -4,7 +4,9 @@
   // propose zones from the fit and save them after editing.
   import * as d3 from "d3";
   import { api, errorMessage } from "../../api/client";
-  import type { CpFitRequest, CpModel, CpSource, Effort, SavedCpFit, Sport, ZoneSet, ZoneTemplate } from "../../api/client";
+  import type { CpFitRequest, CpModel, CpSource, Effort, SavedCpFit, Sport, ThresholdKind, ZoneSet, ZoneTemplate } from "../../api/client";
+  import { boundValue, isFixed, refLabel } from "../../lib/zone-rules";
+  import type { Where } from "../../lib/zone-rules";
   import { askConfirm } from "../../lib/ask";
   import { duration } from "../../lib/format";
   import { bumpData, range, seasonId } from "../../state/context";
@@ -23,6 +25,26 @@
   let validFrom = $state("");
   let templates = $state<ZoneTemplate[]>([]);
   let proposal = $state<ZoneSet | null>(null);
+
+  /** The fit's CP and W′ as thresholds, to show proposed bounds in W. */
+  const fitWhere = $derived<Where | null>(
+    fit
+      ? {
+          thresholds: ([["cp", fit.fit.cp], ["w_prime", fit.fit.w_prime]] as [ThresholdKind, number][]).map(([kind, value]) => ({
+            id: null,
+            sport: null,
+            sub_sport: null,
+            kind,
+            value,
+            valid_from: "0000-01-01",
+            source: "fit",
+          })),
+          sport: null,
+          sub: null,
+          date: "9999-12-31",
+        }
+      : null,
+  );
   let saved = $state<string | null>(null);
   let plot: SVGSVGElement | undefined = $state();
   let history = $state<SavedCpFit[]>([]);
@@ -268,15 +290,18 @@
     {/if}
 
     {#if proposal}
-      <h4>Proposed zones ({proposal.anchor.toUpperCase()} = {fit ? Math.round(fit.fit.cp) : "?"} W)</h4>
+      <h4>Proposed zones (CP = {fit ? Math.round(fit.fit.cp) : "?"} W)</h4>
       <table>
-        <thead><tr><th>Name</th><th class="num">From % CP</th><th class="num">From W</th></tr></thead>
+        <thead><tr><th>Name</th><th class="num">From</th><th class="num">W</th></tr></thead>
         <tbody>
-          {#each proposal.bounds as _b, i (i)}
+          {#each proposal.bounds as b, i (i)}
+            {@const value = fitWhere ? boundValue(b, fitWhere) : null}
             <tr>
               <td><input bind:value={proposal.names[i]} /></td>
-              <td class="num"><input type="number" style="width:70px" bind:value={proposal.bounds[i]} /></td>
-              <td class="num">{fit ? Math.round((proposal.bounds[i] / 100) * fit.fit.cp) : ""}</td>
+              <td class="num">
+                {#if isFixed(b)}{b.value} W{:else}<input type="number" style="width:70px" bind:value={b.percent} /> % {refLabel(b.of)}{/if}
+              </td>
+              <td class="num">{value === null ? "–" : Math.round(value)}</td>
             </tr>
           {/each}
         </tbody>

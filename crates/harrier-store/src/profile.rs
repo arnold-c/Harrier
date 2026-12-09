@@ -231,7 +231,7 @@ pub fn delete_threshold(conn: &Connection, id: i64) -> Result<Option<Threshold>>
 
 pub fn zone_sets(conn: &Connection, athlete: AthleteId) -> Result<Vec<ZoneSet>> {
     let mut stmt = conn.prepare(
-        "SELECT id, sport, sub_sport, kind, anchor, bounds_json, names_json, valid_from, source
+        "SELECT id, sport, sub_sport, kind, bounds_json, names_json, valid_from, source
          FROM zone_set WHERE athlete_id = ?1 ORDER BY valid_from, id",
     )?;
     let rows = stmt.query_map([athlete], |r| {
@@ -242,19 +242,17 @@ pub fn zone_sets(conn: &Connection, athlete: AthleteId) -> Result<Vec<ZoneSet>> 
             r.get::<_, String>(3)?,
             r.get::<_, String>(4)?,
             r.get::<_, String>(5)?,
-            r.get::<_, String>(6)?,
-            date(r.get(7)?)?,
-            r.get::<_, String>(8)?,
+            date(r.get(6)?)?,
+            r.get::<_, String>(7)?,
         ))
     })?;
     rows.map(|row| {
-        let (id, s, sub_sport, kind, anchor, bounds, names, valid_from, source) = row?;
+        let (id, s, sub_sport, kind, bounds, names, valid_from, source) = row?;
         Ok(ZoneSet {
             id: Some(id),
             sport: sport(s)?,
             sub_sport,
             kind: kind.parse()?,
-            anchor: anchor.parse()?,
             bounds: serde_json::from_str(&bounds)?,
             names: serde_json::from_str(&names)?,
             valid_from,
@@ -272,17 +270,35 @@ pub fn upsert_zone_set(conn: &Connection, athlete: AthleteId, z: &ZoneSet) -> Re
     match z.id {
         Some(id) => {
             conn.execute(
-                "UPDATE zone_set SET sport = ?2, sub_sport = ?3, kind = ?4, anchor = ?5, bounds_json = ?6,
-                   names_json = ?7, valid_from = ?8, source = ?9 WHERE id = ?1",
-                params![id, s, z.sub_sport, z.kind.as_str(), z.anchor.as_str(), bounds, names, from, z.source],
+                "UPDATE zone_set SET sport = ?2, sub_sport = ?3, kind = ?4, bounds_json = ?5,
+                   names_json = ?6, valid_from = ?7, source = ?8 WHERE id = ?1",
+                params![
+                    id,
+                    s,
+                    z.sub_sport,
+                    z.kind.as_str(),
+                    bounds,
+                    names,
+                    from,
+                    z.source
+                ],
             )?;
             Ok(id)
         }
         None => {
             conn.execute(
-                "INSERT INTO zone_set (athlete_id, sport, sub_sport, kind, anchor, bounds_json, names_json,
-                   valid_from, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                params![athlete, s, z.sub_sport, z.kind.as_str(), z.anchor.as_str(), bounds, names, from, z.source],
+                "INSERT INTO zone_set (athlete_id, sport, sub_sport, kind, bounds_json, names_json,
+                   valid_from, source) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    athlete,
+                    s,
+                    z.sub_sport,
+                    z.kind.as_str(),
+                    bounds,
+                    names,
+                    from,
+                    z.source
+                ],
             )?;
             Ok(conn.last_insert_rowid())
         }
@@ -310,7 +326,7 @@ pub fn load_profile(conn: &Connection, athlete: AthleteId) -> Result<Profile> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use harrier_core::{ThresholdKind, ZoneKind};
+    use harrier_core::{ThresholdKind, ZoneBound, ZoneKind};
 
     fn d(m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(2025, m, day).unwrap()
@@ -385,8 +401,11 @@ mod tests {
             sport: None,
             sub_sport: None,
             kind: ZoneKind::Hr,
-            anchor: ThresholdKind::Lthr,
-            bounds: vec![0.0, 81.0, 90.0],
+            bounds: vec![
+                ZoneBound::FLOOR,
+                ZoneBound::percent(81.0, ThresholdKind::Lthr),
+                ZoneBound::Fixed { value: 150.0 },
+            ],
             names: vec!["Z1".into(), "Z2".into(), "Z3".into()],
             valid_from: d(1, 1),
             source: "manual".into(),

@@ -164,13 +164,9 @@ export function zoneRange(kind: ZoneKind, band: { from: number; to: number }, un
   return `${pace(band.from)}–${pace(band.to)} /${units === "imperial" ? "mi" : "km"}`;
 }
 
-/** Zone bands in absolute units, lowest first. */
-export function zoneBands(set: ZoneSet, anchor: number): { from: number; to: number; name: string }[] {
-  return set.bounds.map((b, i) => ({
-    from: (b / 100) * anchor,
-    to: i + 1 < set.bounds.length ? (set.bounds[i + 1] / 100) * anchor : Infinity,
-    name: set.names[i] ?? `Z${i + 1}`,
-  }));
+/** Zone bands from a set's lower bounds (as worked out for a date), lowest first. */
+export function zoneBands(set: ZoneSet, bounds: number[]): { from: number; to: number; name: string }[] {
+  return bounds.map((from, i) => ({ from, to: bounds[i + 1] ?? Infinity, name: set.names[i] ?? `Z${i + 1}` }));
 }
 
 export const ZONE_COLOURS = ["#9ecae1", "#a1d99b", "#fdd0a2", "#fdae6b", "#fc9272", "#de2d26", "#a50f15"];

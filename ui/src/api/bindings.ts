@@ -575,10 +575,11 @@ event_kinds?: EventKind[] } | { kind: "laps"; activity: number } | { kind: "rout
 /**  The result for one request, tagged with the same kind. */
 export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; length: number } | { kind: "metric-series"; metric: string; points: MetricPoint[] } | { kind: "activities"; rows: ActivityRow[] } | { kind: "pmc"; lens: string; points: PmcPoint[] } | { kind: "mean-max"; curve: MeanMaxCurve } | { kind: "cp-fit"; id: number | null; fit: CpFit | null } | { kind: "sets"; rows: SetRow[] } | { kind: "strength-progress"; exercise: string; points: StrengthPoint[] } | { kind: "body-metrics"; points: BodyPoint[] } | 
 /**
- *  `anchor_values[i]` is the anchor threshold of `sets[i]` in effect on
- *  the request's `from` date (or the set's own date).
+ *  `bound_values[i]` holds the lower bounds of `sets[i]`'s zones from
+ *  the thresholds in effect on the request's `from` date (or the set's
+ *  own date), or `null` when one it needs is missing.
  */
-{ kind: "zones"; sets: ZoneSet[]; anchor_values: (number | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "error"; message: string };
+{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "error"; message: string };
 
 /**  Free text for a day, with tags such as `sick`, `travel`, `poor-sleep`. */
 export type DayNote = {
@@ -586,6 +587,19 @@ export type DayNote = {
 	text: string,
 	tags: string[],
 };
+
+/**  Values worked out from several thresholds, for zone rules. */
+export type DerivedRef = 
+/**
+ *  Heart rate reserve: a percentage of it is resting HR plus that
+ *  share of max HR − resting HR (Karvonen).
+ */
+"hrr" | 
+/**
+ *  The CP model's power for 30 minutes, CP + W′ / 1800 s: close to the
+ *  anaerobic threshold, where CP itself is the power for ever.
+ */
+"cp30";
 
 /**  Compile problems or a trial value. */
 export type Diagnostics = {
@@ -1296,6 +1310,16 @@ export type Value = null | boolean | number | string | Value[] | { [key in strin
 
 export type XAxis = "time" | "distance";
 
+/**
+ *  The lower edge of a zone: a rule, so it moves with the thresholds it
+ *  names, or a fixed value.
+ */
+export type ZoneBound = 
+/**  `percent` of a reference value in effect. */
+({ percent: number; of: ZoneRef }) & { value?: never } | 
+/**  A value in the zone kind's unit: bpm, W, or m/s for pace. */
+({ value: number }) & { of?: never; percent?: never };
+
 /**  What a zone set divides. */
 export type ZoneKind = "hr" | "power" | "pace";
 
@@ -1311,16 +1335,21 @@ export type ZonePriority = {
 };
 
 /**
- *  A dated set of zones. Zone `i` starts at `bounds[i]` percent of the
- *  anchor threshold and runs to the next bound; the last zone is open.
+ *  What a zone rule takes a percentage of: a threshold, or a value derived
+ *  from several. Serialises as the bare name, such as `"lthr"` or `"hrr"`.
+ */
+export type ZoneRef = ThresholdKind | DerivedRef;
+
+/**
+ *  A dated set of zones. Zone `i` starts at `bounds[i]` and runs to the
+ *  next bound; the last zone is open. See [`Profile::zone_bounds`].
  */
 export type ZoneSet = {
 	id: number | null,
 	sport: Sport | null,
 	sub_sport: string | null,
 	kind: ZoneKind,
-	anchor: ThresholdKind,
-	bounds: number[],
+	bounds: ZoneBound[],
 	names: string[],
 	valid_from: string,
 	source: string,
@@ -1331,9 +1360,8 @@ export type ZoneTemplate = {
 	name: string,
 	sport: Sport | null,
 	kind: ZoneKind,
-	anchor: ThresholdKind,
-	/**  Lower bound of each zone in % of the anchor. */
-	bounds: number[],
+	/**  Lower bound of each zone. */
+	bounds: ZoneBound[],
 	names: string[],
 };
 

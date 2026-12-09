@@ -114,36 +114,80 @@ pub struct ZonePriority {
 /// The order where no [`ZonePriority`] applies.
 pub const DEFAULT_ZONE_ORDER: [ZoneKind; 3] = [ZoneKind::Power, ZoneKind::Pace, ZoneKind::Hr];
 
-/// A dated set of zones. Zone `i` starts at `bounds[i]` percent of the
-/// anchor threshold and runs to the next bound; the last zone is open.
+/// Values worked out from several thresholds, for zone rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum DerivedRef {
+    /// Heart rate reserve: a percentage of it is resting HR plus that
+    /// share of max HR − resting HR (Karvonen).
+    Hrr,
+    /// The CP model's power for 30 minutes, CP + W′ / 1800 s: close to the
+    /// anaerobic threshold, where CP itself is the power for ever.
+    Cp30,
+}
+
+/// What a zone rule takes a percentage of: a threshold, or a value derived
+/// from several. Serialises as the bare name, such as `"lthr"` or `"hrr"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(untagged)]
+pub enum ZoneRef {
+    Threshold(ThresholdKind),
+    Derived(DerivedRef),
+}
+
+/// The lower edge of a zone: a rule, so it moves with the thresholds it
+/// names, or a fixed value.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[serde(untagged)]
+pub enum ZoneBound {
+    /// `percent` of a reference value in effect.
+    Percent { percent: f64, of: ZoneRef },
+    /// A value in the zone kind's unit: bpm, W, or m/s for pace.
+    Fixed { value: f64 },
+}
+
+impl ZoneBound {
+    pub fn percent(percent: f64, of: impl Into<ZoneRef>) -> Self {
+        ZoneBound::Percent {
+            percent,
+            of: of.into(),
+        }
+    }
+
+    /// The open bottom of the first zone.
+    pub const FLOOR: ZoneBound = ZoneBound::Fixed { value: 0.0 };
+}
+
+impl From<ThresholdKind> for ZoneRef {
+    fn from(k: ThresholdKind) -> Self {
+        ZoneRef::Threshold(k)
+    }
+}
+
+impl From<DerivedRef> for ZoneRef {
+    fn from(d: DerivedRef) -> Self {
+        ZoneRef::Derived(d)
+    }
+}
+
+/// A dated set of zones. Zone `i` starts at `bounds[i]` and runs to the
+/// next bound; the last zone is open. See [`Profile::zone_bounds`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct ZoneSet {
     pub id: Option<i64>,
     pub sport: Option<Sport>,
     pub sub_sport: Option<String>,
     pub kind: ZoneKind,
-    pub anchor: ThresholdKind,
-    pub bounds: Vec<f64>,
+    pub bounds: Vec<ZoneBound>,
     pub names: Vec<String>,
     pub valid_from: NaiveDate,
     pub source: String,
 }
 
-impl ZoneSet {
-    /// Absolute lower bounds given the anchor's value.
-    pub fn absolute_bounds(&self, anchor_value: f64) -> Vec<f64> {
-        self.bounds
-            .iter()
-            .map(|b| b / 100.0 * anchor_value)
-            .collect()
-    }
-
-    /// Index of the zone holding `value`, or `None` below the first bound.
-    pub fn zone_of(&self, value: f64, anchor_value: f64) -> Option<usize> {
-        self.absolute_bounds(anchor_value)
-            .iter()
-            .rposition(|b| value >= *b)
-    }
+/// Index of the zone holding `value` given lower bounds, or `None` below
+/// the first.
+pub fn zone_index(bounds: &[f64], value: f64) -> Option<usize> {
+    bounds.iter().rposition(|b| value >= *b)
 }
 
 /// A dated body measurement such as weight. One value per kind per day.
@@ -258,6 +302,65 @@ impl Profile {
         date: NaiveDate,
     ) -> Option<f64> {
         self.threshold(kind, sport, sub, date).map(|t| t.value)
+    }
+
+    /// A zone rule's reference value for an activity.
+    pub fn ref_value(
+        &self,
+        r: ZoneRef,
+        sport: Sport,
+        sub: Option<&str>,
+        date: NaiveDate,
+    ) -> Option<f64> {
+        let t = |k| self.threshold_value(k, sport, sub, date);
+        match r {
+            ZoneRef::Threshold(k) => t(k),
+            ZoneRef::Derived(DerivedRef::Hrr) => {
+                Some(t(ThresholdKind::MaxHr)? - t(ThresholdKind::RestHr)?)
+            }
+            ZoneRef::Derived(DerivedRef::Cp30) => {
+                Some(t(ThresholdKind::Cp)? + t(ThresholdKind::WPrime)? / 1800.0)
+            }
+        }
+    }
+
+    /// A zone bound's value for an activity, or `None` when a threshold it
+    /// needs is missing.
+    pub fn bound_value(
+        &self,
+        b: ZoneBound,
+        sport: Sport,
+        sub: Option<&str>,
+        date: NaiveDate,
+    ) -> Option<f64> {
+        match b {
+            ZoneBound::Fixed { value } => Some(value),
+            ZoneBound::Percent { percent, of } => {
+                let share = percent / 100.0 * self.ref_value(of, sport, sub, date)?;
+                // A share of the reserve sits above resting HR.
+                Some(match of {
+                    ZoneRef::Derived(DerivedRef::Hrr) => {
+                        self.threshold_value(ThresholdKind::RestHr, sport, sub, date)? + share
+                    }
+                    _ => share,
+                })
+            }
+        }
+    }
+
+    /// A zone set's lower bounds for an activity, or `None` when a
+    /// threshold one of them needs is missing.
+    pub fn zone_bounds(
+        &self,
+        z: &ZoneSet,
+        sport: Sport,
+        sub: Option<&str>,
+        date: NaiveDate,
+    ) -> Option<Vec<f64>> {
+        z.bounds
+            .iter()
+            .map(|b| self.bound_value(*b, sport, sub, date))
+            .collect()
     }
 
     /// The zone set of `kind` in effect for an activity.
@@ -438,27 +541,74 @@ mod tests {
         );
     }
 
+    fn hr(kind: ThresholdKind, value: f64) -> Threshold {
+        Threshold {
+            kind,
+            value,
+            ..ftp(None, None, 0.0, d(1, 1))
+        }
+    }
+
     #[test]
-    fn zone_lookup() {
+    fn zone_rules_follow_their_thresholds() {
+        let p = Profile {
+            thresholds: vec![
+                hr(ThresholdKind::RestHr, 50.0),
+                hr(ThresholdKind::MaxHr, 190.0),
+                hr(ThresholdKind::AetHr, 140.0),
+                hr(ThresholdKind::Lthr, 165.0),
+                hr(ThresholdKind::Cp, 300.0),
+                hr(ThresholdKind::WPrime, 18_000.0),
+            ],
+            ..Default::default()
+        };
         let z = ZoneSet {
             id: None,
-            sport: Some(Sport::Bike),
+            sport: None,
             sub_sport: None,
-            kind: ZoneKind::Power,
-            anchor: ThresholdKind::Cp,
-            bounds: vec![0.0, 55.0, 75.0, 90.0, 105.0],
-            names: vec![
-                "Z1".into(),
-                "Z2".into(),
-                "Z3".into(),
-                "Z4".into(),
-                "Z5".into(),
+            kind: ZoneKind::Hr,
+            bounds: vec![
+                ZoneBound::FLOOR,
+                ZoneBound::percent(80.0, ThresholdKind::AetHr),
+                ZoneBound::percent(100.0, ThresholdKind::Lthr),
+                ZoneBound::percent(90.0, DerivedRef::Hrr),
+                ZoneBound::Fixed { value: 185.0 },
             ],
+            names: vec!["Z1".into(); 5],
             valid_from: d(1, 1),
             source: "manual".into(),
         };
-        assert_eq!(z.zone_of(100.0, 300.0), Some(0));
-        assert_eq!(z.zone_of(165.0, 300.0), Some(1));
-        assert_eq!(z.zone_of(400.0, 300.0), Some(4));
+        let bounds = p.zone_bounds(&z, Sport::Run, None, d(6, 1)).unwrap();
+        assert_eq!(bounds, vec![0.0, 112.0, 165.0, 176.0, 185.0]);
+        assert_eq!(zone_index(&bounds, 100.0), Some(0));
+        assert_eq!(zone_index(&bounds, 170.0), Some(2));
+        assert_eq!(zone_index(&bounds, 190.0), Some(4));
+        let cp30 = ZoneBound::percent(100.0, DerivedRef::Cp30);
+        assert_eq!(p.bound_value(cp30, Sport::Bike, None, d(6, 1)), Some(310.0));
+        // Missing thresholds leave the set without values.
+        assert_eq!(
+            p.zone_bounds(&z, Sport::Run, None, d(1, 1) - chrono::Days::new(1)),
+            None
+        );
+    }
+
+    #[test]
+    fn zone_bounds_serialise_as_rules_or_values() {
+        let b: Vec<ZoneBound> = serde_json::from_str(
+            r#"[{"value":0},{"percent":80,"of":"aet_hr"},{"percent":60,"of":"hrr"}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            b,
+            vec![
+                ZoneBound::FLOOR,
+                ZoneBound::percent(80.0, ThresholdKind::AetHr),
+                ZoneBound::percent(60.0, DerivedRef::Hrr),
+            ]
+        );
+        assert_eq!(
+            serde_json::to_string(&b[1]).unwrap(),
+            r#"{"percent":80.0,"of":"aet_hr"}"#
+        );
     }
 }

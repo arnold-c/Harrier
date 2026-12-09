@@ -1,6 +1,5 @@
-// Threshold kinds with their display units and input conversion, the
-// threshold in effect for a sport and date, and zone bounds typed in a
-// threshold's units.
+// Threshold kinds with their display units and input conversion, and the
+// threshold in effect for a sport and date.
 
 import type { Sport, Threshold, ThresholdKind } from "../api/bindings";
 import type { Units } from "./format";
@@ -86,17 +85,3 @@ export function thresholdInEffect(list: Threshold[], kind: ThresholdKind, sport:
   return best?.t ?? null;
 }
 
-/**
- * A zone's lower bound, in percent of the anchor, as typed in the anchor's
- * unit. Blank for a pace zone open at the slow end.
- */
-export function boundToInput(anchor: ThresholdKind, percent: number, anchorValue: number, units: Units): string {
-  const value = (percent / 100) * anchorValue;
-  return isPace(anchor) && value <= 0 ? "" : toInput(anchor, value, units);
-}
-
-/** A bound typed in the anchor's unit, in percent of the anchor (to 0.1); `null` when it cannot be read. */
-export function boundFromInput(anchor: ThresholdKind, text: string, anchorValue: number, units: Units): number | null {
-  const value = fromInput(anchor, text, units);
-  return value === null || anchorValue <= 0 ? null : Math.round((value / anchorValue) * 1000) / 10;
-}

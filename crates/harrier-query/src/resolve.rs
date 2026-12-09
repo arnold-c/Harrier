@@ -204,17 +204,14 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
                 sets.retain(|z| z.valid_from >= in_effect.unwrap_or(*f));
             }
             let profile = lib.profile()?;
-            let anchor_values = sets
+            let bound_values = sets
                 .iter()
                 .map(|z| {
                     let on = from.map_or(z.valid_from, |f| f.max(z.valid_from));
-                    profile.threshold_value(z.anchor, *sport, z.sub_sport.as_deref(), on)
+                    profile.zone_bounds(z, *sport, z.sub_sport.as_deref(), on)
                 })
                 .collect();
-            DataResult::Zones {
-                sets,
-                anchor_values,
-            }
+            DataResult::Zones { sets, bound_values }
         }
         DataRequest::Annotations {
             from,

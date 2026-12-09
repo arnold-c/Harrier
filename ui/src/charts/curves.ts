@@ -197,9 +197,9 @@ export const distribution: ChartType<DistConfig> = {
       const zr = pick(current, "zones");
       if (cfg.mode === "zones") {
         const set = zr?.sets[zr.sets.length - 1];
-        const anchor = zr?.anchor_values[zr.sets.length - 1];
-        if (!set || !anchor) return "No zones in effect on this date. Set them on the Athlete tab.";
-        const bands = zoneBands(set, anchor);
+        const bounds = zr?.bound_values[zr.sets.length - 1];
+        if (!set || !bounds) return "No zones in effect on this date, or a threshold they use is missing. Set them on the Athlete tab.";
+        const bands = zoneBands(set, bounds);
         // Standing still has no pace.
         const counted = set.kind === "pace" ? values.filter((v) => v > 0) : values;
         return bands.map((b, i) => ({

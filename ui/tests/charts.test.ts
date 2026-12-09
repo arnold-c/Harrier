@@ -149,11 +149,9 @@ describe("chart helpers", () => {
     expect(nearestIndex([0, 10, 20], 16)).toBe(2);
   });
 
-  it("turns zone bounds into absolute bands", () => {
-    const bands = zoneBands(
-      { id: null, sport: null, sub_sport: null, kind: "power", anchor: "cp", bounds: [0, 55, 75], names: ["Z1", "Z2", "Z3"], valid_from: "2025-01-01", source: "" },
-      300,
-    );
+  it("turns zone bounds into bands", () => {
+    const bounds = [{ value: 0 }, { percent: 55, of: "cp" as const }, { percent: 75, of: "cp" as const }];
+    const bands = zoneBands({ id: null, sport: null, sub_sport: null, kind: "power", bounds, names: ["Z1", "Z2", "Z3"], valid_from: "2025-01-01", source: "" }, [0, 165, 225]);
     expect(bands.map((b) => [b.from, b.to])).toEqual([[0, 165], [165, 225], [225, Infinity]]);
   });
 });

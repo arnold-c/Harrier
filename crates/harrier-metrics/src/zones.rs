@@ -2,7 +2,7 @@
 //! proposals of dated zone sets from them.
 
 use chrono::NaiveDate;
-use harrier_core::{Sport, ThresholdKind, ZoneKind, ZoneSet};
+use harrier_core::{Sport, ThresholdKind, ZoneBound, ZoneKind, ZoneSet};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -12,19 +12,20 @@ pub struct ZoneTemplate {
     pub name: String,
     pub sport: Option<Sport>,
     pub kind: ZoneKind,
-    pub anchor: ThresholdKind,
-    /// Lower bound of each zone in % of the anchor.
-    pub bounds: Vec<f64>,
+    /// Lower bound of each zone.
+    pub bounds: Vec<ZoneBound>,
     pub names: Vec<String>,
 }
 
+/// A template whose zones start at percentages of one threshold; a 0 is
+/// the open bottom of the first zone.
 fn template(
     id: &str,
     name: &str,
     sport: Option<Sport>,
     kind: ZoneKind,
     anchor: ThresholdKind,
-    bounds: &[f64],
+    percents: &[f64],
     names: &[&str],
 ) -> ZoneTemplate {
     ZoneTemplate {
@@ -32,8 +33,13 @@ fn template(
         name: name.into(),
         sport,
         kind,
-        anchor,
-        bounds: bounds.to_vec(),
+        bounds: percents
+            .iter()
+            .map(|p| match p {
+                0.0 => ZoneBound::FLOOR,
+                p => ZoneBound::percent(*p, anchor),
+            })
+            .collect(),
         names: names.iter().map(|n| n.to_string()).collect(),
     }
 }
@@ -121,7 +127,6 @@ pub fn propose(
         sport: sport.or(t.sport),
         sub_sport,
         kind: t.kind,
-        anchor: t.anchor,
         bounds: t.bounds.clone(),
         names: t.names.clone(),
         valid_from,
@@ -133,26 +138,59 @@ pub fn propose(
 mod tests {
     use super::*;
 
+    use harrier_core::{Profile, Threshold, zone_index};
+
+    fn day() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2025, 1, 1).unwrap()
+    }
+
+    /// Every threshold a template can name, at typical values.
+    fn profile() -> Profile {
+        let t = |kind, value| Threshold {
+            id: None,
+            sport: None,
+            sub_sport: None,
+            kind,
+            value,
+            valid_from: day(),
+            source: "test".into(),
+        };
+        use ThresholdKind::*;
+        Profile {
+            thresholds: vec![
+                t(RestHr, 50.0),
+                t(MaxHr, 190.0),
+                t(Lthr, 165.0),
+                t(AetHr, 145.0),
+                t(Ftp, 250.0),
+                t(Cp, 260.0),
+                t(WPrime, 20_000.0),
+                t(AetPower, 190.0),
+                t(ThresholdPace, 4.0),
+                t(AetPace, 3.3),
+            ],
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn templates_are_well_formed() {
+        let p = profile();
         for t in builtin_templates() {
             assert_eq!(t.bounds.len(), t.names.len(), "{}", t.id);
-            assert!(t.bounds.windows(2).all(|w| w[0] < w[1]), "{}", t.id);
+            let z = propose(&t, None, None, day(), "test");
+            let b = p.zone_bounds(&z, Sport::Run, None, day()).unwrap();
+            assert!(b.windows(2).all(|w| w[0] < w[1]), "{}: {b:?}", t.id);
         }
     }
 
     #[test]
     fn proposal_places_cp_in_the_right_zone() {
         let t = &builtin_templates()[1];
-        let z = propose(
-            t,
-            None,
-            None,
-            NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
-            "cp_fit:1",
-        );
+        let z = propose(t, None, None, day(), "cp_fit:1");
         assert_eq!(z.sport, Some(Sport::Run));
-        assert_eq!(z.names[z.zone_of(299.0, 300.0).unwrap()], "Z3 Threshold");
-        assert_eq!(z.names[z.zone_of(300.0, 300.0).unwrap()], "Z4 Interval");
+        let b = profile().zone_bounds(&z, Sport::Run, None, day()).unwrap();
+        assert_eq!(z.names[zone_index(&b, 259.0).unwrap()], "Z3 Threshold");
+        assert_eq!(z.names[zone_index(&b, 260.0).unwrap()], "Z4 Interval");
     }
 }

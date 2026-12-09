@@ -215,10 +215,10 @@ export const activitySeries: ChartType<SeriesConfig> = {
           const zr = results.filter((r) => r.kind === "zones").find((r) => r.kind === "zones" && r.sets[0]?.kind === kind);
           if (zr && zr.kind === "zones" && zr.sets.length > 0) {
             const set = zr.sets[zr.sets.length - 1];
-            const anchor = zr.anchor_values[zr.sets.length - 1];
+            const bounds = zr.bound_values[zr.sets.length - 1];
             const y = p.y.get(zc)!;
-            if (anchor) {
-              zoneBands(set, anchor).forEach((band, i) => {
+            if (bounds) {
+              zoneBands(set, bounds).forEach((band, i) => {
                 const top = y(Math.min(band.to, y.domain()[1]));
                 const bottom = y(Math.max(band.from, y.domain()[0]));
                 if (bottom <= top) return;

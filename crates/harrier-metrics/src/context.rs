@@ -100,12 +100,16 @@ impl<'a> ActivityCtx<'a> {
             .find(|k| self.channel(k.channel()).is_some() && self.zones(*k).is_some())
     }
 
-    /// The zone set in effect and the value of its anchor threshold.
-    pub fn zones(&self, kind: ZoneKind) -> Option<(&'a ZoneSet, f64)> {
+    /// The zone set in effect and its lower bounds for this activity.
+    pub fn zones(&self, kind: ZoneKind) -> Option<(&'a ZoneSet, Vec<f64>)> {
         let z = self
             .profile
             .zones(kind, self.sport, self.sub_sport, self.date)?;
-        Some((z, self.threshold(z.anchor)?))
+        Some((
+            z,
+            self.profile
+                .zone_bounds(z, self.sport, self.sub_sport, self.date)?,
+        ))
     }
 
     pub fn weight(&self) -> Option<WeightUsed> {

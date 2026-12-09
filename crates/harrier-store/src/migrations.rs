@@ -20,5 +20,36 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/014_athlete_height.sql")),
         M::up(include_str!("migrations/015_activity_weight.sql")),
         M::up(include_str!("migrations/016_zone_priority.sql")),
+        M::up(include_str!("migrations/017_zone_rules.sql")),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::Connection;
+
+    #[test]
+    fn zone_percentages_become_rules_of_their_anchor() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let m = migrations();
+        m.to_version(&mut conn, 16).unwrap();
+        conn.execute(
+            "INSERT INTO zone_set (athlete_id, kind, anchor, bounds_json, names_json, valid_from)
+             VALUES (1, 'hr', 'lthr', '[0,81,90.5]', '[\"a\",\"b\",\"c\"]', '2025-01-01')",
+            [],
+        )
+        .unwrap();
+        m.to_latest(&mut conn).unwrap();
+        let sets = crate::profile::zone_sets(&conn, 1).unwrap();
+        let b = serde_json::to_value(&sets[0].bounds).unwrap();
+        assert_eq!(
+            b,
+            serde_json::json!([
+                {"percent": 0.0, "of": "lthr"},
+                {"percent": 81.0, "of": "lthr"},
+                {"percent": 90.5, "of": "lthr"},
+            ])
+        );
+    }
 }

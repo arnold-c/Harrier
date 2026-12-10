@@ -96,6 +96,20 @@ export type CpFit = {
 	curve: ([number, number])[],
 };
 
+/**  One horizontal CP fit or manual-threshold span overlaid on the Kalman CP chart. */
+export type CpFitSpan = {
+	id: number | null,
+	/**  `"extended"`, `"three_param"`, `"two_param"`, or `"manual"`. */
+	model: string,
+	cp: number,
+	w_prime: number | null,
+	pmax: number | null,
+	from: string,
+	to: string,
+	/**  True when backed by an active dated CP threshold used for load calculations. */
+	active: boolean,
+};
+
 export type CpModel = "two_param" | "three_param" | "extended";
 
 /**  Where a mean-max curve comes from. */
@@ -157,7 +171,7 @@ export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; len
  *  the thresholds in effect on the request's `from` date (or the set's
  *  own date), or `null` when one it needs is missing.
  */
-{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "activity-zones"; zones: PreferredZones | null } | { kind: "capacity-forecast"; series: CapacitySeries } | { kind: "plan"; days: PlanVsActualDay[] } | { kind: "kalman-cp"; sport: Sport; window_days: number; points: KalmanCpPoint[] } | { kind: "error"; message: string };
+{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "activity-zones"; zones: PreferredZones | null } | { kind: "capacity-forecast"; series: CapacitySeries } | { kind: "plan"; days: PlanVsActualDay[] } | { kind: "kalman-cp"; sport: Sport; window_days: number; points: KalmanCpPoint[]; fits?: CpFitSpan[] } | { kind: "error"; message: string };
 
 /**  Free text for a day, with tags such as `sick`, `travel`, `poor-sleep`. */
 export type DayNote = {

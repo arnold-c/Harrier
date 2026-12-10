@@ -10,7 +10,7 @@ use harrier_core::{
 use harrier_geo::Route;
 use harrier_metrics::cp::CpFit;
 use harrier_metrics::pmc::{Lens, PmcConstants, PmcPoint};
-use harrier_service::load::{KalmanCpPoint, MeanMaxCurve};
+use harrier_service::load::{CpFitSpan, KalmanCpPoint, MeanMaxCurve};
 use harrier_service::planner::{CapacitySeries, PlanVsActualDay};
 use harrier_service::segments::SegmentInfo;
 use harrier_service::strength::{StrengthMeasure, StrengthPoint};
@@ -399,6 +399,8 @@ pub enum DataResult {
         sport: Sport,
         window_days: u32,
         points: Vec<KalmanCpPoint>,
+        #[serde(default)]
+        fits: Vec<CpFitSpan>,
     },
     Error {
         message: String,

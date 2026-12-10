@@ -79,6 +79,21 @@ pub struct KalmanCpPoint {
     pub raw_cp: Option<f64>,
 }
 
+/// One horizontal CP fit or manual-threshold span overlaid on the Kalman CP chart.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct CpFitSpan {
+    pub id: Option<i64>,
+    /// `"extended"`, `"three_param"`, `"two_param"`, or `"manual"`.
+    pub model: String,
+    pub cp: f64,
+    pub w_prime: Option<f64>,
+    pub pmax: Option<f64>,
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    /// True when backed by an active dated CP threshold used for load calculations.
+    pub active: bool,
+}
+
 /// Durations offered as candidate efforts from a curve, in seconds.
 /// Includes short sprint efforts (1–45 s) for 3-parameter Morton fits alongside
 /// standard severe-domain durations (1–60 min).
@@ -674,6 +689,161 @@ impl Library {
         }
         Ok(out)
     }
+
+    /// Computes horizontal applicable CP fit spans for the Kalman CP chart:
+    /// - Active spans (`active = true`): piecewise-constant dated CP thresholds
+    ///   (carrying their linked fit model or `"manual"`), each extending from
+    ///   `valid_from` until superseded by the next active threshold (or `to`).
+    /// - Exploratory spans (`active = false`): saved CP fits without an active
+    ///   threshold, grouped by model type (`eCP`, `3P`, `2P`) so a newer fit of
+    ///   the same model caps the previous fit's applicability window.
+    pub fn cp_fit_spans(
+        &self,
+        sport: Sport,
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Vec<CpFitSpan>> {
+        let fits = self.cp_fits(Some(sport))?;
+        let thresholds = self.thresholds()?;
+
+        let fit_by_id: BTreeMap<i64, &SavedCpFit> = fits.iter().map(|f| (f.id, f)).collect();
+        let matches_sport = |s: Option<Sport>| s == Some(sport) || s.is_none();
+
+        // Active CP thresholds deduplicated per valid_from (exact sport > all-sport, then newest id).
+        let mut cp_by_date: BTreeMap<NaiveDate, &Threshold> = BTreeMap::new();
+        let mut cp_ths: Vec<&Threshold> = thresholds
+            .iter()
+            .filter(|t| t.kind == ThresholdKind::Cp && matches_sport(t.sport))
+            .collect();
+        cp_ths.sort_by_key(|t| (t.valid_from, t.sport == Some(sport), t.id));
+        for t in cp_ths {
+            cp_by_date.insert(t.valid_from, t);
+        }
+        let ordered_active: Vec<&Threshold> = cp_by_date.into_values().collect();
+
+        let wp_ths: Vec<&Threshold> = thresholds
+            .iter()
+            .filter(|t| t.kind == ThresholdKind::WPrime && matches_sport(t.sport))
+            .collect();
+
+        let mut spans: Vec<CpFitSpan> = Vec::new();
+        let mut active_fit_ids = std::collections::HashSet::new();
+
+        for (i, t) in ordered_active.iter().enumerate() {
+            let next_start = ordered_active.get(i + 1).map(|n| n.valid_from);
+            let span_end = next_start.unwrap_or(to).min(to);
+            if span_end < t.valid_from || span_end < from || t.valid_from > to {
+                continue;
+            }
+            let linked_id = t
+                .source
+                .strip_prefix("cp_fit:")
+                .and_then(|s| s.parse::<i64>().ok());
+            let linked = linked_id.and_then(|id| fit_by_id.get(&id).copied());
+            if let Some(f) = linked {
+                active_fit_ids.insert(f.id);
+            }
+            let model = match linked.map(|f| f.request.model) {
+                Some(CpModel::Extended) => "extended",
+                Some(CpModel::ThreeParam) => "three_param",
+                Some(CpModel::TwoParam) => "two_param",
+                None => "manual",
+            }
+            .to_string();
+            let wp = linked.map(|f| f.fit.w_prime).or_else(|| {
+                wp_ths
+                    .iter()
+                    .filter(|w| w.valid_from <= t.valid_from)
+                    .max_by_key(|w| (w.sport == Some(sport), w.valid_from, w.id))
+                    .map(|w| w.value)
+            });
+            spans.push(CpFitSpan {
+                id: linked.map(|f| f.id),
+                model,
+                cp: t.value,
+                w_prime: wp,
+                pmax: linked.and_then(|f| f.fit.pmax),
+                from: t.valid_from,
+                to: span_end,
+                active: true,
+            });
+        }
+
+        // Exploratory saved fits: group by model type; within each model, a newer fit
+        // replaces the earlier one at its start date (and same-start ties keep the latest created_at).
+        let sentinel = NaiveDate::from_ymd_opt(2000, 1, 1).unwrap();
+        let mut by_model: BTreeMap<&'static str, Vec<(NaiveDate, NaiveDate, &SavedCpFit)>> =
+            BTreeMap::new();
+        for f in &fits {
+            if active_fit_ids.contains(&f.id) {
+                continue;
+            }
+            let model_key = match f.request.model {
+                CpModel::Extended => "extended",
+                CpModel::ThreeParam => "three_param",
+                CpModel::TwoParam => "two_param",
+            };
+            let eff_min = f
+                .fit
+                .efforts
+                .iter()
+                .filter(|e| !e.excluded)
+                .filter_map(|e| e.date)
+                .min();
+            let eff_max = f
+                .fit
+                .efforts
+                .iter()
+                .filter(|e| !e.excluded)
+                .filter_map(|e| e.date)
+                .max();
+            let f_from = f
+                .request
+                .from
+                .filter(|&d| d > sentinel)
+                .or(eff_min)
+                .unwrap_or(from);
+            let f_to = f.request.to.or(eff_max).unwrap_or(to).max(f_from);
+            by_model.entry(model_key).or_default().push((f_from, f_to, f));
+        }
+
+        for (model_key, mut group) in by_model {
+            // Sort by start ascending, then created_at ascending so same-start dedupe keeps newest.
+            group.sort_by_key(|(f_from, _, f)| (*f_from, f.created_at, f.id));
+            let mut deduped: Vec<(NaiveDate, NaiveDate, &SavedCpFit)> = Vec::new();
+            for item in group {
+                if let Some(last) = deduped.last_mut() {
+                    if last.0 == item.0 {
+                        *last = item;
+                        continue;
+                    }
+                }
+                deduped.push(item);
+            }
+            for (i, (f_from, f_to, f)) in deduped.iter().enumerate() {
+                let next_start = deduped.get(i + 1).map(|(nf, _, _)| *nf);
+                let end = match next_start {
+                    Some(ns) => (*f_to).min(ns),
+                    None => *f_to,
+                };
+                if end < *f_from || end < from || *f_from > to {
+                    continue;
+                }
+                spans.push(CpFitSpan {
+                    id: Some(f.id),
+                    model: model_key.to_string(),
+                    cp: f.fit.cp,
+                    w_prime: Some(f.fit.w_prime),
+                    pmax: f.fit.pmax,
+                    from: *f_from,
+                    to: end,
+                    active: false,
+                });
+            }
+        }
+
+        Ok(spans)
+    }
 }
 
 fn saved(row: CpFitRow) -> Result<SavedCpFit> {
@@ -858,5 +1028,53 @@ mod tests {
             assert!(p.pmax.is_finite() && p.pmax > p.cp);
             assert!(p.cp_sd > 0.0);
         }
+
+        // Verify cp_fit_spans returns model-coloured active & exploratory spans clipped cleanly.
+        let req2024 = CpFitRequest {
+            sport: Sport::Ski,
+            sub_sport: None,
+            season_id: None,
+            from: NaiveDate::from_ymd_opt(2024, 1, 1),
+            to: NaiveDate::from_ymd_opt(2025, 1, 10),
+            source: CpSource::All,
+            model: CpModel::Extended,
+            window_min_s: 5.0,
+            window_max_s: 3600.0,
+            excluded: vec![],
+        };
+        let f1 = lib.fit_cp(&req2024).unwrap();
+        lib.save_cp_thresholds(f1.id, NaiveDate::from_ymd_opt(2024, 6, 1))
+            .unwrap();
+        let f2 = lib.fit_cp(&CpFitRequest {
+            model: CpModel::ThreeParam,
+            ..req2024.clone()
+        }).unwrap();
+        lib.save_cp_fit(f2.id).unwrap();
+        lib.upsert_threshold(&Threshold {
+            id: None,
+            sport: Some(Sport::Ski),
+            sub_sport: None,
+            kind: ThresholdKind::Cp,
+            value: 155.0,
+            valid_from: NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+            source: "manual".into(),
+        })
+        .unwrap();
+        let spans = lib
+            .cp_fit_spans(
+                Sport::Ski,
+                NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+                NaiveDate::from_ymd_opt(2025, 2, 1).unwrap(),
+            )
+            .unwrap();
+        let active: Vec<_> = spans.iter().filter(|s| s.active).collect();
+        let explor: Vec<_> = spans.iter().filter(|s| !s.active).collect();
+        assert_eq!(active.len(), 2);
+        // Active eCP from 2024-06-01 is capped at 2025-01-01 when manual CP supersedes it!
+        assert_eq!(active[0].model, "extended");
+        assert_eq!(active[0].to, NaiveDate::from_ymd_opt(2025, 1, 1).unwrap());
+        assert_eq!(active[1].model, "manual");
+        assert_eq!(explor.len(), 1);
+        assert_eq!(explor[0].model, "three_param");
     }
 }

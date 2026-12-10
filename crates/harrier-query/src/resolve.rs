@@ -312,6 +312,7 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
                 sport: *sport,
                 window_days: win,
                 points: lib.kalman_cp_history(*sport, *from, *to, win)?,
+                fits: lib.cp_fit_spans(*sport, *from, *to)?,
             }
         }
     })

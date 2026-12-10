@@ -26,6 +26,8 @@ export const ACTIONS = [
   action("settings", "Settings…", "Go", ["Cmd+Comma"], true),
   action("tab-next", "Next tab", "Go"),
   action("tab-previous", "Previous tab", "Go"),
+  action("nav-back", "Back", "Go", ["Cmd+BracketLeft", "Ctrl+BracketLeft"]),
+  action("nav-forward", "Forward", "Go", ["Cmd+BracketRight", "Ctrl+BracketRight"]),
   action("search", "Search…", "Go", ["Cmd+K"], true),
   action("sidebar-toggle", "Show or hide the sidebar", "Go"),
 

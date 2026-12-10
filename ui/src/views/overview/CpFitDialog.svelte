@@ -25,9 +25,18 @@
   import { duration } from "../../lib/format";
   import { ROLLING, bumpData, cpDefaultAnchor, current, range, rolling, seasonId } from "../../state/context";
   import type { CpAnchor } from "../../state/context";
-  import CpTimelineGanttModal from "./CpTimelineGanttModal.svelte";
 
-  let { onclose, initialFit = null }: { onclose: () => void; initialFit?: SavedCpFit | null } = $props();
+  let {
+    onclose,
+    initialFit = null,
+    onopentimeline,
+    onselectfit,
+  }: {
+    onclose: () => void;
+    initialFit?: SavedCpFit | null;
+    onopentimeline?: (sport: Sport) => void;
+    onselectfit?: (fit: SavedCpFit) => void;
+  } = $props();
 
   let sport = $state<Sport>("bike");
   let subSport = $state("");
@@ -82,7 +91,6 @@
   let history = $state<SavedCpFit[]>([]);
   let thresholds = $state<Threshold[]>([]);
   let useForLoad = $state(true);
-  let showTimeline = $state(false);
   let fitIsSaved = $state(false);
   // Cached draft fit IDs created during this dialog session; any that are never
   // saved are cleaned up on close so they never clutter "Previous fits".
@@ -101,6 +109,20 @@
   async function closeDialog() {
     await cleanupDrafts();
     onclose();
+  }
+
+  async function openTimeline() {
+    await cleanupDrafts();
+    onopentimeline?.(sport);
+  }
+
+  async function selectHistoryFit(f: SavedCpFit) {
+    if (onselectfit && f.id !== initialFit?.id) {
+      await cleanupDrafts();
+      onselectfit(f);
+    } else {
+      await openFit(f);
+    }
   }
 
   async function loadHistory() {
@@ -447,7 +469,9 @@
   <div class="modal cp">
     <div class="row">
       <h3 class="grow">Fit critical power</h3>
-      <button onclick={() => (showTimeline = true)}>CP timeline (Gantt)…</button>
+      {#if onopentimeline}
+        <button onclick={openTimeline}>CP timeline (Gantt)…</button>
+      {/if}
       <button onclick={closeDialog}>Close</button>
     </div>
 
@@ -492,7 +516,7 @@
                   </td>
                   <td class="muted">{f.request.from ?? "…"} – {f.request.to ?? "…"}</td>
                   <td>
-                    <button onclick={() => openFit(f)}>Open</button>
+                    <button onclick={() => selectHistoryFit(f)}>Open</button>
                     <button class="danger" onclick={() => deleteFit(f)}>Delete</button>
                   </td>
                 </tr>
@@ -521,7 +545,9 @@
           <p class="muted grow">
             Open a fit to inspect it or open <b>CP timeline (Gantt)</b> to choose which CP is active at each date.
           </p>
-          <button onclick={() => (showTimeline = true)}>Open CP timeline…</button>
+          {#if onopentimeline}
+            <button onclick={openTimeline}>Open CP timeline…</button>
+          {/if}
         </div>
       </details>
     {/if}
@@ -723,17 +749,6 @@
     {#if saved}<p class="muted">{saved}</p>{/if}
   </div>
 </div>
-
-{#if showTimeline}
-  <CpTimelineGanttModal
-    initialSport={sport}
-    onclose={() => {
-      showTimeline = false;
-      void loadHistory();
-    }}
-    onopenfit={(f) => void openFit(f)}
-  />
-{/if}
 
 <style>
   .cp {

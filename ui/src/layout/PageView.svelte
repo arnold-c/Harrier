@@ -46,9 +46,18 @@
 
   const page = $derived(pages.find((p) => p.id === selectedId) ?? null);
 
-  $effect(() => {
-    const id = selectedId;
+  function syncSelectedPage(id: string | null) {
     if (id) selectedPages.update((m) => (m[tab] === id ? m : { ...m, [tab]: id }));
+  }
+
+  // React to external page changes (e.g., Cmd+[/] back/forward history).
+  $effect(() => {
+    const storeId = $selectedPages[tab];
+    if (storeId && storeId !== selectedId && pages.some((p) => p.id === storeId)) {
+      selectedId = storeId;
+      editing = false;
+      open();
+    }
   });
 
   /**
@@ -87,6 +96,7 @@
       pages = await api.pagesList(tab);
       const keep = select ?? selectedId ?? get(selectedPages)[tab];
       selectedId = pages.some((p) => p.id === keep) ? keep : (pages[0]?.id ?? null);
+      syncSelectedPage(selectedId);
       open();
     } catch (e) {
       error = errorMessage(e);
@@ -242,6 +252,7 @@
   async function choosePage(id: string) {
     if (!(await mayDiscard())) return;
     selectedId = id;
+    syncSelectedPage(id);
     editing = false;
     open();
   }

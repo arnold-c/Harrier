@@ -22,10 +22,12 @@
     initialSport = "bike",
     onclose,
     onopenfit,
+    onsportchange,
   }: {
     initialSport?: Sport;
     onclose: () => void;
     onopenfit?: (fit: SavedCpFit) => void;
+    onsportchange?: (sport: Sport) => void;
   } = $props();
 
   let selectedSport = $state<Sport | null>(null);
@@ -282,7 +284,6 @@
     const found = fits.find((f) => f.id === fitId);
     if (found) {
       onopenfit(found);
-      onclose();
     }
   }
 </script>
@@ -299,7 +300,11 @@
       </div>
       <select
         value={sport}
-        onchange={(e) => (selectedSport = (e.target as HTMLSelectElement).value as Sport)}
+        onchange={(e) => {
+          const next = (e.target as HTMLSelectElement).value as Sport;
+          selectedSport = next;
+          onsportchange?.(next);
+        }}
         aria-label="Sport"
       >
         <option value="bike">Bike</option>

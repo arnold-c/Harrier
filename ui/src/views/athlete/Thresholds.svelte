@@ -2,19 +2,16 @@
   // Dated thresholds as a timeline per sport and kind. Saving one marks
   // metrics from its valid-from date stale and recomputes them.
   import { api, errorMessage } from "../../api/client";
-  import type { SavedCpFit, Sport, Threshold, ThresholdKind } from "../../api/client";
+  import type { Sport, Threshold, ThresholdKind } from "../../api/client";
   import { askConfirm } from "../../lib/ask";
   import { SPORT_LABELS, isoDate } from "../../lib/format";
   import { THRESHOLD_KINDS, fromInput, inputUnit, toInput } from "../../lib/thresholds";
   import { bumpData, dataVersion, units } from "../../state/context";
-  import CpFitDialog from "../overview/CpFitDialog.svelte";
-  import CpTimelineGanttModal from "../overview/CpTimelineGanttModal.svelte";
+  import { openOverlay } from "../../state/history";
 
   let thresholds = $state<Threshold[]>([]);
   let error = $state<string | null>(null);
   let editing = $state<{ t: Threshold; text: string } | null>(null);
-  let showCpTimeline = $state(false);
-  let inspectingFit = $state<SavedCpFit | null>(null);
 
   $effect(() => {
     void $dataVersion;
@@ -64,7 +61,7 @@
 <section>
   <div class="row">
     <h3 class="grow">Thresholds</h3>
-    <button onclick={() => (showCpTimeline = true)}>CP timeline…</button>
+    <button onclick={() => openOverlay({ kind: "cp-timeline" })}>CP timeline…</button>
     <button onclick={add}>Add threshold</button>
   </div>
   <p class="muted">Each value applies from its date until the next one. Sub-sport values beat sport values, which beat all-sport values.</p>
@@ -88,20 +85,6 @@
     <p class="muted">No thresholds yet. Add FTP or CP for power metrics, LTHR with max and resting HR for hrTSS.</p>
   {/each}
 </section>
-
-{#if showCpTimeline}
-  <CpTimelineGanttModal
-    onclose={() => (showCpTimeline = false)}
-    onopenfit={(f) => {
-      showCpTimeline = false;
-      inspectingFit = f;
-    }}
-  />
-{/if}
-
-{#if inspectingFit}
-  <CpFitDialog initialFit={inspectingFit} onclose={() => (inspectingFit = null)} />
-{/if}
 
 {#if editing}
   <div class="modal-backdrop">

@@ -19,6 +19,7 @@
     rolling,
   } from "../../state/context";
   import type { CustomRangeDef } from "../../state/context";
+  import { activeOverlay, closeOverlay, openOverlay } from "../../state/history";
   import SeasonGanttModal from "./SeasonGanttModal.svelte";
 
   let { onfitcp, oncptimeline }: { onfitcp: () => void; oncptimeline?: () => void } = $props();
@@ -28,7 +29,6 @@
   let error = $state<string | null>(null);
   let editingSeason = $state<Season | null>(null);
   let editingEvent = $state<Event | null>(null);
-  let showGantt = $state(false);
   let draggedSeasonId = $state<number | null>(null);
   let dropTargetId = $state<number | "root" | null>(null);
   let editingCustomRange = $state<{
@@ -259,7 +259,7 @@
 
   <div class="row">
     <h4 class="grow">Seasons</h4>
-    <button onclick={() => (showGantt = true)} title="View seasons/blocks Gantt timeline">Timeline</button>
+    <button onclick={() => openOverlay({ kind: "season-gantt" })} title="View seasons/blocks Gantt timeline">Timeline</button>
     <button onclick={() => newSeason()} title="New season">＋</button>
   </div>
   {#if draggedSeasonId !== null}
@@ -388,11 +388,11 @@
   </div>
 {/if}
 
-{#if showGantt}
+{#if $activeOverlay?.kind === "season-gantt"}
   <SeasonGanttModal
     {seasons}
     {events}
-    onclose={() => (showGantt = false)}
+    onclose={closeOverlay}
     onselect={(s) => chooseSeason(s)}
     onedit={(s) => (editingSeason = { ...s })}
     onnewchild={(p) => newSeason(p)}

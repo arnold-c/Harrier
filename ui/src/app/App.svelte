@@ -10,6 +10,17 @@
   import { bindings, handleKey, loadBindings, onActions, runAction, shortcutHint } from "./actions";
   import type { ActionId } from "./actions";
   import { dataVersion, selectedActivity, tab, units } from "../state/context";
+  import {
+    activeOverlay,
+    canGoBack,
+    canGoForward,
+    closeOverlay,
+    goBack,
+    goForward,
+    initNavigationHistory,
+    openOverlay,
+    replaceOverlay,
+  } from "../state/history";
   import { metricInfos } from "../lib/metrics";
   import { notify } from "../lib/ask";
   import { loadPlugins } from "../plugins/host";
@@ -37,6 +48,8 @@
   import AthleteSettingsDialog from "../views/athlete/AthleteSettingsDialog.svelte";
   import BodyCsvImport from "../views/athlete/BodyCsvImport.svelte";
   import SaveThresholdsDialog from "../views/athlete/SaveThresholdsDialog.svelte";
+  import CpFitDialog from "../views/overview/CpFitDialog.svelte";
+  import CpTimelineGanttModal from "../views/overview/CpTimelineGanttModal.svelte";
   import SettingsDialog from "../views/settings/SettingsDialog.svelte";
 
   const TABS: { id: Tab; label: string; action: ActionId }[] = [
@@ -63,11 +76,18 @@
     tab.set(TABS[(i + by + TABS.length) % TABS.length].id);
   }
 
-  onMount(() =>
-    onActions({
+  onMount(() => {
+    const offHistory = initNavigationHistory();
+    const offActions = onActions({
       ...Object.fromEntries(TABS.map((t) => [t.action, () => tab.set(t.id)])),
       "tab-next": () => stepTab(1),
       "tab-previous": () => stepTab(-1),
+      "nav-back": () => {
+        if (get(settingsTab) === null) goBack();
+      },
+      "nav-forward": () => {
+        if (get(settingsTab) === null) goForward();
+      },
       settings: () => openSettings(),
       search: () => (searching = true),
       "import-files": importFilesDialog,
@@ -94,8 +114,12 @@
       "zones-run-power": () => showOnAthleteTab({ section: "zones", sport: "run", kind: "power" }),
       "zones-run-pace": () => showOnAthleteTab({ section: "zones", sport: "run", kind: "pace" }),
       "zones-hr": () => showOnAthleteTab({ section: "zones", sport: null, kind: "hr" }),
-    }),
-  );
+    });
+    return () => {
+      offActions();
+      offHistory();
+    };
+  });
 
   $effect(() => {
     void $dataVersion;
@@ -139,6 +163,22 @@
 {:else}
   <div class="shell" class:dropping inert={$settingsTab !== null}>
     <nav>
+      <div class="nav-history">
+        <button
+          class="icon"
+          onclick={goBack}
+          disabled={!$canGoBack}
+          title={`Back${shortcutHint($bindings, "nav-back")}`}
+          aria-label="Back"
+        >‹</button>
+        <button
+          class="icon"
+          onclick={goForward}
+          disabled={!$canGoForward}
+          title={`Forward${shortcutHint($bindings, "nav-forward")}`}
+          aria-label="Forward"
+        >›</button>
+      </div>
       {#each TABS as t (t.id)}
         <button class:active={$tab === t.id} onclick={() => tab.set(t.id)} title={shortcutHint($bindings, t.action).trim()}>{t.label}</button>
       {/each}
@@ -166,6 +206,24 @@
       {/if}
     </main>
   </div>
+{/if}
+
+{#if $activeOverlay?.kind === "cp-fit"}
+  {#key $activeOverlay.fit?.id ?? "new"}
+    <CpFitDialog
+      initialFit={$activeOverlay.fit}
+      onclose={closeOverlay}
+      onopentimeline={(sport) => openOverlay({ kind: "cp-timeline", sport })}
+      onselectfit={(f) => openOverlay({ kind: "cp-fit", fit: f })}
+    />
+  {/key}
+{:else if $activeOverlay?.kind === "cp-timeline"}
+  <CpTimelineGanttModal
+    initialSport={$activeOverlay.sport ?? "bike"}
+    onclose={closeOverlay}
+    onopenfit={(f) => openOverlay({ kind: "cp-fit", fit: f })}
+    onsportchange={(sport) => replaceOverlay({ kind: "cp-timeline", sport })}
+  />
 {/if}
 
 {#if $settingsTab}
@@ -222,6 +280,22 @@
   nav button {
     border-color: transparent;
     background: transparent;
+  }
+  .nav-history {
+    display: flex;
+    gap: 2px;
+    padding-right: 4px;
+    margin-right: 2px;
+    border-right: 1px solid var(--border);
+  }
+  .nav-history button {
+    padding: 0 7px;
+    font-size: calc(16px * var(--font-scale, 1));
+    line-height: 1;
+  }
+  .nav-history button:disabled {
+    opacity: 0.35;
+    cursor: default;
   }
   nav button.active {
     background: var(--panel-2);

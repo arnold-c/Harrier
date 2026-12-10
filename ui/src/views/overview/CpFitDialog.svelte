@@ -71,7 +71,11 @@
     fit = f;
     proposal = null;
     saved = null;
-    validFrom = f.fit.efforts.filter((e) => !e.excluded).map((e) => e.date ?? "").sort().pop() || $range.to;
+    validFrom =
+      f.fit.efforts
+        .filter((e) => !e.excluded && e.date)
+        .map((e) => e.date!)
+        .sort()[0] || $range.from;
     const family = sport === "run" ? "run" : "bike";
     templates = (await api.zoneTemplates()).filter((t) => t.kind === "power" && t.sport === family);
   }
@@ -118,8 +122,13 @@
   async function runFit() {
     try {
       fit = await api.fitCp(request());
+      efforts = fit.fit.efforts;
       await loadHistory();
-      validFrom = fit.fit.efforts.filter((e) => !e.excluded).map((e) => e.date ?? "").sort().pop() || $range.to;
+      validFrom =
+        fit.fit.efforts
+          .filter((e) => !e.excluded && e.date)
+          .map((e) => e.date!)
+          .sort()[0] || $range.from;
       // Running uses the Stryd-style run template; other sports the bike one.
       const family = sport === "run" ? "run" : "bike";
       templates = (await api.zoneTemplates()).filter((t) => t.kind === "power" && t.sport === family);
@@ -170,11 +179,14 @@
     const svg = d3.select(plot).attr("width", w).attr("height", h);
     svg.selectAll("*").remove();
     if (efforts.length === 0) return;
-    const curve = fit?.fit.curve.filter(([t]) => t >= 60) ?? [];
-    const x = d3.scaleLog().domain([Math.min(60, d3.min(efforts, (e) => e.duration_s)!), Math.max(3600, d3.max(efforts, (e) => e.duration_s)!)]).range([m.l, w - m.r]);
+    const minDur = Math.min(d3.min(efforts, (e) => e.duration_s) ?? 60, model === "three_param" ? 5 : 60);
+    const maxDur = Math.max(3600, d3.max(efforts, (e) => e.duration_s) ?? 3600);
+    const curve = fit?.fit.curve.filter(([t]) => t >= minDur * 0.9 && t <= maxDur) ?? [];
+    const x = d3.scaleLog().domain([Math.max(1, minDur), maxDur]).range([m.l, w - m.r]);
     const ys = [...efforts.map((e) => e.power), ...curve.map((c) => c[1])];
     const y = d3.scaleLinear().domain([0, (d3.max(ys) ?? 1) * 1.1]).nice().range([h - m.b, m.t]);
-    svg.append("g").attr("transform", `translate(0,${h - m.b})`).call(d3.axisBottom(x).tickValues([60, 180, 300, 600, 1200, 2400, 3600]).tickFormat((t) => duration(Number(t))));
+    const ticks = minDur < 60 ? [1, 5, 15, 60, 180, 600, 1200, 3600].filter((t) => t >= minDur && t <= maxDur) : [60, 180, 300, 600, 1200, 2400, 3600];
+    svg.append("g").attr("transform", `translate(0,${h - m.b})`).call(d3.axisBottom(x).tickValues(ticks).tickFormat((t) => duration(Number(t))));
     svg.append("g").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5));
     if (curve.length) {
       svg.append("path").datum(curve).attr("fill", "none").attr("stroke", "var(--tsb)").attr("stroke-width", 2).attr("d", d3.line<[number, number]>().x((p) => x(p[0])).y((p) => y(p[1])));
@@ -241,12 +253,19 @@
         </select>
       </label>
       <label>Model
-        <select bind:value={model}>
+        <select
+          bind:value={model}
+          onchange={() => {
+            if (model === "three_param" && windowMin >= 1) windowMin = 0.05;
+            else if (model === "two_param" && windowMin < 1) windowMin = 2;
+            if (efforts.length > 0) void findEfforts();
+          }}
+        >
           <option value="two_param">2-parameter</option>
           <option value="three_param">3-parameter</option>
         </select>
       </label>
-      <label>Window <span><input type="number" min="1" bind:value={windowMin} style="width:60px" /> to <input type="number" bind:value={windowMax} style="width:60px" /> min</span></label>
+      <label>Window <span><input type="number" min="0" step="0.05" bind:value={windowMin} style="width:64px" /> to <input type="number" min="1" bind:value={windowMax} style="width:60px" /> min</span></label>
     </div>
     <div class="row"><button onclick={findEfforts}>Find efforts</button>{#if efforts.length}<button class="primary" onclick={runFit}>Fit</button>{/if}</div>
     {#if error}<p class="error">{error}</p>{/if}

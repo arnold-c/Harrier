@@ -1,9 +1,19 @@
 //! Critical power fitting.
 //!
-//! The 2-parameter model `P(t) = CP + W′/t` is fitted in its linear work form
-//! `W(t) = CP·t + W′`. The 3-parameter model (Morton 1996)
-//! `P(t) = CP + W′ / (t + W′/(Pmax − CP))` is fitted by Levenberg–Marquardt,
-//! started from the 2-parameter fit.
+//! Supports both:
+//! - **Upper-envelope fitting** ([`fit_envelope`]), used when fitting to a
+//!   mean-max power (MMP) curve from everyday training & racing: every observed
+//!   mean-max point is a lower bound on true capability, so the fitted curve
+//!   rests on top of the maximal efforts (`P_model(t) >= P_obs(t)`) rather than
+//!   cutting below them, matching GoldenCheetah's CP envelope behaviour.
+//! - **Least-squares fitting** ([`fit`]), used for dedicated maximal test efforts
+//!   that carry two-sided measurement noise.
+//!
+//! Both 2-parameter (`P(t) = CP + W′/t`) and 3-parameter Morton
+//! (`P(t) = CP + W′ / (t + τ)` with `τ = W′ / (Pmax − CP)`) models use exact
+//! variable projection in `τ` so `(CP, W′)` is solved in closed form for each `τ`,
+//! guaranteeing positive, well-conditioned estimates without Levenberg–Marquardt
+//! divergence.
 
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
@@ -69,7 +79,44 @@ impl CpModel {
     }
 }
 
+/// Fits CP by least squares (best for explicit maximal test intervals with
+/// two-sided measurement noise).
 pub fn fit(efforts: &[Effort], model: CpModel) -> Result<CpFit, CpError> {
+    let used = usable_efforts(efforts, model)?;
+    let (cp, w_prime, pmax, cp_se, w_prime_se) = match model {
+        CpModel::TwoParam => {
+            let (cp, w, cp_se, w_se) = linear(&used);
+            (cp, w, None, Some(cp_se), Some(w_se))
+        }
+        CpModel::ThreeParam => {
+            let (cp, w, pmax) = morton_least_squares(&used).ok_or(CpError::Implausible)?;
+            (cp, w, Some(pmax), None, None)
+        }
+    };
+    build_fit(efforts, &used, model, cp, w_prime, pmax, cp_se, w_prime_se)
+}
+
+/// Fits CP as a tight upper envelope over a mean-max curve: `P_model(t) >= P_obs(t)`
+/// for every non-excluded effort, minimising the excess above the observed curve.
+///
+/// Matches GoldenCheetah's MMP envelope fitting so sub-maximal intermediate
+/// durations never drag the curve below actual best efforts.
+pub fn fit_envelope(efforts: &[Effort], model: CpModel) -> Result<CpFit, CpError> {
+    let used = usable_efforts(efforts, model)?;
+    let (cp, w_prime, pmax) = match model {
+        CpModel::TwoParam => {
+            let (cp, w, _) = solve_linear_envelope(&used, 0.0).ok_or(CpError::Implausible)?;
+            (cp, w, None)
+        }
+        CpModel::ThreeParam => {
+            let (cp, w, pmax) = morton_envelope(&used).ok_or(CpError::Implausible)?;
+            (cp, w, Some(pmax))
+        }
+    };
+    build_fit(efforts, &used, model, cp, w_prime, pmax, None, None)
+}
+
+fn usable_efforts(efforts: &[Effort], model: CpModel) -> Result<Vec<&Effort>, CpError> {
     let used: Vec<&Effort> = efforts
         .iter()
         .filter(|e| !e.excluded && e.duration_s > 0.0 && e.power > 0.0)
@@ -78,15 +125,25 @@ pub fn fit(efforts: &[Effort], model: CpModel) -> Result<CpFit, CpError> {
     if used.len() < min {
         return Err(CpError::TooFewEfforts(min));
     }
-    let (cp, w_prime, cp_se, w_prime_se) = linear(&used);
-    let (cp, w_prime, pmax, cp_se, w_prime_se) = match model {
-        CpModel::TwoParam => (cp, w_prime, None, Some(cp_se), Some(w_prime_se)),
-        CpModel::ThreeParam => {
-            let (cp, w, p) = morton(&used, cp, w_prime);
-            (cp, w, Some(p), None, None)
-        }
-    };
-    if !(cp.is_finite() && w_prime.is_finite()) || cp <= 0.0 || w_prime <= 0.0 {
+    Ok(used)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_fit(
+    all_efforts: &[Effort],
+    used: &[&Effort],
+    model: CpModel,
+    cp: f64,
+    w_prime: f64,
+    pmax: Option<f64>,
+    cp_se: Option<f64>,
+    w_prime_se: Option<f64>,
+) -> Result<CpFit, CpError> {
+    if !(cp.is_finite() && w_prime.is_finite())
+        || cp <= 0.0
+        || w_prime <= 0.0
+        || pmax.is_some_and(|pm| !pm.is_finite() || pm <= cp)
+    {
         return Err(CpError::Implausible);
     }
 
@@ -112,8 +169,14 @@ pub fn fit(efforts: &[Effort], model: CpModel) -> Result<CpFit, CpError> {
     if !used.iter().any(|e| e.duration_s >= LONG_EFFORT_S) {
         warnings.push("No effort of 12 minutes or longer: CP is likely too high.".into());
     }
-    let curve = (0..=60)
-        .map(|i| 10f64.powf(i as f64 * 3.556 / 60.0))
+    if model == CpModel::ThreeParam && !used.iter().any(|e| e.duration_s <= 60.0) {
+        warnings.push(
+            "No short effort (≤ 60 s): Pmax is weakly constrained; lower the window minimum to include sprints."
+                .into(),
+        );
+    }
+    let curve = (0..=80)
+        .map(|i| 10f64.powf(i as f64 * 3.5563 / 80.0))
         .map(|t| (t, model.predict(cp, w_prime, pmax, t)))
         .collect();
 
@@ -123,14 +186,14 @@ pub fn fit(efforts: &[Effort], model: CpModel) -> Result<CpFit, CpError> {
         w_prime,
         pmax,
         r2: if ss_tot > 0.0 {
-            1.0 - ss_res / ss_tot
+            (1.0 - ss_res / ss_tot).clamp(-1.0, 1.0)
         } else {
             1.0
         },
         see: (ss_res / dof).sqrt(),
         cp_se,
         w_prime_se,
-        efforts: efforts.to_vec(),
+        efforts: all_efforts.to_vec(),
         warnings,
         curve,
     })
@@ -161,89 +224,224 @@ fn linear(efforts: &[&Effort]) -> (f64, f64, f64, f64) {
     )
 }
 
-/// Levenberg–Marquardt on (CP, W′, Pmax) for the Morton model.
-fn morton(efforts: &[&Effort], cp0: f64, w0: f64) -> (f64, f64, f64) {
-    let max_p = efforts.iter().map(|e| e.power).fold(0.0, f64::max);
-    let mut p = [cp0, w0, (max_p * 1.5).max(cp0 * 2.0)];
-    let resid = |p: &[f64; 3]| -> Vec<f64> {
-        efforts
+/// Exact variable-projection least squares for the 3-parameter Morton model:
+/// `P(t) = CP + W′ / (t + τ)`, where `τ = W′ / (Pmax − CP) > 0`.
+/// For any fixed `τ`, `(CP, W′)` is a 2-variable linear least squares problem.
+fn morton_least_squares(efforts: &[&Effort]) -> Option<(f64, f64, f64)> {
+    let eval_tau = |tau: f64| -> Option<(f64, f64, f64)> {
+        let n = efforts.len() as f64;
+        let mut su = 0.0;
+        let mut sp = 0.0;
+        let mut suu = 0.0;
+        let mut sup = 0.0;
+        for e in efforts {
+            let u = 1.0 / (e.duration_s + tau);
+            su += u;
+            sp += e.power;
+            suu += u * u;
+            sup += u * e.power;
+        }
+        let det = n * suu - su * su;
+        if det.abs() < 1e-18 {
+            return None;
+        }
+        let cp = (suu * sp - su * sup) / det;
+        let w_prime = (n * sup - su * sp) / det;
+        if cp <= 1.0 || w_prime <= 100.0 {
+            return None;
+        }
+        let sse: f64 = efforts
             .iter()
-            .map(|e| e.power - CpModel::ThreeParam.predict(p[0], p[1], Some(p[2]), e.duration_s))
-            .collect()
+            .map(|e| {
+                let pred = cp + w_prime / (e.duration_s + tau);
+                (e.power - pred).powi(2)
+            })
+            .sum();
+        Some((cp, w_prime, sse))
     };
-    let cost = |r: &[f64]| r.iter().map(|x| x * x).sum::<f64>();
-    let mut lambda = 1e-3;
-    let mut r = resid(&p);
-    for _ in 0..500 {
-        // Numeric Jacobian of the residuals.
-        let mut jac = vec![[0.0; 3]; efforts.len()];
-        for k in 0..3 {
-            let h = (p[k].abs() * 1e-6).max(1e-6);
-            let mut q = p;
-            q[k] += h;
-            let rq = resid(&q);
-            for i in 0..efforts.len() {
-                jac[i][k] = (rq[i] - r[i]) / h;
-            }
-        }
-        // Normal equations (JᵀJ + λ diag) δ = −Jᵀr.
-        let mut a = [[0.0; 3]; 3];
-        let mut g = [0.0; 3];
-        for i in 0..efforts.len() {
-            for x in 0..3 {
-                g[x] -= jac[i][x] * r[i];
-                for y in 0..3 {
-                    a[x][y] += jac[i][x] * jac[i][y];
-                }
-            }
-        }
-        for x in 0..3 {
-            a[x][x] *= 1.0 + lambda;
-        }
-        let Some(delta) = solve3(a, g) else { break };
-        let mut next = [p[0] + delta[0], p[1] + delta[1], p[2] + delta[2]];
-        next[2] = next[2].max(next[0] + 1.0);
-        let rn = resid(&next);
-        if cost(&rn) < cost(&r) {
-            let done = delta
-                .iter()
-                .zip(&p)
-                .all(|(d, v)| d.abs() <= 1e-9 * v.abs().max(1.0));
-            p = next;
-            r = rn;
-            lambda = (lambda / 10.0).max(1e-12);
-            if done {
-                break;
-            }
-        } else {
-            lambda *= 10.0;
-            if lambda > 1e12 {
-                break;
+
+    // Coarse log-grid over tau in [0.5, 180.0] seconds, followed by golden-section refinement.
+    let lo_ln = 0.5_f64.ln();
+    let hi_ln = 180.0_f64.ln();
+    let steps = 160usize;
+    let mut best_tau = None;
+    let mut best_sse = f64::INFINITY;
+    let mut best_pair = (0.0, 0.0);
+
+    for i in 0..=steps {
+        let lnt = lo_ln + (hi_ln - lo_ln) * (i as f64 / steps as f64);
+        let tau = lnt.exp();
+        if let Some((cp, w, sse)) = eval_tau(tau) {
+            if sse < best_sse {
+                best_sse = sse;
+                best_tau = Some(tau);
+                best_pair = (cp, w);
             }
         }
     }
-    (p[0], p[1], p[2])
+
+    let tau0 = best_tau?;
+    let mut a = (tau0.ln() - 0.15).max(lo_ln);
+    let mut b = (tau0.ln() + 0.15).min(hi_ln);
+    let phi = 0.618_033_988_749_895;
+
+    for _ in 0..32 {
+        let c = b - phi * (b - a);
+        let d = a + phi * (b - a);
+        let fc = eval_tau(c.exp()).map_or(f64::INFINITY, |x| x.2);
+        let fd = eval_tau(d.exp()).map_or(f64::INFINITY, |x| x.2);
+        if fc < fd {
+            b = d;
+        } else {
+            a = c;
+        }
+    }
+    let refined_tau = (0.5 * (a + b)).exp();
+    if let Some((cp, w, sse)) = eval_tau(refined_tau) {
+        if sse <= best_sse {
+            let pmax = cp + w / refined_tau;
+            return Some((cp, w, pmax));
+        }
+    }
+    let pmax = best_pair.0 + best_pair.1 / tau0;
+    Some((best_pair.0, best_pair.1, pmax))
 }
 
-fn solve3(a: [[f64; 3]; 3], b: [f64; 3]) -> Option<[f64; 3]> {
-    let det = |m: [[f64; 3]; 3]| {
-        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-            - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
-    };
-    let d = det(a);
-    if d.abs() < 1e-300 {
+/// Exact tightest upper envelope `CP + W′ / (t_i + τ) >= P_i` for a fixed `τ >= 0`,
+/// with `CP > 0` and `W′ > 0`, minimising total excess above the observed MMP points.
+///
+/// Since the constraint system and excess objective are linear in `(CP, W′)`,
+/// the exact global minimum lies at a vertex where two observations are tight
+/// (or a positive physiological bound + one observation).
+fn solve_linear_envelope(efforts: &[&Effort], tau: f64) -> Option<(f64, f64, f64)> {
+    let n = efforts.len();
+    if n < 2 {
         return None;
     }
-    let mut out = [0.0; 3];
-    for (k, o) in out.iter_mut().enumerate() {
-        let mut m = a;
-        for row in 0..3 {
-            m[row][k] = b[row];
+    let us: Vec<f64> = efforts.iter().map(|e| 1.0 / (e.duration_s + tau)).collect();
+    let ps: Vec<f64> = efforts.iter().map(|e| e.power).collect();
+
+    // Weight each point equally in excess power (candidate durations are already log-spaced).
+    // Check every feasible vertex defined by two tight points (a, b).
+    let tol = 1e-6;
+    let mut best: Option<(f64, f64, f64)> = None;
+
+    let consider = |best: &mut Option<(f64, f64, f64)>, cp: f64, w: f64| {
+        if !(cp.is_finite() && w.is_finite()) || cp <= 1.0 || w <= 100.0 {
+            return;
         }
-        *o = det(m) / d;
+        // Verify envelope feasibility: P_model(t_i) >= P_obs(t_i) - tol for every point.
+        let mut excess = 0.0;
+        for i in 0..n {
+            let pred = cp + w * us[i];
+            if pred + tol < ps[i] {
+                return;
+            }
+            excess += (pred - ps[i]).max(0.0);
+        }
+        if best.is_none_or(|b| excess < b.2) {
+            *best = Some((cp, w, excess));
+        }
+    };
+
+    for i in 0..n {
+        for j in (i + 1)..n {
+            let du = us[i] - us[j];
+            if du.abs() < 1e-12 {
+                continue;
+            }
+            let w = (ps[i] - ps[j]) / du;
+            let cp = ps[i] - w * us[i];
+            consider(&mut best, cp, w);
+        }
     }
-    Some(out)
+
+    // Safety boundary vertex if MMP points are completely flat across durations:
+    // keep a minimal positive W' and lift CP to envelope all points.
+    if best.is_none() {
+        let min_w = 1000.0;
+        let cp = (0..n)
+            .map(|i| ps[i] - min_w * us[i])
+            .fold(1.0_f64, f64::max);
+        consider(&mut best, cp, min_w);
+    }
+
+    best
+}
+
+/// Exact 3-parameter Morton upper-envelope fit: sweeps `τ = W′ / (Pmax − CP)` over
+/// `[1.0, 90.0]` s and finds the tightest upper envelope `P_model(t) >= P_obs(t)` for
+/// all non-excluded efforts.
+fn morton_envelope(efforts: &[&Effort]) -> Option<(f64, f64, f64)> {
+    let max_p = efforts.iter().map(|e| e.power).fold(0.0_f64, f64::max);
+    let min_t = efforts
+        .iter()
+        .map(|e| e.duration_s)
+        .fold(f64::INFINITY, f64::min);
+    let has_short = min_t <= 60.0;
+
+    // When no short sprint efforts (<= 60 s) are included, cap Pmax at a physiologically
+    // plausible ceiling and add a gentle prior around typical tau (~18 s) so Pmax doesn't
+    // run off to infinity.
+    let pmax_cap = (max_p * 4.0).max(2500.0);
+    let eval_tau = |tau: f64| -> Option<(f64, f64, f64)> {
+        let (cp, w, excess) = solve_linear_envelope(efforts, tau)?;
+        let pmax = cp + w / tau;
+        if pmax > pmax_cap || pmax <= cp + 10.0 {
+            return None;
+        }
+        let reg = if has_short {
+            0.0
+        } else {
+            // Very mild tie-breaker toward typical tau ≈ 18 s when Pmax isn't observed directly.
+            0.5 * (tau.ln() - 18.0_f64.ln()).powi(2)
+        };
+        Some((cp, w, excess + reg))
+    };
+
+    let lo_ln = 1.0_f64.ln();
+    let hi_ln = 90.0_f64.ln();
+    let steps = 140usize;
+    let mut best_tau: Option<f64> = None;
+    let mut best_cost = f64::INFINITY;
+    let mut best_pair = (0.0, 0.0);
+
+    for i in 0..=steps {
+        let lnt = lo_ln + (hi_ln - lo_ln) * (i as f64 / steps as f64);
+        let tau = lnt.exp();
+        if let Some((cp, w, cost)) = eval_tau(tau) {
+            if cost < best_cost {
+                best_cost = cost;
+                best_tau = Some(tau);
+                best_pair = (cp, w);
+            }
+        }
+    }
+
+    let tau0 = best_tau?;
+    let mut a = (tau0.ln() - 0.12).max(lo_ln);
+    let mut b = (tau0.ln() + 0.12).min(hi_ln);
+    let phi = 0.618_033_988_749_895;
+
+    for _ in 0..28 {
+        let c = b - phi * (b - a);
+        let d = a + phi * (b - a);
+        let fc = eval_tau(c.exp()).map_or(f64::INFINITY, |x| x.2);
+        let fd = eval_tau(d.exp()).map_or(f64::INFINITY, |x| x.2);
+        if fc < fd {
+            b = d;
+        } else {
+            a = c;
+        }
+    }
+
+    let refined_tau = (0.5 * (a + b)).exp();
+    if let Some((cp, w, cost)) = eval_tau(refined_tau) {
+        if cost <= best_cost {
+            return Some((cp, w, cp + w / refined_tau));
+        }
+    }
+    Some((best_pair.0, best_pair.1, best_pair.0 + best_pair.1 / tau0))
 }
 
 #[cfg(test)]
@@ -294,6 +492,73 @@ mod tests {
             "pmax {:?}",
             f.pmax
         );
+    }
+
+    #[test]
+    fn envelope_never_dips_below_observations_and_ignores_submax_dips() {
+        // Real-world MMP curve: peak sprint (15s), peak 4-min, peak 20-min,
+        // while intermediate durations (8m, 10m, 12m, 15m, 30m, 40m) are sub-maximal!
+        let truth = |t: f64| CpModel::ThreeParam.predict(285.0, 22_000.0, Some(1050.0), t);
+        let raw = vec![
+            (5.0, truth(5.0)),
+            (15.0, truth(15.0)),
+            (60.0, truth(60.0) - 45.0),     // sub-max
+            (120.0, truth(120.0) - 35.0),   // sub-max
+            (240.0, truth(240.0)),          // peak 4 min
+            (360.0, truth(360.0) - 25.0),   // sub-max
+            (480.0, truth(480.0) - 30.0),   // sub-max
+            (600.0, truth(600.0) - 28.0),   // sub-max
+            (900.0, truth(900.0) - 20.0),   // sub-max
+            (1200.0, truth(1200.0)),        // peak 20 min
+            (1800.0, truth(1800.0) - 18.0), // sub-max
+            (2400.0, truth(2400.0) - 22.0), // sub-max
+        ];
+        let effs: Vec<Effort> = raw
+            .into_iter()
+            .map(|(t, p)| Effort {
+                key: format!("curve:{t}"),
+                duration_s: t,
+                power: p,
+                activity_id: None,
+                date: None,
+                excluded: false,
+            })
+            .collect();
+
+        // 3-parameter envelope recovers true CP/W'/Pmax tightly and NEVER dips below any observation!
+        let f3 = fit_envelope(&effs, CpModel::ThreeParam).unwrap();
+        for e in &effs {
+            let pred = CpModel::ThreeParam.predict(f3.cp, f3.w_prime, f3.pmax, e.duration_s);
+            assert!(
+                pred + 1e-4 >= e.power,
+                "3-param envelope dipped below observation at {}s: pred={pred:.2}, obs={:.2}",
+                e.duration_s,
+                e.power
+            );
+        }
+        assert!((f3.cp - 285.0).abs() < 6.0, "cp = {}", f3.cp);
+        assert!((f3.w_prime - 22_000.0).abs() < 2500.0, "w' = {}", f3.w_prime);
+        assert!((f3.pmax.unwrap() - 1050.0).abs() < 120.0, "pmax = {:?}", f3.pmax);
+
+        // 3-parameter envelope ALSO works smoothly when window starts at 2 min (120 s) without sprints!
+        let no_sprint: Vec<Effort> = effs
+            .iter()
+            .filter(|e| e.duration_s >= 120.0)
+            .cloned()
+            .collect();
+        let f3_ns = fit_envelope(&no_sprint, CpModel::ThreeParam).unwrap();
+        for e in &no_sprint {
+            let pred = CpModel::ThreeParam.predict(f3_ns.cp, f3_ns.w_prime, f3_ns.pmax, e.duration_s);
+            assert!(pred + 1e-4 >= e.power);
+        }
+        assert!(f3_ns.warnings.iter().any(|w| w.contains("60 s")));
+
+        // 2-parameter envelope on [120s..2400s] also never dips below observations!
+        let f2 = fit_envelope(&no_sprint, CpModel::TwoParam).unwrap();
+        for e in &no_sprint {
+            let pred = CpModel::TwoParam.predict(f2.cp, f2.w_prime, None, e.duration_s);
+            assert!(pred + 1e-4 >= e.power);
+        }
     }
 
     #[test]

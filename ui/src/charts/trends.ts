@@ -85,14 +85,38 @@ export const pmc: ChartType<PmcConfig> = {
   mount(el, data, config, ctx) {
     return chart(el, data, config, ({ data, config, width, height }) => {
       const series = data.filter((d): d is Extract<DataResult, { kind: "pmc" }> => d.kind === "pmc");
-      if (series.length === 0 || series[0].points.length === 0) return message(el, errors(data)[0] ?? "No load in this range.");
+      const hasLoad = series.some((s) => s.points.some((p) => p.load > 0 || p.ctl > 0 || p.atl > 0));
+      if (series.length === 0 || series[0].points.length === 0 || !hasLoad) {
+        return message(
+          el,
+          errors(data)[0] ??
+            "No training load in this range. Add a dated threshold (CP/FTP, LTHR, or threshold pace) on the Athlete tab or click Fit CP.",
+        );
+      }
       const { svg, g, margin } = frame(el);
       const w = width - margin.left - margin.right;
       const h = height - margin.top - margin.bottom;
       svg.attr("width", width).attr("height", height);
-      const dates = series[0].points.map((p) => parseDate(p.date));
-      const x = timeScale(ctx, dates, w);
-      const all = series.flatMap((s) => s.points);
+      // When "All time" (sentinel 2000-01-01) is active, start the x-axis at the
+      // first day with non-zero load instead of showing decades of empty flatline.
+      const isAllTime = ctx.range?.from === "2000-01-01";
+      const firstActive = isAllTime
+        ? Math.min(
+            ...series.map((s) => {
+              const i = s.points.findIndex((p) => p.load > 0 || p.ctl > 0 || p.atl > 0);
+              return i < 0 ? s.points.length : i;
+            }),
+          )
+        : 0;
+      const plotSeries =
+        isAllTime && firstActive > 0 && firstActive < series[0].points.length
+          ? series.map((s) => ({ ...s, points: s.points.slice(firstActive) }))
+          : series;
+      const dates = plotSeries[0].points.map((p) => parseDate(p.date));
+      const x = isAllTime
+        ? d3.scaleTime().domain(d3.extent(dates) as [Date, Date]).range([0, w])
+        : timeScale(ctx, dates, w);
+      const all = plotSeries.flatMap((s) => s.points);
       const y = d3.scaleLinear().domain([Math.min(0, d3.min(all, (p) => p.tsb) ?? 0), Math.max(10, d3.max(all, (p) => Math.max(p.ctl, p.atl, p.load)) ?? 10)]).nice().range([h, 0]);
       g.append("g").attr("class", "grid").call(d3.axisLeft(y).tickSize(-w).tickFormat(() => ""));
       g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(Math.max(2, w / 90)));
@@ -100,7 +124,7 @@ export const pmc: ChartType<PmcConfig> = {
       // Daily load as bars for the first lens.
       const bw = Math.max(1, w / Math.max(1, dates.length) - 1);
       g.selectAll("rect.load")
-        .data(series[0].points.filter((p) => p.load > 0))
+        .data(plotSeries[0].points.filter((p) => p.load > 0))
         .join("rect")
         .attr("class", "load")
         .attr("x", (p) => x(parseDate(p.date)) - bw / 2)
@@ -110,13 +134,13 @@ export const pmc: ChartType<PmcConfig> = {
         .attr("fill", "var(--grid)");
       const line = (key: "ctl" | "atl" | "tsb") =>
         d3.line<(typeof all)[0]>().x((p) => x(parseDate(p.date))).y((p) => y(p[key]));
-      series.forEach((s) => {
+      plotSeries.forEach((s) => {
         const colour = LENS_COLOURS[s.lens] ?? "var(--ctl)";
         g.append("path").datum(s.points).attr("fill", "none").attr("stroke", colour).attr("stroke-width", 2).attr("d", line("ctl"));
         g.append("path").datum(s.points).attr("fill", "none").attr("stroke", "var(--atl)").attr("stroke-opacity", 0.7).attr("d", line("atl"));
         g.append("path").datum(s.points).attr("fill", "none").attr("stroke", "var(--tsb)").attr("stroke-dasharray", "3 2").attr("d", line("tsb"));
       });
-      const last = series.map((s) => ({ lens: s.lens, p: s.points[s.points.length - 1] }));
+      const last = plotSeries.map((s) => ({ lens: s.lens, p: s.points[s.points.length - 1] }));
       g.append("text")
         .attr("x", 4)
         .attr("y", 10)

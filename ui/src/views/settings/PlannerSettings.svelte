@@ -13,12 +13,11 @@
     SessionTemplate,
     Sport,
     TestScheduleRule,
-    WeekdayName,
   } from "../../api/bindings";
   import { bumpData } from "../../state/context";
 
   const SPORTS: (Sport | "")[] = ["", "bike", "run", "strength", "swim", "row", "ski"];
-  const WEEKDAYS: (WeekdayName | "")[] = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const WEEKDAYS: string[] = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
   const RPE_CITATIONS: Record<RpeTableKind, string> = {
     tuchscherer_rts: "Tuchscherer, M. — Reactive Training Systems (RTS) RPE-to-%1RM Table",
@@ -286,7 +285,7 @@
                 value={sc.preferred_weekday ?? ""}
                 onchange={(e) => {
                   const v = (e.currentTarget as HTMLSelectElement).value;
-                  sc.preferred_weekday = v ? (v as WeekdayName) : null;
+                  sc.preferred_weekday = v || null;
                 }}
               >
                 {#each WEEKDAYS as wd}

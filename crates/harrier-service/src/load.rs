@@ -62,8 +62,11 @@ pub struct SavedCpFit {
 }
 
 /// Durations offered as candidate efforts from a curve, in seconds.
+/// Includes short sprint efforts (1–45 s) for 3-parameter Morton fits alongside
+/// standard severe-domain durations (1–60 min).
 pub const CANDIDATE_DURATIONS: &[usize] = &[
-    60, 120, 150, 180, 240, 300, 360, 420, 480, 600, 720, 900, 1200, 1500, 1800, 2400, 3600,
+    1, 5, 10, 15, 30, 45, 60, 120, 150, 180, 240, 300, 360, 420, 480, 600, 720, 900, 1200, 1500,
+    1800, 2400, 3600,
 ];
 
 impl Library {
@@ -255,9 +258,17 @@ impl Library {
     }
 
     /// Fits CP and saves the fit, so a threshold saved from it can link back.
+    ///
+    /// When fitting from a mean-max curve (`CpSource::All`), uses upper-envelope
+    /// fitting so the model curve never dips below observed best efforts. When
+    /// fitting explicit `CpSource::Tests`, uses variable-projection least squares.
     pub fn fit_cp(&self, req: &CpFitRequest) -> Result<SavedCpFit> {
-        let fit = cp::fit(&self.cp_efforts(req)?, req.model)
-            .map_err(|e| ServiceError::Invalid(e.to_string()))?;
+        let efforts = self.cp_efforts(req)?;
+        let fit = match req.source {
+            CpSource::All => cp::fit_envelope(&efforts, req.model),
+            CpSource::Tests => cp::fit(&efforts, req.model),
+        }
+        .map_err(|e| ServiceError::Invalid(e.to_string()))?;
         let created_at = Utc::now().timestamp();
         let row = CpFitRow {
             id: None,

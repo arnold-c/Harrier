@@ -95,6 +95,29 @@ activityListLimit.subscribe((v) => {
   }
 });
 
+export type CpAnchor = "start" | "end";
+const CP_ANCHOR_KEY = "harrier.cpDefaultAnchor.v1";
+
+function loadCpAnchor(): CpAnchor {
+  if (typeof localStorage === "undefined") return "start";
+  try {
+    return localStorage.getItem(CP_ANCHOR_KEY) === "end" ? "end" : "start";
+  } catch {
+    return "start";
+  }
+}
+
+/** Default date anchor when activating a CP fit ("start" or "end" of fit range). */
+export const cpDefaultAnchor: Writable<CpAnchor> = writable(loadCpAnchor());
+cpDefaultAnchor.subscribe((v) => {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(CP_ANCHOR_KEY, v);
+  } catch {
+    // Ignore storage errors.
+  }
+});
+
 export function bumpData(): void {
   dataVersion.update((v) => v + 1);
 }

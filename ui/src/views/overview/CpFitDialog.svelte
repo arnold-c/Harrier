@@ -23,7 +23,8 @@
   import { askConfirm } from "../../lib/ask";
   import { CP_MODEL_COLOURS, CP_MODEL_LABELS } from "../../lib/cp-timeline";
   import { duration } from "../../lib/format";
-  import { ROLLING, bumpData, current, range, rolling, seasonId } from "../../state/context";
+  import { ROLLING, bumpData, cpDefaultAnchor, current, range, rolling, seasonId } from "../../state/context";
+  import type { CpAnchor } from "../../state/context";
   import CpTimelineGanttModal from "./CpTimelineGanttModal.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -181,6 +182,17 @@
     if (efforts.length > 0) void findEfforts();
   }
 
+  function defaultAnchorDate(effList: Effort[], anchor: CpAnchor = current(cpDefaultAnchor)): string {
+    const dates = effList
+      .filter((e) => !e.excluded && e.date)
+      .map((e) => e.date!)
+      .sort();
+    if (anchor === "end") {
+      return toDate || dates[dates.length - 1] || fromDate;
+    }
+    return fromDate && fromDate !== "2000-01-01" ? fromDate : dates[0] || fromDate;
+  }
+
   /** Shows a saved fit with the settings it was made with, ready to refit. */
   async function openFit(f: SavedCpFit) {
     const r = f.request;
@@ -199,12 +211,7 @@
     fitIsSaved = true;
     proposal = null;
     saved = null;
-    const earliestEffort =
-      f.fit.efforts
-        .filter((e) => !e.excluded && e.date)
-        .map((e) => e.date!)
-        .sort()[0] || "";
-    validFrom = fromDate && fromDate !== "2000-01-01" ? fromDate : earliestEffort || fromDate;
+    validFrom = activeThresholdByFit.get(f.id)?.valid_from ?? defaultAnchorDate(f.fit.efforts);
     const family = sport === "run" ? "run" : "bike";
     templates = (await api.zoneTemplates()).filter((t) => t.kind === "power" && t.sport === family);
   }
@@ -262,12 +269,7 @@
       fitIsSaved = false;
       saved = null;
       efforts = fit.fit.efforts;
-      const earliestEffort =
-        fit.fit.efforts
-          .filter((e) => !e.excluded && e.date)
-          .map((e) => e.date!)
-          .sort()[0] || "";
-      validFrom = fromDate && fromDate !== "2000-01-01" ? fromDate : earliestEffort || fromDate;
+      validFrom = defaultAnchorDate(fit.fit.efforts);
       // Running uses the Stryd-style run template; other sports the bike one.
       const family = sport === "run" ? "run" : "bike";
       templates = (await api.zoneTemplates()).filter((t) => t.kind === "power" && t.sport === family);
@@ -646,6 +648,20 @@
                 </label>
                 {#if useForLoad}
                   <label>from <input type="date" bind:value={validFrom} /></label>
+                  <button
+                    class="mini"
+                    onclick={() => (validFrom = defaultAnchorDate(efforts, "start"))}
+                    title="Align active date to the start of this fit's range"
+                  >
+                    Start
+                  </button>
+                  <button
+                    class="mini"
+                    onclick={() => (validFrom = defaultAnchorDate(efforts, "end"))}
+                    title="Align active date to the end of this fit's range"
+                  >
+                    End
+                  </button>
                 {/if}
                 <button class="primary" onclick={saveCurrentFit}>
                   {useForLoad ? "Save & activate CP" : "Save fit (exploratory)"}

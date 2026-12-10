@@ -16,7 +16,7 @@
     type SpannedGroupRef,
   } from "../../lib/cp-timeline";
   import { isoDate, parseDate } from "../../lib/format";
-  import { bumpData, dataVersion } from "../../state/context";
+  import { bumpData, cpDefaultAnchor, dataVersion } from "../../state/context";
 
   let {
     initialSport = "bike",
@@ -58,8 +58,12 @@
   const entries = $derived(timeline.entries);
   const groups = $derived(timeline.groups);
 
+  function defaultDateFor(entry: CpTimelineEntry): string {
+    return $cpDefaultAnchor === "end" ? entry.dataTo : entry.dataFrom;
+  }
+
   function dateFor(entry: CpTimelineEntry): string {
-    return activationDates[entry.key] ?? entry.activeFrom ?? entry.dataFrom;
+    return activationDates[entry.key] ?? entry.activeFrom ?? defaultDateFor(entry);
   }
 
   function setDateFor(key: string, val: string) {
@@ -427,11 +431,33 @@
                     onchange={(e) => setDateFor(entry.key, (e.target as HTMLInputElement).value)}
                     title="Date from which this CP becomes active (for TSS/PMC, zones, and Mean-Max)"
                   />
+                  {#if entry.fitId !== null}
+                    <button
+                      class="mini"
+                      onclick={() =>
+                        entry.activeFrom
+                          ? void activateInGroup(group, entry, entry.dataFrom)
+                          : setDateFor(entry.key, entry.dataFrom)}
+                      title={`Anchor to fit start (${entry.dataFrom})`}
+                    >
+                      Start
+                    </button>
+                    <button
+                      class="mini"
+                      onclick={() =>
+                        entry.activeFrom
+                          ? void activateInGroup(group, entry, entry.dataTo)
+                          : setDateFor(entry.key, entry.dataTo)}
+                      title={`Anchor to fit end (${entry.dataTo})`}
+                    >
+                      End
+                    </button>
+                  {/if}
                   {#if !entry.activeFrom}
                     <button
                       class="mini primary"
                       onclick={() => void activateInGroup(group, entry)}
-                      title="Set this CP & W′ as active for Group {group.index} from this date"
+                      title={`Set this CP & W′ as active for Group ${group.index} from this date`}
                     >
                       Set active
                     </button>
@@ -442,14 +468,6 @@
                       title="Move this active CP's effective start date to the selected date"
                     >
                       Update start
-                    </button>
-                  {:else if entry.fitId !== null && entry.activeFrom !== entry.dataFrom}
-                    <button
-                      class="mini"
-                      onclick={() => void activateInGroup(group, entry, entry.dataFrom)}
-                      title={`Snap active start from ${entry.activeFrom} to the fit's data start (${entry.dataFrom})`}
-                    >
-                      Align to {entry.dataFrom}
                     </button>
                   {/if}
                   {#if entry.activeSpans.length > 0}

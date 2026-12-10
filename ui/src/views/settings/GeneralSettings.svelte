@@ -3,7 +3,8 @@
   import { onMount } from "svelte";
   import { api, inTauri } from "../../api/client";
   import { FONT_STEPS, ZOOM_STEPS, fontScale, setFontScale, setUnits, setZoom, zoom } from "../../lib/display";
-  import { activityListLimit, units } from "../../state/context";
+  import { activityListLimit, cpDefaultAnchor, units } from "../../state/context";
+  import type { CpAnchor } from "../../state/context";
   import { Feedback } from "./feedback.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
 
@@ -16,6 +17,8 @@
     const savedLimit = await api.settingsGet("activity_list_limit");
     if (savedLimit === "all") activityListLimit.set(null);
     else if (typeof savedLimit === "number" && savedLimit > 0) activityListLimit.set(Math.round(savedLimit));
+    const savedAnchor = await api.settingsGet("cp_default_anchor");
+    if (savedAnchor === "start" || savedAnchor === "end") cpDefaultAnchor.set(savedAnchor);
   });
 
   async function saveActivityLimit(raw: string) {
@@ -23,6 +26,13 @@
     activityListLimit.set(next);
     if (inTauri()) {
       await feedback.run(() => api.settingsSet("activity_list_limit", next === null ? "all" : next), "Saved.");
+    }
+  }
+
+  async function saveCpAnchor(next: CpAnchor) {
+    cpDefaultAnchor.set(next);
+    if (inTauri()) {
+      await feedback.run(() => api.settingsSet("cp_default_anchor", next), "Saved.");
     }
   }
 </script>
@@ -63,6 +73,16 @@
       <option value="500">500</option>
       <option value="1000">1,000</option>
       <option value="all">All activities</option>
+    </select>
+  </label>
+  <label>Default CP active date
+    <select
+      value={$cpDefaultAnchor}
+      onchange={(e) => void saveCpAnchor((e.target as HTMLSelectElement).value as CpAnchor)}
+      title="Whether newly saved CP fits default to becoming active at the start or end of the fitted data range"
+    >
+      <option value="start">Start of fit range</option>
+      <option value="end">End of fit range</option>
     </select>
   </label>
 </div>

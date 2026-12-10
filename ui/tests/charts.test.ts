@@ -165,6 +165,43 @@ describe("activity series mounting", () => {
     expect(negative).toEqual([]);
     chart.destroy();
   });
+
+  it("pmc renders interactive zoom overlay and tooltip element, and kalman-cp renders smoothly", () => {
+    const el = document.createElement("div");
+    const pmcChart = chartType("pmc")!;
+    const pmcData = [
+      {
+        kind: "pmc" as const,
+        lens: "combined",
+        points: [
+          { date: "2025-01-01", load: 80, ctl: 40, atl: 55, tsb: -15 },
+          { date: "2025-01-02", load: 0, ctl: 39, atl: 48, tsb: -9 },
+          { date: "2025-01-03", load: 110, ctl: 42, atl: 58, tsb: -16 },
+        ],
+      },
+    ];
+    const p = pmcChart.mount(el, pmcData, pmcChart.defaultConfig, ctx());
+    expect(el.querySelector("rect.zoom-overlay")).not.toBeNull();
+    expect(el.querySelector(".chart-tooltip")).not.toBeNull();
+    p.destroy();
+
+    const kChart = chartType("kalman-cp")!;
+    const kData = [
+      {
+        kind: "kalman-cp" as const,
+        sport: "bike" as const,
+        window_days: 60,
+        points: [
+          { date: "2025-01-01", cp: 265, cp_sd: 8, w_prime: 21000, w_prime_sd: 1500, pmax: 1050, pmax_sd: 50, raw_cp: 268 },
+          { date: "2025-01-08", cp: 270, cp_sd: 7, w_prime: 21500, w_prime_sd: 1400, pmax: 1060, pmax_sd: 45, raw_cp: 272 },
+        ],
+      },
+    ];
+    const k = kChart.mount(el, kData, kChart.defaultConfig, ctx());
+    expect(el.querySelector("rect.zoom-overlay")).not.toBeNull();
+    expect(el.querySelector(".chart-tooltip")).not.toBeNull();
+    k.destroy();
+  });
 });
 
 describe("chart helpers", () => {

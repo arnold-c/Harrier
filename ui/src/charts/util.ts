@@ -216,9 +216,217 @@ export function frame(el: HTMLElement, base = { top: 10, right: 40, bottom: 22, 
   const margin = { top: base.top * k, right: base.right * k, bottom: base.bottom * k, left: base.left * k };
   el.innerHTML = "";
   el.classList.add("chart");
+  el.style.position = "relative";
   const svg = d3.select(el).append("svg").style("display", "block");
   const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
   return { svg, g, margin };
+}
+
+let clipSeq = 0;
+
+/** Creates an SVG `<clipPath>` over `[0, w] × [0, h]` and returns its id. */
+export function plotClip(
+  svg: d3.Selection<SVGSVGElement, unknown, null, undefined>,
+  w: number,
+  h: number,
+): string {
+  const id = `harrier-clip-${++clipSeq}`;
+  svg
+    .append("defs")
+    .append("clipPath")
+    .attr("id", id)
+    .append("rect")
+    .attr("x", 0)
+    .attr("y", 0)
+    .attr("width", Math.max(0, w))
+    .attr("height", Math.max(0, h));
+  return id;
+}
+
+export interface TimeTooltipPayload {
+  /** Snapped x coordinate in plot space (`0..w`). */
+  xPx: number;
+  /** Optional highlight markers rendered on the plot (`cx = xPx`, `cy`, `colour`). */
+  markers?: { cy: number; colour: string }[];
+  /** HTML content for the floating tooltip (caller must escape untrusted strings). */
+  html: string;
+}
+
+export interface TimeInteractionOptions {
+  el: HTMLElement;
+  g: d3.Selection<SVGGElement, unknown, null, undefined>;
+  margin: { top: number; right: number; bottom: number; left: number };
+  w: number;
+  h: number;
+  x: d3.ScaleTime<number, number>;
+  zoomed: boolean;
+  onZoom: (domain: [Date, Date] | null) => void;
+  /** Optional hover callback: return tooltip payload for the hovered date, or null to hide. */
+  tooltip?: (date: Date, xPx: number) => TimeTooltipPayload | null;
+}
+
+/**
+ * Adds drag-to-zoom on the X axis (with double-click + "Reset zoom" button) and
+ * an optional vertical crosshair + floating HTML tooltip on hover.
+ */
+export function attachTimeInteraction(opts: TimeInteractionOptions): void {
+  const { el, g, margin, w, h, x, zoomed, onZoom, tooltip } = opts;
+  if (w <= 0 || h <= 0) return;
+
+  const uiLayer = g.append("g").attr("class", "interaction");
+
+  // Drag selection box.
+  const brushRect = uiLayer
+    .append("rect")
+    .attr("y", 0)
+    .attr("height", h)
+    .attr("fill", "var(--accent)")
+    .attr("fill-opacity", 0.16)
+    .attr("stroke", "var(--accent)")
+    .attr("stroke-width", 1)
+    .style("display", "none")
+    .style("pointer-events", "none");
+
+  // Hover crosshair + markers.
+  const crossLine = uiLayer
+    .append("line")
+    .attr("y1", 0)
+    .attr("y2", h)
+    .attr("stroke", "var(--muted)")
+    .attr("stroke-width", 1)
+    .attr("stroke-dasharray", "3 3")
+    .style("display", "none")
+    .style("pointer-events", "none");
+
+  const markerGroup = uiLayer.append("g").style("pointer-events", "none");
+
+  let tipEl: HTMLDivElement | null = null;
+  if (tooltip) {
+    tipEl = document.createElement("div");
+    tipEl.className = "chart-tooltip";
+    tipEl.style.position = "absolute";
+    tipEl.style.pointerEvents = "none";
+    tipEl.style.display = "none";
+    tipEl.style.zIndex = "20";
+    tipEl.style.background = "var(--bg, #181a1f)";
+    tipEl.style.color = "var(--fg, #e6e8ec)";
+    tipEl.style.border = "1px solid var(--border, #3a3f4b)";
+    tipEl.style.borderRadius = "6px";
+    tipEl.style.padding = "6px 8px";
+    tipEl.style.fontSize = "12px";
+    tipEl.style.lineHeight = "1.35";
+    tipEl.style.boxShadow = "0 4px 12px rgba(0,0,0,0.28)";
+    tipEl.style.whiteSpace = "nowrap";
+    el.appendChild(tipEl);
+  }
+
+  if (zoomed) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "chart-reset-zoom";
+    btn.textContent = "Reset zoom";
+    btn.style.position = "absolute";
+    btn.style.top = `${Math.max(2, margin.top - 4)}px`;
+    btn.style.right = `${Math.max(4, margin.right + 4)}px`;
+    btn.style.zIndex = "15";
+    btn.style.fontSize = "11px";
+    btn.style.padding = "2px 7px";
+    btn.style.cursor = "pointer";
+    btn.onclick = (ev) => {
+      ev.stopPropagation();
+      onZoom(null);
+    };
+    el.appendChild(btn);
+  }
+
+  const hideHover = () => {
+    crossLine.style("display", "none");
+    markerGroup.selectAll("*").remove();
+    if (tipEl) tipEl.style.display = "none";
+  };
+
+  let dragStartPx: number | null = null;
+
+  const overlay = uiLayer
+    .append("rect")
+    .attr("class", "zoom-overlay")
+    .attr("x", 0)
+    .attr("y", 0)
+    .attr("width", w)
+    .attr("height", h)
+    .attr("fill", "transparent")
+    .style("cursor", "crosshair");
+
+  const localX = (ev: PointerEvent | MouseEvent): number => {
+    const node = overlay.node();
+    if (!node) return 0;
+    const rect = node.getBoundingClientRect();
+    return Math.max(0, Math.min(w, ev.clientX - rect.left));
+  };
+
+  overlay
+    .on("pointerdown", (ev: PointerEvent) => {
+      if (ev.button !== 0) return;
+      dragStartPx = localX(ev);
+      brushRect.attr("x", dragStartPx).attr("width", 0).style("display", null);
+      hideHover();
+      (ev.currentTarget as Element | null)?.setPointerCapture?.(ev.pointerId);
+    })
+    .on("pointermove", (ev: PointerEvent) => {
+      const px = localX(ev);
+      if (dragStartPx !== null) {
+        const lo = Math.min(dragStartPx, px);
+        const hi = Math.max(dragStartPx, px);
+        brushRect.attr("x", lo).attr("width", hi - lo);
+        return;
+      }
+      if (!tooltip || !tipEl) return;
+      const date = x.invert(px);
+      const info = tooltip(date, px);
+      if (!info) {
+        hideHover();
+        return;
+      }
+      crossLine.attr("x1", info.xPx).attr("x2", info.xPx).style("display", null);
+      markerGroup
+        .selectAll("circle")
+        .data(info.markers ?? [])
+        .join("circle")
+        .attr("cx", info.xPx)
+        .attr("cy", (m) => m.cy)
+        .attr("r", 3.5)
+        .attr("fill", (m) => m.colour)
+        .attr("stroke", "var(--bg, #181a1f)")
+        .attr("stroke-width", 1.2);
+      tipEl.innerHTML = info.html;
+      tipEl.style.display = "block";
+      const tipW = tipEl.offsetWidth || 160;
+      const leftPx = margin.left + info.xPx;
+      const placeLeft = leftPx + 12 + tipW > el.clientWidth - 4;
+      tipEl.style.left = `${Math.max(4, placeLeft ? leftPx - tipW - 10 : leftPx + 12)}px`;
+      tipEl.style.top = `${Math.max(4, margin.top + 8)}px`;
+    })
+    .on("pointerup", (ev: PointerEvent) => {
+      if (dragStartPx === null) return;
+      const endPx = localX(ev);
+      const lo = Math.min(dragStartPx, endPx);
+      const hi = Math.max(dragStartPx, endPx);
+      dragStartPx = null;
+      brushRect.style("display", "none");
+      if (hi - lo >= 8) {
+        const d0 = x.invert(lo);
+        const d1 = x.invert(hi);
+        if (d1.getTime() > d0.getTime()) {
+          onZoom([d0, d1]);
+        }
+      }
+    })
+    .on("pointerleave", () => {
+      if (dragStartPx === null) hideHover();
+    })
+    .on("dblclick", () => {
+      if (zoomed) onZoom(null);
+    });
 }
 
 /** Escapes text for HTML, such as names from files. */

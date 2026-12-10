@@ -7,7 +7,7 @@ import type { Aggregation, DataRequest, Sport, Stat, StrengthMeasure } from "../
 import { SPORT_COLOURS, metric, parseDate, weight } from "../lib/format";
 import { nameOf, unitOf } from "../lib/metrics";
 import type { ChartContext, ChartType, DataResult } from "./types";
-import { drawAnnotations, errors, frame, message, pick } from "./util";
+import { attachTimeInteraction, drawAnnotations, esc, errors, frame, message, pick, plotClip } from "./util";
 
 const SPORTS: Sport[] = ["bike", "run", "swim", "walk", "hike", "row", "ski", "strength", "other"];
 
@@ -15,19 +15,37 @@ function annotationsRequest(ctx: ChartContext): DataRequest {
   return { kind: "annotations", from: ctx.range?.from ?? null, to: ctx.range?.to ?? null };
 }
 
-/** Shared mount scaffolding: keeps data, config and size, re-renders. */
+/** Shared mount scaffolding: keeps data, config, size and optional x-zoom, re-renders. */
 function chart<C>(
   el: HTMLElement,
   data: DataResult[],
   config: C,
-  draw: (state: { data: DataResult[]; config: C; width: number; height: number }) => void,
+  draw: (state: {
+    data: DataResult[];
+    config: C;
+    width: number;
+    height: number;
+    zoom: [Date, Date] | null;
+    setZoom: (z: [Date, Date] | null) => void;
+  }) => void,
 ) {
-  const state = { data, config, width: el.clientWidth || 500, height: el.clientHeight || 240 };
+  const state = {
+    data,
+    config,
+    width: el.clientWidth || 500,
+    height: el.clientHeight || 240,
+    zoom: null as [Date, Date] | null,
+    setZoom(z: [Date, Date] | null) {
+      state.zoom = z;
+      draw(state);
+    },
+  };
   draw(state);
   return {
     update(d: DataResult[], c: C) {
       state.data = d;
       state.config = c;
+      state.zoom = null;
       draw(state);
     },
     resize(w: number, h: number) {
@@ -39,6 +57,21 @@ function chart<C>(
       el.innerHTML = "";
     },
   };
+}
+
+function nearestByDate<T>(pts: T[], getTime: (p: T) => number, targetMs: number): T | null {
+  if (pts.length === 0) return null;
+  let lo = 0;
+  let hi = pts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (getTime(pts[mid]) < targetMs) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo > 0 && Math.abs(getTime(pts[lo - 1]) - targetMs) < Math.abs(getTime(pts[lo]) - targetMs)) {
+    return pts[lo - 1];
+  }
+  return pts[lo];
 }
 
 function timeScale(ctx: ChartContext, dates: Date[], width: number): d3.ScaleTime<number, number> {
@@ -83,7 +116,7 @@ export const pmc: ChartType<PmcConfig> = {
     return reqs;
   },
   mount(el, data, config, ctx) {
-    return chart(el, data, config, ({ data, config, width, height }) => {
+    return chart(el, data, config, ({ data, config, width, height, zoom, setZoom }) => {
       const series = data.filter((d): d is Extract<DataResult, { kind: "pmc" }> => d.kind === "pmc");
       const hasLoad = series.some((s) => s.points.some((p) => p.load > 0 || p.ctl > 0 || p.atl > 0));
       if (series.length === 0 || series[0].points.length === 0 || !hasLoad) {
@@ -93,10 +126,11 @@ export const pmc: ChartType<PmcConfig> = {
             "No training load in this range. Add a dated threshold (CP/FTP, LTHR, or threshold pace) on the Athlete tab or click Fit CP.",
         );
       }
-      const { svg, g, margin } = frame(el);
-      const w = width - margin.left - margin.right;
-      const h = height - margin.top - margin.bottom;
+      const { svg, g, margin } = frame(el, { top: 20, right: 20, bottom: 24, left: 44 });
+      const w = Math.max(80, width - margin.left - margin.right);
+      const h = Math.max(60, height - margin.top - margin.bottom);
       svg.attr("width", width).attr("height", height);
+
       // When "All time" (sentinel 2000-01-01) is active, start the x-axis at the
       // first day with non-zero load instead of showing decades of empty flatline.
       const isAllTime = ctx.range?.from === "2000-01-01";
@@ -112,40 +146,118 @@ export const pmc: ChartType<PmcConfig> = {
         isAllTime && firstActive > 0 && firstActive < series[0].points.length
           ? series.map((s) => ({ ...s, points: s.points.slice(firstActive) }))
           : series;
-      const dates = plotSeries[0].points.map((p) => parseDate(p.date));
-      const x = isAllTime
+      const parsedSeries = plotSeries.map((s) => ({
+        lens: s.lens,
+        points: s.points.map((p) => ({ ...p, d: parseDate(p.date), ms: parseDate(p.date).getTime() })),
+      }));
+      const dates = parsedSeries[0].points.map((p) => p.d);
+      const baseX = isAllTime
         ? d3.scaleTime().domain(d3.extent(dates) as [Date, Date]).range([0, w])
         : timeScale(ctx, dates, w);
-      const all = plotSeries.flatMap((s) => s.points);
-      const y = d3.scaleLinear().domain([Math.min(0, d3.min(all, (p) => p.tsb) ?? 0), Math.max(10, d3.max(all, (p) => Math.max(p.ctl, p.atl, p.load)) ?? 10)]).nice().range([h, 0]);
+      const x = zoom ? d3.scaleTime().domain(zoom).range([0, w]) : baseX;
+      const [xMinMs, xMaxMs] = x.domain().map((d) => d.getTime());
+
+      // Refit Y axis to the min/max of points currently visible in the x-domain!
+      const visibleSeries = parsedSeries.map((s) => {
+        const vis = s.points.filter((p) => p.ms >= xMinMs && p.ms <= xMaxMs);
+        return { lens: s.lens, points: vis.length > 0 ? vis : s.points };
+      });
+      const allVis = visibleSeries.flatMap((s) => s.points);
+      const yMinRaw = d3.min(allVis, (p) => Math.min(p.tsb, p.ctl, p.atl, 0)) ?? 0;
+      const yMaxRaw = d3.max(allVis, (p) => Math.max(p.ctl, p.atl, p.tsb, p.load)) ?? 10;
+      const yPad = Math.max(4, (yMaxRaw - yMinRaw) * 0.08);
+      const y = d3.scaleLinear().domain([yMinRaw < 0 ? yMinRaw - yPad * 0.5 : 0, Math.max(10, yMaxRaw + yPad)]).nice().range([h, 0]);
+
       g.append("g").attr("class", "grid").call(d3.axisLeft(y).tickSize(-w).tickFormat(() => ""));
       g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(Math.max(2, w / 90)));
       g.append("g").call(d3.axisLeft(y).ticks(5));
+
+      const clipId = plotClip(svg, w, h);
+      const body = g.append("g").attr("clip-path", `url(#${clipId})`);
+
       // Daily load as bars for the first lens.
-      const bw = Math.max(1, w / Math.max(1, dates.length) - 1);
-      g.selectAll("rect.load")
-        .data(plotSeries[0].points.filter((p) => p.load > 0))
+      const visCount = Math.max(1, visibleSeries[0].points.length);
+      const bw = Math.max(1, Math.min(12, w / visCount - 1));
+      body
+        .selectAll("rect.load")
+        .data(visibleSeries[0].points.filter((p) => p.load > 0))
         .join("rect")
         .attr("class", "load")
-        .attr("x", (p) => x(parseDate(p.date)) - bw / 2)
+        .attr("x", (p) => x(p.d) - bw / 2)
         .attr("width", bw)
         .attr("y", (p) => y(p.load))
-        .attr("height", (p) => y(0) - y(p.load))
+        .attr("height", (p) => Math.max(0, y(0) - y(p.load)))
         .attr("fill", "var(--grid)");
+
       const line = (key: "ctl" | "atl" | "tsb") =>
-        d3.line<(typeof all)[0]>().x((p) => x(parseDate(p.date))).y((p) => y(p[key]));
-      plotSeries.forEach((s) => {
+        d3.line<(typeof allVis)[0]>().x((p) => x(p.d)).y((p) => y(p[key]));
+      parsedSeries.forEach((s) => {
         const colour = LENS_COLOURS[s.lens] ?? "var(--ctl)";
-        g.append("path").datum(s.points).attr("fill", "none").attr("stroke", colour).attr("stroke-width", 2).attr("d", line("ctl"));
-        g.append("path").datum(s.points).attr("fill", "none").attr("stroke", "var(--atl)").attr("stroke-opacity", 0.7).attr("d", line("atl"));
-        g.append("path").datum(s.points).attr("fill", "none").attr("stroke", "var(--tsb)").attr("stroke-dasharray", "3 2").attr("d", line("tsb"));
+        body.append("path").datum(s.points).attr("fill", "none").attr("stroke", colour).attr("stroke-width", 2).attr("d", line("ctl"));
+        body.append("path").datum(s.points).attr("fill", "none").attr("stroke", "var(--atl)").attr("stroke-opacity", 0.7).attr("d", line("atl"));
+        body.append("path").datum(s.points).attr("fill", "none").attr("stroke", "var(--tsb)").attr("stroke-dasharray", "3 2").attr("d", line("tsb"));
       });
-      const last = plotSeries.map((s) => ({ lens: s.lens, p: s.points[s.points.length - 1] }));
+
+      const last = visibleSeries.map((s) => ({ lens: s.lens, p: s.points[s.points.length - 1] }));
       g.append("text")
         .attr("x", 4)
-        .attr("y", 10)
-        .text(last.map(({ lens, p }) => `${lens}: fitness ${Math.round(p.ctl)} · fatigue ${Math.round(p.atl)} · form ${Math.round(p.tsb)}`).join("   "));
-      if (config.show_annotations) drawAnnotations(g, x, h, pick(data, "annotations"));
+        .attr("y", -5)
+        .attr("font-size", 11)
+        .text(
+          last
+            .map(
+              ({ lens, p }) =>
+                `${lens}: fitness ${Math.round(p.ctl)} · fatigue ${Math.round(p.atl)} · form ${Math.round(p.tsb)}`,
+            )
+            .join("   "),
+        );
+
+      if (config.show_annotations) drawAnnotations(body, x, h, pick(data, "annotations"));
+
+      attachTimeInteraction({
+        el,
+        g,
+        margin,
+        w,
+        h,
+        x,
+        zoomed: zoom !== null,
+        onZoom: setZoom,
+        tooltip(date) {
+          const targetMs = date.getTime();
+          const primary = nearestByDate(visibleSeries[0].points, (p) => p.ms, targetMs);
+          if (!primary) return null;
+          const xPx = x(primary.d);
+          const markers: { cy: number; colour: string }[] = [];
+          const rowsHtml = visibleSeries
+            .map((s) => {
+              const pt = nearestByDate(s.points, (p) => p.ms, primary.ms);
+              if (!pt) return "";
+              const col = LENS_COLOURS[s.lens] ?? "var(--ctl)";
+              markers.push(
+                { cy: y(pt.ctl), colour: col },
+                { cy: y(pt.atl), colour: "var(--atl)" },
+                { cy: y(pt.tsb), colour: "var(--tsb)" },
+              );
+              const prefix = visibleSeries.length > 1 ? `<b>${esc(s.lens)}</b> ` : "";
+              const formSign = pt.tsb > 0 ? "+" : "";
+              return (
+                `<div>${prefix}` +
+                `<span style="color:${col}">Fitness (CTL):</span> <b>${pt.ctl.toFixed(1)}</b><br/>` +
+                `<span style="color:var(--atl)">Fatigue (ATL):</span> <b>${pt.atl.toFixed(1)}</b><br/>` +
+                `<span style="color:var(--tsb)">Form / Freshness (TSB):</span> <b>${formSign}${pt.tsb.toFixed(1)}</b><br/>` +
+                `<span style="color:var(--muted)">Daily load:</span> <b>${Math.round(pt.load)}</b>` +
+                `</div>`
+              );
+            })
+            .join("");
+          return {
+            xPx,
+            markers,
+            html: `<div style="font-weight:600;margin-bottom:3px">${esc(primary.date)}</div>${rowsHtml}`,
+          };
+        },
+      });
     });
   },
 };
@@ -205,26 +317,33 @@ export const metricTrend: ChartType<TrendConfig> = {
     annotationsRequest(ctx),
   ],
   mount(el, data, config, ctx) {
-    return chart(el, data, config, ({ data, config, width, height }) => {
+    return chart(el, data, config, ({ data, config, width, height, zoom, setZoom }) => {
       const s = pick(data, "metric-series");
       if (!s || s.points.length === 0) return message(el, errors(data)[0] ?? `No ${nameOf(config.metric)} values in this range.`);
-      const { svg, g, margin } = frame(el);
-      const w = width - margin.left - margin.right;
-      const h = height - margin.top - margin.bottom;
+      const { svg, g, margin } = frame(el, { top: 20, right: 20, bottom: 24, left: 48 });
+      const w = Math.max(80, width - margin.left - margin.right);
+      const h = Math.max(60, height - margin.top - margin.bottom);
       svg.attr("width", width).attr("height", height);
-      const pts = s.points.map((p) => ({ ...p, d: parseDate(p.date) }));
-      const x = timeScale(ctx, pts.map((p) => p.d), w);
-      const [lo, hi] = d3.extent(pts, (p) => p.value) as [number, number];
-      const y = d3.scaleLinear().domain(config.style === "bar" ? [Math.min(0, lo), hi] : [lo - (hi - lo) * 0.05, hi + (hi - lo) * 0.05 || hi + 1]).nice().range([h, 0]);
+      const pts = s.points.map((p) => ({ ...p, d: parseDate(p.date), ms: parseDate(p.date).getTime() }));
+      const baseX = timeScale(ctx, pts.map((p) => p.d), w);
+      const x = zoom ? d3.scaleTime().domain(zoom).range([0, w]) : baseX;
+      const [xMinMs, xMaxMs] = x.domain().map((d) => d.getTime());
+      const visPts = pts.filter((p) => p.ms >= xMinMs && p.ms <= xMaxMs);
+      const refPts = visPts.length > 0 ? visPts : pts;
+      const [lo, hi] = d3.extent(refPts, (p) => p.value) as [number, number];
+      const y = d3.scaleLinear().domain(config.style === "bar" ? [Math.min(0, lo), Math.max(lo + 1, hi)] : [lo - (hi - lo) * 0.08, hi + (hi - lo) * 0.08 || hi + 1]).nice().range([h, 0]);
       const unit = unitOf(config.metric);
       g.append("g").attr("class", "grid").call(d3.axisLeft(y).tickSize(-w).tickFormat(() => ""));
       g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(Math.max(2, w / 90)));
       g.append("g").call(d3.axisLeft(y).ticks(5).tickFormat((v) => metric(Number(v), unit, ctx.units)));
+      const clipId = plotClip(svg, w, h);
+      const body = g.append("g").attr("clip-path", `url(#${clipId})`);
       const colour = (p: (typeof pts)[0]) => (p.sport ? SPORT_COLOURS[p.sport] : "var(--accent)");
       if (config.style === "bar") {
         const period = config.aggregation === "month" ? 28 : config.aggregation === "week" ? 7 : 1;
         const bw = Math.max(2, (x(new Date(2020, 0, 1 + period)) - x(new Date(2020, 0, 1))) * 0.8);
-        g.selectAll("rect")
+        body
+          .selectAll("rect")
           .data(pts)
           .join("rect")
           .attr("x", (p) => x(p.d))
@@ -236,9 +355,10 @@ export const metricTrend: ChartType<TrendConfig> = {
           .text((p) => `${p.date}: ${metric(p.value, unit, ctx.units)}${p.count > 1 ? ` (${p.count})` : ""}`);
       } else {
         if (config.style === "line") {
-          g.append("path").datum(pts).attr("fill", "none").attr("stroke", "var(--accent)").attr("d", d3.line<(typeof pts)[0]>().x((p) => x(p.d)).y((p) => y(p.value)));
+          body.append("path").datum(pts).attr("fill", "none").attr("stroke", "var(--accent)").attr("d", d3.line<(typeof pts)[0]>().x((p) => x(p.d)).y((p) => y(p.value)));
         }
-        g.selectAll("circle")
+        body
+          .selectAll("circle")
           .data(pts)
           .join("circle")
           .attr("cx", (p) => x(p.d))
@@ -252,10 +372,29 @@ export const metricTrend: ChartType<TrendConfig> = {
       }
       const roll = rollingMean(pts.map((p) => ({ date: p.d, value: p.value })), config.rolling);
       if (roll.length) {
-        g.append("path").datum(roll).attr("fill", "none").attr("stroke", "var(--fg)").attr("stroke-width", 1.5).attr("d", d3.line<(typeof roll)[0]>().x((p) => x(p.date)).y((p) => y(p.value)));
+        body.append("path").datum(roll).attr("fill", "none").attr("stroke", "var(--fg)").attr("stroke-width", 1.5).attr("d", d3.line<(typeof roll)[0]>().x((p) => x(p.date)).y((p) => y(p.value)));
       }
-      g.append("text").attr("x", 4).attr("y", 10).text(`${nameOf(config.metric)} (${config.stat}${config.aggregation === "none" ? "" : ` per ${config.aggregation}`})`);
-      drawAnnotations(g, x, h, pick(data, "annotations"));
+      g.append("text").attr("x", 4).attr("y", -5).attr("font-size", 11).text(`${nameOf(config.metric)} (${config.stat}${config.aggregation === "none" ? "" : ` per ${config.aggregation}`})`);
+      drawAnnotations(body, x, h, pick(data, "annotations"));
+      attachTimeInteraction({
+        el,
+        g,
+        margin,
+        w,
+        h,
+        x,
+        zoomed: zoom !== null,
+        onZoom: setZoom,
+        tooltip(date) {
+          const pt = nearestByDate(refPts, (p) => p.ms, date.getTime());
+          if (!pt) return null;
+          return {
+            xPx: x(pt.d),
+            markers: [{ cy: y(pt.value), colour: colour(pt) }],
+            html: `<div style="font-weight:600">${esc(pt.date)}</div><div>${esc(nameOf(config.metric))}: <b>${esc(metric(pt.value, unit, ctx.units))}</b>${pt.count > 1 ? ` (${pt.count})` : ""}</div>`,
+          };
+        },
+      });
     });
   },
 };
@@ -340,35 +479,59 @@ export const weightTrend: ChartType<WeightConfig> = {
     annotationsRequest(ctx),
   ],
   mount(el, data, config, ctx) {
-    return chart(el, data, config, ({ data, config, width, height }) => {
-      const pts = (pick(data, "body-metrics")?.points ?? []).map((p) => ({ ...p, d: parseDate(p.date) }));
+    return chart(el, data, config, ({ data, config, width, height, zoom, setZoom }) => {
+      const pts = (pick(data, "body-metrics")?.points ?? []).map((p) => ({ ...p, d: parseDate(p.date), ms: parseDate(p.date).getTime() }));
       if (pts.length === 0) return message(el, errors(data)[0] ?? `No ${config.kind.replace("_", " ")} entries in this range.`);
       const { svg, g, margin } = frame(el);
-      const w = width - margin.left - margin.right;
-      const h = height - margin.top - margin.bottom;
+      const w = Math.max(80, width - margin.left - margin.right);
+      const h = Math.max(60, height - margin.top - margin.bottom);
       svg.attr("width", width).attr("height", height);
-      const x = timeScale(ctx, pts.map((p) => p.d), w);
-      const [lo, hi] = d3.extent(pts, (p) => p.value) as [number, number];
+      const baseX = timeScale(ctx, pts.map((p) => p.d), w);
+      const x = zoom ? d3.scaleTime().domain(zoom).range([0, w]) : baseX;
+      const [xMinMs, xMaxMs] = x.domain().map((d) => d.getTime());
+      const visPts = pts.filter((p) => p.ms >= xMinMs && p.ms <= xMaxMs);
+      const refPts = visPts.length > 0 ? visPts : pts;
+      const [lo, hi] = d3.extent(refPts, (p) => p.value) as [number, number];
       const pad = (hi - lo) * 0.1 || 1;
       const y = d3.scaleLinear().domain([lo - pad, hi + pad]).nice().range([h, 0]);
       const fmt = (v: number) => (config.kind === "weight" ? weight(v, ctx.units) : d3.format(",.1f")(v));
       g.append("g").attr("class", "grid").call(d3.axisLeft(y).tickSize(-w).tickFormat(() => ""));
       g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(Math.max(2, w / 90)));
       g.append("g").call(d3.axisLeft(y).ticks(5).tickFormat((v) => fmt(Number(v))));
-      g.selectAll("circle")
+      const clipId = plotClip(svg, w, h);
+      const body = g.append("g").attr("clip-path", `url(#${clipId})`);
+      body
+        .selectAll("circle")
         .data(pts)
         .join("circle")
         .attr("cx", (p) => x(p.d))
         .attr("cy", (p) => y(p.value))
         .attr("r", 2.5)
-        .attr("fill", "var(--muted)")
-        .append("title")
-        .text((p) => `${p.date}: ${fmt(p.value)}`);
+        .attr("fill", "var(--muted)");
       const smoothed = pts.filter((p) => p.smoothed !== null);
       if (smoothed.length) {
-        g.append("path").datum(smoothed).attr("fill", "none").attr("stroke", "var(--accent)").attr("stroke-width", 2).attr("d", d3.line<(typeof smoothed)[0]>().x((p) => x(p.d)).y((p) => y(p.smoothed!)));
+        body.append("path").datum(smoothed).attr("fill", "none").attr("stroke", "var(--accent)").attr("stroke-width", 2).attr("d", d3.line<(typeof smoothed)[0]>().x((p) => x(p.d)).y((p) => y(p.smoothed!)));
       }
-      drawAnnotations(g, x, h, pick(data, "annotations"));
+      drawAnnotations(body, x, h, pick(data, "annotations"));
+      attachTimeInteraction({
+        el,
+        g,
+        margin,
+        w,
+        h,
+        x,
+        zoomed: zoom !== null,
+        onZoom: setZoom,
+        tooltip(date) {
+          const pt = nearestByDate(refPts, (p) => p.ms, date.getTime());
+          if (!pt) return null;
+          return {
+            xPx: x(pt.d),
+            markers: [{ cy: y(pt.smoothed ?? pt.value), colour: "var(--accent)" }],
+            html: `<div style="font-weight:600">${esc(pt.date)}</div><div>${esc(config.kind.replace("_", " "))}: <b>${esc(fmt(pt.value))}</b>${pt.smoothed != null ? ` (avg ${esc(fmt(pt.smoothed))})` : ""}</div>`,
+          };
+        },
+      });
     });
   },
 };

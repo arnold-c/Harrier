@@ -169,6 +169,13 @@ pub fn cp_fits_delete(state: State<'_, AppState>, id: i64) -> AppResult<()> {
     Ok(state.lib.delete_cp_fit(id)?)
 }
 
+/// Promotes a cached draft fit so it stays in "Previous fits".
+#[tauri::command(async)]
+#[specta::specta]
+pub fn cp_save_fit(state: State<'_, AppState>, fit: i64) -> AppResult<()> {
+    Ok(state.lib.save_cp_fit(fit)?)
+}
+
 #[tauri::command(async)]
 #[specta::specta]
 pub fn cp_save_thresholds(

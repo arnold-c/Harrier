@@ -119,6 +119,8 @@ export const commands = {
 	cpFits: (sport: Sport | null, options?: InvokeOptions) => __TAURI_INVOKE<SavedCpFit[]>("cp_fits", { sport }, options),
 	/**  Deletes a saved fit; thresholds saved from it are kept. */
 	cpFitsDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("cp_fits_delete", { id }, options),
+	/**  Promotes a cached draft fit so it stays in "Previous fits". */
+	cpSaveFit: (fit: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("cp_save_fit", { fit }, options),
 	cpSaveThresholds: (fit: number, validFrom: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Threshold[]>("cp_save_thresholds", { fit, validFrom }, options),
 	metricInfos: (options?: InvokeOptions) => __TAURI_INVOKE<MetricInfo[]>("metric_infos", undefined, options),
 	customMetricsList: (options?: InvokeOptions) => __TAURI_INVOKE<CustomMetricDef[]>("custom_metrics_list", undefined, options),

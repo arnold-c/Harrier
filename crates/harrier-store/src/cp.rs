@@ -134,13 +134,14 @@ pub struct CpFitRow {
     pub see: f64,
     pub fit_json: String,
     pub created_at: i64,
+    pub saved: bool,
 }
 
 pub fn insert_cp_fit(conn: &Connection, athlete: AthleteId, f: &CpFitRow) -> Result<i64> {
     conn.execute(
         "INSERT INTO cp_fit (athlete_id, sport, sub_sport, season_id, date_from, date_to, source_mode, model,
-           window_min_s, window_max_s, cp, w_prime, pmax, r2, see, fit_json, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+           window_min_s, window_max_s, cp, w_prime, pmax, r2, see, fit_json, created_at, saved)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
             athlete,
             f.sport.as_str(),
@@ -158,7 +159,8 @@ pub fn insert_cp_fit(conn: &Connection, athlete: AthleteId, f: &CpFitRow) -> Res
             f.r2,
             f.see,
             f.fit_json,
-            f.created_at
+            f.created_at,
+            i32::from(f.saved)
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -166,7 +168,7 @@ pub fn insert_cp_fit(conn: &Connection, athlete: AthleteId, f: &CpFitRow) -> Res
 
 const FIT_COLUMNS: &str =
     "id, sport, sub_sport, season_id, date_from, date_to, source_mode, model, window_min_s,
-    window_max_s, cp, w_prime, pmax, r2, see, fit_json, created_at";
+    window_max_s, cp, w_prime, pmax, r2, see, fit_json, created_at, saved";
 
 fn fit_from_row(r: &rusqlite::Row) -> rusqlite::Result<(CpFitRow, String)> {
     let d = |s: Option<String>| s.and_then(|s| s.parse().ok());
@@ -189,6 +191,7 @@ fn fit_from_row(r: &rusqlite::Row) -> rusqlite::Result<(CpFitRow, String)> {
             see: r.get(14)?,
             fit_json: r.get(15)?,
             created_at: r.get(16)?,
+            saved: r.get::<_, i32>(17)? != 0,
         },
         r.get(1)?,
     ))
@@ -212,14 +215,20 @@ pub fn delete_cp_fit(conn: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// Fits, newest first, optionally for one sport.
+/// Promotes a cached draft fit so it appears in "Previous fits".
+pub fn mark_cp_fit_saved(conn: &Connection, id: i64) -> Result<()> {
+    conn.execute("UPDATE cp_fit SET saved = 1 WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// Saved fits, newest first, optionally for one sport.
 pub fn cp_fits(
     conn: &Connection,
     athlete: AthleteId,
     sport: Option<Sport>,
 ) -> Result<Vec<CpFitRow>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {FIT_COLUMNS} FROM cp_fit WHERE athlete_id = ?1 AND (?2 IS NULL OR sport = ?2)
+        "SELECT {FIT_COLUMNS} FROM cp_fit WHERE athlete_id = ?1 AND saved = 1 AND (?2 IS NULL OR sport = ?2)
          ORDER BY created_at DESC, id DESC"
     ))?;
     let rows = stmt.query_map(params![athlete, sport.map(|s| s.as_str())], fit_from_row)?;
@@ -308,6 +317,7 @@ mod tests {
             see: 3.0,
             fit_json: "{}".into(),
             created_at: 1,
+            saved: false,
         };
         let id = insert_cp_fit(&conn, 1, &row).unwrap();
         assert_eq!(
@@ -317,6 +327,9 @@ mod tests {
                 ..row
             }
         );
+        // Unsaved draft fits are cached by id but hidden from Previous fits until saved.
+        assert!(cp_fits(&conn, 1, Some(Sport::Bike)).unwrap().is_empty());
+        mark_cp_fit_saved(&conn, id).unwrap();
         assert_eq!(cp_fits(&conn, 1, Some(Sport::Bike)).unwrap().len(), 1);
         assert!(cp_fits(&conn, 1, Some(Sport::Run)).unwrap().is_empty());
     }

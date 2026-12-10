@@ -110,6 +110,13 @@ impl Library {
 
     pub fn upsert_zone_set(&self, z: &ZoneSet) -> Result<ZoneSet> {
         let id = repo::upsert_zone_set(&self.conn(), self.athlete(), z)?;
+        if let Some(fit_id) = z
+            .source
+            .strip_prefix("cp_fit:")
+            .and_then(|s| s.parse::<i64>().ok())
+        {
+            let _ = harrier_store::cp::mark_cp_fit_saved(&self.conn(), fit_id);
+        }
         self.profile_changed(Some(z.valid_from))?;
         Ok(ZoneSet {
             id: Some(id),

@@ -3,6 +3,7 @@
   // review the efforts (click to exclude); fit; save CP and W′ as dated thresholds;
   // propose zones from the fit and save them after editing.
   import * as d3 from "d3";
+  import { onDestroy } from "svelte";
   import { api, errorMessage } from "../../api/client";
   import type {
     CpFitRequest,
@@ -75,6 +76,25 @@
   let saved = $state<string | null>(null);
   let plot: SVGSVGElement | undefined = $state();
   let history = $state<SavedCpFit[]>([]);
+  let fitIsSaved = $state(false);
+  // Cached draft fit IDs created during this dialog session; any that are never
+  // saved are cleaned up on close so they never clutter "Previous fits".
+  const draftFitIds = new Set<number>();
+
+  async function cleanupDrafts() {
+    const ids = [...draftFitIds];
+    draftFitIds.clear();
+    await Promise.allSettled(ids.map((id) => api.cpFitsDelete(id)));
+  }
+
+  onDestroy(() => {
+    void cleanupDrafts();
+  });
+
+  async function closeDialog() {
+    await cleanupDrafts();
+    onclose();
+  }
 
   async function loadHistory() {
     try {
@@ -138,6 +158,7 @@
     timeframeKey = selectedSeasonId !== null ? `season:${selectedSeasonId}` : "custom";
     efforts = f.fit.efforts;
     fit = f;
+    fitIsSaved = true;
     proposal = null;
     saved = null;
     validFrom =
@@ -198,8 +219,10 @@
   async function runFit() {
     try {
       fit = await api.fitCp(request());
+      draftFitIds.add(fit.id);
+      fitIsSaved = false;
+      saved = null;
       efforts = fit.fit.efforts;
-      await loadHistory();
       validFrom =
         fit.fit.efforts
           .filter((e) => !e.excluded && e.date)
@@ -214,10 +237,27 @@
     }
   }
 
+  async function saveFitOnly() {
+    if (!fit) return;
+    try {
+      await api.cpSaveFit(fit.id);
+      draftFitIds.delete(fit.id);
+      fitIsSaved = true;
+      await loadHistory();
+      saved = `Saved fit (CP ${Math.round(fit.fit.cp)} W, W′ ${(fit.fit.w_prime / 1000).toFixed(1)} kJ) to Previous fits.`;
+      bumpData();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
   async function saveThresholds() {
     if (!fit) return;
     try {
       const t = await api.cpSaveThresholds(fit.id, validFrom || null);
+      draftFitIds.delete(fit.id);
+      fitIsSaved = true;
+      await loadHistory();
       saved = `Saved CP ${Math.round(t[0].value)} W and W′ ${(t[1].value / 1000).toFixed(1)} kJ from ${t[0].valid_from}.`;
       bumpData();
     } catch (e) {
@@ -238,6 +278,11 @@
     if (!proposal) return;
     try {
       await api.zoneSetsUpsert(proposal);
+      if (fit) {
+        draftFitIds.delete(fit.id);
+        fitIsSaved = true;
+        await loadHistory();
+      }
       saved = `Saved ${proposal.names.length} power zones from ${proposal.valid_from}.`;
       proposal = null;
       bumpData();
@@ -364,7 +409,7 @@
   <div class="modal cp">
     <div class="row">
       <h3 class="grow">Fit critical power</h3>
-      <button onclick={onclose}>Close</button>
+      <button onclick={closeDialog}>Close</button>
     </div>
 
     {#if history.length}
@@ -514,7 +559,12 @@
           {#if fit}
             {@const f = fit.fit}
             <div class="result-card">
-              <h4>Result</h4>
+              <div class="row">
+                <h4 class="grow">Result</h4>
+                {#if !fitIsSaved}
+                  <span class="muted">Preview (not saved to Previous fits yet)</span>
+                {/if}
+              </div>
               <p class="metrics-line">
                 <b>CP {Math.round(f.cp)} W</b>{#if f.cp_se} ± {f.cp_se.toFixed(1)}{/if} ·
                 <b>W′ {(f.w_prime / 1000).toFixed(1)} kJ</b>{#if f.w_prime_se} ± {(f.w_prime_se / 1000).toFixed(1)}{/if}
@@ -526,6 +576,9 @@
               <div class="row save-row">
                 <label>Valid from <input type="date" bind:value={validFrom} /></label>
                 <button class="primary" onclick={saveThresholds}>Save as threshold</button>
+                {#if !fitIsSaved}
+                  <button onclick={saveFitOnly}>Save fit</button>
+                {/if}
                 <select onchange={(e) => propose((e.target as HTMLSelectElement).value)}>
                   <option value="">Propose zones…</option>
                   {#each templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}

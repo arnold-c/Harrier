@@ -313,6 +313,7 @@ impl Library {
             fit_json: serde_json::to_string(&fit)
                 .map_err(|e| ServiceError::Invalid(e.to_string()))?,
             created_at,
+            saved: false,
         };
         let id = repo::insert_cp_fit(&self.conn(), self.athlete(), &row)?;
         Ok(SavedCpFit {
@@ -331,6 +332,11 @@ impl Library {
             },
             fit,
         })
+    }
+
+    /// Marks a cached draft fit as saved so it stays in "Previous fits".
+    pub fn save_cp_fit(&self, id: i64) -> Result<()> {
+        Ok(repo::mark_cp_fit_saved(&self.conn(), id)?)
     }
 
     /// Deletes a saved fit. Thresholds saved from it are kept; their source
@@ -358,6 +364,7 @@ impl Library {
         valid_from: Option<NaiveDate>,
     ) -> Result<Vec<Threshold>> {
         let s = self.cp_fit(fit_id)?;
+        repo::mark_cp_fit_saved(&self.conn(), fit_id)?;
         let from = valid_from
             .or_else(|| {
                 s.fit

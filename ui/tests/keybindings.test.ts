@@ -3,8 +3,11 @@ import {
   ACTIONS,
   DEFAULT_BINDINGS,
   actionFor,
+  actionsFor,
+  addChord,
   assign,
   bindings,
+  findConflicts,
   handleKey,
   isDefault,
   onActions,
@@ -108,6 +111,32 @@ describe("bindings", () => {
   it("removes one chord", () => {
     const b = unassign(DEFAULT_BINDINGS, "zoom-in", "Shift+Cmd+Equal");
     expect(b["zoom-in"]).toEqual(["Cmd+Equal"]);
+  });
+
+  it("finds all actions bound to a chord and groups conflicts by chord", () => {
+    // Reproduces an existing user override colliding with a new default binding.
+    const withCollision = withOverrides({
+      "tab-previous": ["Cmd+BracketLeft"],
+      "tab-next": ["Cmd+BracketRight"],
+    });
+    expect(actionsFor(withCollision, "Cmd+BracketLeft")).toEqual(["tab-previous", "nav-back"]);
+    expect(actionsFor(withCollision, "Cmd+BracketRight")).toEqual(["tab-next", "nav-forward"]);
+    expect(actionsFor(withCollision, "Alt+Shift+Cmd+Z")).toEqual([]);
+
+    const conflicts = findConflicts(withCollision);
+    expect(conflicts).toEqual([
+      { chord: "Cmd+BracketRight", actionIds: ["tab-next", "nav-forward"] },
+      { chord: "Cmd+BracketLeft", actionIds: ["tab-previous", "nav-back"] },
+    ]);
+
+    // Also flags a system shortcut collision if one exists in saved overrides.
+    const withSys = addChord(DEFAULT_BINDINGS, "page-edit", "Cmd+C");
+    expect(findConflicts(withSys)).toEqual([
+      { chord: "Cmd+C", actionIds: ["page-edit"], systemAction: "Copy" },
+    ]);
+
+    // Default catalogue has zero conflicts.
+    expect(findConflicts(DEFAULT_BINDINGS)).toEqual([]);
   });
 });
 

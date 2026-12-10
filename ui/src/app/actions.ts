@@ -7,7 +7,7 @@
 
 import { get, writable } from "svelte/store";
 import { api, inTauri } from "../api/client";
-import { actsInFields, chordOf, formatChord, isTextEntry } from "../lib/keys";
+import { SYSTEM_CHORDS, actsInFields, chordOf, formatChord, isTextEntry } from "../lib/keys";
 
 export const GROUPS = ["Go", "File", "View", "Athlete", "Pages", "Activities", "Calendar", "Overview", "Segments"] as const;
 export type Group = (typeof GROUPS)[number];
@@ -110,6 +110,16 @@ export function actionLabel(id: string): string {
   return BY_ID.get(id)?.label ?? id;
 }
 
+export function actionGroup(id: string): Group | null {
+  return BY_ID.get(id)?.group ?? null;
+}
+
+export interface KeybindConflict {
+  chord: string;
+  actionIds: string[];
+  systemAction?: string;
+}
+
 const sameChords = (a: string[], b: string[]) => a.length === b.length && a.every((c, i) => c === b[i]);
 
 /** The defaults with saved changes applied; unknown actions and malformed entries are ignored. */
@@ -136,11 +146,49 @@ export function actionFor(bindings: Bindings, chord: string): string | null {
   return Object.keys(bindings).find((id) => bindings[id].includes(chord)) ?? null;
 }
 
+/** Every action currently bound to a chord, in catalogue order. */
+export function actionsFor(bindings: Bindings, chord: string): string[] {
+  return Object.keys(bindings).filter((id) => bindings[id]?.includes(chord));
+}
+
+/**
+ * Finds all conflicting bindings grouped by chord: any chord bound to more
+ * than one action, or colliding with a macOS menu-bar system chord.
+ */
+export function findConflicts(bindings: Bindings): KeybindConflict[] {
+  const byChord = new Map<string, string[]>();
+  for (const [id, chords] of Object.entries(bindings)) {
+    for (const c of chords ?? []) {
+      const list = byChord.get(c);
+      if (list) {
+        if (!list.includes(id)) list.push(id);
+      } else {
+        byChord.set(c, [id]);
+      }
+    }
+  }
+  const out: KeybindConflict[] = [];
+  for (const [chord, actionIds] of byChord.entries()) {
+    const systemAction = SYSTEM_CHORDS[chord];
+    if (actionIds.length > 1 || systemAction) {
+      out.push(systemAction ? { chord, actionIds, systemAction } : { chord, actionIds });
+    }
+  }
+  return out;
+}
+
 /** Binds a chord to an action, taking it from any other action. */
 export function assign(bindings: Bindings, id: string, chord: string): Bindings {
   const out = Object.fromEntries(Object.entries(bindings).map(([k, chords]) => [k, chords.filter((c) => c !== chord)]));
   out[id] = [...(out[id] ?? []), chord];
   return out;
+}
+
+/** Adds a chord to an action without removing it from other actions. */
+export function addChord(bindings: Bindings, id: string, chord: string): Bindings {
+  const cur = bindings[id] ?? [];
+  if (cur.includes(chord)) return bindings;
+  return { ...bindings, [id]: [...cur, chord] };
 }
 
 export function unassign(bindings: Bindings, id: string, chord: string): Bindings {

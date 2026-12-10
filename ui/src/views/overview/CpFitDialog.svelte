@@ -199,11 +199,12 @@
     fitIsSaved = true;
     proposal = null;
     saved = null;
-    validFrom =
+    const earliestEffort =
       f.fit.efforts
         .filter((e) => !e.excluded && e.date)
         .map((e) => e.date!)
-        .sort()[0] || fromDate;
+        .sort()[0] || "";
+    validFrom = fromDate && fromDate !== "2000-01-01" ? fromDate : earliestEffort || fromDate;
     const family = sport === "run" ? "run" : "bike";
     templates = (await api.zoneTemplates()).filter((t) => t.kind === "power" && t.sport === family);
   }
@@ -261,11 +262,12 @@
       fitIsSaved = false;
       saved = null;
       efforts = fit.fit.efforts;
-      validFrom =
+      const earliestEffort =
         fit.fit.efforts
           .filter((e) => !e.excluded && e.date)
           .map((e) => e.date!)
-          .sort()[0] || fromDate;
+          .sort()[0] || "";
+      validFrom = fromDate && fromDate !== "2000-01-01" ? fromDate : earliestEffort || fromDate;
       // Running uses the Stryd-style run template; other sports the bike one.
       const family = sport === "run" ? "run" : "bike";
       templates = (await api.zoneTemplates()).filter((t) => t.kind === "power" && t.sport === family);
@@ -638,9 +640,9 @@
               </p>
               {#each f.warnings as w (w)}<p class="error">⚠ {w}</p>{/each}
               <div class="row save-row">
-                <label class="use-load-check">
+                <label class="use-load-check" title="Commit this CP & W′ as your active threshold for TSS/PMC training load, power zones, and Mean-Max">
                   <input type="checkbox" bind:checked={useForLoad} />
-                  Use for load calculations
+                  Set as active CP (for load &amp; zones)
                 </label>
                 {#if useForLoad}
                   <label>from <input type="date" bind:value={validFrom} /></label>

@@ -68,7 +68,8 @@
   }
 
   function formatTick(d: Date): string {
-    return d.toLocaleDateString(undefined, { month: "short", year: "2-digit" });
+    if (d.getMonth() === 0 && d.getDate() === 1) return String(d.getFullYear());
+    return d.toLocaleDateString(undefined, { month: "short", year: "numeric" });
   }
 </script>
 

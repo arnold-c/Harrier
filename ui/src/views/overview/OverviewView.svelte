@@ -8,9 +8,11 @@
   import SplitView from "../../layout/SplitView.svelte";
   import { dataVersion, rangeChoice, units } from "../../state/context";
   import CpFitDialog from "./CpFitDialog.svelte";
+  import CpTimelineGanttModal from "./CpTimelineGanttModal.svelte";
   import SeasonPane from "./SeasonPane.svelte";
 
   let fitting = $state(false);
+  let cpTimeline = $state(false);
 
   onMount(() => onActions({ "fit-cp": () => (fitting = true) }));
 
@@ -25,7 +27,7 @@
 </script>
 
 <SplitView name="overview" width={260}>
-  {#snippet side()}<SeasonPane onfitcp={() => (fitting = true)} />{/snippet}
+  {#snippet side()}<SeasonPane onfitcp={() => (fitting = true)} oncptimeline={() => (cpTimeline = true)} />{/snippet}
   <section class="main">
     <div class="row title">
       <h2 class="grow">{$rangeChoice.name}</h2>
@@ -37,6 +39,10 @@
 
 {#if fitting}
   <CpFitDialog onclose={() => (fitting = false)} />
+{/if}
+
+{#if cpTimeline}
+  <CpTimelineGanttModal onclose={() => (cpTimeline = false)} />
 {/if}
 
 <style>

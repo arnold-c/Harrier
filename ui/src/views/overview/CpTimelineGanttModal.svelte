@@ -62,17 +62,27 @@
     activationDates = { ...activationDates, [key]: val };
   }
 
-  async function activateEntry(entry: CpTimelineEntry) {
-    const validFrom = dateFor(entry);
+  async function activateEntry(entry: CpTimelineEntry, overrideDate?: string) {
+    const validFrom = overrideDate ?? dateFor(entry);
     if (!validFrom) return;
     try {
-      // Remove any existing CP threshold on the exact same date & sport so this entry cleanly supersedes it.
+      // If moving an already-active entry to a different date, remove its old threshold rows first.
+      if (entry.thresholdId !== null) {
+        await api.thresholdsDelete(entry.thresholdId);
+      }
+      if (entry.wPrimeThresholdId !== null) {
+        await api.thresholdsDelete(entry.wPrimeThresholdId);
+      }
+
+      // Remove any other CP/W′ threshold on the exact same target date & sport so this entry cleanly supersedes it.
       const sameDate = thresholds.filter(
         (t) =>
           (t.kind === "cp" || t.kind === "w_prime") &&
           (t.sport === sport || t.sport === null) &&
           t.valid_from === validFrom &&
-          t.id !== null,
+          t.id !== null &&
+          t.id !== entry.thresholdId &&
+          t.id !== entry.wPrimeThresholdId,
       );
       for (const old of sameDate) {
         if (old.id !== null) await api.thresholdsDelete(old.id);
@@ -102,7 +112,10 @@
           });
         }
       }
-      statusMsg = `Activated ${CP_MODEL_LABELS[entry.model]} CP ${Math.round(entry.cp)} W from ${validFrom}.`;
+      const nextDates = { ...activationDates };
+      delete nextDates[entry.key];
+      activationDates = nextDates;
+      statusMsg = `Set ${CP_MODEL_LABELS[entry.model]} CP ${Math.round(entry.cp)} W active from ${validFrom}.`;
       bumpData();
       await load();
     } catch (e) {
@@ -165,7 +178,10 @@
   }
 
   function formatTick(d: Date): string {
-    return d.toLocaleDateString(undefined, { month: "short", year: "2-digit" });
+    if (d.getMonth() === 0 && d.getDate() === 1) {
+      return String(d.getFullYear());
+    }
+    return d.toLocaleDateString(undefined, { month: "short", year: "numeric" });
   }
 </script>
 
@@ -175,7 +191,7 @@
       <div class="grow">
         <h3>Active CP timeline &amp; fit schedule</h3>
         <p class="muted">
-          Pick which CP fit (and linked W′) or manual threshold drives load &amp; zones from each date until superseded.
+          Active CP sets the CP &amp; W′ used for training load (TSS/PMC), power zones, and Mean-Max from each start date until superseded.
           Suggested model order: <b>eCP &gt; 3P Morton &gt; 2P &gt; Manual</b>.
         </p>
       </div>
@@ -287,11 +303,33 @@
                   type="date"
                   value={dateFor(entry)}
                   onchange={(e) => setDateFor(entry.key, (e.target as HTMLInputElement).value)}
-                  title="Effective start date when activated"
+                  title="Date from which this CP becomes active (for TSS/PMC, zones, and Mean-Max)"
                 />
-                <button class="mini primary" onclick={() => activateEntry(entry)}>
-                  {entry.activeFrom ? "Move start" : "Use for load"}
-                </button>
+                {#if !entry.activeFrom}
+                  <button
+                    class="mini primary"
+                    onclick={() => activateEntry(entry)}
+                    title="Set this CP & W′ as your active threshold for TSS/PMC load, zones, and Mean-Max from this date"
+                  >
+                    Set active
+                  </button>
+                {:else if dateFor(entry) !== entry.activeFrom}
+                  <button
+                    class="mini primary"
+                    onclick={() => activateEntry(entry)}
+                    title="Move this active CP's effective start date to the selected date"
+                  >
+                    Update start
+                  </button>
+                {:else if entry.fitId !== null && entry.activeFrom !== entry.dataFrom}
+                  <button
+                    class="mini"
+                    onclick={() => activateEntry(entry, entry.dataFrom)}
+                    title={`Snap active start from ${entry.activeFrom} to the fit's data start (${entry.dataFrom})`}
+                  >
+                    Align to {entry.dataFrom}
+                  </button>
+                {/if}
                 {#if entry.activeFrom}
                   <button class="mini danger" onclick={() => deactivateEntry(entry)}>
                     {entry.fitId !== null ? "Deactivate" : "Delete"}

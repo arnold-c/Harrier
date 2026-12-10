@@ -21,7 +21,7 @@
   import type { CustomRangeDef } from "../../state/context";
   import SeasonGanttModal from "./SeasonGanttModal.svelte";
 
-  let { onfitcp }: { onfitcp: () => void } = $props();
+  let { onfitcp, oncptimeline }: { onfitcp: () => void; oncptimeline?: () => void } = $props();
 
   let seasons = $state<Season[]>([]);
   let events = $state<Event[]>([]);
@@ -354,7 +354,12 @@
   </ul>
 
   <h4>Critical power</h4>
-  <button class="primary" onclick={onfitcp}>Fit CP…</button>
+  <div class="row cp-actions">
+    <button class="primary" onclick={onfitcp}>Fit CP…</button>
+    {#if oncptimeline}
+      <button onclick={oncptimeline} title="View and choose which CP fits are active across time">CP timeline…</button>
+    {/if}
+  </div>
 </div>
 
 {#if editingCustomRange}
@@ -543,5 +548,9 @@
     color: #e15759;
     font-size: 10px;
     margin-left: 3px;
+  }
+  .cp-actions {
+    gap: 6px;
+    flex-wrap: wrap;
   }
 </style>

@@ -308,9 +308,15 @@ fn morton_least_squares(efforts: &[&Effort]) -> Option<(f64, f64, f64)> {
 }
 
 /// Exact tightest upper envelope `CP + W′ / (t_i + τ) >= P_i` for a fixed `τ >= 0`,
-/// with `CP > 0` and `W′ > 0`, minimising total excess above the observed MMP points.
+/// with `CP > 0` and `W′ > 0`, minimising total excess energy
+/// `∫ (P_model(t) − P_obs(t)) dt` (trapezoidal in linear duration `t`, in Joules)
+/// over the observed MMP window.
 ///
-/// Since the constraint system and excess objective are linear in `(CP, W′)`,
+/// Integrating over linear time `dt` (rather than weighting every sampled duration
+/// equally) prevents dense short sprint points (`1–60 s`, where power is 3–4× CP)
+/// from dominating the objective and lifting CP to plateau around 5 min.
+///
+/// Since the constraint system and excess-energy objective are linear in `(CP, W′)`,
 /// the exact global minimum lies at a vertex where two observations are tight
 /// (or a positive physiological bound + one observation).
 fn solve_linear_envelope(efforts: &[&Effort], tau: f64) -> Option<(f64, f64, f64)> {
@@ -318,11 +324,29 @@ fn solve_linear_envelope(efforts: &[&Effort], tau: f64) -> Option<(f64, f64, f64
     if n < 2 {
         return None;
     }
-    let us: Vec<f64> = efforts.iter().map(|e| 1.0 / (e.duration_s + tau)).collect();
-    let ps: Vec<f64> = efforts.iter().map(|e| e.power).collect();
+    let mut sorted: Vec<&Effort> = efforts.to_vec();
+    sorted.sort_by(|a, b| a.duration_s.total_cmp(&b.duration_s));
 
-    // Weight each point equally in excess power (candidate durations are already log-spaced).
-    // Check every feasible vertex defined by two tight points (a, b).
+    let ts: Vec<f64> = sorted.iter().map(|e| e.duration_s).collect();
+    let us: Vec<f64> = ts.iter().map(|&t| 1.0 / (t + tau)).collect();
+    let ps: Vec<f64> = sorted.iter().map(|e| e.power).collect();
+
+    // Composite trapezoidal time weights dt_i so ∑ dt_i * (P_model - P_obs) equals
+    // the excess energy (Joules) between the envelope and the MMP curve.
+    let dts: Vec<f64> = (0..n)
+        .map(|i| {
+            let dt = if i == 0 {
+                0.5 * (ts[1] - ts[0])
+            } else if i == n - 1 {
+                0.5 * (ts[n - 1] - ts[n - 2])
+            } else {
+                0.5 * (ts[i + 1] - ts[i - 1])
+            };
+            dt.max(1.0)
+        })
+        .collect();
+
+    // Check every feasible vertex defined by two tight points (i, j).
     let tol = 1e-6;
     let mut best: Option<(f64, f64, f64)> = None;
 
@@ -331,16 +355,16 @@ fn solve_linear_envelope(efforts: &[&Effort], tau: f64) -> Option<(f64, f64, f64
             return;
         }
         // Verify envelope feasibility: P_model(t_i) >= P_obs(t_i) - tol for every point.
-        let mut excess = 0.0;
+        let mut excess_j = 0.0;
         for i in 0..n {
             let pred = cp + w * us[i];
             if pred + tol < ps[i] {
                 return;
             }
-            excess += (pred - ps[i]).max(0.0);
+            excess_j += dts[i] * (pred - ps[i]).max(0.0);
         }
-        if best.is_none_or(|b| excess < b.2) {
-            *best = Some((cp, w, excess));
+        if best.is_none_or(|b| excess_j < b.2) {
+            *best = Some((cp, w, excess_j));
         }
     };
 
@@ -370,22 +394,27 @@ fn solve_linear_envelope(efforts: &[&Effort], tau: f64) -> Option<(f64, f64, f64
 }
 
 /// Exact 3-parameter Morton upper-envelope fit: sweeps `τ = W′ / (Pmax − CP)` over
-/// `[1.0, 90.0]` s and finds the tightest upper envelope `P_model(t) >= P_obs(t)` for
-/// all non-excluded efforts.
+/// `[1.0, 120.0]` s and finds the tightest upper envelope `P_model(t) >= P_obs(t)` for
+/// all non-excluded efforts by minimising excess energy `∫ (P_model − P_obs) dt`.
 fn morton_envelope(efforts: &[&Effort]) -> Option<(f64, f64, f64)> {
     let max_p = efforts.iter().map(|e| e.power).fold(0.0_f64, f64::max);
     let min_t = efforts
         .iter()
         .map(|e| e.duration_s)
         .fold(f64::INFINITY, f64::min);
+    let max_t = efforts
+        .iter()
+        .map(|e| e.duration_s)
+        .fold(0.0_f64, f64::max);
     let has_short = min_t <= 60.0;
+    let span_s = (max_t - min_t).max(60.0);
 
     // When no short sprint efforts (<= 60 s) are included, cap Pmax at a physiologically
     // plausible ceiling and add a gentle prior around typical tau (~18 s) so Pmax doesn't
     // run off to infinity.
     let pmax_cap = (max_p * 4.0).max(2500.0);
     let eval_tau = |tau: f64| -> Option<(f64, f64, f64)> {
-        let (cp, w, excess) = solve_linear_envelope(efforts, tau)?;
+        let (cp, w, excess_j) = solve_linear_envelope(efforts, tau)?;
         let pmax = cp + w / tau;
         if pmax > pmax_cap || pmax <= cp + 10.0 {
             return None;
@@ -393,15 +422,16 @@ fn morton_envelope(efforts: &[&Effort]) -> Option<(f64, f64, f64)> {
         let reg = if has_short {
             0.0
         } else {
-            // Very mild tie-breaker toward typical tau ≈ 18 s when Pmax isn't observed directly.
-            0.5 * (tau.ln() - 18.0_f64.ln()).powi(2)
+            // Mild tie-breaker (~0.5 W average excess equivalent) toward typical tau ≈ 18 s
+            // when no short sprint effort constrains Pmax.
+            0.5 * span_s * (tau.ln() - 18.0_f64.ln()).powi(2)
         };
-        Some((cp, w, excess + reg))
+        Some((cp, w, excess_j + reg))
     };
 
     let lo_ln = 1.0_f64.ln();
-    let hi_ln = 90.0_f64.ln();
-    let steps = 140usize;
+    let hi_ln = 120.0_f64.ln();
+    let steps = 160usize;
     let mut best_tau: Option<f64> = None;
     let mut best_cost = f64::INFINITY;
     let mut best_pair = (0.0, 0.0);
@@ -559,6 +589,62 @@ mod tests {
             let pred = CpModel::TwoParam.predict(f2.cp, f2.w_prime, None, e.duration_s);
             assert!(pred + 1e-4 >= e.power);
         }
+    }
+
+    #[test]
+    fn envelope_tracks_drop_past_five_minutes_without_plateauing() {
+        // Real cyclist profile with dense sprint points and a sharp drop after 5 min:
+        // 5 min = 350 W, 10 min = 280 W, 20 min = 265 W.
+        // An unweighted Watt-excess solver lifts CP above 20-min power (~283 W) and
+        // plateaus at 5 min; integrating excess energy over linear time (dt) must
+        // track the drop through 20 min while staying >= every observation.
+        let raw = [
+            (5.0, 1020.0),
+            (10.0, 920.0),
+            (15.0, 840.0),
+            (30.0, 670.0),
+            (45.0, 550.0),
+            (60.0, 480.0),
+            (120.0, 400.0),
+            (180.0, 380.0),
+            (240.0, 365.0),
+            (300.0, 350.0),
+            (360.0, 305.0),
+            (480.0, 290.0),
+            (600.0, 280.0),
+            (720.0, 275.0),
+            (900.0, 270.0),
+            (1200.0, 265.0),
+        ];
+        let effs: Vec<Effort> = raw
+            .into_iter()
+            .map(|(t, p)| Effort {
+                key: format!("curve:{t}"),
+                duration_s: t,
+                power: p,
+                activity_id: None,
+                date: None,
+                excluded: false,
+            })
+            .collect();
+
+        let f3 = fit_envelope(&effs, CpModel::ThreeParam).unwrap();
+        for e in &effs {
+            let pred = CpModel::ThreeParam.predict(f3.cp, f3.w_prime, f3.pmax, e.duration_s);
+            assert!(
+                pred + 1e-4 >= e.power,
+                "dipped below obs at {}s: pred={pred:.2}, obs={:.2}",
+                e.duration_s,
+                e.power
+            );
+        }
+        // CP must sit below 20-min power (265 W) and closely track the 20-min tail.
+        assert!(f3.cp < 260.0, "CP plateaued too high: {:.1} W", f3.cp);
+        let p20 = CpModel::ThreeParam.predict(f3.cp, f3.w_prime, f3.pmax, 1200.0);
+        assert!(
+            (p20 - 265.0).abs() < 5.0,
+            "20-min prediction failed to track drop: {p20:.1} W vs 265 W"
+        );
     }
 
     #[test]

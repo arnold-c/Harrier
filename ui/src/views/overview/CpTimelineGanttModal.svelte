@@ -1,7 +1,8 @@
 <script lang="ts">
   // Gantt timeline for choosing which CP fit or manual CP threshold is active
-  // (used for training load & zones) across time. Accessible from both Athlete
-  // settings -> Thresholds and the Fit CP dialog.
+  // (used for training load & zones) across time. Groups overlapping fits into
+  // non-bridging comparison groups with one-click active selection, split-apply
+  // for wide fits spanning multiple groups, and exploratory fit deletion.
   import * as d3 from "d3";
   import { api, errorMessage } from "../../api/client";
   import type { SavedCpFit, Sport, Threshold } from "../../api/bindings";
@@ -10,7 +11,9 @@
     CP_MODEL_COLOURS,
     CP_MODEL_LABELS,
     buildCpTimeline,
+    type CpOverlapGroup,
     type CpTimelineEntry,
+    type SpannedGroupRef,
   } from "../../lib/cp-timeline";
   import { isoDate, parseDate } from "../../lib/format";
   import { bumpData, dataVersion } from "../../state/context";
@@ -53,6 +56,7 @@
   const timeline = $derived(buildCpTimeline(fits, thresholds, sport, today));
   const activeSchedule = $derived(timeline.activeSchedule);
   const entries = $derived(timeline.entries);
+  const groups = $derived(timeline.groups);
 
   function dateFor(entry: CpTimelineEntry): string {
     return activationDates[entry.key] ?? entry.activeFrom ?? entry.dataFrom;
@@ -62,56 +66,76 @@
     activationDates = { ...activationDates, [key]: val };
   }
 
-  async function activateEntry(entry: CpTimelineEntry, overrideDate?: string) {
-    const validFrom = overrideDate ?? dateFor(entry);
-    if (!validFrom) return;
-    try {
-      // If moving an already-active entry to a different date, remove its old threshold rows first.
-      if (entry.thresholdId !== null) {
-        await api.thresholdsDelete(entry.thresholdId);
-      }
-      if (entry.wPrimeThresholdId !== null) {
-        await api.thresholdsDelete(entry.wPrimeThresholdId);
-      }
-
-      // Remove any other CP/W′ threshold on the exact same target date & sport so this entry cleanly supersedes it.
-      const sameDate = thresholds.filter(
-        (t) =>
-          (t.kind === "cp" || t.kind === "w_prime") &&
-          (t.sport === sport || t.sport === null) &&
-          t.valid_from === validFrom &&
-          t.id !== null &&
-          t.id !== entry.thresholdId &&
-          t.id !== entry.wPrimeThresholdId,
-      );
-      for (const old of sameDate) {
-        if (old.id !== null) await api.thresholdsDelete(old.id);
-      }
-
-      if (entry.fitId !== null) {
-        await api.cpSaveThresholds(entry.fitId, validFrom);
-      } else {
+  async function saveThresholdFor(entry: CpTimelineEntry, validFrom: string) {
+    if (entry.fitId !== null) {
+      await api.cpSaveThresholds(entry.fitId, validFrom);
+    } else {
+      await api.thresholdsUpsert({
+        id: null,
+        sport,
+        sub_sport: entry.subSport,
+        kind: "cp",
+        value: entry.cp,
+        valid_from: validFrom,
+        source: "manual",
+      });
+      if (entry.wPrime !== null && entry.wPrime > 0) {
         await api.thresholdsUpsert({
           id: null,
           sport,
           sub_sport: entry.subSport,
-          kind: "cp",
-          value: entry.cp,
+          kind: "w_prime",
+          value: entry.wPrime,
           valid_from: validFrom,
           source: "manual",
         });
-        if (entry.wPrime !== null && entry.wPrime > 0) {
-          await api.thresholdsUpsert({
-            id: null,
-            sport,
-            sub_sport: entry.subSport,
-            kind: "w_prime",
-            value: entry.wPrime,
-            valid_from: validFrom,
-            source: "manual",
-          });
+      }
+    }
+  }
+
+  /**
+   * Activates `entry` inside `group` (replacing any competing active CP threshold
+   * belonging to other entries in the same group so only one option per group is active).
+   */
+  async function activateInGroup(group: CpOverlapGroup, entry: CpTimelineEntry, overrideDate?: string) {
+    const validFrom = overrideDate ?? dateFor(entry);
+    if (!validFrom) return;
+    try {
+      const toDelete = new Set<number>();
+
+      // If moving this entry's own primary threshold, remove the old one first.
+      if (entry.thresholdId !== null) toDelete.add(entry.thresholdId);
+      if (entry.wPrimeThresholdId !== null) toDelete.add(entry.wPrimeThresholdId);
+
+      // Deactivate competing fit-backed thresholds in the same overlap group.
+      for (const peer of group.entries) {
+        if (peer.key === entry.key || peer.fitId === null) continue;
+        for (const sp of peer.activeSpans) {
+          if (sp.from >= group.from && sp.from <= group.to) {
+            if (sp.thresholdId !== null) toDelete.add(sp.thresholdId);
+            if (sp.wPrimeThresholdId !== null) toDelete.add(sp.wPrimeThresholdId);
+          }
         }
       }
+
+      // Also clear any threshold on the exact same target valid_from date.
+      for (const t of thresholds) {
+        if (
+          (t.kind === "cp" || t.kind === "w_prime") &&
+          (t.sport === sport || t.sport === null) &&
+          t.valid_from === validFrom &&
+          t.id !== null
+        ) {
+          toDelete.add(t.id);
+        }
+      }
+
+      for (const id of toDelete) {
+        await api.thresholdsDelete(id);
+      }
+
+      await saveThresholdFor(entry, validFrom);
+
       const nextDates = { ...activationDates };
       delete nextDates[entry.key];
       activationDates = nextDates;
@@ -123,12 +147,58 @@
     }
   }
 
+  /**
+   * Applies a long spanning fit starting from a later overlap group's start date
+   * (splitting its application cleanly onto that later contiguous group without
+   * altering earlier groups).
+   */
+  async function splitApplyToGroup(entry: CpTimelineEntry, targetRef: SpannedGroupRef) {
+    const targetGroup = groups.find((g) => g.index === targetRef.groupIndex);
+    const validFrom = targetRef.startDate;
+    try {
+      const toDelete = new Set<number>();
+      if (targetGroup) {
+        for (const peer of targetGroup.entries) {
+          if (peer.fitId === null) continue;
+          for (const sp of peer.activeSpans) {
+            if (sp.from >= targetGroup.from && sp.from <= targetGroup.to) {
+              if (sp.thresholdId !== null) toDelete.add(sp.thresholdId);
+              if (sp.wPrimeThresholdId !== null) toDelete.add(sp.wPrimeThresholdId);
+            }
+          }
+        }
+      }
+      for (const t of thresholds) {
+        if (
+          (t.kind === "cp" || t.kind === "w_prime") &&
+          (t.sport === sport || t.sport === null) &&
+          t.valid_from === validFrom &&
+          t.id !== null
+        ) {
+          toDelete.add(t.id);
+        }
+      }
+      for (const id of toDelete) {
+        await api.thresholdsDelete(id);
+      }
+      await saveThresholdFor(entry, validFrom);
+      statusMsg = `Applied ${CP_MODEL_LABELS[entry.model]} CP ${Math.round(entry.cp)} W to Group ${targetRef.groupIndex} starting ${validFrom}.`;
+      bumpData();
+      await load();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
   async function deactivateEntry(entry: CpTimelineEntry) {
-    if (entry.thresholdId === null) return;
+    const idsToDelete = entry.activeSpans
+      .flatMap((s) => [s.thresholdId, s.wPrimeThresholdId])
+      .filter((id): id is number => id !== null);
+    if (idsToDelete.length === 0) return;
     if (
       !(await askConfirm(
         entry.fitId !== null
-          ? `Stop using ${CP_MODEL_LABELS[entry.model]} CP ${Math.round(entry.cp)} W (from ${entry.activeFrom}) for load calculations? The saved fit itself is kept.`
+          ? `Stop using ${CP_MODEL_LABELS[entry.model]} CP ${Math.round(entry.cp)} W for load & zone calculations? The saved fit itself is kept.`
           : `Delete manual CP threshold ${Math.round(entry.cp)} W from ${entry.activeFrom}?`,
         { action: entry.fitId !== null ? "Deactivate" : "Delete", danger: true },
       ))
@@ -136,11 +206,10 @@
       return;
     }
     try {
-      await api.thresholdsDelete(entry.thresholdId);
-      if (entry.wPrimeThresholdId !== null) {
-        await api.thresholdsDelete(entry.wPrimeThresholdId);
+      for (const id of idsToDelete) {
+        await api.thresholdsDelete(id);
       }
-      statusMsg = `Removed active CP threshold from ${entry.activeFrom}.`;
+      statusMsg = `Removed active CP threshold for ${Math.round(entry.cp)} W.`;
       bumpData();
       await load();
     } catch (e) {
@@ -212,7 +281,7 @@
         <h3>Active CP timeline &amp; fit schedule</h3>
         <p class="muted">
           Active CP sets the CP &amp; W′ used for training load (TSS/PMC), power zones, and Mean-Max from each start date until superseded.
-          Suggested model order: <b>eCP &gt; 3P Morton &gt; 2P &gt; Manual</b>.
+          Overlapping fits are grouped so you can pick the active option; suggested model order: <b>eCP &gt; 3P Morton &gt; 2P &gt; Manual</b>.
         </p>
       </div>
       <select
@@ -298,134 +367,183 @@
             </svg>
           </div>
 
-          <!-- Individual fits & manual CP thresholds -->
-          {#each entries as entry (entry.key)}
-            {@const dataRect = barRect(entry.dataFrom, entry.dataTo)}
-            {@const activeRect = entry.activeFrom && entry.activeTo ? barRect(entry.activeFrom, entry.activeTo) : null}
-            <div class="col-label row-cell entry-cell">
-              <div class="entry-top row">
-                <span class="swatch" style:background={CP_MODEL_COLOURS[entry.model]}></span>
-                <b>{Math.round(entry.cp)} W</b>
-                {#if entry.wPrime}
-                  <span class="muted">· {(entry.wPrime / 1000).toFixed(1)} kJ</span>
-                {/if}
-                <span class="pill" style:border-color={CP_MODEL_COLOURS[entry.model]}>
-                  {CP_MODEL_LABELS[entry.model]}
-                </span>
-                {#if entry.activeFrom}
-                  <span class="active-badge">Active</span>
-                {:else}
-                  <span class="muted">Exploratory</span>
-                {/if}
-              </div>
-              <div class="entry-controls row">
-                <input
-                  type="date"
-                  value={dateFor(entry)}
-                  onchange={(e) => setDateFor(entry.key, (e.target as HTMLInputElement).value)}
-                  title="Date from which this CP becomes active (for TSS/PMC, zones, and Mean-Max)"
-                />
-                {#if !entry.activeFrom}
-                  <button
-                    class="mini primary"
-                    onclick={() => activateEntry(entry)}
-                    title="Set this CP & W′ as your active threshold for TSS/PMC load, zones, and Mean-Max from this date"
-                  >
-                    Set active
-                  </button>
-                {:else if dateFor(entry) !== entry.activeFrom}
-                  <button
-                    class="mini primary"
-                    onclick={() => activateEntry(entry)}
-                    title="Move this active CP's effective start date to the selected date"
-                  >
-                    Update start
-                  </button>
-                {:else if entry.fitId !== null && entry.activeFrom !== entry.dataFrom}
-                  <button
-                    class="mini"
-                    onclick={() => activateEntry(entry, entry.dataFrom)}
-                    title={`Snap active start from ${entry.activeFrom} to the fit's data start (${entry.dataFrom})`}
-                  >
-                    Align to {entry.dataFrom}
-                  </button>
-                {/if}
-                {#if entry.activeFrom}
-                  <button class="mini danger" onclick={() => deactivateEntry(entry)}>
-                    {entry.fitId !== null ? "Deactivate" : "Delete"}
-                  </button>
-                {:else if entry.fitId !== null}
-                  <button
-                    class="mini danger"
-                    onclick={() => deleteExploratoryFit(entry)}
-                    title="Permanently delete this exploratory fit"
-                  >
-                    Delete
-                  </button>
-                {/if}
-                {#if entry.fitId !== null && onopenfit}
-                  <button
-                    class="mini"
-                    onclick={() => {
-                      const found = fits.find((f) => f.id === entry.fitId);
-                      if (found) {
-                        onopenfit(found);
-                        onclose();
-                      }
-                    }}
-                  >
-                    Open
-                  </button>
-                {/if}
-              </div>
+          <!-- Overlap groups -->
+          {#each groups as group (group.index)}
+            {@const groupRect = barRect(group.from, group.to)}
+            <div class="col-label group-header">
+              <strong>Group {group.index}: {group.from} – {group.to}</strong>
+              <span class="muted">({group.entries.length} option{group.entries.length === 1 ? "" : "s"})</span>
             </div>
-
-            <div class="col-timeline row-cell">
-              <svg width={timelineWidth} height="48" class="bar-svg">
-                {#each ticks as t (t.getTime())}
-                  {@const tx = xScale(t)}
-                  <line x1={tx} x2={tx} y1="0" y2="48" stroke="var(--grid, rgba(128,128,128,0.18))" />
-                {/each}
-                {#if todayX >= 0 && todayX <= timelineWidth}
-                  <line x1={todayX} x2={todayX} y1="0" y2="48" stroke="var(--accent)" stroke-dasharray="3 2" />
-                {/if}
-
-                <!-- Data span (translucent) -->
+            <div class="col-timeline group-header">
+              <svg width={timelineWidth} height="24" class="bar-svg">
                 <rect
-                  x={dataRect.x}
-                  y="14"
-                  width={dataRect.w}
-                  height="20"
-                  rx="4"
-                  fill={CP_MODEL_COLOURS[entry.model]}
-                  fill-opacity="0.22"
-                  stroke={CP_MODEL_COLOURS[entry.model]}
-                  stroke-dasharray={entry.activeFrom ? null : "4 2"}
-                >
-                  <title>Data range: {entry.dataFrom} – {entry.dataTo}</title>
-                </rect>
-
-                <!-- Active span (solid) -->
-                {#if activeRect}
-                  <rect
-                    x={activeRect.x}
-                    y="10"
-                    width={activeRect.w}
-                    height="28"
-                    rx="4"
-                    fill={CP_MODEL_COLOURS[entry.model]}
-                    fill-opacity="0.82"
-                  >
-                    <title>Active for load/zones: {entry.activeFrom} – {entry.activeTo}</title>
-                  </rect>
-                  {#if activeRect.w >= 48}
-                    <text x={activeRect.x + 6} y="28" font-size="11" font-weight="600" fill="#fff">
-                      {Math.round(entry.cp)} W
-                    </text>
-                  {/if}
-                {/if}
+                  x={groupRect.x}
+                  y="8"
+                  width={groupRect.w}
+                  height="8"
+                  rx="3"
+                  fill="var(--border)"
+                  fill-opacity="0.55"
+                />
               </svg>
             </div>
+
+            {#each group.entries as entry (entry.key)}
+              {@const dataRect = barRect(entry.dataFrom, entry.dataTo)}
+              {@const isGroupActive = group.activeEntryKey === entry.key}
+              {@const isRecommended = group.entries.length > 1 && group.recommendedKey === entry.key}
+              <div class="col-label row-cell entry-cell" class:selected-entry={isGroupActive}>
+                <div class="entry-top row">
+                  <input
+                    type="radio"
+                    name={`cp-group-${group.index}`}
+                    checked={isGroupActive}
+                    onchange={() => void activateInGroup(group, entry)}
+                    title={`Select ${CP_MODEL_LABELS[entry.model]} (${Math.round(entry.cp)} W) as active for Group ${group.index}`}
+                  />
+                  <span class="swatch" style:background={CP_MODEL_COLOURS[entry.model]}></span>
+                  <b>{Math.round(entry.cp)} W</b>
+                  {#if entry.wPrime}
+                    <span class="muted">· {(entry.wPrime / 1000).toFixed(1)} kJ</span>
+                  {/if}
+                  <span class="pill" style:border-color={CP_MODEL_COLOURS[entry.model]}>
+                    {CP_MODEL_LABELS[entry.model]}
+                  </span>
+                  {#if entry.activeSpans.length > 0}
+                    <span class="active-badge">
+                      Active{entry.activeSpans.length > 1 ? ` ×${entry.activeSpans.length}` : ""}
+                    </span>
+                  {:else}
+                    <span class="muted">Exploratory</span>
+                  {/if}
+                  {#if isRecommended && !isGroupActive}
+                    <span class="rec-badge" title="Preferred model order: eCP > 3P > 2P > Manual">Suggested</span>
+                  {/if}
+                </div>
+                <div class="entry-controls row">
+                  <input
+                    type="date"
+                    value={dateFor(entry)}
+                    onchange={(e) => setDateFor(entry.key, (e.target as HTMLInputElement).value)}
+                    title="Date from which this CP becomes active (for TSS/PMC, zones, and Mean-Max)"
+                  />
+                  {#if !entry.activeFrom}
+                    <button
+                      class="mini primary"
+                      onclick={() => void activateInGroup(group, entry)}
+                      title="Set this CP & W′ as active for Group {group.index} from this date"
+                    >
+                      Set active
+                    </button>
+                  {:else if dateFor(entry) !== entry.activeFrom}
+                    <button
+                      class="mini primary"
+                      onclick={() => void activateInGroup(group, entry)}
+                      title="Move this active CP's effective start date to the selected date"
+                    >
+                      Update start
+                    </button>
+                  {:else if entry.fitId !== null && entry.activeFrom !== entry.dataFrom}
+                    <button
+                      class="mini"
+                      onclick={() => void activateInGroup(group, entry, entry.dataFrom)}
+                      title={`Snap active start from ${entry.activeFrom} to the fit's data start (${entry.dataFrom})`}
+                    >
+                      Align to {entry.dataFrom}
+                    </button>
+                  {/if}
+                  {#if entry.activeSpans.length > 0}
+                    <button class="mini danger" onclick={() => void deactivateEntry(entry)}>
+                      {entry.fitId !== null ? "Deactivate" : "Delete"}
+                    </button>
+                  {:else if entry.fitId !== null}
+                    <button
+                      class="mini danger"
+                      onclick={() => void deleteExploratoryFit(entry)}
+                      title="Permanently delete this exploratory fit"
+                    >
+                      Delete
+                    </button>
+                  {/if}
+                  {#if entry.fitId !== null && onopenfit}
+                    <button
+                      class="mini"
+                      onclick={() => {
+                        const found = fits.find((f) => f.id === entry.fitId);
+                        if (found) {
+                          onopenfit(found);
+                          onclose();
+                        }
+                      }}
+                    >
+                      Open
+                    </button>
+                  {/if}
+                </div>
+                {#if entry.spannedLaterGroups.length > 0}
+                  <div class="split-row row">
+                    <span class="muted">Spans later group:</span>
+                    {#each entry.spannedLaterGroups as ref (ref.groupIndex)}
+                      <button
+                        class="mini"
+                        onclick={() => void splitApplyToGroup(entry, ref)}
+                        title={`Split and apply this fit starting at Group ${ref.groupIndex} (${ref.startDate}) without changing earlier groups`}
+                      >
+                        Apply from {ref.startDate} (G{ref.groupIndex})
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+
+              <div class="col-timeline row-cell" class:selected-entry={isGroupActive}>
+                <svg width={timelineWidth} height={entry.spannedLaterGroups.length > 0 ? 58 : 48} class="bar-svg">
+                  {#each ticks as t (t.getTime())}
+                    {@const tx = xScale(t)}
+                    <line x1={tx} x2={tx} y1="0" y2="58" stroke="var(--grid, rgba(128,128,128,0.18))" />
+                  {/each}
+                  {#if todayX >= 0 && todayX <= timelineWidth}
+                    <line x1={todayX} x2={todayX} y1="0" y2="58" stroke="var(--accent)" stroke-dasharray="3 2" />
+                  {/if}
+
+                  <!-- Data span (translucent) -->
+                  <rect
+                    x={dataRect.x}
+                    y="14"
+                    width={dataRect.w}
+                    height="20"
+                    rx="4"
+                    fill={CP_MODEL_COLOURS[entry.model]}
+                    fill-opacity="0.22"
+                    stroke={CP_MODEL_COLOURS[entry.model]}
+                    stroke-dasharray={entry.activeSpans.length > 0 ? null : "4 2"}
+                  >
+                    <title>Data range: {entry.dataFrom} – {entry.dataTo}</title>
+                  </rect>
+
+                  <!-- Active spans (solid; supports multiple spans when split across groups) -->
+                  {#each entry.activeSpans as sp (sp.from + (sp.thresholdId ?? 0))}
+                    {@const activeRect = barRect(sp.from, sp.to)}
+                    <rect
+                      x={activeRect.x}
+                      y="10"
+                      width={activeRect.w}
+                      height="28"
+                      rx="4"
+                      fill={CP_MODEL_COLOURS[entry.model]}
+                      fill-opacity="0.82"
+                    >
+                      <title>Active for load/zones: {sp.from} – {sp.to}</title>
+                    </rect>
+                    {#if activeRect.w >= 48}
+                      <text x={activeRect.x + 6} y="28" font-size="11" font-weight="600" fill="#fff">
+                        {Math.round(entry.cp)} W
+                      </text>
+                    {/if}
+                  {/each}
+                </svg>
+              </div>
+            {/each}
           {/each}
         </div>
       </div>
@@ -435,7 +553,7 @@
 
 <style>
   .gantt-modal {
-    width: min(1160px, 95vw);
+    width: min(1180px, 95vw);
     max-width: 95vw;
     max-height: 90vh;
     display: flex;
@@ -480,7 +598,7 @@
   }
   .gantt-grid {
     display: grid;
-    grid-template-columns: minmax(340px, 380px) 720px;
+    grid-template-columns: minmax(360px, 410px) 720px;
     align-items: stretch;
   }
   .head-cell {
@@ -493,6 +611,18 @@
     top: 0;
     z-index: 2;
   }
+  .group-header {
+    background: rgba(128, 128, 128, 0.08);
+    border-bottom: 1px solid var(--border);
+    padding: 4px 8px;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .col-timeline.group-header {
+    padding: 0;
+  }
   .row-cell {
     border-bottom: 1px solid var(--border);
     padding: 4px 8px;
@@ -502,6 +632,9 @@
   }
   .active-lane {
     background: var(--selection);
+  }
+  .selected-entry {
+    background: rgba(89, 161, 79, 0.06);
   }
   .col-label {
     border-right: 1px solid var(--border);
@@ -521,9 +654,11 @@
     flex-wrap: wrap;
     font-size: 12px;
   }
-  .entry-controls {
+  .entry-controls,
+  .split-row {
     gap: 5px;
     flex-wrap: wrap;
+    font-size: 11px;
   }
   .entry-controls input[type="date"] {
     font-size: 11px;
@@ -542,6 +677,13 @@
     background: rgba(89, 161, 79, 0.2);
     color: #59a14f;
     font-weight: 600;
+  }
+  .rec-badge {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(78, 121, 167, 0.18);
+    color: var(--accent);
   }
   .mini {
     padding: 1px 6px;

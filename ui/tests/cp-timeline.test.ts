@@ -81,4 +81,43 @@ describe("CP timeline unification", () => {
     // Manual entry is included and labelled "manual".
     expect(entries.some((e) => e.model === "manual" && e.cp === 250)).toBe(true);
   });
+
+  it("groups overlapping fits without bridging disjoint groups and exposes split-apply targets", () => {
+    const fits = [
+      mkFit(1, "extended", 270, "2018-01-01", "2018-12-31"),
+      mkFit(2, "three_param", 265, "2018-01-01", "2018-12-31"),
+      mkFit(3, "extended", 285, "2019-01-01", "2019-12-31"),
+      mkFit(4, "three_param", 280, "2019-01-01", "2019-12-31"),
+      // Long 2-year fit spanning BOTH 2018 and 2019!
+      mkFit(5, "two_param", 275, "2018-01-01", "2019-12-31"),
+    ];
+    const thresholds = [
+      mkTh(10, "2018-01-01", 270, "cp_fit:1"),
+      mkTh(11, "2019-01-01", 285, "cp_fit:3"),
+    ];
+
+    const { groups } = buildCpTimeline(fits, thresholds, "bike", "2020-01-01");
+    // Must stay 2 distinct groups (2018 and 2019), NOT merged into 1 by fit 5!
+    expect(groups).toHaveLength(2);
+    expect(groups[0].from).toBe("2018-01-01");
+    expect(groups[0].to).toBe("2018-12-31");
+    expect(groups[1].from).toBe("2019-01-01");
+    expect(groups[1].to).toBe("2019-12-31");
+
+    // Fit 5 appears ONLY in the first group (Group 1) and never in Group 2.
+    expect(groups[0].entries.map((e) => e.fitId)).toEqual([1, 2, 5]);
+    expect(groups[1].entries.map((e) => e.fitId)).toEqual([3, 4]);
+
+    // Fit 5 exposes Group 2 as a split-apply target starting at 2019-01-01.
+    const wide = groups[0].entries.find((e) => e.fitId === 5)!;
+    expect(wide.spannedLaterGroups).toHaveLength(1);
+    expect(wide.spannedLaterGroups[0]).toMatchObject({
+      groupIndex: 2,
+      startDate: "2019-01-01",
+    });
+
+    // Recommended option in each group follows eCP > 3P > 2P.
+    expect(groups[0].recommendedKey).toBe("fit:1");
+    expect(groups[1].recommendedKey).toBe("fit:3");
+  });
 });

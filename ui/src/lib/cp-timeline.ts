@@ -1,10 +1,10 @@
 // Pure helpers for unifying saved CP fits and manually entered CP thresholds
-// into an active-CP timeline and Gantt schedule.
+// into an active-CP timeline, non-bridging overlap groups, and Gantt schedule.
 //
 // Model preference order: eCP (extended) > 3P Morton (three_param) > 2P (two_param) > Manual.
 
 import type { CpModel, SavedCpFit, Sport, Threshold } from "../api/bindings";
-import { isoDate } from "./format";
+import { isoDate, parseDate } from "./format";
 
 export type CpModelKind = CpModel | "manual";
 
@@ -36,6 +36,13 @@ export function cpModelRank(kind: CpModelKind): number {
   }
 }
 
+export interface SpannedGroupRef {
+  groupIndex: number;
+  label: string;
+  startDate: string;
+  endDate: string;
+}
+
 export interface CpTimelineEntry {
   key: string;
   fitId: number | null;
@@ -49,16 +56,21 @@ export interface CpTimelineEntry {
   dataFrom: string;
   dataTo: string;
   createdAt: number;
-  /** Non-null when this entry is currently committed as an active dated CP threshold. */
+  /** Earliest active start date if committed as a dated CP threshold. */
   activeFrom: string | null;
-  /** Exclusive end date (next active threshold's valid_from), or null if active through today. */
+  /** End date of the primary active span, or null if exploratory. */
   activeTo: string | null;
+  /** Every active threshold span backed by this fit (can be > 1 when split across groups). */
+  activeSpans: ActiveCpSpan[];
   thresholdId: number | null;
   wPrimeThresholdId: number | null;
+  /** Subsequent contiguous overlap groups that this fit also spans across (for split-apply). */
+  spannedLaterGroups: SpannedGroupRef[];
 }
 
 export interface ActiveCpSpan {
   thresholdId: number | null;
+  wPrimeThresholdId: number | null;
   fitId: number | null;
   model: CpModelKind;
   cp: number;
@@ -69,18 +81,127 @@ export interface ActiveCpSpan {
   isCurrent: boolean;
 }
 
+export interface CpOverlapGroup {
+  index: number;
+  from: string;
+  to: string;
+  entries: CpTimelineEntry[];
+  /** Key of the entry recommended by model preference (eCP > 3P > 2P > Manual). */
+  recommendedKey: string;
+  /** Key of the entry currently active within this group's window, if any. */
+  activeEntryKey: string | null;
+}
+
+function spanDays(from: string, to: string): number {
+  return Math.max(0, Math.round((parseDate(to).getTime() - parseDate(from).getTime()) / 86_400_000));
+}
+
+function rangesOverlap(aFrom: string, aTo: string, bFrom: string, bTo: string): boolean {
+  return aFrom <= bTo && bFrom <= aTo;
+}
+
+/**
+ * Clusters entries into contiguous overlapping time groups without letting a single
+ * wide multi-year fit merge two otherwise disjoint narrower groups.
+ *
+ * - Entries are processed shortest-span-first so focused seasonal/block groups form first.
+ * - If a wider entry overlaps 2+ distinct groups, it is placed ONLY in the FIRST
+ *   (earliest) group and records `spannedLaterGroups` for the later groups so the UI
+ *   can offer one-click split-apply at each subsequent group's start date.
+ */
+export function groupOverlappingEntries(entries: CpTimelineEntry[]): CpOverlapGroup[] {
+  if (entries.length === 0) return [];
+
+  // Clone entries with empty spannedLaterGroups before assigning.
+  const cloned = entries.map((e) => ({ ...e, spannedLaterGroups: [] as SpannedGroupRef[] }));
+
+  // Process shortest duration first so narrow seasonal/block groups establish core ranges
+  // before wide multi-year spans are placed.
+  const byDuration = [...cloned].sort(
+    (a, b) =>
+      spanDays(a.dataFrom, a.dataTo) - spanDays(b.dataFrom, b.dataTo) ||
+      a.dataFrom.localeCompare(b.dataFrom) ||
+      cpModelRank(a.model) - cpModelRank(b.model),
+  );
+
+  interface RawGroup {
+    coreFrom: string;
+    coreTo: string;
+    entries: CpTimelineEntry[];
+  }
+  const rawGroups: RawGroup[] = [];
+  const spanningAssignments: { entry: CpTimelineEntry; laterGroups: RawGroup[] }[] = [];
+
+  for (const e of byDuration) {
+    const overlapping = rawGroups
+      .filter((g) => rangesOverlap(e.dataFrom, e.dataTo, g.coreFrom, g.coreTo))
+      .sort((a, b) => a.coreFrom.localeCompare(b.coreFrom));
+
+    if (overlapping.length === 0) {
+      rawGroups.push({ coreFrom: e.dataFrom, coreTo: e.dataTo, entries: [e] });
+    } else if (overlapping.length === 1) {
+      const g = overlapping[0];
+      g.entries.push(e);
+      if (e.dataFrom < g.coreFrom) g.coreFrom = e.dataFrom;
+      if (e.dataTo > g.coreTo) g.coreTo = e.dataTo;
+    } else {
+      // Spanning fit: place ONLY in the earliest overlapped group; do not merge groups!
+      overlapping[0].entries.push(e);
+      spanningAssignments.push({ entry: e, laterGroups: overlapping.slice(1) });
+    }
+  }
+
+  rawGroups.sort((a, b) => a.coreFrom.localeCompare(b.coreFrom) || a.coreTo.localeCompare(b.coreTo));
+  const indexByGroup = new Map<RawGroup, number>(rawGroups.map((g, i) => [g, i + 1]));
+
+  for (const { entry, laterGroups } of spanningAssignments) {
+    entry.spannedLaterGroups = laterGroups
+      .sort((a, b) => a.coreFrom.localeCompare(b.coreFrom))
+      .map((g) => ({
+        groupIndex: indexByGroup.get(g) ?? 1,
+        label: `${g.coreFrom} – ${g.coreTo}`,
+        startDate: g.coreFrom,
+        endDate: g.coreTo,
+      }));
+  }
+
+  return rawGroups.map((g, i) => {
+    const sorted = [...g.entries].sort(
+      (a, b) =>
+        cpModelRank(a.model) - cpModelRank(b.model) ||
+        (b.activeFrom ? 1 : 0) - (a.activeFrom ? 1 : 0) ||
+        b.createdAt - a.createdAt,
+    );
+    // Active entry whose active span starts inside or covers this group's core start.
+    const active =
+      sorted.find((e) =>
+        e.activeSpans.some((s) => s.from >= g.coreFrom && s.from <= g.coreTo),
+      ) ??
+      sorted.find((e) => e.activeFrom !== null) ??
+      null;
+    return {
+      index: i + 1,
+      from: g.coreFrom,
+      to: g.coreTo,
+      entries: sorted,
+      recommendedKey: sorted[0].key,
+      activeEntryKey: active?.key ?? null,
+    };
+  });
+}
+
 /**
  * Combines saved CP fits and dated CP/W′ thresholds for a sport into:
  * - `activeSchedule`: the exact piecewise-constant active CP schedule (used for load & zones)
- * - `entries`: every saved fit and manual CP threshold with active status & data range,
- *   sorted by date and suggested preference order (`eCP > 3P > 2P > Manual`).
+ * - `entries`: every saved fit and manual CP threshold with active status & data range
+ * - `groups`: non-bridging overlap groups for radio-style active CP selection
  */
 export function buildCpTimeline(
   fits: SavedCpFit[],
   thresholds: Threshold[],
   sport: Sport,
   today = isoDate(new Date()),
-): { activeSchedule: ActiveCpSpan[]; entries: CpTimelineEntry[] } {
+): { activeSchedule: ActiveCpSpan[]; entries: CpTimelineEntry[]; groups: CpOverlapGroup[] } {
   const matchesSport = (s: Sport | null) => s === sport || s === null;
 
   const cpThresholds = thresholds
@@ -110,13 +231,18 @@ export function buildCpTimeline(
     const next = orderedActive[i + 1];
     const fitId = t.source.startsWith("cp_fit:") ? Number(t.source.slice("cp_fit:".length)) : null;
     const linked = fitId !== null && Number.isFinite(fitId) ? fitById.get(fitId) ?? null : null;
+    const wpRow = linked
+      ? wpThresholds.find((w) => w.source === `cp_fit:${linked.id}` && w.valid_from === t.valid_from) ?? null
+      : wpThresholds.find((w) => w.valid_from === t.valid_from && !w.source.startsWith("cp_fit:")) ?? null;
     const wp =
       linked?.fit.w_prime ??
+      wpRow?.value ??
       wpThresholds.filter((w) => w.valid_from <= t.valid_from).at(-1)?.value ??
       null;
     const to = next ? next.valid_from : today >= t.valid_from ? today : t.valid_from;
     return {
       thresholdId: t.id,
+      wPrimeThresholdId: wpRow?.id ?? null,
       fitId: linked?.id ?? null,
       model: linked ? linked.request.model : "manual",
       cp: t.value,
@@ -128,28 +254,31 @@ export function buildCpTimeline(
     };
   });
 
-  // Map fitId -> most recent active span referencing that fit.
-  const activeSpanByFit = new Map<number, ActiveCpSpan>();
+  // Collect ALL active spans referencing each fitId (supports split-applied fits).
+  const activeSpansByFit = new Map<number, ActiveCpSpan[]>();
   for (const span of activeSchedule) {
-    if (span.fitId !== null) activeSpanByFit.set(span.fitId, span);
+    if (span.fitId !== null) {
+      const list = activeSpansByFit.get(span.fitId) ?? [];
+      list.push(span);
+      activeSpansByFit.set(span.fitId, list);
+    }
   }
 
   const entries: CpTimelineEntry[] = [];
 
   for (const f of fits) {
     if (f.sport !== sport) continue;
-    const span = activeSpanByFit.get(f.id) ?? null;
+    const spans = activeSpansByFit.get(f.id) ?? [];
+    const primary = spans[0] ?? null;
     const effDates = f.fit.efforts
       .filter((e) => !e.excluded && e.date)
       .map((e) => e.date!)
       .sort();
-    const dataFrom = f.request.from && f.request.from !== "2000-01-01"
-      ? f.request.from
-      : effDates[0] ?? span?.from ?? today;
+    const dataFrom =
+      f.request.from && f.request.from !== "2000-01-01"
+        ? f.request.from
+        : effDates[0] ?? primary?.from ?? today;
     const dataTo = f.request.to ?? effDates[effDates.length - 1] ?? dataFrom;
-    const wpRow = span
-      ? wpThresholds.find((w) => w.source === `cp_fit:${f.id}` && w.valid_from === span.from) ?? null
-      : null;
 
     entries.push({
       key: `fit:${f.id}`,
@@ -163,10 +292,12 @@ export function buildCpTimeline(
       dataFrom,
       dataTo: dataTo >= dataFrom ? dataTo : dataFrom,
       createdAt: f.created_at,
-      activeFrom: span?.from ?? null,
-      activeTo: span?.to ?? null,
-      thresholdId: span?.thresholdId ?? null,
-      wPrimeThresholdId: wpRow?.id ?? null,
+      activeFrom: primary?.from ?? null,
+      activeTo: primary?.to ?? null,
+      activeSpans: spans,
+      thresholdId: primary?.thresholdId ?? null,
+      wPrimeThresholdId: primary?.wPrimeThresholdId ?? null,
+      spannedLaterGroups: [],
     });
   }
 
@@ -174,7 +305,6 @@ export function buildCpTimeline(
   for (const span of activeSchedule) {
     if (span.fitId !== null) continue;
     const t = orderedActive.find((x) => x.id === span.thresholdId);
-    const wpRow = wpThresholds.find((w) => w.valid_from === span.from && !w.source.startsWith("cp_fit:")) ?? null;
     entries.push({
       key: `manual:${span.thresholdId ?? span.from}`,
       fitId: null,
@@ -189,12 +319,13 @@ export function buildCpTimeline(
       createdAt: 0,
       activeFrom: span.from,
       activeTo: span.to,
+      activeSpans: [span],
       thresholdId: span.thresholdId,
-      wPrimeThresholdId: wpRow?.id ?? null,
+      wPrimeThresholdId: span.wPrimeThresholdId,
+      spannedLaterGroups: [],
     });
   }
 
-  // Sort chronologically by start date, then preferred model order (eCP > 3P > 2P > Manual).
   entries.sort((a, b) => {
     const da = a.activeFrom ?? a.dataFrom;
     const db = b.activeFrom ?? b.dataFrom;
@@ -204,5 +335,6 @@ export function buildCpTimeline(
     return b.createdAt - a.createdAt;
   });
 
-  return { activeSchedule, entries };
+  const groups = groupOverlappingEntries(entries);
+  return { activeSchedule, entries, groups };
 }

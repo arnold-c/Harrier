@@ -49,6 +49,22 @@
           "bike"
         ]
       }
+    },
+    {
+      "id": "kalman-cp",
+      "x": 0,
+      "y": 9,
+      "w": 12,
+      "h": 4,
+      "chart": "kalman-cp",
+      "config": {
+        "sport": "bike",
+        "window_days": 60,
+        "show_w_prime": true,
+        "show_pmax": false,
+        "show_raw": true,
+        "show_annotations": true
+      }
     }
   ]
 }

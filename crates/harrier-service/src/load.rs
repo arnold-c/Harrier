@@ -3,11 +3,15 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{NaiveDate, Utc};
+use chrono::{Duration, NaiveDate, Utc};
 use harrier_core::{ActivityId, Channel, Sport, Threshold, ThresholdKind, ZoneSet};
 use harrier_metrics::cp::{self, CpFit, CpModel, Effort};
 use harrier_metrics::pmc::{self, Lens, PmcConstants, PmcPoint};
 use harrier_metrics::{curves, series, zones};
+use harrier_model::capacity::{
+    FilterStep, KalmanState, StateParams, predict_step, rts_smoother, update_exact_student_t,
+    update_lower_bound,
+};
 use harrier_store::cp::{self as repo, CpFitRow, TestInterval};
 use harrier_store::metrics as metric_repo;
 use serde::{Deserialize, Serialize};
@@ -59,6 +63,20 @@ pub struct SavedCpFit {
     pub fit: CpFit,
     /// The settings it was fitted with, to refit from.
     pub request: CpFitRequest,
+}
+
+/// One smoothed point on the rolling Kalman CP / W′ / Pmax history series.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct KalmanCpPoint {
+    pub date: NaiveDate,
+    pub cp: f64,
+    pub cp_sd: f64,
+    pub w_prime: f64,
+    pub w_prime_sd: f64,
+    pub pmax: f64,
+    pub pmax_sd: f64,
+    /// Unsmoothed rolling-window eCP estimate on this date, when enough efforts existed.
+    pub raw_cp: Option<f64>,
 }
 
 /// Durations offered as candidate efforts from a curve, in seconds.
@@ -395,6 +413,260 @@ impl Library {
         };
         Ok(zones::propose(&t, sport, sub, valid_from, &source))
     }
+
+    /// Rolling Kalman-smoothed `CP`, `W′`, and `Pmax` trajectory computed from
+    /// stored mean-max power curves over a trailing window (default 60 days).
+    ///
+    /// Works directly from raw power curves without requiring saved thresholds:
+    /// each weekly step combines the trailing window's MMP curve, runs the
+    /// outlier-resistant Extended CP (`eCP`) envelope fit, feeds it into a
+    /// Student-t / censored Kalman filter, and applies an RTS backward smoother.
+    pub fn kalman_cp_history(
+        &self,
+        sport: Sport,
+        from: NaiveDate,
+        to: NaiveDate,
+        window_days: u32,
+    ) -> Result<Vec<KalmanCpPoint>> {
+        let window_days = window_days.clamp(14, 365) as i64;
+        let mut rows: Vec<_> = metric_repo::curves(
+            &self.conn(),
+            self.athlete(),
+            Channel::Power,
+            None,
+            Some(to),
+            None,
+        )?
+        .into_iter()
+        .filter(|r| r.sport == sport)
+        .collect();
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        rows.sort_by_key(|r| r.date);
+
+        let first_date = rows[0].date;
+        let last_activity_date = rows.last().unwrap().date;
+        let effective_to = to.min(last_activity_date + Duration::days(14));
+        if effective_to < first_date {
+            return Ok(Vec::new());
+        }
+        let all_time_sentinel = NaiveDate::from_ymd_opt(2000, 1, 1).unwrap();
+        let warmup_from = if from <= all_time_sentinel {
+            first_date
+        } else {
+            (from - Duration::days(180)).max(first_date)
+        };
+        let output_from = if from <= all_time_sentinel {
+            first_date
+        } else {
+            from.max(first_date)
+        };
+
+        let grid = curves::grid();
+        let cand_idx: Vec<(usize, f64)> = CANDIDATE_DURATIONS
+            .iter()
+            .copied()
+            .filter(|&d| d >= 5 && d <= 3600)
+            .filter_map(|d| grid.binary_search(&d).ok().map(|i| (i, d as f64)))
+            .collect();
+
+        let step_days = 7i64;
+        let mut dates: Vec<NaiveDate> = Vec::new();
+        let mut d = warmup_from;
+        while d <= effective_to {
+            dates.push(d);
+            d += Duration::days(step_days);
+        }
+        if dates.last().is_none_or(|&last| last < effective_to) {
+            dates.push(effective_to);
+        }
+
+        // First pass: evaluate rolling-window eCP fits (caching unchanged windows).
+        let mut raw_fits: Vec<(NaiveDate, Option<(CpFit, bool, bool)>, bool)> =
+            Vec::with_capacity(dates.len());
+        let mut prev_fp: Option<(i64, i64, usize)> = None;
+        let mut prev_fit: Option<(CpFit, bool, bool)> = None;
+
+        for &day in &dates {
+            let win_start = day - Duration::days(window_days);
+            let lo = rows.partition_point(|r| r.date < win_start);
+            let hi = rows.partition_point(|r| r.date <= day);
+            let slice = &rows[lo..hi];
+            let recent_activity = slice
+                .last()
+                .is_some_and(|r| r.date > day - Duration::days(step_days));
+
+            if slice.is_empty() {
+                raw_fits.push((day, None, false));
+                continue;
+            }
+            let fp = (
+                slice.first().unwrap().activity_id,
+                slice.last().unwrap().activity_id,
+                slice.len(),
+            );
+            let fit_entry = if prev_fp == Some(fp) {
+                prev_fit.clone()
+            } else {
+                let mut efforts = Vec::with_capacity(cand_idx.len());
+                for &(idx, dur_s) in &cand_idx {
+                    let mut best: Option<(f64, NaiveDate, ActivityId)> = None;
+                    for row in slice {
+                        if let Some(&v) = row.curve.get(idx) {
+                            let v = v as f64;
+                            if v.is_finite() && v > 0.0 && best.is_none_or(|b| v > b.0) {
+                                best = Some((v, row.date, row.activity_id));
+                            }
+                        }
+                    }
+                    if let Some((power, date, aid)) = best {
+                        efforts.push(Effort {
+                            key: format!("curve:{}", dur_s as u32),
+                            duration_s: dur_s,
+                            power,
+                            activity_id: Some(aid),
+                            date: Some(date),
+                            excluded: false,
+                        });
+                    }
+                }
+                let has_long = efforts.iter().any(|e| e.duration_s >= cp::LONG_EFFORT_S);
+                let has_short = efforts.iter().any(|e| e.duration_s <= 60.0);
+                let fitted = if efforts.len() >= 3 && efforts.iter().any(|e| e.duration_s >= 300.0)
+                {
+                    cp::fit_envelope(&efforts, CpModel::Extended)
+                        .or_else(|_| cp::fit_envelope(&efforts, CpModel::TwoParam))
+                        .ok()
+                        .map(|f| (f, has_long, has_short))
+                } else {
+                    None
+                };
+                prev_fp = Some(fp);
+                prev_fit = fitted.clone();
+                fitted
+            };
+            raw_fits.push((day, fit_entry, recent_activity));
+        }
+
+        // Seed the three Kalman filters from the first valid rolling eCP fit.
+        let Some((first_fit, _, _)) = raw_fits.iter().find_map(|(_, f, _)| f.as_ref()) else {
+            return Ok(Vec::new());
+        };
+
+        let mut cp_params = StateParams::default_bike_cp();
+        cp_params.process_noise_b = 1.6;
+        let mut wp_params = StateParams::default_bike_w_prime();
+        wp_params.process_noise_b = 350.0;
+        let mut pm_params = StateParams::default_bike_pmax();
+        pm_params.process_noise_b = 10.0;
+
+        let mut cp_state = KalmanState::initial(first_fit.cp, 18.0);
+        let mut wp_state = KalmanState::initial(first_fit.w_prime, 4000.0);
+        let mut pm_state = KalmanState::initial(
+            first_fit.pmax.unwrap_or(first_fit.cp * 3.5),
+            120.0,
+        );
+
+        let mut cp_steps = Vec::with_capacity(raw_fits.len());
+        let mut wp_steps = Vec::with_capacity(raw_fits.len());
+        let mut pm_steps = Vec::with_capacity(raw_fits.len());
+        let mut gap_days = 0.0;
+
+        for (i, &(_day, ref fit_opt, recent_activity)) in raw_fits.iter().enumerate() {
+            let dt = if i == 0 {
+                1.0
+            } else {
+                (raw_fits[i].0 - raw_fits[i - 1].0).num_days().max(1) as f64
+            };
+            if recent_activity {
+                gap_days = 0.0;
+            } else {
+                gap_days += dt;
+            }
+            // Advance state across the weekly step.
+            let mut cp_pred = cp_state.clone();
+            let mut wp_pred = wp_state.clone();
+            let mut pm_pred = pm_state.clone();
+            let n_sub = (dt as usize).clamp(1, 14);
+            for _ in 0..n_sub {
+                cp_pred = predict_step(&cp_pred, &cp_params, 0.0, gap_days);
+                wp_pred = predict_step(&wp_pred, &wp_params, 0.0, gap_days);
+                pm_pred = predict_step(&pm_pred, &pm_params, 0.0, gap_days);
+            }
+
+            let mut cp_filt = cp_pred.clone();
+            let mut wp_filt = wp_pred.clone();
+            let mut pm_filt = pm_pred.clone();
+
+            if let Some((f, has_long, has_short)) = fit_opt {
+                if recent_activity || i == 0 {
+                    if *has_long {
+                        cp_filt = update_exact_student_t(&cp_pred, &cp_params, f.cp, 9.0, 4.0).0;
+                    } else {
+                        cp_filt = update_lower_bound(&cp_pred, &cp_params, f.cp * 0.90, 14.0).0;
+                    }
+                    wp_filt = update_exact_student_t(&wp_pred, &wp_params, f.w_prime, 2800.0, 4.0).0;
+                    if let Some(pm) = f.pmax {
+                        if *has_short {
+                            pm_filt = update_exact_student_t(&pm_pred, &pm_params, pm, 65.0, 4.0).0;
+                        } else {
+                            pm_filt = update_lower_bound(&pm_pred, &pm_params, pm * 0.85, 95.0).0;
+                        }
+                    }
+                }
+            }
+
+            cp_steps.push(FilterStep {
+                predicted: cp_pred,
+                filtered: cp_filt.clone(),
+                load_w: 0.0,
+                gap_days,
+            });
+            wp_steps.push(FilterStep {
+                predicted: wp_pred,
+                filtered: wp_filt.clone(),
+                load_w: 0.0,
+                gap_days,
+            });
+            pm_steps.push(FilterStep {
+                predicted: pm_pred,
+                filtered: pm_filt.clone(),
+                load_w: 0.0,
+                gap_days,
+            });
+
+            cp_state = cp_filt;
+            wp_state = wp_filt;
+            pm_state = pm_filt;
+        }
+
+        let cp_smooth = rts_smoother(&cp_steps, &cp_params, &[]);
+        let wp_smooth = rts_smoother(&wp_steps, &wp_params, &[]);
+        let pm_smooth = rts_smoother(&pm_steps, &pm_params, &[]);
+
+        let mut out = Vec::new();
+        for i in 0..raw_fits.len() {
+            let day = raw_fits[i].0;
+            if day < output_from || day > to {
+                continue;
+            }
+            let (cp_m, cp_sd) = cp_smooth[i].predicted_capacity(&cp_params);
+            let (wp_m, wp_sd) = wp_smooth[i].predicted_capacity(&wp_params);
+            let (pm_m, pm_sd) = pm_smooth[i].predicted_capacity(&pm_params);
+            out.push(KalmanCpPoint {
+                date: day,
+                cp: cp_m.max(1.0),
+                cp_sd: cp_sd.max(0.5),
+                w_prime: wp_m.max(500.0),
+                w_prime_sd: wp_sd.max(100.0),
+                pmax: pm_m.max(cp_m + 20.0),
+                pmax_sd: pm_sd.max(5.0),
+                raw_cp: raw_fits[i].1.as_ref().map(|(f, _, _)| f.cp),
+            });
+        }
+        Ok(out)
+    }
 }
 
 fn saved(row: CpFitRow) -> Result<SavedCpFit> {
@@ -558,5 +830,26 @@ mod tests {
         lib.delete_cp_fit(fits[0].id).unwrap();
         assert!(lib.cp_fits(Some(Sport::Ski)).unwrap().is_empty());
         assert!(lib.cp_fit(fits[0].id).is_err());
+    }
+
+    #[test]
+    fn kalman_cp_history_tracks_power_curves() {
+        let (_dir, lib) = library_with_fixtures();
+        lib.recompute_stale(&mut |_, _| {}).unwrap();
+        let pts = lib
+            .kalman_cp_history(
+                Sport::Ski,
+                NaiveDate::from_ymd_opt(2000, 1, 1).unwrap(),
+                NaiveDate::from_ymd_opt(2025, 2, 1).unwrap(),
+                60,
+            )
+            .unwrap();
+        assert!(!pts.is_empty(), "expected Kalman CP points for ski fixture");
+        for p in &pts {
+            assert!(p.cp.is_finite() && p.cp > 0.0);
+            assert!(p.w_prime.is_finite() && p.w_prime > 0.0);
+            assert!(p.pmax.is_finite() && p.pmax > p.cp);
+            assert!(p.cp_sd > 0.0);
+        }
     }
 }

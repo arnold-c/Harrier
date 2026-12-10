@@ -235,6 +235,17 @@
             "to": { "type": "string", "format": "date" }
           },
           "required": ["kind", "from", "to"]
+        },
+        {
+          "description": "Rolling Kalman-smoothed CP / W' / Pmax trajectory from mean-max power curves.",
+          "properties": {
+            "kind": { "const": "kalman-cp" },
+            "sport": { "type": "string" },
+            "from": { "type": "string", "format": "date" },
+            "to": { "type": "string", "format": "date" },
+            "window_days": { "type": ["integer", "null"], "default": 60 }
+          },
+          "required": ["kind", "sport", "from", "to"]
         }
       ]
     }

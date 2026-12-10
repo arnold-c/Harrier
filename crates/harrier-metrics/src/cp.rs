@@ -633,14 +633,14 @@ fn ecp_fit(efforts: &[&Effort], robust_envelope: bool) -> Option<(f64, f64, f64,
         if !(cp.is_finite() && w.is_finite() && tau.is_finite() && a.is_finite()) {
             return 1e9;
         }
-        if cp < 20.0 || cp > max_p * 1.15 || w < 1000.0 || w > 80_000.0 {
+        if cp < 10.0 || cp > max_p * 1.15 || w < 200.0 || w > 80_000.0 {
             return 1e9;
         }
         if !(2.0..=120.0).contains(&tau) || a < 0.0 || a > cp * 0.35 {
             return 1e9;
         }
         let pmax = cp + w / tau;
-        if pmax > pmax_cap || pmax <= cp + 20.0 {
+        if pmax > pmax_cap || pmax <= cp + 5.0 {
             return 1e9;
         }
         let mut loss = 0.0;

@@ -293,6 +293,19 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
         DataRequest::Plan { from, to } => DataResult::Plan {
             days: lib.plan_vs_actual(*from, *to)?,
         },
+        DataRequest::KalmanCp {
+            sport,
+            from,
+            to,
+            window_days,
+        } => {
+            let win = window_days.unwrap_or(60).clamp(14, 365);
+            DataResult::KalmanCp {
+                sport: *sport,
+                window_days: win,
+                points: lib.kalman_cp_history(*sport, *from, *to, win)?,
+            }
+        }
     })
 }
 

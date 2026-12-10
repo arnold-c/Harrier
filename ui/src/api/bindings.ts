@@ -711,7 +711,12 @@ event_kinds?: EventKind[] } | { kind: "laps"; activity: number } | { kind: "rout
  */
 { kind: "capacity-forecast"; capacity: string; from?: string | null; to?: string | null; include_planned?: boolean } | 
 /**  Planned against actual daily training load. */
-{ kind: "plan"; from: string; to: string };
+{ kind: "plan"; from: string; to: string } | 
+/**
+ *  Rolling Kalman-smoothed CP / W′ / Pmax history derived from mean-max
+ *  power curves over a trailing window (default 60 days).
+ */
+{ kind: "kalman-cp"; sport: Sport; from: string; to: string; window_days?: number | null };
 
 /**  The result for one request, tagged with the same kind. */
 export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; length: number } | { kind: "metric-series"; metric: string; points: MetricPoint[] } | { kind: "activities"; rows: ActivityRow[] } | { kind: "pmc"; lens: string; points: PmcPoint[] } | { kind: "mean-max"; curve: MeanMaxCurve } | { kind: "cp-fit"; id: number | null; fit: CpFit | null } | { kind: "sets"; rows: SetRow[] } | { kind: "strength-progress"; exercise: string; points: StrengthPoint[] } | { kind: "body-metrics"; points: BodyPoint[] } | 
@@ -720,7 +725,7 @@ export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; len
  *  the thresholds in effect on the request's `from` date (or the set's
  *  own date), or `null` when one it needs is missing.
  */
-{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "activity-zones"; zones: PreferredZones | null } | { kind: "capacity-forecast"; series: CapacitySeries } | { kind: "plan"; days: PlanVsActualDay[] } | { kind: "error"; message: string };
+{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "activity-zones"; zones: PreferredZones | null } | { kind: "capacity-forecast"; series: CapacitySeries } | { kind: "plan"; days: PlanVsActualDay[] } | { kind: "kalman-cp"; sport: Sport; window_days: number; points: KalmanCpPoint[] } | { kind: "error"; message: string };
 
 /**  Stored explanation for why a specific day received its template. */
 export type DayExplanation = {
@@ -968,6 +973,19 @@ export type JobProgress = {
 export type JobsProgress = JobProgress;
 
 /**  A lap of a stored activity, in seconds after its start. */
+/**  One smoothed point on the rolling Kalman CP / W′ / Pmax history series. */
+export type KalmanCpPoint = {
+	date: string,
+	cp: number,
+	cp_sd: number,
+	w_prime: number,
+	w_prime_sd: number,
+	pmax: number,
+	pmax_sd: number,
+	/**  Unsmoothed rolling-window eCP estimate on this date, when enough efforts existed. */
+	raw_cp: number | null,
+};
+
 export type Lap = {
 	idx: number,
 	start_s: number,

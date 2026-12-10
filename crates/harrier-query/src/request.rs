@@ -10,7 +10,7 @@ use harrier_core::{
 use harrier_geo::Route;
 use harrier_metrics::cp::CpFit;
 use harrier_metrics::pmc::{Lens, PmcConstants, PmcPoint};
-use harrier_service::load::MeanMaxCurve;
+use harrier_service::load::{KalmanCpPoint, MeanMaxCurve};
 use harrier_service::planner::{CapacitySeries, PlanVsActualDay};
 use harrier_service::segments::SegmentInfo;
 use harrier_service::strength::{StrengthMeasure, StrengthPoint};
@@ -233,6 +233,15 @@ pub enum DataRequest {
         from: NaiveDate,
         to: NaiveDate,
     },
+    /// Rolling Kalman-smoothed CP / W′ / Pmax history derived from mean-max
+    /// power curves over a trailing window (default 60 days).
+    KalmanCp {
+        sport: Sport,
+        from: NaiveDate,
+        to: NaiveDate,
+        #[serde(default)]
+        window_days: Option<u32>,
+    },
 }
 
 fn default_true() -> bool {
@@ -379,6 +388,11 @@ pub enum DataResult {
     },
     Plan {
         days: Vec<PlanVsActualDay>,
+    },
+    KalmanCp {
+        sport: Sport,
+        window_days: u32,
+        points: Vec<KalmanCpPoint>,
     },
     Error {
         message: String,

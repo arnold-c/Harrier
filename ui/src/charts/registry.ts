@@ -5,6 +5,7 @@ import { writable } from "svelte/store";
 import { activitySeries } from "./activity-series";
 import { activitySummary } from "./activity-summary";
 import { distribution, meanMax } from "./curves";
+import { kalmanCp } from "./kalman-cp";
 import { capacityForecast, planLoad, predictionActual } from "./planner";
 import { routeMap } from "./route-map";
 import { segmentEfforts, segmentMap, segmentOverlay, segmentProgression } from "./segment";
@@ -22,6 +23,7 @@ const builtins: AnyChart[] = [
   distribution,
   meanMax,
   pmc,
+  kalmanCp,
   metricTrend,
   scatter,
   weightTrend,

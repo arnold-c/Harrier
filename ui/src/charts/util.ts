@@ -216,7 +216,11 @@ export function frame(el: HTMLElement, base = { top: 10, right: 40, bottom: 22, 
   const margin = { top: base.top * k, right: base.right * k, bottom: base.bottom * k, left: base.left * k };
   el.innerHTML = "";
   el.classList.add("chart");
-  el.style.position = "relative";
+  // Preserve absolute positioning on `.tile-body` (inset: 0); only set
+  // `relative` when the host has static positioning so overlays anchor cleanly.
+  if (typeof getComputedStyle === "undefined" || getComputedStyle(el).position === "static") {
+    el.style.position = "relative";
+  }
   const svg = d3.select(el).append("svg").style("display", "block");
   const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
   return { svg, g, margin };

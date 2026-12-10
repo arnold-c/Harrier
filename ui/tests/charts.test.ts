@@ -168,6 +168,7 @@ describe("activity series mounting", () => {
 
   it("pmc renders interactive zoom overlay and tooltip element, and kalman-cp renders smoothly", () => {
     const el = document.createElement("div");
+    el.style.position = "absolute";
     const pmcChart = chartType("pmc")!;
     const pmcData = [
       {
@@ -181,6 +182,7 @@ describe("activity series mounting", () => {
       },
     ];
     const p = pmcChart.mount(el, pmcData, pmcChart.defaultConfig, ctx());
+    expect(el.style.position).toBe("absolute");
     expect(el.querySelector("rect.zoom-overlay")).not.toBeNull();
     expect(el.querySelector(".chart-tooltip")).not.toBeNull();
     p.destroy();

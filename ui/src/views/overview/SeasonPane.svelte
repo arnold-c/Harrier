@@ -7,6 +7,7 @@
   import type { Event, EventKind, Priority, Season, SeasonKind, Sport } from "../../api/client";
   import { askConfirm } from "../../lib/ask";
   import { SPORT_LABELS, isoDate } from "../../lib/format";
+  import { canReparent, flattenSeasonTree, reorderSibling } from "../../lib/seasons";
   import {
     ROLLING,
     bumpData,
@@ -18,6 +19,7 @@
     rolling,
   } from "../../state/context";
   import type { CustomRangeDef } from "../../state/context";
+  import SeasonGanttModal from "./SeasonGanttModal.svelte";
 
   let { onfitcp }: { onfitcp: () => void } = $props();
 
@@ -26,6 +28,9 @@
   let error = $state<string | null>(null);
   let editingSeason = $state<Season | null>(null);
   let editingEvent = $state<Event | null>(null);
+  let showGantt = $state(false);
+  let draggedSeasonId = $state<number | null>(null);
+  let dropTargetId = $state<number | "root" | null>(null);
   let editingCustomRange = $state<{
     id: string | null;
     name: string;
@@ -125,15 +130,43 @@
   const today = isoDate(new Date());
 
   function newSeason(parent: Season | null = null) {
+    const sibs = seasons.filter((s) => s.parent_id === (parent?.id ?? null));
+    const maxOrder = sibs.reduce((m, s) => Math.max(m, s.sort_order ?? 0), 0);
     editingSeason = {
       id: null,
-      name: parent ? "Block" : "Season",
-      kind: parent ? "block" : "season",
+      name: parent ? (parent.kind === "season" ? "Block" : "Phase") : "Season",
+      kind: parent ? (parent.kind === "season" ? "block" : "phase") : "season",
       start_date: parent?.start_date ?? today,
       end_date: parent?.end_date ?? today,
       parent_id: parent?.id ?? null,
-      colour: parent ? "#59a14f" : "#4e79a7",
+      colour: parent ? (parent.kind === "season" ? "#59a14f" : "#f28e2b") : "#4e79a7",
+      sort_order: maxOrder + 10,
     };
+  }
+
+  async function moveSeason(id: number, delta: -1 | 1) {
+    const updates = reorderSibling(seasons, id, delta);
+    if (updates.length === 0) return;
+    try {
+      await Promise.all(updates.map((s) => api.seasonsUpsert(s)));
+      bumpData();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  async function reparentSeason(seasonId: number, targetParentId: number | null) {
+    const s = seasons.find((x) => x.id === seasonId);
+    if (!s || s.parent_id === targetParentId) return;
+    if (!canReparent(seasons, seasonId, targetParentId)) return;
+    const sibs = seasons.filter((x) => x.parent_id === targetParentId);
+    const maxOrder = sibs.reduce((m, x) => Math.max(m, x.sort_order ?? 0), 0);
+    try {
+      await api.seasonsUpsert({ ...s, parent_id: targetParentId, sort_order: maxOrder + 10 });
+      bumpData();
+    } catch (e) {
+      error = errorMessage(e);
+    }
   }
 
   async function saveSeason() {
@@ -180,28 +213,12 @@
   const KINDS: SeasonKind[] = ["season", "block", "phase"];
   const EVENT_KINDS: EventKind[] = ["race", "target", "test", "illness", "travel", "other"];
   const PRIORITIES: Priority[] = ["A", "B", "C"];
-  const top = $derived(seasons.filter((s) => s.parent_id === null));
-  const children = (id: number | null) => seasons.filter((s) => s.parent_id === id && id !== null);
+  const seasonRows = $derived(flattenSeasonTree(seasons));
+  const parentOptions = $derived.by(() => {
+    const curId = editingSeason?.id ?? null;
+    return seasonRows.filter((r) => r.season.id !== null && (curId === null || canReparent(seasons, curId, r.season.id)));
+  });
 </script>
-
-{#snippet item(s: Season, depth: number)}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-  <li
-    class="row"
-    style:padding-left="{6 + depth * 14}px"
-    class:selected={$rangeChoice.type === "season" && $rangeChoice.id === s.id}
-    onclick={() => chooseSeason(s)}
-  >
-    <span class="swatch" style:background={s.colour}></span>
-    <span class="grow">{s.name} <span class="muted">{s.kind !== "season" ? s.kind : ""}</span></span>
-    <button class="mini" onclick={(e) => { e.stopPropagation(); newSeason(s); }} title="Add a block inside">＋</button>
-    <button class="mini" onclick={(e) => { e.stopPropagation(); editingSeason = { ...s }; }} title="Edit">✎</button>
-    <button class="mini danger" onclick={(e) => { e.stopPropagation(); deleteSeason(s); }} title="Delete">✕</button>
-  </li>
-  {#each children(s.id) as c (c.id)}
-    {@render item(c, depth + 1)}
-  {/each}
-{/snippet}
 
 <div class="pane">
   {#if error}<p class="error">{error}</p>{/if}
@@ -240,10 +257,83 @@
     <button onclick={applyQuickCustom}>Apply range</button>
   </div>
 
-  <div class="row"><h4 class="grow">Seasons</h4><button onclick={() => newSeason()}>＋</button></div>
+  <div class="row">
+    <h4 class="grow">Seasons</h4>
+    <button onclick={() => (showGantt = true)} title="View seasons/blocks Gantt timeline">Timeline</button>
+    <button onclick={() => newSeason()} title="New season">＋</button>
+  </div>
+  {#if draggedSeasonId !== null}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="root-drop"
+      class:drop-over={dropTargetId === "root"}
+      ondragover={(e) => {
+        e.preventDefault();
+        dropTargetId = "root";
+      }}
+      ondragleave={() => {
+        if (dropTargetId === "root") dropTargetId = null;
+      }}
+      ondrop={(e) => {
+        e.preventDefault();
+        if (draggedSeasonId !== null) void reparentSeason(draggedSeasonId, null);
+        draggedSeasonId = null;
+        dropTargetId = null;
+      }}
+    >
+      Drop here to move to top level
+    </div>
+  {/if}
   <ul>
-    {#each top as s (s.id)}
-      {@render item(s, 0)}
+    {#each seasonRows as row (row.season.id ?? row.season.name)}
+      {@const s = row.season}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+      <li
+        class="row"
+        style:padding-left="{6 + row.depth * 14}px"
+        class:selected={$rangeChoice.type === "season" && $rangeChoice.id === s.id}
+        class:drop-over={dropTargetId === s.id}
+        draggable={s.id !== null}
+        ondragstart={() => (draggedSeasonId = s.id)}
+        ondragend={() => {
+          draggedSeasonId = null;
+          dropTargetId = null;
+        }}
+        ondragover={(e) => {
+          if (draggedSeasonId !== null && s.id !== null && canReparent(seasons, draggedSeasonId, s.id)) {
+            e.preventDefault();
+            dropTargetId = s.id;
+          }
+        }}
+        ondragleave={() => {
+          if (dropTargetId === s.id) dropTargetId = null;
+        }}
+        ondrop={(e) => {
+          e.preventDefault();
+          if (draggedSeasonId !== null && s.id !== null) void reparentSeason(draggedSeasonId, s.id);
+          draggedSeasonId = null;
+          dropTargetId = null;
+        }}
+        onclick={() => chooseSeason(s)}
+      >
+        <span class="swatch" style:background={s.colour}></span>
+        <span class="grow">
+          {s.name}
+          <span class="muted">{s.kind !== "season" ? s.kind : ""}</span>
+          {#if row.overlaps.length > 0}
+            <span class="ov-dot" title={`Overlaps: ${row.overlaps.map((o) => o.withName).join(", ")}`}>●</span>
+          {/if}
+        </span>
+        {#if row.siblingIndex > 0}
+          <button class="mini" onclick={(e) => { e.stopPropagation(); if (s.id !== null) void moveSeason(s.id, -1); }} title="Move up">↑</button>
+        {/if}
+        {#if row.siblingIndex < row.siblingCount - 1}
+          <button class="mini" onclick={(e) => { e.stopPropagation(); if (s.id !== null) void moveSeason(s.id, 1); }} title="Move down">↓</button>
+        {/if}
+        <button class="mini" onclick={(e) => { e.stopPropagation(); newSeason(s); }} title="Add a block/phase inside">＋</button>
+        <button class="mini" onclick={(e) => { e.stopPropagation(); editingSeason = { ...s }; }} title="Edit">✎</button>
+        <button class="mini danger" onclick={(e) => { e.stopPropagation(); deleteSeason(s); }} title="Delete">✕</button>
+      </li>
     {:else}
       <li class="muted">No seasons yet.</li>
     {/each}
@@ -293,6 +383,19 @@
   </div>
 {/if}
 
+{#if showGantt}
+  <SeasonGanttModal
+    {seasons}
+    {events}
+    onclose={() => (showGantt = false)}
+    onselect={(s) => chooseSeason(s)}
+    onedit={(s) => (editingSeason = { ...s })}
+    onnewchild={(p) => newSeason(p)}
+    onnewroot={() => newSeason(null)}
+    onmove={(id, d) => void moveSeason(id, d)}
+  />
+{/if}
+
 {#if editingSeason}
   <div class="modal-backdrop">
     <div class="modal form">
@@ -300,6 +403,23 @@
       <label>Name <input bind:value={editingSeason.name} /></label>
       <label>Kind
         <select bind:value={editingSeason.kind}>{#each KINDS as k (k)}<option value={k}>{k}</option>{/each}</select>
+      </label>
+      <label>Parent
+        <select
+          value={editingSeason.parent_id === null ? "" : String(editingSeason.parent_id)}
+          onchange={(e) => {
+            if (!editingSeason) return;
+            const v = (e.target as HTMLSelectElement).value;
+            editingSeason.parent_id = v ? Number(v) : null;
+          }}
+        >
+          <option value="">(Top level)</option>
+          {#each parentOptions as opt (opt.season.id)}
+            <option value={String(opt.season.id)}>
+              {"\u00A0".repeat(opt.depth * 3)}{opt.season.name} ({opt.season.kind})
+            </option>
+          {/each}
+        </select>
       </label>
       <label>Start <input type="date" bind:value={editingSeason.start_date} /></label>
       <label>End <input type="date" bind:value={editingSeason.end_date} /></label>
@@ -405,5 +525,23 @@
   .quick-dates input {
     width: 100%;
     font-size: 12px;
+  }
+  .root-drop {
+    border: 1px dashed var(--border);
+    border-radius: 5px;
+    padding: 4px 6px;
+    font-size: 11px;
+    text-align: center;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .drop-over {
+    outline: 1.5px dashed var(--accent);
+    background: var(--selection);
+  }
+  .ov-dot {
+    color: #e15759;
+    font-size: 10px;
+    margin-left: 3px;
   }
 </style>

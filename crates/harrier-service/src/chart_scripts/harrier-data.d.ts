@@ -434,6 +434,8 @@ export type Season = {
 	parent_id: number | null,
 	/**  CSS colour. */
 	colour: string,
+	/**  Display order among siblings. */
+	sort_order?: number,
 };
 
 export type SeasonKind = "season" | "block" | "phase";

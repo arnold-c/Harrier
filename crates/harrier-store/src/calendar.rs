@@ -25,8 +25,8 @@ fn bounds(from: Option<NaiveDate>, to: Option<NaiveDate>) -> (String, String) {
 
 pub fn seasons(conn: &Connection, athlete: AthleteId) -> Result<Vec<Season>> {
     let mut stmt = conn.prepare(
-        "SELECT id, name, kind, start_date, end_date, parent_id, colour FROM season
-         WHERE athlete_id = ?1 ORDER BY start_date, id",
+        "SELECT id, name, kind, start_date, end_date, parent_id, colour, sort_order FROM season
+         WHERE athlete_id = ?1 ORDER BY sort_order, start_date, id",
     )?;
     let rows = stmt.query_map([athlete], |r| {
         Ok((
@@ -37,10 +37,11 @@ pub fn seasons(conn: &Connection, athlete: AthleteId) -> Result<Vec<Season>> {
             r.get::<_, String>(4)?,
             r.get::<_, Option<i64>>(5)?,
             r.get::<_, String>(6)?,
+            r.get::<_, i32>(7)?,
         ))
     })?;
     rows.map(|row| {
-        let (id, name, kind, start, end, parent_id, colour) = row?;
+        let (id, name, kind, start, end, parent_id, colour, sort_order) = row?;
         Ok(Season {
             id: Some(id),
             name,
@@ -49,6 +50,7 @@ pub fn seasons(conn: &Connection, athlete: AthleteId) -> Result<Vec<Season>> {
             end_date: parse_date(&end)?,
             parent_id,
             colour,
+            sort_order,
         })
     })
     .collect()
@@ -59,17 +61,17 @@ pub fn upsert_season(conn: &Connection, athlete: AthleteId, s: &Season) -> Resul
     match s.id {
         Some(id) => {
             conn.execute(
-                "UPDATE season SET name = ?2, kind = ?3, start_date = ?4, end_date = ?5, parent_id = ?6, colour = ?7
+                "UPDATE season SET name = ?2, kind = ?3, start_date = ?4, end_date = ?5, parent_id = ?6, colour = ?7, sort_order = ?8
                  WHERE id = ?1",
-                params![id, s.name, s.kind.as_str(), start, end, s.parent_id, s.colour],
+                params![id, s.name, s.kind.as_str(), start, end, s.parent_id, s.colour, s.sort_order],
             )?;
             Ok(id)
         }
         None => {
             conn.execute(
-                "INSERT INTO season (athlete_id, name, kind, start_date, end_date, parent_id, colour)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![athlete, s.name, s.kind.as_str(), start, end, s.parent_id, s.colour],
+                "INSERT INTO season (athlete_id, name, kind, start_date, end_date, parent_id, colour, sort_order)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![athlete, s.name, s.kind.as_str(), start, end, s.parent_id, s.colour, s.sort_order],
             )?;
             Ok(conn.last_insert_rowid())
         }
@@ -291,6 +293,7 @@ mod tests {
             end_date: d(12, 31),
             parent_id: None,
             colour: "#123456".into(),
+            sort_order: 2,
         };
         let sid = upsert_season(&conn, 1, &s).unwrap();
         let block = Season {
@@ -298,10 +301,15 @@ mod tests {
             kind: SeasonKind::Block,
             end_date: d(3, 31),
             parent_id: Some(sid),
+            sort_order: 1,
             ..s.clone()
         };
         upsert_season(&conn, 1, &block).unwrap();
-        assert_eq!(seasons(&conn, 1).unwrap().len(), 2);
+        let all = seasons(&conn, 1).unwrap();
+        assert_eq!(all.len(), 2);
+        // Ordered by sort_order first (1 before 2).
+        assert_eq!(all[0].name, "Base");
+        assert_eq!(all[1].name, "2025");
 
         let e = Event {
             id: None,

@@ -974,7 +974,6 @@ export type JobProgress = {
 /**  Job progress, emitted for every step and once when a job finishes. */
 export type JobsProgress = JobProgress;
 
-/**  A lap of a stored activity, in seconds after its start. */
 /**  One smoothed point on the rolling Kalman CP / W′ / Pmax history series. */
 export type KalmanCpPoint = {
 	date: string,
@@ -988,6 +987,7 @@ export type KalmanCpPoint = {
 	raw_cp: number | null,
 };
 
+/**  A lap of a stored activity, in seconds after its start. */
 export type Lap = {
 	idx: number,
 	start_s: number,
@@ -1512,6 +1512,8 @@ export type Season = {
 	parent_id: number | null,
 	/**  CSS colour. */
 	colour: string,
+	/**  Display order among siblings. */
+	sort_order?: number,
 };
 
 export type SeasonKind = "season" | "block" | "phase";

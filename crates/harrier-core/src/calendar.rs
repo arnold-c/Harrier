@@ -31,6 +31,9 @@ pub struct Season {
     pub parent_id: Option<i64>,
     /// CSS colour.
     pub colour: String,
+    /// Display order among siblings.
+    #[serde(default)]
+    pub sort_order: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

@@ -122,6 +122,8 @@ export interface NavigationController {
   state: Readable<HistoryState>;
   canGoBack: Readable<boolean>;
   canGoForward: Readable<boolean>;
+  backLabel: Readable<string | null>;
+  forwardLabel: Readable<string | null>;
   start(): () => void;
   goBack(): boolean;
   goForward(): boolean;
@@ -130,6 +132,28 @@ export interface NavigationController {
   replaceOverlay(next: OverlayState): void;
   flush(): void;
   reset(): void;
+}
+
+const TAB_LABELS: Record<Tab, string> = {
+  activities: "Activities",
+  overview: "Overview",
+  calendar: "Calendar",
+  plan: "Plan",
+  segments: "Segments",
+  athlete: "Athlete",
+};
+
+/** Human-readable label for a history entry (used in Back/Forward tooltips). */
+export function entryLabel(entry: NavEntry): string {
+  if (entry.overlay) {
+    if (entry.overlay.kind === "cp-timeline") return "CP timeline";
+    if (entry.overlay.kind === "cp-fit") {
+      return entry.overlay.fit ? `CP fit (${Math.round(entry.overlay.fit.fit.cp)} W)` : "Fit CP";
+    }
+    if (entry.overlay.kind === "season-gantt") return "Seasons timeline";
+  }
+  if (entry.tab === "overview") return `Overview (${entry.rangeChoice.name})`;
+  return TAB_LABELS[entry.tab] ?? entry.tab;
 }
 
 export function createNavigationController(stores: NavStores): NavigationController {
@@ -145,6 +169,10 @@ export function createNavigationController(stores: NavStores): NavigationControl
   const state = writable<HistoryState>({ entries: [snapshot()], index: 0 });
   const canGoBack = derived(state, (s) => s.index > 0);
   const canGoForward = derived(state, (s) => s.index < s.entries.length - 1);
+  const backLabel = derived(state, (s) => (s.index > 0 ? entryLabel(s.entries[s.index - 1]) : null));
+  const forwardLabel = derived(state, (s) =>
+    s.index < s.entries.length - 1 ? entryLabel(s.entries[s.index + 1]) : null,
+  );
 
   let restoring = false;
   let pendingCommit = false;
@@ -242,20 +270,26 @@ export function createNavigationController(stores: NavStores): NavigationControl
   }
 
   function openOverlay(next: OverlayState) {
+    if (pendingCommit) commitNow();
     overlayTouchedThisTick = true;
     stores.activeOverlay.set(cloneOverlay(next));
+    commitNow();
   }
 
   function closeOverlay() {
     if (get(stores.activeOverlay) === null) return;
+    if (pendingCommit) commitNow();
     overlayTouchedThisTick = true;
     stores.activeOverlay.set(null);
+    commitNow();
   }
 
   function replaceOverlay(next: OverlayState) {
+    if (pendingCommit) commitNow();
     overlayTouchedThisTick = true;
     replaceNextCommit = true;
     stores.activeOverlay.set(cloneOverlay(next));
+    commitNow();
   }
 
   function start(): () => void {
@@ -325,6 +359,8 @@ export function createNavigationController(stores: NavStores): NavigationControl
     state,
     canGoBack,
     canGoForward,
+    backLabel,
+    forwardLabel,
     start,
     goBack,
     goForward,
@@ -348,6 +384,8 @@ export const navigation = createNavigationController({
 export const navHistory = navigation.state;
 export const canGoBack = navigation.canGoBack;
 export const canGoForward = navigation.canGoForward;
+export const backLabel = navigation.backLabel;
+export const forwardLabel = navigation.forwardLabel;
 export const initNavigationHistory = navigation.start;
 export const goBack = navigation.goBack;
 export const goForward = navigation.goForward;

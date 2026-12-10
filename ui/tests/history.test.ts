@@ -227,6 +227,36 @@ describe("navigation history", () => {
     stop();
   });
 
+  it("commits overlay transitions synchronously and exposes back/forward labels", () => {
+    const { stores, nav, stop } = makeHarness("activities");
+    const fitA = makeFit(31, 305);
+
+    // Switch to Overview (queued on microtask) then immediately open CP timeline
+    // in the same tick: Overview must be flushed before pushing CP timeline.
+    stores.tab.set("overview");
+    nav.openOverlay({ kind: "cp-timeline", sport: "bike" });
+    expect(get(nav.backLabel)).toBe("Overview (Last 6 weeks)");
+    expect(get(nav.forwardLabel)).toBeNull();
+
+    // Open a CP fit synchronously (no microtask flush needed)
+    nav.openOverlay({ kind: "cp-fit", fit: fitA });
+    expect(get(nav.backLabel)).toBe("CP timeline");
+
+    // Back goes to CP timeline, Forward points to CP fit (305 W)
+    expect(nav.goBack()).toBe(true);
+    expect(get(stores.activeOverlay)).toEqual({ kind: "cp-timeline", sport: "bike" });
+    expect(get(nav.backLabel)).toBe("Overview (Last 6 weeks)");
+    expect(get(nav.forwardLabel)).toBe("CP fit (305 W)");
+
+    // Back again closes popup to Overview (not straight to Activities)
+    expect(nav.goBack()).toBe(true);
+    expect(get(stores.activeOverlay)).toBeNull();
+    expect(get(stores.tab)).toBe("overview");
+    expect(get(nav.backLabel)).toBe("Activities");
+
+    stop();
+  });
+
   it("caps history length at MAX_HISTORY", async () => {
     const { stores, nav, stop, flush } = makeHarness("activities");
     stores.selectedActivity.set(1);

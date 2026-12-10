@@ -23,8 +23,10 @@
   import { askConfirm } from "../../lib/ask";
   import { CP_MODEL_COLOURS, CP_MODEL_LABELS } from "../../lib/cp-timeline";
   import { duration } from "../../lib/format";
+  import { bindings, shortcutHint } from "../../app/actions";
   import { ROLLING, bumpData, cpDefaultAnchor, current, range, rolling, seasonId } from "../../state/context";
   import type { CpAnchor } from "../../state/context";
+  import { backLabel, canGoBack, canGoForward, forwardLabel, goBack, goForward } from "../../state/history";
 
   let {
     onclose,
@@ -468,6 +470,24 @@
 <div class="modal-backdrop">
   <div class="modal cp">
     <div class="row">
+      <div class="modal-nav">
+        <button
+          type="button"
+          class="mini"
+          onclick={goBack}
+          disabled={!$canGoBack}
+          title={$backLabel ? `Back to ${$backLabel}${shortcutHint($bindings, "nav-back")}` : `Back${shortcutHint($bindings, "nav-back")}`}
+          aria-label="Back"
+        >‹</button>
+        <button
+          type="button"
+          class="mini"
+          onclick={goForward}
+          disabled={!$canGoForward}
+          title={$forwardLabel ? `Forward to ${$forwardLabel}${shortcutHint($bindings, "nav-forward")}` : `Forward${shortcutHint($bindings, "nav-forward")}`}
+          aria-label="Forward"
+        >›</button>
+      </div>
       <h3 class="grow">Fit critical power</h3>
       {#if onopentimeline}
         <button onclick={openTimeline}>CP timeline (Gantt)…</button>
@@ -756,6 +776,15 @@
     max-width: 94vw;
     max-height: 92vh;
     overflow-y: auto;
+  }
+  .modal-nav {
+    display: flex;
+    gap: 2px;
+  }
+  .modal-nav button {
+    font-size: calc(15px * var(--font-scale, 1));
+    line-height: 1;
+    padding: 2px 7px;
   }
   .history-wrap {
     max-height: 220px;

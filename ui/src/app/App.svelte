@@ -12,9 +12,11 @@
   import { dataVersion, selectedActivity, tab, units } from "../state/context";
   import {
     activeOverlay,
+    backLabel,
     canGoBack,
     canGoForward,
     closeOverlay,
+    forwardLabel,
     goBack,
     goForward,
     initNavigationHistory,
@@ -168,14 +170,14 @@
           class="icon"
           onclick={goBack}
           disabled={!$canGoBack}
-          title={`Back${shortcutHint($bindings, "nav-back")}`}
+          title={$backLabel ? `Back to ${$backLabel}${shortcutHint($bindings, "nav-back")}` : `Back${shortcutHint($bindings, "nav-back")}`}
           aria-label="Back"
         >‹</button>
         <button
           class="icon"
           onclick={goForward}
           disabled={!$canGoForward}
-          title={`Forward${shortcutHint($bindings, "nav-forward")}`}
+          title={$forwardLabel ? `Forward to ${$forwardLabel}${shortcutHint($bindings, "nav-forward")}` : `Forward${shortcutHint($bindings, "nav-forward")}`}
           aria-label="Forward"
         >›</button>
       </div>
@@ -218,12 +220,14 @@
     />
   {/key}
 {:else if $activeOverlay?.kind === "cp-timeline"}
-  <CpTimelineGanttModal
-    initialSport={$activeOverlay.sport ?? "bike"}
-    onclose={closeOverlay}
-    onopenfit={(f) => openOverlay({ kind: "cp-fit", fit: f })}
-    onsportchange={(sport) => replaceOverlay({ kind: "cp-timeline", sport })}
-  />
+  {#key $activeOverlay.sport ?? "bike"}
+    <CpTimelineGanttModal
+      initialSport={$activeOverlay.sport ?? "bike"}
+      onclose={closeOverlay}
+      onopenfit={(f) => openOverlay({ kind: "cp-fit", fit: f })}
+      onsportchange={(sport) => replaceOverlay({ kind: "cp-timeline", sport })}
+    />
+  {/key}
 {/if}
 
 {#if $settingsTab}

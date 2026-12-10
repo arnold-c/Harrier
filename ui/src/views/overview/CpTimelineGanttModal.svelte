@@ -16,7 +16,9 @@
     type SpannedGroupRef,
   } from "../../lib/cp-timeline";
   import { isoDate, parseDate } from "../../lib/format";
+  import { bindings, shortcutHint } from "../../app/actions";
   import { bumpData, cpDefaultAnchor, dataVersion } from "../../state/context";
+  import { backLabel, canGoBack, canGoForward, forwardLabel, goBack, goForward } from "../../state/history";
 
   let {
     initialSport = "bike",
@@ -291,6 +293,24 @@
 <div class="modal-backdrop">
   <div class="modal gantt-modal">
     <div class="row header">
+      <div class="modal-nav">
+        <button
+          type="button"
+          class="mini"
+          onclick={goBack}
+          disabled={!$canGoBack}
+          title={$backLabel ? `Back to ${$backLabel}${shortcutHint($bindings, "nav-back")}` : `Back${shortcutHint($bindings, "nav-back")}`}
+          aria-label="Back"
+        >‹</button>
+        <button
+          type="button"
+          class="mini"
+          onclick={goForward}
+          disabled={!$canGoForward}
+          title={$forwardLabel ? `Forward to ${$forwardLabel}${shortcutHint($bindings, "nav-forward")}` : `Forward${shortcutHint($bindings, "nav-forward")}`}
+          aria-label="Forward"
+        >›</button>
+      </div>
       <div class="grow">
         <h3>Active CP timeline &amp; fit schedule</h3>
         <p class="muted">
@@ -523,16 +543,7 @@
                     </button>
                   {/if}
                   {#if entry.fitId !== null && onopenfit}
-                    <button
-                      class="mini"
-                      onclick={() => {
-                        const found = fits.find((f) => f.id === entry.fitId);
-                        if (found) {
-                          onopenfit(found);
-                          onclose();
-                        }
-                      }}
-                    >
+                    <button class="mini" onclick={() => inspectFitById(entry.fitId)}>
                       Open
                     </button>
                   {/if}
@@ -642,6 +653,15 @@
   .header {
     gap: 8px;
     align-items: flex-start;
+  }
+  .modal-nav {
+    display: flex;
+    gap: 2px;
+  }
+  .modal-nav button {
+    font-size: calc(15px * var(--font-scale, 1));
+    line-height: 1;
+    padding: 2px 7px;
   }
   .header h3 {
     margin: 0 0 2px;

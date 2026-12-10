@@ -686,8 +686,12 @@ export type DataRequest =
 lens: LensSpec; from: string; to: string; constants?: PmcConstants | null; 
 /**  Scale for session-RPE in built-in lenses; default 1. */
 lift_scale?: number | null } | { kind: "mean-max"; channel: StreamChannel; scope: CurveScope; sports?: Sport[]; units?: PowerUnits } | { kind: "cp-fit"; fit?: number | null; 
-/**  The latest fit for this sport when `fit` is unset. */
-sport?: Sport | null } | { kind: "sets"; exercise?: string | null; from?: string | null; to?: string | null; 
+/**  The active fit for this sport when `fit` is unset. */
+sport?: Sport | null; 
+/**  Optional start of viewed range when resolving the active CP. */
+from?: string | null; 
+/**  Optional end/activity date at which to resolve the active CP. */
+as_of?: string | null } | { kind: "sets"; exercise?: string | null; from?: string | null; to?: string | null; 
 /**  Only this activity's sets. */
 activity?: number | null } | { kind: "strength-progress"; exercise: string; measure: StrengthMeasure; from?: string | null; to?: string | null } | { kind: "body-metrics"; kinds?: string[]; from?: string | null; to?: string | null; 
 /**  Trailing average window in days; 0 or unset for none. */

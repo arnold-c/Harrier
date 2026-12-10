@@ -7,10 +7,12 @@
   import { SPORT_LABELS, isoDate } from "../../lib/format";
   import { THRESHOLD_KINDS, fromInput, inputUnit, toInput } from "../../lib/thresholds";
   import { bumpData, dataVersion, units } from "../../state/context";
+  import CpTimelineGanttModal from "../overview/CpTimelineGanttModal.svelte";
 
   let thresholds = $state<Threshold[]>([]);
   let error = $state<string | null>(null);
   let editing = $state<{ t: Threshold; text: string } | null>(null);
+  let showCpTimeline = $state(false);
 
   $effect(() => {
     void $dataVersion;
@@ -58,7 +60,11 @@
 </script>
 
 <section>
-  <div class="row"><h3 class="grow">Thresholds</h3><button onclick={add}>Add threshold</button></div>
+  <div class="row">
+    <h3 class="grow">Thresholds</h3>
+    <button onclick={() => (showCpTimeline = true)}>CP timeline…</button>
+    <button onclick={add}>Add threshold</button>
+  </div>
   <p class="muted">Each value applies from its date until the next one. Sub-sport values beat sport values, which beat all-sport values.</p>
   {#if error}<p class="error">{error}</p>{/if}
   {#each groups as g (g[0].id)}
@@ -80,6 +86,10 @@
     <p class="muted">No thresholds yet. Add FTP or CP for power metrics, LTHR with max and resting HR for hrTSS.</p>
   {/each}
 </section>
+
+{#if showCpTimeline}
+  <CpTimelineGanttModal onclose={() => (showCpTimeline = false)} />
+{/if}
 
 {#if editing}
   <div class="modal-backdrop">

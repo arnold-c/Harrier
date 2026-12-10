@@ -13,6 +13,7 @@
     SavedCpFit,
     Season,
     Sport,
+    Threshold,
     ThresholdKind,
     ZoneSet,
     ZoneTemplate,
@@ -20,8 +21,10 @@
   import { boundValue, isFixed, refLabel } from "../../lib/zone-rules";
   import type { Where } from "../../lib/zone-rules";
   import { askConfirm } from "../../lib/ask";
+  import { CP_MODEL_COLOURS, CP_MODEL_LABELS } from "../../lib/cp-timeline";
   import { duration } from "../../lib/format";
   import { ROLLING, bumpData, current, range, rolling, seasonId } from "../../state/context";
+  import CpTimelineGanttModal from "./CpTimelineGanttModal.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -76,6 +79,9 @@
   let saved = $state<string | null>(null);
   let plot: SVGSVGElement | undefined = $state();
   let history = $state<SavedCpFit[]>([]);
+  let thresholds = $state<Threshold[]>([]);
+  let useForLoad = $state(true);
+  let showTimeline = $state(false);
   let fitIsSaved = $state(false);
   // Cached draft fit IDs created during this dialog session; any that are never
   // saved are cleaned up on close so they never clutter "Previous fits".
@@ -98,7 +104,39 @@
 
   async function loadHistory() {
     try {
-      history = await api.cpFits(null);
+      const [h, t] = await Promise.all([api.cpFits(null), api.thresholdsList()]);
+      history = h;
+      thresholds = t;
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  const activeThresholdByFit = $derived.by(() => {
+    const map = new Map<number, Threshold>();
+    for (const t of thresholds) {
+      if (t.kind === "cp" && t.source.startsWith("cp_fit:")) {
+        const id = Number(t.source.slice("cp_fit:".length));
+        if (Number.isFinite(id)) map.set(id, t);
+      }
+    }
+    return map;
+  });
+
+  const manualCpThresholds = $derived(
+    thresholds
+      .filter((t) => t.kind === "cp" && !t.source.startsWith("cp_fit:"))
+      .sort((a, b) => b.valid_from.localeCompare(a.valid_from)),
+  );
+
+  async function deleteManualThreshold(t: Threshold) {
+    if (!t.id || !(await askConfirm(`Delete manual CP ${Math.round(t.value)} W from ${t.valid_from}?`, { action: "Delete", danger: true }))) {
+      return;
+    }
+    try {
+      await api.thresholdsDelete(t.id);
+      await loadHistory();
+      bumpData();
     } catch (e) {
       error = errorMessage(e);
     }
@@ -237,28 +275,22 @@
     }
   }
 
-  async function saveFitOnly() {
+  async function saveCurrentFit() {
     if (!fit) return;
     try {
-      await api.cpSaveFit(fit.id);
-      draftFitIds.delete(fit.id);
-      fitIsSaved = true;
-      await loadHistory();
-      saved = `Saved fit (CP ${Math.round(fit.fit.cp)} W, W′ ${(fit.fit.w_prime / 1000).toFixed(1)} kJ) to Previous fits.`;
-      bumpData();
-    } catch (e) {
-      error = errorMessage(e);
-    }
-  }
-
-  async function saveThresholds() {
-    if (!fit) return;
-    try {
-      const t = await api.cpSaveThresholds(fit.id, validFrom || null);
-      draftFitIds.delete(fit.id);
-      fitIsSaved = true;
-      await loadHistory();
-      saved = `Saved CP ${Math.round(t[0].value)} W and W′ ${(t[1].value / 1000).toFixed(1)} kJ from ${t[0].valid_from}.`;
+      if (useForLoad) {
+        const t = await api.cpSaveThresholds(fit.id, validFrom || null);
+        draftFitIds.delete(fit.id);
+        fitIsSaved = true;
+        await loadHistory();
+        saved = `Saved fit and activated CP ${Math.round(t[0].value)} W / W′ ${(t[1].value / 1000).toFixed(1)} kJ for load calculations from ${t[0].valid_from}.`;
+      } else {
+        await api.cpSaveFit(fit.id);
+        draftFitIds.delete(fit.id);
+        fitIsSaved = true;
+        await loadHistory();
+        saved = `Saved exploratory fit (CP ${Math.round(fit.fit.cp)} W, W′ ${(fit.fit.w_prime / 1000).toFixed(1)} kJ) without changing load thresholds.`;
+      }
       bumpData();
     } catch (e) {
       error = errorMessage(e);
@@ -409,37 +441,49 @@
   <div class="modal cp">
     <div class="row">
       <h3 class="grow">Fit critical power</h3>
+      <button onclick={() => (showTimeline = true)}>CP timeline (Gantt)…</button>
       <button onclick={closeDialog}>Close</button>
     </div>
 
-    {#if history.length}
+    {#if history.length || manualCpThresholds.length}
       <details>
-        <summary>Previous fits ({history.length})</summary>
+        <summary>Previous fits &amp; manual CPs ({history.length + manualCpThresholds.length})</summary>
         <div class="history-wrap">
           <table>
             <thead>
               <tr>
-                <th>Made</th>
+                <th>Made / From</th>
                 <th>Sport</th>
                 <th class="num">CP</th>
                 <th class="num">W′</th>
                 <th class="num">Pmax</th>
                 <th>Model</th>
-                <th>Efforts</th>
+                <th>Status</th>
                 <th>Range</th>
                 <th></th>
               </tr>
             </thead>
             <tbody>
               {#each history as f (f.id)}
+                {@const activeTh = activeThresholdByFit.get(f.id)}
                 <tr class:current={fit?.id === f.id}>
                   <td>{fitDate(f)}</td>
                   <td>{f.sport}{f.sub_sport ? ` · ${f.sub_sport}` : ""}</td>
                   <td class="num">{Math.round(f.fit.cp)} W</td>
                   <td class="num">{(f.fit.w_prime / 1000).toFixed(1)} kJ</td>
                   <td class="num">{f.fit.pmax ? `${Math.round(f.fit.pmax)} W` : "–"}</td>
-                  <td>{f.request.model === "extended" ? "eCP" : f.request.model === "two_param" ? "2-param" : "3-param"}</td>
-                  <td>{f.request.source === "all" ? "best efforts" : "tests"}</td>
+                  <td>
+                    <span class="model-tag" style:border-color={CP_MODEL_COLOURS[f.request.model]}>
+                      {CP_MODEL_LABELS[f.request.model]}
+                    </span>
+                  </td>
+                  <td>
+                    {#if activeTh}
+                      <span class="active-tag">Active from {activeTh.valid_from}</span>
+                    {:else}
+                      <span class="muted">Exploratory</span>
+                    {/if}
+                  </td>
                   <td class="muted">{f.request.from ?? "…"} – {f.request.to ?? "…"}</td>
                   <td>
                     <button onclick={() => openFit(f)}>Open</button>
@@ -447,12 +491,32 @@
                   </td>
                 </tr>
               {/each}
+              {#each manualCpThresholds as m (m.id ?? m.valid_from)}
+                <tr>
+                  <td>{m.valid_from}</td>
+                  <td>{m.sport ?? "all"}{m.sub_sport ? ` · ${m.sub_sport}` : ""}</td>
+                  <td class="num">{Math.round(m.value)} W</td>
+                  <td class="num">–</td>
+                  <td class="num">–</td>
+                  <td>
+                    <span class="model-tag" style:border-color={CP_MODEL_COLOURS.manual}>Manual</span>
+                  </td>
+                  <td><span class="active-tag">Active from {m.valid_from}</span></td>
+                  <td class="muted">manual threshold</td>
+                  <td>
+                    <button class="danger" onclick={() => deleteManualThreshold(m)}>Delete</button>
+                  </td>
+                </tr>
+              {/each}
             </tbody>
           </table>
         </div>
-        <p class="muted">
-          Open a fit to inspect it, save it as a threshold, propose zones, or adjust settings and fit again.
-        </p>
+        <div class="row">
+          <p class="muted grow">
+            Open a fit to inspect it or open <b>CP timeline (Gantt)</b> to choose which CP is active at each date.
+          </p>
+          <button onclick={() => (showTimeline = true)}>Open CP timeline…</button>
+        </div>
       </details>
     {/if}
 
@@ -574,11 +638,16 @@
               </p>
               {#each f.warnings as w (w)}<p class="error">⚠ {w}</p>{/each}
               <div class="row save-row">
-                <label>Valid from <input type="date" bind:value={validFrom} /></label>
-                <button class="primary" onclick={saveThresholds}>Save as threshold</button>
-                {#if !fitIsSaved}
-                  <button onclick={saveFitOnly}>Save fit</button>
+                <label class="use-load-check">
+                  <input type="checkbox" bind:checked={useForLoad} />
+                  Use for load calculations
+                </label>
+                {#if useForLoad}
+                  <label>from <input type="date" bind:value={validFrom} /></label>
                 {/if}
+                <button class="primary" onclick={saveCurrentFit}>
+                  {useForLoad ? "Save & activate CP" : "Save fit (exploratory)"}
+                </button>
                 <select onchange={(e) => propose((e.target as HTMLSelectElement).value)}>
                   <option value="">Propose zones…</option>
                   {#each templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
@@ -634,6 +703,17 @@
     {#if saved}<p class="muted">{saved}</p>{/if}
   </div>
 </div>
+
+{#if showTimeline}
+  <CpTimelineGanttModal
+    initialSport={sport}
+    onclose={() => {
+      showTimeline = false;
+      void loadHistory();
+    }}
+    onopenfit={(f) => void openFit(f)}
+  />
+{/if}
 
 <style>
   .cp {
@@ -708,6 +788,24 @@
   .save-row {
     gap: 8px;
     flex-wrap: wrap;
+    align-items: center;
+  }
+  .use-load-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 500;
+  }
+  .model-tag {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+  }
+  .active-tag {
+    font-size: 11px;
+    color: #59a14f;
+    font-weight: 600;
   }
   @media (max-width: 820px) {
     .controls-grid,

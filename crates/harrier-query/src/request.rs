@@ -135,9 +135,15 @@ pub enum DataRequest {
     CpFit {
         #[serde(default)]
         fit: Option<i64>,
-        /// The latest fit for this sport when `fit` is unset.
+        /// The active fit for this sport when `fit` is unset.
         #[serde(default)]
         sport: Option<Sport>,
+        /// Optional start of viewed range when resolving the active CP.
+        #[serde(default)]
+        from: Option<NaiveDate>,
+        /// Optional end/activity date at which to resolve the active CP.
+        #[serde(default)]
+        as_of: Option<NaiveDate>,
     },
     Sets {
         #[serde(default)]

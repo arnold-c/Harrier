@@ -50,7 +50,21 @@ export const meanMax: ChartType<CurveConfig> = {
       reqs.push({ kind: "mean-max", channel: c.channel, scope: { type: "range", from, to }, sports: [ctx.activity.sport], units: c.units });
     }
     if (c.show_cp && c.channel === "power" && c.units === "watts") {
-      reqs.push({ kind: "cp-fit", sport: c.scope === "activity" ? (ctx.activity?.sport ?? null) : (c.sports[0] ?? "bike") });
+      if (c.scope === "activity" && ctx.activity) {
+        reqs.push({
+          kind: "cp-fit",
+          sport: ctx.activity.sport,
+          from: ctx.activity.date,
+          as_of: ctx.activity.date,
+        });
+      } else {
+        reqs.push({
+          kind: "cp-fit",
+          sport: c.sports[0] ?? "bike",
+          from: ctx.range?.from ?? null,
+          as_of: ctx.range?.to ?? null,
+        });
+      }
     }
     return reqs;
   },

@@ -128,7 +128,9 @@
           "properties": {
             "kind": { "const": "cp-fit" },
             "fit": { "type": ["integer", "null"] },
-            "sport": { "oneOf": [{ "$ref": "#/$defs/sport" }, { "type": "null" }] }
+            "sport": { "oneOf": [{ "$ref": "#/$defs/sport" }, { "type": "null" }] },
+            "from": { "$ref": "#/$defs/date" },
+            "as_of": { "$ref": "#/$defs/date" }
           },
           "required": ["kind"]
         },

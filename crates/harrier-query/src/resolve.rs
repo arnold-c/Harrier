@@ -133,14 +133,22 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
             };
             DataResult::MeanMax { curve }
         }
-        DataRequest::CpFit { fit, sport } => {
-            let saved = match fit {
-                Some(id) => Some(lib.cp_fit(*id)?),
-                None => lib.cp_fits(*sport)?.into_iter().next(),
+        DataRequest::CpFit {
+            fit,
+            sport,
+            from: _from,
+            as_of,
+        } => {
+            let resolved: Option<(Option<i64>, harrier_metrics::cp::CpFit)> = match fit {
+                Some(id) => {
+                    let s = lib.cp_fit(*id)?;
+                    Some((Some(s.id), s.fit))
+                }
+                None => resolve_active_cp_fit(lib, *sport, *as_of)?,
             };
             DataResult::CpFit {
-                id: saved.as_ref().map(|s| s.id),
-                fit: saved.map(|s| s.fit),
+                id: resolved.as_ref().and_then(|(id, _)| *id),
+                fit: resolved.map(|(_, f)| f),
             }
         }
         DataRequest::Sets {
@@ -491,4 +499,91 @@ fn body_metrics(
         });
     }
     Ok(out)
+}
+
+/// Resolves the CP fit that was actually active (via dated CP thresholds) at `as_of`.
+///
+/// If multiple thresholds were active during a season, the most recently active one
+/// (`valid_from <= as_of`, latest `valid_from` then highest `id`) wins. When `as_of`
+/// is set and no CP threshold was active by that date, returns `None` so exploratory
+/// fits are never drawn as active on the Mean-Max chart.
+fn resolve_active_cp_fit(
+    lib: &Library,
+    sport: Option<harrier_core::Sport>,
+    as_of: Option<NaiveDate>,
+) -> Result<Option<(Option<i64>, harrier_metrics::cp::CpFit)>> {
+    use harrier_core::{Sport, ThresholdKind};
+    use harrier_metrics::cp::{CpFit, CpModel};
+
+    let thresholds = lib.thresholds()?;
+    let matches_sport = |t_sport: Option<Sport>| match sport {
+        Some(s) => t_sport == Some(s) || t_sport.is_none(),
+        None => true,
+    };
+    let mut cp_candidates: Vec<_> = thresholds
+        .iter()
+        .filter(|t| {
+            t.kind == ThresholdKind::Cp
+                && matches_sport(t.sport)
+                && as_of.is_none_or(|d| t.valid_from <= d)
+        })
+        .collect();
+    // Prefer exact sport match over all-sport fallback, then latest valid_from, then newest id.
+    cp_candidates.sort_by(|a, b| {
+        let a_exact = sport.is_some() && a.sport == sport;
+        let b_exact = sport.is_some() && b.sport == sport;
+        b_exact
+            .cmp(&a_exact)
+            .then_with(|| b.valid_from.cmp(&a.valid_from))
+            .then_with(|| b.id.cmp(&a.id))
+    });
+
+    if let Some(active) = cp_candidates.first() {
+        if let Some(fit_id) = active
+            .source
+            .strip_prefix("cp_fit:")
+            .and_then(|s| s.parse::<i64>().ok())
+        {
+            if let Ok(saved) = lib.cp_fit(fit_id) {
+                return Ok(Some((Some(saved.id), saved.fit)));
+            }
+        }
+        // Manual CP threshold (or deleted fit): look up companion W′ threshold at the same date.
+        let wp = thresholds
+            .iter()
+            .filter(|t| {
+                t.kind == ThresholdKind::WPrime
+                    && matches_sport(t.sport)
+                    && as_of.is_none_or(|d| t.valid_from <= d)
+            })
+            .max_by_key(|t| (sport.is_some() && t.sport == sport, t.valid_from, t.id))
+            .map(|t| t.value)
+            .unwrap_or(0.0);
+        let curve = (0..=80)
+            .map(|i| 10f64.powf(i as f64 * 3.5563 / 80.0))
+            .map(|t| (t, active.value + if wp > 0.0 { wp / t } else { 0.0 }))
+            .collect();
+        return Ok(Some((
+            None,
+            CpFit {
+                model: CpModel::TwoParam,
+                cp: active.value,
+                w_prime: wp,
+                pmax: None,
+                aerobic_decay: None,
+                r2: 1.0,
+                see: 0.0,
+                cp_se: None,
+                w_prime_se: None,
+                efforts: Vec::new(),
+                warnings: Vec::new(),
+                curve,
+            },
+        )));
+    }
+
+    if as_of.is_some() {
+        return Ok(None);
+    }
+    Ok(lib.cp_fits(sport)?.into_iter().next().map(|s| (Some(s.id), s.fit)))
 }

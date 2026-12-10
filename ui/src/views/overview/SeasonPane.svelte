@@ -7,7 +7,17 @@
   import type { Event, EventKind, Priority, Season, SeasonKind, Sport } from "../../api/client";
   import { askConfirm } from "../../lib/ask";
   import { SPORT_LABELS, isoDate } from "../../lib/format";
-  import { ROLLING, bumpData, dataVersion, rangeChoice, rolling } from "../../state/context";
+  import {
+    ROLLING,
+    bumpData,
+    customDateRange,
+    customRanges,
+    dataVersion,
+    rangeChoice,
+    resolveCustomRange,
+    rolling,
+  } from "../../state/context";
+  import type { CustomRangeDef } from "../../state/context";
 
   let { onfitcp }: { onfitcp: () => void } = $props();
 
@@ -16,6 +26,82 @@
   let error = $state<string | null>(null);
   let editingSeason = $state<Season | null>(null);
   let editingEvent = $state<Event | null>(null);
+  let editingCustomRange = $state<{
+    id: string | null;
+    name: string;
+    kind: "rolling" | "fixed";
+    days: number;
+    from: string;
+    to: string;
+  } | null>(null);
+  let quickFrom = $state($rangeChoice.range.from);
+  let quickTo = $state($rangeChoice.range.to);
+
+  $effect(() => {
+    quickFrom = $rangeChoice.range.from;
+    quickTo = $rangeChoice.range.to;
+  });
+
+  function applyQuickCustom() {
+    if (!quickFrom || !quickTo) return;
+    rangeChoice.set(customDateRange(quickFrom, quickTo, "Custom range"));
+  }
+
+  function newCustomRange() {
+    editingCustomRange = {
+      id: null,
+      name: "",
+      kind: "fixed",
+      days: 90,
+      from: quickFrom || today,
+      to: quickTo || today,
+    };
+  }
+
+  function editCustomRange(r: CustomRangeDef) {
+    editingCustomRange =
+      r.kind === "rolling"
+        ? { id: r.id, name: r.name, kind: "rolling", days: r.days, from: quickFrom || today, to: quickTo || today }
+        : { id: r.id, name: r.name, kind: "fixed", days: 90, from: r.from, to: r.to };
+  }
+
+  function saveCustomRange() {
+    if (!editingCustomRange) return;
+    const id = editingCustomRange.id ?? `cr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const def: CustomRangeDef =
+      editingCustomRange.kind === "rolling"
+        ? {
+            id,
+            name: editingCustomRange.name.trim() || `Last ${Math.max(1, Math.round(editingCustomRange.days))} days`,
+            kind: "rolling",
+            days: Math.max(1, Math.round(editingCustomRange.days)),
+          }
+        : {
+            id,
+            name: editingCustomRange.name.trim() || `${editingCustomRange.from} – ${editingCustomRange.to}`,
+            kind: "fixed",
+            from: editingCustomRange.from <= editingCustomRange.to ? editingCustomRange.from : editingCustomRange.to,
+            to: editingCustomRange.from <= editingCustomRange.to ? editingCustomRange.to : editingCustomRange.from,
+          };
+    customRanges.update((list) => {
+      const idx = list.findIndex((x) => x.id === id);
+      if (idx >= 0) {
+        const next = [...list];
+        next[idx] = def;
+        return next;
+      }
+      return [...list, def];
+    });
+    rangeChoice.set(resolveCustomRange(def));
+    editingCustomRange = null;
+  }
+
+  function deleteCustomRange(def: CustomRangeDef) {
+    customRanges.update((list) => list.filter((x) => x.id !== def.id));
+    if ($rangeChoice.type === "custom" && $rangeChoice.id === def.id) {
+      rangeChoice.set(rolling("6w"));
+    }
+  }
 
   async function load() {
     try {
@@ -119,7 +205,7 @@
 
 <div class="pane">
   {#if error}<p class="error">{error}</p>{/if}
-  <h4>Range</h4>
+  <div class="row"><h4 class="grow">Range</h4><button onclick={newCustomRange} title="Save a custom range">＋</button></div>
   <ul>
     {#each ROLLING as r (r.key)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -130,7 +216,29 @@
         {r.name}
       </li>
     {/each}
+    {#each $customRanges as cr (cr.id)}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+      <li
+        class="row"
+        class:selected={$rangeChoice.type === "custom" && $rangeChoice.id === cr.id}
+        onclick={() => rangeChoice.set(resolveCustomRange(cr))}
+      >
+        <span class="grow">
+          {cr.name}
+          <span class="muted">{cr.kind === "rolling" ? `${cr.days}d` : ""}</span>
+        </span>
+        <button class="mini" onclick={(e) => { e.stopPropagation(); editCustomRange(cr); }} title="Edit">✎</button>
+        <button class="mini danger" onclick={(e) => { e.stopPropagation(); deleteCustomRange(cr); }} title="Delete">✕</button>
+      </li>
+    {/each}
   </ul>
+  <div class="custom-quick">
+    <div class="quick-dates">
+      <input type="date" bind:value={quickFrom} aria-label="Custom range start" />
+      <input type="date" bind:value={quickTo} aria-label="Custom range end" />
+    </div>
+    <button onclick={applyQuickCustom}>Apply range</button>
+  </div>
 
   <div class="row"><h4 class="grow">Seasons</h4><button onclick={() => newSeason()}>＋</button></div>
   <ul>
@@ -158,6 +266,32 @@
   <h4>Critical power</h4>
   <button class="primary" onclick={onfitcp}>Fit CP…</button>
 </div>
+
+{#if editingCustomRange}
+  <div class="modal-backdrop">
+    <div class="modal form">
+      <h3>{editingCustomRange.id ? "Edit" : "New"} custom range</h3>
+      <label>Name <input bind:value={editingCustomRange.name} placeholder="e.g. Spring Build or Last 90 days" /></label>
+      <label>Type
+        <select bind:value={editingCustomRange.kind}>
+          <option value="fixed">Fixed dates</option>
+          <option value="rolling">Rolling (ending today)</option>
+        </select>
+      </label>
+      {#if editingCustomRange.kind === "rolling"}
+        <label>Days <input type="number" min="1" max="3650" bind:value={editingCustomRange.days} /></label>
+      {:else}
+        <label>Start <input type="date" bind:value={editingCustomRange.from} /></label>
+        <label>End <input type="date" bind:value={editingCustomRange.to} /></label>
+      {/if}
+      <div class="row">
+        <span class="grow"></span>
+        <button onclick={() => (editingCustomRange = null)}>Cancel</button>
+        <button class="primary" onclick={saveCustomRange}>Save</button>
+      </div>
+    </div>
+  </div>
+{/if}
 
 {#if editingSeason}
   <div class="modal-backdrop">
@@ -253,5 +387,23 @@
     gap: 8px;
     margin-bottom: 6px;
     align-items: center;
+  }
+  .custom-quick {
+    margin-top: 6px;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .quick-dates {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .quick-dates input {
+    width: 100%;
+    font-size: 12px;
   }
 </style>

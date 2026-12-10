@@ -15,10 +15,16 @@ export type PageTab = "activities" | "overview" | "segments";
 export type Theme = "light" | "dark";
 export type DateRange = { from: string; to: string };
 
-/** A named range in the season pane: a stored season or a rolling range. */
+/** A user-defined custom overview range (saved in localStorage). */
+export type CustomRangeDef =
+  | { id: string; name: string; kind: "rolling"; days: number }
+  | { id: string; name: string; kind: "fixed"; from: string; to: string };
+
+/** A named range in the season pane: a stored season, built-in rolling range, or custom range. */
 export type RangeChoice =
   | { type: "season"; id: number; name: string; range: DateRange }
-  | { type: "rolling"; key: string; name: string; range: DateRange };
+  | { type: "rolling"; key: string; name: string; range: DateRange }
+  | { type: "custom"; id: string | null; name: string; range: DateRange };
 
 /** Rolling ranges ending today. */
 export const ROLLING: { key: string; name: string; days: number | null }[] = [
@@ -69,6 +75,46 @@ export function bumpData(): void {
 
 function prefersDark(): boolean {
   return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-color-scheme: dark)").matches;
+}
+
+const CUSTOM_RANGES_KEY = "harrier.customRanges.v1";
+
+function loadCustomRanges(): CustomRangeDef[] {
+  if (typeof localStorage === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(CUSTOM_RANGES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export const customRanges: Writable<CustomRangeDef[]> = writable(loadCustomRanges());
+customRanges.subscribe((list) => {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(CUSTOM_RANGES_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore storage quota / privacy mode errors.
+  }
+});
+
+export function resolveCustomRange(def: CustomRangeDef, today: Date = new Date()): RangeChoice {
+  if (def.kind === "rolling") {
+    const to = isoDate(today);
+    const days = Math.max(1, Math.round(def.days));
+    const from = addDays(to, -(days - 1));
+    return { type: "custom", id: def.id, name: def.name, range: { from, to } };
+  }
+  const [from, to] = def.from <= def.to ? [def.from, def.to] : [def.to, def.from];
+  return { type: "custom", id: def.id, name: def.name, range: { from, to } };
+}
+
+export function customDateRange(from: string, to: string, name?: string): RangeChoice {
+  const [a, b] = from <= to ? [from, to] : [to, from];
+  return { type: "custom", id: null, name: name?.trim() || `${a} – ${b}`, range: { from: a, to: b } };
 }
 
 export function rolling(key: string, today: Date = new Date()): RangeChoice {

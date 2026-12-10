@@ -8,30 +8,46 @@
   import MergePicker from "../merge/MergePicker.svelte";
   import ActivityList from "./ActivityList.svelte";
   import ActivityPane from "./ActivityPane.svelte";
+  import TodayPanel from "../plan/TodayPanel.svelte";
 
   let merging = $state(false);
 
   onMount(() => onActions({ "activity-merge": () => (merging = $activityDetail !== null) }));
 </script>
 
-<SplitView name="activities" width={320}>
-  {#snippet side()}<ActivityList />{/snippet}
-  {#if $selectedActivity !== null}
-    <ActivityPane id={$selectedActivity} onremoved={() => selectedActivity.set(null)}>
-      {#snippet actions()}
-        <button onclick={() => (merging = true)} title="Combine with recordings of the same session, or join with its other parts">Merge…</button>
-      {/snippet}
-    </ActivityPane>
-  {:else}
-    <section class="main"><p class="muted">Select an activity.</p></section>
-  {/if}
-</SplitView>
+<div class="activities-wrap">
+  <TodayPanel />
+  <div class="activities-body">
+    <SplitView name="activities" width={320}>
+      {#snippet side()}<ActivityList />{/snippet}
+      {#if $selectedActivity !== null}
+        <ActivityPane id={$selectedActivity} onremoved={() => selectedActivity.set(null)}>
+          {#snippet actions()}
+            <button onclick={() => (merging = true)} title="Combine with recordings of the same session, or join with its other parts">Merge…</button>
+          {/snippet}
+        </ActivityPane>
+      {:else}
+        <section class="main"><p class="muted">Select an activity.</p></section>
+      {/if}
+    </SplitView>
+  </div>
+</div>
 
 {#if merging && $activityDetail}
   <MergePicker activity={$activityDetail.activity} onclose={() => (merging = false)} />
 {/if}
 
 <style>
+  .activities-wrap {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+  .activities-body {
+    flex: 1;
+    min-height: 0;
+  }
   .main {
     flex: 1;
     min-width: 0;

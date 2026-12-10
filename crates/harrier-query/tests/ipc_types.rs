@@ -106,6 +106,20 @@ fn ipc_types() -> Types {
         .register::<harrier_query::RangeStats>()
         .register::<harrier_query::RequestEnvelope>()
         .register::<harrier_query::ResultEnvelope>()
+        .register::<harrier_service::planner::TodayPlan>()
+        .register::<harrier_service::planner::RefitSummary>()
+        .register::<harrier_service::planner::CapacitySeries>()
+        .register::<harrier_service::planner::PlanVsActualDay>()
+        .register::<harrier_service::planner::AvailabilityState>()
+        .register::<harrier_store::planner::CapacityRecord>()
+        .register::<harrier_store::planner::GoalRow>()
+        .register::<harrier_store::planner::PlanRunRow>()
+        .register::<harrier_store::planner::PlannerSettings>()
+        .register::<harrier_store::planner::ForecastModelRow>()
+        .register::<harrier_model::backtest::BacktestReport>()
+        .register::<harrier_model::library::SessionTemplate>()
+        .register::<harrier_model::plan::TestScheduleRule>()
+        .register::<harrier_model::epochs::EpochStatus>()
 }
 
 #[test]

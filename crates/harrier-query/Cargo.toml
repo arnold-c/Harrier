@@ -10,6 +10,7 @@ repository.workspace = true
 harrier-core.workspace = true
 harrier-geo.workspace = true
 harrier-metrics.workspace = true
+harrier-model.workspace = true
 harrier-service.workspace = true
 harrier-store.workspace = true
 chrono.workspace = true

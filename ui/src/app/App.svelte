@@ -31,6 +31,7 @@
   import ActivitiesView from "../views/activities/ActivitiesView.svelte";
   import OverviewView from "../views/overview/OverviewView.svelte";
   import CalendarView from "../views/calendar/CalendarView.svelte";
+  import PlanView from "../views/plan/PlanView.svelte";
   import SegmentsView from "../views/segments/SegmentsView.svelte";
   import AthleteView from "../views/athlete/AthleteView.svelte";
   import AthleteSettingsDialog from "../views/athlete/AthleteSettingsDialog.svelte";
@@ -42,6 +43,7 @@
     { id: "activities", label: "Activities", action: "tab-activities" },
     { id: "overview", label: "Overview", action: "tab-overview" },
     { id: "calendar", label: "Calendar", action: "tab-calendar" },
+    { id: "plan", label: "Plan", action: "tab-plan" },
     { id: "segments", label: "Segments", action: "tab-segments" },
     { id: "athlete", label: "Athlete", action: "tab-athlete" },
   ];
@@ -155,6 +157,8 @@
         <OverviewView />
       {:else if $tab === "calendar"}
         <CalendarView focus={calendarDate} />
+      {:else if $tab === "plan"}
+        <PlanView />
       {:else if $tab === "segments"}
         <SegmentsView />
       {:else}

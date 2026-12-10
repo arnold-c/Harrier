@@ -46,6 +46,14 @@ pub enum Job {
     Recompute,
     /// Match one segment against the whole history.
     RematchSegment { segment: i64 },
+    /// Solve the adaptive training plan over the requested horizon.
+    PlanSolve {
+        horizon_start: chrono::NaiveDate,
+        horizon_days: Option<u32>,
+        fixed_days: Vec<(chrono::NaiveDate, String)>,
+    },
+    /// Refit one capacity model (or all capacities when `capacity` is `None`).
+    ModelRefit { capacity: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -178,6 +186,22 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             lib.rematch_segment(*segment, &mut |d, t| emit("Matching segment", d, t))?;
             Ok(vec![])
         }
+        Job::PlanSolve {
+            horizon_start,
+            horizon_days,
+            fixed_days,
+        } => {
+            emit("Solving plan", 0, 1);
+            lib.plan_solve(*horizon_start, *horizon_days, fixed_days.clone())?;
+            emit("Solving plan", 1, 1);
+            Ok(vec![])
+        }
+        Job::ModelRefit { capacity } => {
+            emit("Fitting capacity model", 0, 1);
+            lib.model_refit(capacity.as_deref())?;
+            emit("Fitting capacity model", 1, 1);
+            Ok(vec![])
+        }
     })();
     let label = match job {
         Job::Import { .. } => "Import",
@@ -186,6 +210,8 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
         Job::MatchSegments { .. } => "Segments",
         Job::Recompute => "Metrics",
         Job::RematchSegment { .. } => "Segment",
+        Job::PlanSolve { .. } => "Plan",
+        Job::ModelRefit { .. } => "Model refit",
     };
     let (error, reports) = match result {
         Ok(r) => (None, r),

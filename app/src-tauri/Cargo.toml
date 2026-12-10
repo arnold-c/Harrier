@@ -21,6 +21,7 @@ tauri-build = { version = "2", features = [] }
 harrier-core.workspace = true
 harrier-import.workspace = true
 harrier-metrics.workspace = true
+harrier-model.workspace = true
 harrier-geo.workspace = true
 harrier-query.workspace = true
 harrier-service.workspace = true

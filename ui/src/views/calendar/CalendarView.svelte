@@ -11,6 +11,7 @@
   import { openActivity } from "../../layout/context";
   import { dataVersion, units } from "../../state/context";
   import DayPanel from "./DayPanel.svelte";
+  import TodayPanel from "../plan/TodayPanel.svelte";
 
   let { focus }: { focus: string | null } = $props();
 
@@ -71,6 +72,7 @@
 </script>
 
 <div class="calendar">
+  <TodayPanel />
   <div class="row bar">
     <button onclick={() => (anchor = shift(anchor, mode, -1))}>‹</button>
     <button onclick={() => (anchor = isoDate(new Date()))}>Today</button>

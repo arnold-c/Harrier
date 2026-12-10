@@ -18,6 +18,7 @@ pub mod metrics;
 pub mod originals;
 pub mod pages;
 pub mod places;
+pub mod planner;
 pub mod plugins;
 mod profile;
 mod reread;
@@ -36,6 +37,8 @@ pub enum ServiceError {
     Store(#[from] harrier_store::StoreError),
     #[error(transparent)]
     Import(#[from] harrier_import::ImportError),
+    #[error(transparent)]
+    Model(#[from] harrier_model::ModelError),
     #[error(transparent)]
     Sqlite(#[from] harrier_store::rusqlite::Error),
     #[error("{0}: {1}")]

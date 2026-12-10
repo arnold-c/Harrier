@@ -181,6 +181,29 @@ export const commands = {
 	chartScriptsOpen: (path: string, line: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("chart_scripts_open", { path, line }, options),
 	/**  Records a script's error for the editor's quickfix list, or clears it. */
 	chartScriptsReportError: (name: string, error: ChartScriptError | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("chart_scripts_report_error", { name, error }, options),
+	planToday: (date: string | null, options?: InvokeOptions) => __TAURI_INVOKE<TodayPlan>("plan_today", { date }, options),
+	planSolve: (horizonStart: string | null, horizonDays: number | null, fixedDays: ([string, string])[] | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("plan_solve", { horizonStart, horizonDays, fixedDays }, options),
+	planSwapDay: (date: string, templateId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanRunRow>("plan_swap_day", { date, templateId }, options),
+	availabilityGet: (options?: InvokeOptions) => __TAURI_INVOKE<AvailabilityState>("availability_get", undefined, options),
+	availabilitySetPattern: (days: AvailabilityDay[], options?: InvokeOptions) => __TAURI_INVOKE<AvailabilityState>("availability_set_pattern", { days }, options),
+	availabilityAddOverride: (ov: AvailabilityOverride, options?: InvokeOptions) => __TAURI_INVOKE<AvailabilityState>("availability_add_override", { ov }, options),
+	availabilityDeleteOverride: (date: string, options?: InvokeOptions) => __TAURI_INVOKE<AvailabilityState>("availability_delete_override", { date }, options),
+	templatesList: (options?: InvokeOptions) => __TAURI_INVOKE<SessionTemplate[]>("templates_list", undefined, options),
+	templatesUpsert: (template: SessionTemplate, options?: InvokeOptions) => __TAURI_INVOKE<SessionTemplate[]>("templates_upsert", { template }, options),
+	templatesSetEnabled: (id: string, enabled: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SessionTemplate[]>("templates_set_enabled", { id, enabled }, options),
+	testScheduleGet: (options?: InvokeOptions) => __TAURI_INVOKE<TestScheduleRule[]>("test_schedule_get", undefined, options),
+	testScheduleSet: (rule: TestScheduleRule, options?: InvokeOptions) => __TAURI_INVOKE<TestScheduleRule[]>("test_schedule_set", { rule }, options),
+	goalsList: (options?: InvokeOptions) => __TAURI_INVOKE<GoalRow[]>("goals_list", undefined, options),
+	goalsUpsert: (goal: GoalRow, options?: InvokeOptions) => __TAURI_INVOKE<GoalRow[]>("goals_upsert", { goal }, options),
+	goalsDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<GoalRow[]>("goals_delete", { id }, options),
+	capacitiesList: (options?: InvokeOptions) => __TAURI_INVOKE<CapacityRecord[]>("capacities_list", undefined, options),
+	capacitiesGet: (capacity: string, from: string | null, to: string | null, includePlanned: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<CapacitySeries>("capacities_get", { capacity, from, to, includePlanned }, options),
+	modelRefit: (capacity: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("model_refit", { capacity }, options),
+	backtestRun: (capacity: string, from: string | null, to: string | null, options?: InvokeOptions) => __TAURI_INVOKE<BacktestReport>("backtest_run", { capacity, from, to }, options),
+	plannerSettingsGet: (options?: InvokeOptions) => __TAURI_INVOKE<PlannerSettings>("planner_settings_get", undefined, options),
+	plannerSettingsSet: (settings: PlannerSettings, options?: InvokeOptions) => __TAURI_INVOKE<PlannerSettings>("planner_settings_set", { settings }, options),
+	epochSetStatus: (epochId: number, status: EpochStatus, options?: InvokeOptions) => __TAURI_INVOKE<null>("epoch_set_status", { epochId, status }, options),
+	forecastModelsList: (target: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ForecastModelRow[]>("forecast_models_list", { target }, options),
 	/**  Sets the accelerators shown on (and handled by) the menu items. */
 	setMenuShortcuts: (shortcuts: MenuShortcut[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_menu_shortcuts", { shortcuts }, options),
 };
@@ -260,6 +283,30 @@ export type ActivityRow = {
 	metrics: { [key in string]: number },
 };
 
+/**
+ *  One planned-vs-actual day comparison for adherence tracking (kept strictly separate
+ *  from forecast accuracy so skipped sessions never count against the model).
+ */
+export type AdherenceDay = {
+	date: string,
+	planned_template_id: string,
+	planned_sport: Sport | null,
+	planned_load: number,
+	actual_sport: Sport | null,
+	actual_load: number,
+	followed: boolean,
+};
+
+export type AdherenceSummary = {
+	total_days: number,
+	followed_days: number,
+	skipped_days: number,
+	adherence_rate: number,
+	planned_total_load: number,
+	actual_total_load: number,
+	days: AdherenceDay[],
+};
+
 export type Aggregation = 
 /**  One point per activity. */
 "none" | "day" | "week" | "month";
@@ -329,6 +376,50 @@ export type AutoImport = {
 	 *  library; their activities record where they are, for re-reading.
 	 */
 	leave_originals?: boolean,
+};
+
+/**  Weekly recurring availability rule for a single weekday. */
+export type AvailabilityDay = {
+	weekday: string,
+	available: boolean,
+	max_minutes: number,
+	pinned_sport: Sport | null,
+	second_slot?: boolean,
+	preferred_long_day?: boolean,
+};
+
+/**  Date-specific availability override (holidays, travel, busy day). */
+export type AvailabilityOverride = {
+	date: string,
+	available: boolean,
+	max_minutes: number,
+};
+
+/**  Availability pattern + overrides bundle. */
+export type AvailabilityState = {
+	days: AvailabilityDay[],
+	overrides: AvailabilityOverride[],
+};
+
+/**  One out-of-sample prediction paired with its realised outcome. */
+export type BacktestPoint = {
+	date: string,
+	predicted_mean: number,
+	predicted_sd: number,
+	actual: number,
+	kind: ObservationKind,
+	rpe: number | null,
+	log_loss: number,
+};
+
+/**  Full comparison across mechanistic, statistical, and baseline models. */
+export type BacktestReport = {
+	capacity: string,
+	scores: ModelScore[],
+	selected_model: string,
+	/**  True if no model beat both "no change since last test" and "CTL trend". */
+	use_rules_only_fallback: boolean,
+	summary: string,
 };
 
 export type BodyCsvMapping = {
@@ -422,6 +513,42 @@ export type CalendarWeek = {
 	by_sport: SportTotal[],
 	total: SportTotal,
 	avg_weight_kg: number | null,
+};
+
+/**  Observation marker on the capacity forecast chart. */
+export type CapacityObsPoint = {
+	date: string,
+	value: number,
+	kind: ObservationKind,
+	rpe: number | null,
+};
+
+/**  One point on the capacity forecast chart (`capacities_get` and `capacity-forecast` request). */
+export type CapacityPoint = {
+	date: string,
+	mean: number,
+	sd: number,
+	is_forecast: boolean,
+};
+
+/**  Registered physiological capacity row. */
+export type CapacityRecord = {
+	key: string,
+	name: string,
+	sport: Sport,
+	unit: string,
+	model_kind: string,
+};
+
+/**  Full series returned by `capacities_get` and `DataRequest::CapacityForecast`. */
+export type CapacitySeries = {
+	capacity: string,
+	unit: string,
+	points: CapacityPoint[],
+	observations: CapacityObsPoint[],
+	epochs: Epoch[],
+	goals: GoalRow[],
+	predictions: PredictionRow[],
 };
 
 export type ChannelStats = {
@@ -575,7 +702,14 @@ event_kinds?: EventKind[] } | { kind: "laps"; activity: number } | { kind: "rout
  *  The zones an activity's time in zones uses: the first kind in the
  *  athlete's zone priority that it has data and zones for.
  */
-{ kind: "activity-zones"; activity: number };
+{ kind: "activity-zones"; activity: number } | 
+/**
+ *  Capacity forecast: daily predicted mean and uncertainty range, with
+ *  exact/bounded test observations, epochs, and goal markers overlaid.
+ */
+{ kind: "capacity-forecast"; capacity: string; from?: string | null; to?: string | null; include_planned?: boolean } | 
+/**  Planned against actual daily training load. */
+{ kind: "plan"; from: string; to: string };
 
 /**  The result for one request, tagged with the same kind. */
 export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; length: number } | { kind: "metric-series"; metric: string; points: MetricPoint[] } | { kind: "activities"; rows: ActivityRow[] } | { kind: "pmc"; lens: string; points: PmcPoint[] } | { kind: "mean-max"; curve: MeanMaxCurve } | { kind: "cp-fit"; id: number | null; fit: CpFit | null } | { kind: "sets"; rows: SetRow[] } | { kind: "strength-progress"; exercise: string; points: StrengthPoint[] } | { kind: "body-metrics"; points: BodyPoint[] } | 
@@ -584,7 +718,14 @@ export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; len
  *  the thresholds in effect on the request's `from` date (or the set's
  *  own date), or `null` when one it needs is missing.
  */
-{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "activity-zones"; zones: PreferredZones | null } | { kind: "error"; message: string };
+{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "activity-zones"; zones: PreferredZones | null } | { kind: "capacity-forecast"; series: CapacitySeries } | { kind: "plan"; days: PlanVsActualDay[] } | { kind: "error"; message: string };
+
+/**  Stored explanation for why a specific day received its template. */
+export type DayExplanation = {
+	applied_rules: string[],
+	binding_constraint: string | null,
+	summary: string,
+};
 
 /**  Free text for a day, with tags such as `sick`, `travel`, `poor-sleep`. */
 export type DayNote = {
@@ -664,6 +805,22 @@ export type Effort = {
 	excluded: boolean,
 };
 
+/**  One detected or manual training epoch boundary. */
+export type Epoch = {
+	id: number,
+	capacity: string,
+	start_date: string,
+	source: EpochSource,
+	probability: number,
+	status: EpochStatus,
+};
+
+/**  Source of an epoch boundary. */
+export type EpochSource = "detected" | "manual";
+
+/**  Review status of a detected epoch in the UI. */
+export type EpochStatus = "proposed" | "confirmed" | "dismissed";
+
 /**  A dated marker drawn on every time-axis chart. */
 export type Event = {
 	id: number | null,
@@ -693,10 +850,31 @@ export type Exercise = {
 	equipment: string | null,
 };
 
+/**  One exercise block inside a strength template. */
+export type ExerciseBlock = {
+	exercise: string,
+	sets: number,
+	reps: number,
+	target_rpe: number,
+	/**  Optional target % of e1RM. */
+	pct_1rm: number | null,
+};
+
 /**  A field stored for an activity, with the unit the file gave it. */
 export type FieldInfo = {
 	key: string,
 	unit: string,
+};
+
+/**  Registered forecast model metadata & backtest scores from `forecast_model`. */
+export type ForecastModelRow = {
+	id: string,
+	kind: string,
+	target: string,
+	version: number,
+	artifact_path: string,
+	backtest_json: string,
+	stack_weight: number,
 };
 
 export type Gate = {
@@ -704,6 +882,16 @@ export type Gate = {
 	lon: number,
 	radius_m: number,
 	bearing_deg: number,
+};
+
+/**  Goal row linking a target capacity to an optional season event or explicit date. */
+export type GoalRow = {
+	id: number,
+	event_id: number | null,
+	date: string | null,
+	capacity: string,
+	target_value: number | null,
+	weight: number,
 };
 
 /**  Why the auto-import does not offer a file again. */
@@ -751,6 +939,16 @@ export type ImportReport = {
 	path: string,
 	index: number,
 	outcome: ImportOutcome,
+};
+
+/**  One interval block inside an endurance template, scaled as % of CP. */
+export type IntervalBlock = {
+	label: string,
+	reps: number,
+	work_min: number,
+	rest_min: number,
+	pct_cp_low: number,
+	pct_cp_high: number,
 };
 
 export type JobProgress = {
@@ -802,12 +1000,31 @@ export type Lens = {
 /**  A built-in lens by name, or a full definition. */
 export type LensSpec = string | Lens;
 
+/**  Qualitative load level tagged on each template per physiological system. */
+export type LoadLevel = "none" | "low" | "medium" | "high";
+
 /**  One metric summed into a lens, for some sports, times a scale. */
 export type LoadSource = {
 	metric: string,
 	/**  Empty means every sport. */
 	sports: Sport[],
 	scale: number,
+};
+
+/**  Six-channel daily or session load vector. */
+export type LoadVector = {
+	/**  Power capped at CP (or HR TRIMP), scaled so 1 h at CP = 100. */
+	aerobic: number,
+	/**  Severe-domain work above CP allocated to W′. */
+	glycolytic: number,
+	/**  Supramaximal share of power above CP allocated to Pmax. */
+	neuromuscular: number,
+	/**  Leg strength volume weighted by RPE/RIR. */
+	leg_strength: number,
+	/**  Upper-body strength volume weighted by RPE/RIR. */
+	upper_strength: number,
+	/**  Internal load (session-RPE / HR), used for fatigue observations. */
+	internal: number,
 };
 
 /**  A session entered without a file. */
@@ -953,6 +1170,26 @@ export type MetricPoint = {
 	sport: Sport | null,
 };
 
+/**  Summary metrics for one model evaluated on walk-forward out-of-sample tests. */
+export type ModelScore = {
+	model_name: string,
+	n_exact: number,
+	n_bounded: number,
+	/**  Mean negative log-likelihood per observation (lower is better). */
+	mean_log_loss: number,
+	/**  Mean absolute error on exact observations (in capacity units, e.g. W or kg). */
+	mae: number,
+	/**  Mean absolute percentage error on exact observations. */
+	mape_pct: number,
+	/**  Signed mean error (`actual - predicted`) on exact observations. */
+	bias: number,
+	/**  Share of exact observations falling inside the predicted 80% interval (`±1.28155 SD`). */
+	coverage_80: number,
+	/**  Share of bounded observations consistent with their predicted interval/bound. */
+	bound_agreement: number,
+	points: BacktestPoint[],
+};
+
 /**
  *  The fields of an activity summary row that an importer or the user
  *  supplies. The store adds the id.
@@ -994,6 +1231,9 @@ export type NewActivity = {
 	is_test: boolean,
 };
 
+/**  Kind of observation used by response models, likelihood, and backtests. */
+export type ObservationKind = "exact" | "lower_bound" | "upper_bound" | "sub_maximal";
+
 export type Page = {
 	id: string,
 	tab: string,
@@ -1011,6 +1251,59 @@ export type PartLaps = {
 	count: number,
 	/**  The rule its laps follow, if they are regular. */
 	rule: LapRule | null,
+};
+
+/**  Stored plan run summary + days. */
+export type PlanRunRow = {
+	id: number,
+	solved_at: string,
+	horizon_start: string,
+	objective: number,
+	model_version: string,
+	notes: string[],
+	days: PlannedDay[],
+};
+
+/**  One day of planned vs actual load for the `DataRequest::Plan` chart. */
+export type PlanVsActualDay = {
+	date: string,
+	template_id: string | null,
+	template_name: string | null,
+	sport: Sport | null,
+	planned_load: number,
+	actual_load: number,
+	is_test: boolean,
+	pinned: boolean,
+	committed: boolean,
+};
+
+/**  One planned day in the output schedule. */
+export type PlannedDay = {
+	date: string,
+	template_id: string,
+	template_name: string,
+	sport: Sport | null,
+	secondary_template_id: string | null,
+	secondary_template_name: string | null,
+	pinned: boolean,
+	is_test: boolean,
+	is_key: boolean,
+	predicted_load: TemplateLoad,
+	total_vector: LoadVector,
+	committed: boolean,
+	explanation: DayExplanation,
+};
+
+/**  Per-athlete planner settings from `planner_settings`. */
+export type PlannerSettings = {
+	horizon_days: number,
+	min_sessions_per_week: number,
+	max_sessions_per_week: number,
+	max_ramp_pct: number,
+	target_weekly_load: number,
+	rpe_table: RpeTableKind,
+	tag_levels: TagLevels,
+	solver_mode: SolverMode,
 };
 
 export type PluginManifest = {
@@ -1049,6 +1342,20 @@ export type PmcPoint = {
 
 export type PowerUnits = "watts" | "watts_per_kg";
 
+/**  Forecast-vs-actual record from `prediction`. */
+export type PredictionRow = {
+	id: number,
+	capacity: string,
+	made_on: string,
+	for_date: string,
+	mean: number,
+	sd: number,
+	actual: number | null,
+	kind: ObservationKind,
+	rpe: number | null,
+	model_id: string,
+};
+
 /**
  *  An activity's zones: their kind, the set in effect and its lower bounds
  *  on the activity's date.
@@ -1079,6 +1386,27 @@ export type RangeStats = {
 	/**  HR drift between the range's halves. */
 	drift: Drift | null,
 	channels: ChannelStats[],
+};
+
+/**  Overall daily readiness band shown in the UI and checked by override rules. */
+export type ReadinessBand = "insufficient_data" | "normal" | "caution" | "strained";
+
+/**  Computed readiness baseline status for one date. */
+export type ReadinessStatus = {
+	date: string,
+	active: boolean,
+	band: ReadinessBand,
+	ln_rmssd_7d: number | null,
+	ln_rmssd_mean: number | null,
+	ln_rmssd_sd: number | null,
+	hrv_below_swc: boolean,
+	hrv_below_streak: number,
+	rhr_7d: number | null,
+	rhr_mean: number | null,
+	rhr_sd: number | null,
+	rhr_above_swc: boolean,
+	/**  Combined fatigue z-score (positive = more fatigued than baseline). */
+	fatigue_z: number | null,
 };
 
 /**  What renaming a chart did. */
@@ -1122,6 +1450,13 @@ export type RowError = {
 	row: number,
 	message: string,
 };
+
+/**  Selectable published RPE-to-%1RM tables for strength e1RM estimation. */
+export type RpeTableKind = 
+/**  Mike Tuchscherer, Reactive Training Systems (RTS) RPE chart (default). */
+"tuchscherer_rts" | 
+/**  Helms et al. (2016) / Zourdos et al. (2016) RIR-based RPE chart. */
+"helms_zourdos";
 
 export type SavedCpFit = {
 	id: number,
@@ -1217,10 +1552,32 @@ export type Series = {
 	y: number[],
 };
 
+/**  A reusable session template chosen by the planner. */
+export type SessionTemplate = {
+	id: string,
+	name: string,
+	/**  `None` for Rest. */
+	sport: Sport | null,
+	tags: SystemTags,
+	length_min: number,
+	is_key: boolean,
+	/**  Capacity key tested by this template (e.g. `"bike_cp_curve"`), if any. */
+	test_of: string | null,
+	contents: TemplateContents,
+	enabled: boolean,
+	/**  Typical expected session RPE (1–10). */
+	expected_rpe: number,
+	/**  Typical intensity factor relative to CP (e.g., 0.65 for Z2, 0.92 for threshold). */
+	intensity_factor: number,
+};
+
 export type SetRow = {
 	date: string,
 	set: StrengthSet,
 };
+
+/**  Solver backend selection. */
+export type SolverMode = "milp" | "beam_search";
 
 /**  The file format an activity was read from. */
 export type SourceFormat = "fit" | "gpx" | "tcx" | "liftosaur" | "goldencheetah" | "manual";
@@ -1313,6 +1670,34 @@ export type StrengthSet = {
 	duration_s: number | null,
 };
 
+/**  System-level load tags attached to a session template. */
+export type SystemTags = {
+	aerobic: LoadLevel,
+	legs: LoadLevel,
+	upper_body: LoadLevel,
+	/**  Anatomical areas meaningfully loaded by this template (used by injury overrides). */
+	body_areas?: string[],
+};
+
+/**  Numeric mapping for qualitative tag levels, configurable in settings. */
+export type TagLevels = {
+	none: number,
+	low: number,
+	medium: number,
+	high: number,
+};
+
+/**  Structured workout contents for a template. */
+export type TemplateContents = { kind: "rest" } | { kind: "endurance"; intervals: IntervalBlock[] } | { kind: "strength"; exercises: ExerciseBlock[] };
+
+/**  Predicted load and concrete workout targets for a scheduled template. */
+export type TemplateLoad = {
+	tss: number,
+	srpe_load: number,
+	vector: LoadVector,
+	target_summary: string,
+};
+
 /**  A maximal effort inside a test activity, used for CP fitting. */
 export type TestInterval = {
 	id: number | null,
@@ -1322,6 +1707,18 @@ export type TestInterval = {
 	duration_s: number,
 	avg_power: number | null,
 	avg_speed: number | null,
+};
+
+/**  Per-capacity test scheduling rule. */
+export type TestScheduleRule = {
+	capacity: string,
+	spacing_days_min: number,
+	spacing_days_max: number,
+	preferred_weekday: string | null,
+	/**  If current uncertainty SD exceeds this limit, trigger a test early. */
+	max_sd: number | null,
+	last_test_date: string | null,
+	current_sd: number | null,
 };
 
 /**  A dated threshold. `sport: None` applies to every sport. */
@@ -1354,6 +1751,16 @@ export type ThresholdKind =
 "aet_power" | 
 /**  Pace at the aerobic threshold heart rate as speed, m/s. */
 "aet_pace";
+
+/**  Response for `plan_today`: tomorrow's session, targets, readiness indicator, and current plan. */
+export type TodayPlan = {
+	date: string,
+	session: PlannedDay | null,
+	readiness: ReadinessStatus | null,
+	readiness_band: ReadinessBand,
+	plan: PlanRunRow,
+	adherence: AdherenceSummary,
+};
 
 /**
  *  The unit a channel or metric value is stored in. Always SI-based; the UI

@@ -6,6 +6,7 @@ pub mod layout;
 pub mod library;
 pub mod merge;
 pub mod metrics;
+pub mod planner;
 pub mod profile;
 pub mod review;
 pub mod scripts;

@@ -10,6 +10,7 @@ pub mod cp;
 pub mod imports;
 pub mod metrics;
 mod migrations;
+pub mod planner;
 pub mod profile;
 pub mod segments;
 pub mod streams;

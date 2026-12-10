@@ -497,6 +497,19 @@ cannot be finished from the sandbox.
   `bindings.ts` was edited by hand from the types
   `crates/harrier-query/tests/ipc_types.rs` exports, so regenerate it on
   the Mac.
+- **Adaptive training planner** (Release 5, Phases 1–6): implemented in
+  `crates/harrier-model` (pure Rust, `good_lp` + `microlp` MILP solver with
+  beam-search fallback, 6-channel 3D load model, Kalman filter + RTS smoother,
+  coupled CP/W′/Pmax EKF, shared-muscle strength pair, truncated-normal
+  censored updates, Student-t robust errors, BOCPD epoch detection, power-meter
+  offsets, AIS HRV/RHR readiness baselines & overrides, pure-Rust GBDT +
+  stacked ensemble, walk-forward backtester), schema migration `018_adaptive_planner.sql`,
+  `harrier-store::planner`, `harrier-service::planner`, `harrier-query`
+  (`capacity-forecast` and `plan` requests), `app/src-tauri/src/commands/planner.rs`,
+  and Svelte/d3 UI (`TodayPanel`, `PlanView`, `PlannerSettings`,
+  `charts/planner.ts`). Like `review.rs`/`merge.rs`, `commands/planner.rs` was
+  written without compiling the Tauri crate on Linux; `bindings.ts` was updated
+  to match `ipc_types.rs`, so regenerate `bindings.ts` with `just bindings` on macOS.
 
 ## Testing
 

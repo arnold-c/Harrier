@@ -282,6 +282,17 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
             },
             fields: lib.available_fields(*activity)?,
         },
+        DataRequest::CapacityForecast {
+            capacity,
+            from,
+            to,
+            include_planned,
+        } => DataResult::CapacityForecast {
+            series: lib.capacities_get(capacity, *from, *to, *include_planned)?,
+        },
+        DataRequest::Plan { from, to } => DataResult::Plan {
+            days: lib.plan_vs_actual(*from, *to)?,
+        },
     })
 }
 

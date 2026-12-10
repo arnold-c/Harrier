@@ -11,6 +11,7 @@ harrier-core.workspace = true
 harrier-geo.workspace = true
 harrier-import.workspace = true
 harrier-metrics.workspace = true
+harrier-model.workspace = true
 harrier-store.workspace = true
 chrono.workspace = true
 hex.workspace = true

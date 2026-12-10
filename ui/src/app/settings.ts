@@ -9,6 +9,7 @@ export const SETTINGS_TABS = [
   { id: "maps", label: "Maps" },
   { id: "charts", label: "Pages & charts" },
   { id: "metrics", label: "Metrics" },
+  { id: "planner", label: "Planner" },
   { id: "shortcuts", label: "Shortcuts" },
 ] as const;
 

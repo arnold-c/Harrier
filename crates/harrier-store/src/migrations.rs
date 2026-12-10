@@ -21,6 +21,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/015_activity_weight.sql")),
         M::up(include_str!("migrations/016_zone_priority.sql")),
         M::up(include_str!("migrations/017_zone_rules.sql")),
+        M::up(include_str!("migrations/018_adaptive_planner.sql")),
     ])
 }
 

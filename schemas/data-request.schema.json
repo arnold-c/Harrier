@@ -215,6 +215,26 @@
           "description": "The zones an activity's time in zones uses: the first kind in the athlete's zone priority that it has data and zones for, with the zone set and its bounds on the activity's date (or null).",
           "properties": { "kind": { "const": "activity-zones" }, "activity": { "type": "integer" } },
           "required": ["kind", "activity"]
+        },
+        {
+          "description": "Capacity forecast: predicted mean and uncertainty range over dates, with test observations, epochs, and goals overlaid.",
+          "properties": {
+            "kind": { "const": "capacity-forecast" },
+            "capacity": { "type": "string" },
+            "from": { "$ref": "#/$defs/date" },
+            "to": { "$ref": "#/$defs/date" },
+            "include_planned": { "type": "boolean", "default": true }
+          },
+          "required": ["kind", "capacity"]
+        },
+        {
+          "description": "Planned against actual daily training load.",
+          "properties": {
+            "kind": { "const": "plan" },
+            "from": { "type": "string", "format": "date" },
+            "to": { "type": "string", "format": "date" }
+          },
+          "required": ["kind", "from", "to"]
         }
       ]
     }

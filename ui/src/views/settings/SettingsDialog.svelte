@@ -15,6 +15,7 @@
   import MapSettings from "./MapSettings.svelte";
   import MergeSettings from "./MergeSettings.svelte";
   import PageImport from "./PageImport.svelte";
+  import PlannerSettings from "./PlannerSettings.svelte";
   import Plugins from "./Plugins.svelte";
 
   let { tab, onclose }: { tab: SettingsTab; onclose: () => void } = $props();
@@ -26,6 +27,7 @@
     maps: [MapSettings],
     charts: [PageImport, ChartScripts, Plugins],
     metrics: [CustomMetrics],
+    planner: [PlannerSettings],
     shortcuts: [Keybindings],
   };
 

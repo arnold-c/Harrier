@@ -11,6 +11,7 @@ use harrier_geo::Route;
 use harrier_metrics::cp::CpFit;
 use harrier_metrics::pmc::{Lens, PmcConstants, PmcPoint};
 use harrier_service::load::MeanMaxCurve;
+use harrier_service::planner::{CapacitySeries, PlanVsActualDay};
 use harrier_service::segments::SegmentInfo;
 use harrier_service::strength::{StrengthMeasure, StrengthPoint};
 use harrier_store::activities::ActivityFilter;
@@ -216,6 +217,26 @@ pub enum DataRequest {
     ActivityZones {
         activity: ActivityId,
     },
+    /// Capacity forecast: daily predicted mean and uncertainty range, with
+    /// exact/bounded test observations, epochs, and goal markers overlaid.
+    CapacityForecast {
+        capacity: String,
+        #[serde(default)]
+        from: Option<NaiveDate>,
+        #[serde(default)]
+        to: Option<NaiveDate>,
+        #[serde(default = "default_true")]
+        include_planned: bool,
+    },
+    /// Planned against actual daily training load.
+    Plan {
+        from: NaiveDate,
+        to: NaiveDate,
+    },
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// A built-in lens by name, or a full definition.
@@ -352,6 +373,12 @@ pub enum DataResult {
     },
     ActivityZones {
         zones: Option<PreferredZones>,
+    },
+    CapacityForecast {
+        series: CapacitySeries,
+    },
+    Plan {
+        days: Vec<PlanVsActualDay>,
     },
     Error {
         message: String,

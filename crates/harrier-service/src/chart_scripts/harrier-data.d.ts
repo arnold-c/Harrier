@@ -50,6 +50,33 @@ export type Bounds = {
 	max_lon: number,
 };
 
+/**  Observation marker on the capacity forecast chart. */
+export type CapacityObsPoint = {
+	date: string,
+	value: number,
+	kind: ObservationKind,
+	rpe: number | null,
+};
+
+/**  One point on the capacity forecast chart (`capacities_get` and `capacity-forecast` request). */
+export type CapacityPoint = {
+	date: string,
+	mean: number,
+	sd: number,
+	is_forecast: boolean,
+};
+
+/**  Full series returned by `capacities_get` and `DataRequest::CapacityForecast`. */
+export type CapacitySeries = {
+	capacity: string,
+	unit: string,
+	points: CapacityPoint[],
+	observations: CapacityObsPoint[],
+	epochs: Epoch[],
+	goals: GoalRow[],
+	predictions: PredictionRow[],
+};
+
 export type CpFit = {
 	model: CpModel,
 	cp: number,
@@ -103,7 +130,14 @@ event_kinds?: EventKind[] } | { kind: "laps"; activity: number } | { kind: "rout
  *  The zones an activity's time in zones uses: the first kind in the
  *  athlete's zone priority that it has data and zones for.
  */
-{ kind: "activity-zones"; activity: number };
+{ kind: "activity-zones"; activity: number } | 
+/**
+ *  Capacity forecast: daily predicted mean and uncertainty range, with
+ *  exact/bounded test observations, epochs, and goal markers overlaid.
+ */
+{ kind: "capacity-forecast"; capacity: string; from?: string | null; to?: string | null; include_planned?: boolean } | 
+/**  Planned against actual daily training load. */
+{ kind: "plan"; from: string; to: string };
 
 /**  The result for one request, tagged with the same kind. */
 export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; length: number } | { kind: "metric-series"; metric: string; points: MetricPoint[] } | { kind: "activities"; rows: ActivityRow[] } | { kind: "pmc"; lens: string; points: PmcPoint[] } | { kind: "mean-max"; curve: MeanMaxCurve } | { kind: "cp-fit"; id: number | null; fit: CpFit | null } | { kind: "sets"; rows: SetRow[] } | { kind: "strength-progress"; exercise: string; points: StrengthPoint[] } | { kind: "body-metrics"; points: BodyPoint[] } | 
@@ -112,7 +146,7 @@ export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; len
  *  the thresholds in effect on the request's `from` date (or the set's
  *  own date), or `null` when one it needs is missing.
  */
-{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "activity-zones"; zones: PreferredZones | null } | { kind: "error"; message: string };
+{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "activity-zones"; zones: PreferredZones | null } | { kind: "capacity-forecast"; series: CapacitySeries } | { kind: "plan"; days: PlanVsActualDay[] } | { kind: "error"; message: string };
 
 /**  Free text for a day, with tags such as `sick`, `travel`, `poor-sleep`. */
 export type DayNote = {
@@ -146,6 +180,22 @@ export type Effort = {
 	excluded: boolean,
 };
 
+/**  One detected or manual training epoch boundary. */
+export type Epoch = {
+	id: number,
+	capacity: string,
+	start_date: string,
+	source: EpochSource,
+	probability: number,
+	status: EpochStatus,
+};
+
+/**  Source of an epoch boundary. */
+export type EpochSource = "detected" | "manual";
+
+/**  Review status of a detected epoch in the UI. */
+export type EpochStatus = "proposed" | "confirmed" | "dismissed";
+
 /**  A dated marker drawn on every time-axis chart. */
 export type Event = {
 	id: number | null,
@@ -172,6 +222,16 @@ export type Gate = {
 	lon: number,
 	radius_m: number,
 	bearing_deg: number,
+};
+
+/**  Goal row linking a target capacity to an optional season event or explicit date. */
+export type GoalRow = {
+	id: number,
+	event_id: number | null,
+	date: string | null,
+	capacity: string,
+	target_value: number | null,
+	weight: number,
 };
 
 /**  A lap of a stored activity, in seconds after its start. */
@@ -261,6 +321,22 @@ export type NewActivity = {
 	is_test: boolean,
 };
 
+/**  Kind of observation used by response models, likelihood, and backtests. */
+export type ObservationKind = "exact" | "lower_bound" | "upper_bound" | "sub_maximal";
+
+/**  One day of planned vs actual load for the `DataRequest::Plan` chart. */
+export type PlanVsActualDay = {
+	date: string,
+	template_id: string | null,
+	template_name: string | null,
+	sport: Sport | null,
+	planned_load: number,
+	actual_load: number,
+	is_test: boolean,
+	pinned: boolean,
+	committed: boolean,
+};
+
 /**  Time constants in days. */
 export type PmcConstants = {
 	ctl_days: number,
@@ -278,6 +354,20 @@ export type PmcPoint = {
 };
 
 export type PowerUnits = "watts" | "watts_per_kg";
+
+/**  Forecast-vs-actual record from `prediction`. */
+export type PredictionRow = {
+	id: number,
+	capacity: string,
+	made_on: string,
+	for_date: string,
+	mean: number,
+	sd: number,
+	actual: number | null,
+	kind: ObservationKind,
+	rpe: number | null,
+	model_id: string,
+};
 
 /**
  *  An activity's zones: their kind, the set in effect and its lower bounds

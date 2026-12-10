@@ -27,7 +27,7 @@
   import type { CpAnchor } from "../../state/context";
   import CpTimelineGanttModal from "./CpTimelineGanttModal.svelte";
 
-  let { onclose }: { onclose: () => void } = $props();
+  let { onclose, initialFit = null }: { onclose: () => void; initialFit?: SavedCpFit | null } = $props();
 
   let sport = $state<Sport>("bike");
   let subSport = $state("");
@@ -151,7 +151,9 @@
     }
   }
 
-  loadHistory();
+  loadHistory().then(() => {
+    if (initialFit) void openFit(initialFit);
+  });
   loadSeasons();
 
   function applyTimeframe(key: string) {

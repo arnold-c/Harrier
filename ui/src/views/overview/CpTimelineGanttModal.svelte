@@ -276,6 +276,15 @@
     }
     return d.toLocaleDateString(undefined, { month: "short", year: "numeric" });
   }
+
+  function inspectFitById(fitId: number | null) {
+    if (fitId === null || !onopenfit) return;
+    const found = fits.find((f) => f.id === fitId);
+    if (found) {
+      onopenfit(found);
+      onclose();
+    }
+  }
 </script>
 
 <div class="modal-backdrop">
@@ -308,7 +317,7 @@
           {CP_MODEL_LABELS[m]}
         </span>
       {/each}
-      <span class="muted">· Solid bar = active for load/zones · Translucent bar = fit data range</span>
+      <span class="muted">· Solid bar = active · Translucent bar = fit data range · Click any fitted pill or bar to inspect its curve</span>
     </div>
 
     {#if error}<p class="error">{error}</p>{/if}
@@ -337,6 +346,12 @@
           </div>
           <div class="col-timeline row-cell active-lane">
             <svg width={timelineWidth} height="34" class="bar-svg">
+              <defs>
+                <pattern id="cp-manual-hatch-top" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <rect width="6" height="6" fill={CP_MODEL_COLOURS.manual} fill-opacity="0.72" />
+                  <line x1="0" y1="0" x2="0" y2="6" stroke="#fff" stroke-width="1.5" stroke-opacity="0.45" />
+                </pattern>
+              </defs>
               {#each ticks as t (t.getTime())}
                 {@const tx = xScale(t)}
                 <line x1={tx} x2={tx} y1="0" y2="34" stroke="var(--grid, rgba(128,128,128,0.18))" />
@@ -346,15 +361,17 @@
               {/if}
               {#each activeSchedule as seg (seg.from + (seg.thresholdId ?? 0))}
                 {@const r = barRect(seg.from, seg.to)}
-                <g>
+                {@const clickable = seg.fitId !== null && !!onopenfit}
+                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                <g class:bar-clickable={clickable} onclick={() => inspectFitById(seg.fitId)}>
                   <rect
                     x={r.x}
                     y="5"
                     width={r.w}
                     height="24"
                     rx="4"
-                    fill={CP_MODEL_COLOURS[seg.model]}
-                    fill-opacity="0.88"
+                    fill={seg.model === "manual" ? "url(#cp-manual-hatch-top)" : CP_MODEL_COLOURS[seg.model]}
+                    fill-opacity={seg.model === "manual" ? 1 : 0.88}
                     stroke="var(--bg)"
                     stroke-width="1"
                   />
@@ -364,7 +381,7 @@
                     </text>
                   {/if}
                   <title>
-                    Active {CP_MODEL_LABELS[seg.model]}: CP {Math.round(seg.cp)} W{seg.wPrime ? ` · W′ ${(seg.wPrime / 1000).toFixed(1)} kJ` : ""} ({seg.from} – {seg.isCurrent ? "present" : seg.to})
+                    Active {CP_MODEL_LABELS[seg.model]}: CP {Math.round(seg.cp)} W{seg.wPrime ? ` · W′ ${(seg.wPrime / 1000).toFixed(1)} kJ` : ""} ({seg.from} – {seg.isCurrent ? "present" : seg.to}){clickable ? " — click to inspect fit" : " (manual static value)"}
                   </title>
                 </g>
               {/each}
@@ -410,9 +427,26 @@
                   {#if entry.wPrime}
                     <span class="muted">· {(entry.wPrime / 1000).toFixed(1)} kJ</span>
                   {/if}
-                  <span class="pill" style:border-color={CP_MODEL_COLOURS[entry.model]}>
-                    {CP_MODEL_LABELS[entry.model]}
-                  </span>
+                  {#if entry.fitId !== null && onopenfit}
+                    <button
+                      type="button"
+                      class="pill pill-btn"
+                      style:border-color={CP_MODEL_COLOURS[entry.model]}
+                      style:color={CP_MODEL_COLOURS[entry.model]}
+                      onclick={() => inspectFitById(entry.fitId)}
+                      title="Click to open this CP fit's curve and effort data"
+                    >
+                      {CP_MODEL_LABELS[entry.model]} ↗
+                    </button>
+                  {:else}
+                    <span
+                      class="pill pill-manual"
+                      style:border-color={CP_MODEL_COLOURS[entry.model]}
+                      title="Manually entered static CP threshold (no fitted curve)"
+                    >
+                      {CP_MODEL_LABELS[entry.model]} (static)
+                    </span>
+                  {/if}
                   {#if entry.activeSpans.length > 0}
                     <span class="active-badge">
                       Active{entry.activeSpans.length > 1 ? ` ×${entry.activeSpans.length}` : ""}
@@ -516,6 +550,12 @@
 
               <div class="col-timeline row-cell" class:selected-entry={isGroupActive}>
                 <svg width={timelineWidth} height={entry.spannedLaterGroups.length > 0 ? 58 : 48} class="bar-svg">
+                  <defs>
+                    <pattern id={`cp-manual-hatch-${entry.key}`} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                      <rect width="6" height="6" fill={CP_MODEL_COLOURS.manual} fill-opacity="0.72" />
+                      <line x1="0" y1="0" x2="0" y2="6" stroke="#fff" stroke-width="1.5" stroke-opacity="0.45" />
+                    </pattern>
+                  </defs>
                   {#each ticks as t (t.getTime())}
                     {@const tx = xScale(t)}
                     <line x1={tx} x2={tx} y1="0" y2="58" stroke="var(--grid, rgba(128,128,128,0.18))" />
@@ -524,40 +564,56 @@
                     <line x1={todayX} x2={todayX} y1="0" y2="58" stroke="var(--accent)" stroke-dasharray="3 2" />
                   {/if}
 
-                  <!-- Data span (translucent) -->
-                  <rect
-                    x={dataRect.x}
-                    y="14"
-                    width={dataRect.w}
-                    height="20"
-                    rx="4"
-                    fill={CP_MODEL_COLOURS[entry.model]}
-                    fill-opacity="0.22"
-                    stroke={CP_MODEL_COLOURS[entry.model]}
-                    stroke-dasharray={entry.activeSpans.length > 0 ? null : "4 2"}
+                  <!-- Data span (translucent; clickable when backed by a CP fit) -->
+                  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                  <g
+                    class:bar-clickable={entry.fitId !== null && !!onopenfit}
+                    onclick={() => inspectFitById(entry.fitId)}
                   >
-                    <title>Data range: {entry.dataFrom} – {entry.dataTo}</title>
-                  </rect>
+                    <rect
+                      x={dataRect.x}
+                      y="14"
+                      width={dataRect.w}
+                      height="20"
+                      rx="4"
+                      fill={CP_MODEL_COLOURS[entry.model]}
+                      fill-opacity="0.22"
+                      stroke={CP_MODEL_COLOURS[entry.model]}
+                      stroke-dasharray={entry.activeSpans.length > 0 ? null : "4 2"}
+                    >
+                      <title>
+                        Data range: {entry.dataFrom} – {entry.dataTo}{entry.fitId !== null ? " — click to inspect CP fit" : " (manual static value)"}
+                      </title>
+                    </rect>
+                  </g>
 
                   <!-- Active spans (solid; supports multiple spans when split across groups) -->
                   {#each entry.activeSpans as sp (sp.from + (sp.thresholdId ?? 0))}
                     {@const activeRect = barRect(sp.from, sp.to)}
-                    <rect
-                      x={activeRect.x}
-                      y="10"
-                      width={activeRect.w}
-                      height="28"
-                      rx="4"
-                      fill={CP_MODEL_COLOURS[entry.model]}
-                      fill-opacity="0.82"
+                    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                    <g
+                      class:bar-clickable={entry.fitId !== null && !!onopenfit}
+                      onclick={() => inspectFitById(entry.fitId)}
                     >
-                      <title>Active for load/zones: {sp.from} – {sp.to}</title>
-                    </rect>
-                    {#if activeRect.w >= 48}
-                      <text x={activeRect.x + 6} y="28" font-size="11" font-weight="600" fill="#fff">
-                        {Math.round(entry.cp)} W
-                      </text>
-                    {/if}
+                      <rect
+                        x={activeRect.x}
+                        y="10"
+                        width={activeRect.w}
+                        height="28"
+                        rx="4"
+                        fill={entry.model === "manual" ? `url(#cp-manual-hatch-${entry.key})` : CP_MODEL_COLOURS[entry.model]}
+                        fill-opacity={entry.model === "manual" ? 1 : 0.82}
+                      >
+                        <title>
+                          Active for load/zones: {sp.from} – {sp.to}{entry.fitId !== null ? " — click to inspect CP fit" : " (manual static value)"}
+                        </title>
+                      </rect>
+                      {#if activeRect.w >= 48}
+                        <text x={activeRect.x + 6} y="28" font-size="11" font-weight="600" fill="#fff">
+                          {Math.round(entry.cp)} W
+                        </text>
+                      {/if}
+                    </g>
                   {/each}
                 </svg>
               </div>
@@ -684,9 +740,29 @@
   }
   .pill {
     font-size: 10px;
-    padding: 1px 5px;
+    padding: 1px 6px;
     border-radius: 4px;
     border: 1px solid var(--border);
+  }
+  .pill-btn {
+    background: transparent;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .pill-btn:hover {
+    background: var(--selection);
+  }
+  .pill-manual {
+    background: rgba(225, 87, 89, 0.14);
+    color: #e15759;
+  }
+  .bar-clickable {
+    cursor: pointer;
+  }
+  .bar-clickable:hover rect {
+    filter: brightness(1.12);
+    stroke: var(--fg);
+    stroke-width: 1.5;
   }
   .active-badge {
     font-size: 10px;

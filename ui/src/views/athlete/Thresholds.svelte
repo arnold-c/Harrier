@@ -2,17 +2,19 @@
   // Dated thresholds as a timeline per sport and kind. Saving one marks
   // metrics from its valid-from date stale and recomputes them.
   import { api, errorMessage } from "../../api/client";
-  import type { Sport, Threshold, ThresholdKind } from "../../api/client";
+  import type { SavedCpFit, Sport, Threshold, ThresholdKind } from "../../api/client";
   import { askConfirm } from "../../lib/ask";
   import { SPORT_LABELS, isoDate } from "../../lib/format";
   import { THRESHOLD_KINDS, fromInput, inputUnit, toInput } from "../../lib/thresholds";
   import { bumpData, dataVersion, units } from "../../state/context";
+  import CpFitDialog from "../overview/CpFitDialog.svelte";
   import CpTimelineGanttModal from "../overview/CpTimelineGanttModal.svelte";
 
   let thresholds = $state<Threshold[]>([]);
   let error = $state<string | null>(null);
   let editing = $state<{ t: Threshold; text: string } | null>(null);
   let showCpTimeline = $state(false);
+  let inspectingFit = $state<SavedCpFit | null>(null);
 
   $effect(() => {
     void $dataVersion;
@@ -88,7 +90,17 @@
 </section>
 
 {#if showCpTimeline}
-  <CpTimelineGanttModal onclose={() => (showCpTimeline = false)} />
+  <CpTimelineGanttModal
+    onclose={() => (showCpTimeline = false)}
+    onopenfit={(f) => {
+      showCpTimeline = false;
+      inspectingFit = f;
+    }}
+  />
+{/if}
+
+{#if inspectingFit}
+  <CpFitDialog initialFit={inspectingFit} onclose={() => (inspectingFit = null)} />
 {/if}
 
 {#if editing}

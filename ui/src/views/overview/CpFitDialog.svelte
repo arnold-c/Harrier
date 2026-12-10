@@ -1,15 +1,26 @@
 <script lang="ts">
-  // Fit critical power: choose sport, data source, model and window; review
-  // the efforts (click to exclude); fit; save CP and W′ as dated thresholds;
+  // Fit critical power: choose timeframe/season, sport, data source, model and window;
+  // review the efforts (click to exclude); fit; save CP and W′ as dated thresholds;
   // propose zones from the fit and save them after editing.
   import * as d3 from "d3";
   import { api, errorMessage } from "../../api/client";
-  import type { CpFitRequest, CpModel, CpSource, Effort, SavedCpFit, Sport, ThresholdKind, ZoneSet, ZoneTemplate } from "../../api/client";
+  import type {
+    CpFitRequest,
+    CpModel,
+    CpSource,
+    Effort,
+    SavedCpFit,
+    Season,
+    Sport,
+    ThresholdKind,
+    ZoneSet,
+    ZoneTemplate,
+  } from "../../api/client";
   import { boundValue, isFixed, refLabel } from "../../lib/zone-rules";
   import type { Where } from "../../lib/zone-rules";
   import { askConfirm } from "../../lib/ask";
   import { duration } from "../../lib/format";
-  import { bumpData, range, seasonId } from "../../state/context";
+  import { ROLLING, bumpData, current, range, rolling, seasonId } from "../../state/context";
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -19,6 +30,17 @@
   let model = $state<CpModel>("extended");
   let windowMin = $state(0.05);
   let windowMax = $state(60);
+
+  // Local timeframe / season selector so multiple fits across different seasons
+  // or date windows can be created in one session without closing the dialog.
+  const initialRange = current(range);
+  const initialSeason = current(seasonId);
+  let seasons = $state<Season[]>([]);
+  let selectedSeasonId = $state<number | null>(initialSeason);
+  let fromDate = $state<string>(initialRange.from);
+  let toDate = $state<string>(initialRange.to);
+  let timeframeKey = $state<string>(initialSeason !== null ? `season:${initialSeason}` : "custom");
+
   let efforts = $state<Effort[]>([]);
   let fit = $state<SavedCpFit | null>(null);
   let error = $state<string | null>(null);
@@ -30,7 +52,12 @@
   const fitWhere = $derived<Where | null>(
     fit
       ? {
-          thresholds: ([["cp", fit.fit.cp], ["w_prime", fit.fit.w_prime]] as [ThresholdKind, number][]).map(([kind, value]) => ({
+          thresholds: (
+            [
+              ["cp", fit.fit.cp],
+              ["w_prime", fit.fit.w_prime],
+            ] as [ThresholdKind, number][]
+          ).map(([kind, value]) => ({
             id: null,
             sport: null,
             sub_sport: null,
@@ -56,7 +83,45 @@
       error = errorMessage(e);
     }
   }
+
+  async function loadSeasons() {
+    try {
+      seasons = await api.seasonsList();
+    } catch {
+      seasons = [];
+    }
+  }
+
   loadHistory();
+  loadSeasons();
+
+  function applyTimeframe(key: string) {
+    timeframeKey = key;
+    if (key.startsWith("rolling:")) {
+      const rKey = key.slice("rolling:".length);
+      const r = rolling(rKey);
+      selectedSeasonId = null;
+      fromDate = r.range.from;
+      toDate = r.range.to;
+    } else if (key.startsWith("season:")) {
+      const id = Number(key.slice("season:".length));
+      const s = seasons.find((x) => x.id === id);
+      if (s) {
+        selectedSeasonId = s.id;
+        fromDate = s.start_date;
+        toDate = s.end_date;
+      }
+    } else {
+      selectedSeasonId = null;
+    }
+    if (efforts.length > 0) void findEfforts();
+  }
+
+  function onDateEdited() {
+    selectedSeasonId = null;
+    timeframeKey = "custom";
+    if (efforts.length > 0) void findEfforts();
+  }
 
   /** Shows a saved fit with the settings it was made with, ready to refit. */
   async function openFit(f: SavedCpFit) {
@@ -67,6 +132,10 @@
     model = r.model;
     windowMin = r.window_min_s / 60;
     windowMax = r.window_max_s / 60;
+    selectedSeasonId = r.season_id ?? null;
+    if (r.from) fromDate = r.from;
+    if (r.to) toDate = r.to;
+    timeframeKey = selectedSeasonId !== null ? `season:${selectedSeasonId}` : "custom";
     efforts = f.fit.efforts;
     fit = f;
     proposal = null;
@@ -75,13 +144,20 @@
       f.fit.efforts
         .filter((e) => !e.excluded && e.date)
         .map((e) => e.date!)
-        .sort()[0] || $range.from;
+        .sort()[0] || fromDate;
     const family = sport === "run" ? "run" : "bike";
     templates = (await api.zoneTemplates()).filter((t) => t.kind === "power" && t.sport === family);
   }
 
   async function deleteFit(f: SavedCpFit) {
-    if (!(await askConfirm(`Delete the ${f.sport} fit from ${fitDate(f)}? Thresholds saved from it are kept.`, { action: "Delete", danger: true }))) return;
+    if (
+      !(await askConfirm(`Delete the ${f.sport} fit from ${fitDate(f)}? Thresholds saved from it are kept.`, {
+        action: "Delete",
+        danger: true,
+      }))
+    ) {
+      return;
+    }
     try {
       await api.cpFitsDelete(f.id);
       if (fit?.id === f.id) fit = null;
@@ -97,9 +173,9 @@
     return {
       sport,
       sub_sport: subSport.trim() || null,
-      season_id: $seasonId,
-      from: $range.from,
-      to: $range.to,
+      season_id: selectedSeasonId,
+      from: fromDate || null,
+      to: toDate || null,
       source,
       model,
       window_min_s: windowMin * 60,
@@ -128,7 +204,7 @@
         fit.fit.efforts
           .filter((e) => !e.excluded && e.date)
           .map((e) => e.date!)
-          .sort()[0] || $range.from;
+          .sort()[0] || fromDate;
       // Running uses the Stryd-style run template; other sports the bike one.
       const family = sport === "run" ? "run" : "bike";
       templates = (await api.zoneTemplates()).filter((t) => t.kind === "power" && t.sport === family);
@@ -150,9 +226,9 @@
   }
 
   async function propose(template: string) {
-    if (!fit) return;
+    if (!fit || !template) return;
     try {
-      proposal = await api.zoneSetsPropose(template, fit.id, validFrom || $range.to);
+      proposal = await api.zoneSetsPropose(template, fit.id, validFrom || toDate);
     } catch (e) {
       error = errorMessage(e);
     }
@@ -173,10 +249,10 @@
   // Effort points and the model curve.
   $effect(() => {
     if (!plot) return;
-    const w = 460;
-    const h = 220;
-    const m = { l: 44, r: 10, t: 10, b: 24 };
-    const svg = d3.select(plot).attr("width", w).attr("height", h);
+    const w = 620;
+    const h = 300;
+    const m = { l: 52, r: 16, t: 14, b: 30 };
+    const svg = d3.select(plot).attr("viewBox", `0 0 ${w} ${h}`).attr("width", "100%").style("max-height", "320px");
     svg.selectAll("*").remove();
     if (efforts.length === 0) return;
     const minDur = Math.min(d3.min(efforts, (e) => e.duration_s) ?? 60, model === "two_param" ? 60 : 5);
@@ -184,60 +260,190 @@
     const curve = fit?.fit.curve.filter(([t]) => t >= minDur * 0.9 && t <= maxDur) ?? [];
     const x = d3.scaleLog().domain([Math.max(1, minDur), maxDur]).range([m.l, w - m.r]);
     const ys = [...efforts.map((e) => e.power), ...curve.map((c) => c[1])];
-    const y = d3.scaleLinear().domain([0, (d3.max(ys) ?? 1) * 1.1]).nice().range([h - m.b, m.t]);
-    const ticks = minDur < 60 ? [1, 5, 15, 60, 180, 600, 1200, 3600].filter((t) => t >= minDur && t <= maxDur) : [60, 180, 300, 600, 1200, 2400, 3600];
-    svg.append("g").attr("transform", `translate(0,${h - m.b})`).call(d3.axisBottom(x).tickValues(ticks).tickFormat((t) => duration(Number(t))));
-    svg.append("g").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5));
-    if (curve.length) {
-      svg.append("path").datum(curve).attr("fill", "none").attr("stroke", "var(--tsb)").attr("stroke-width", 2).attr("d", d3.line<[number, number]>().x((p) => x(p[0])).y((p) => y(p[1])));
+    const y = d3
+      .scaleLinear()
+      .domain([0, (d3.max(ys) ?? 1) * 1.08])
+      .nice()
+      .range([h - m.b, m.t]);
+    const candidateTicks =
+      minDur < 60
+        ? [1, 5, 15, 30, 60, 180, 300, 600, 1200, 1800, 3600, 7200]
+        : [60, 180, 300, 600, 1200, 1800, 2400, 3600, 7200];
+    const ticks = candidateTicks.filter((t) => t >= minDur && t <= maxDur);
+
+    svg
+      .append("g")
+      .attr("class", "grid")
+      .attr("transform", `translate(${m.l},0)`)
+      .call(
+        d3
+          .axisLeft(y)
+          .ticks(6)
+          .tickSize(-(w - m.l - m.r))
+          .tickFormat(() => ""),
+      );
+    svg
+      .append("g")
+      .attr("transform", `translate(0,${h - m.b})`)
+      .call(
+        d3
+          .axisBottom(x)
+          .tickValues(ticks)
+          .tickFormat((t) => duration(Number(t))),
+      );
+    svg
+      .append("g")
+      .attr("transform", `translate(${m.l},0)`)
+      .call(d3.axisLeft(y).ticks(6).tickFormat((v) => `${v} W`));
+
+    if (fit) {
+      svg
+        .append("line")
+        .attr("x1", m.l)
+        .attr("x2", w - m.r)
+        .attr("y1", y(fit.fit.cp))
+        .attr("y2", y(fit.fit.cp))
+        .attr("stroke", "var(--muted)")
+        .attr("stroke-dasharray", "4 3")
+        .attr("stroke-opacity", 0.6);
+      svg
+        .append("text")
+        .attr("x", w - m.r - 4)
+        .attr("y", y(fit.fit.cp) - 4)
+        .attr("text-anchor", "end")
+        .attr("font-size", 11)
+        .attr("fill", "var(--muted)")
+        .text(`CP ${Math.round(fit.fit.cp)} W`);
     }
+
+    if (curve.length) {
+      svg
+        .append("path")
+        .datum(curve)
+        .attr("fill", "none")
+        .attr("stroke", "var(--tsb)")
+        .attr("stroke-width", 2.2)
+        .attr(
+          "d",
+          d3
+            .line<[number, number]>()
+            .x((p) => x(p[0]))
+            .y((p) => y(p[1])),
+        );
+    }
+
     svg
       .selectAll("circle")
       .data(efforts)
       .join("circle")
       .attr("cx", (e) => x(e.duration_s))
       .attr("cy", (e) => y(e.power))
-      .attr("r", 5)
+      .attr("r", 5.5)
       .attr("fill", (e) => (e.excluded ? "none" : "var(--accent)"))
       .attr("stroke", "var(--accent)")
+      .attr("stroke-width", 1.5)
       .style("cursor", "pointer")
-      .on("click", (_ev, e) => toggle(e.key));
+      .on("click", (_ev, e) => toggle(e.key))
+      .append("title")
+      .text(
+        (e) =>
+          `${duration(e.duration_s)}: ${Math.round(e.power)} W${e.date ? ` (${e.date})` : ""} — click to ${e.excluded ? "include" : "exclude"}`,
+      );
   });
 
   function toggle(key: string) {
     efforts = efforts.map((e) => (e.key === key ? { ...e, excluded: !e.excluded } : e));
   }
+
+  function seasonIndent(s: Season): string {
+    return s.parent_id !== null ? "↳ " : "";
+  }
 </script>
 
 <div class="modal-backdrop">
   <div class="modal cp">
-    <div class="row"><h3 class="grow">Fit critical power</h3><button onclick={onclose}>Close</button></div>
+    <div class="row">
+      <h3 class="grow">Fit critical power</h3>
+      <button onclick={onclose}>Close</button>
+    </div>
+
     {#if history.length}
       <details>
         <summary>Previous fits ({history.length})</summary>
-        <table>
-          <thead><tr><th>Made</th><th>Sport</th><th class="num">CP</th><th class="num">W′</th><th>Model</th><th>Efforts</th><th>Range</th><th></th></tr></thead>
-          <tbody>
-            {#each history as f (f.id)}
-              <tr class:current={fit?.id === f.id}>
-                <td>{fitDate(f)}</td>
-                <td>{f.sport}{f.sub_sport ? ` · ${f.sub_sport}` : ""}</td>
-                <td class="num">{Math.round(f.fit.cp)} W</td>
-                <td class="num">{(f.fit.w_prime / 1000).toFixed(1)} kJ</td>
-                <td>{f.request.model === "extended" ? "eCP" : f.request.model === "two_param" ? "2-param" : "3-param"}</td>
-                <td>{f.request.source === "all" ? "best efforts" : "tests"}</td>
-                <td class="muted">{f.request.from ?? "…"} – {f.request.to ?? "…"}</td>
-                <td><button onclick={() => openFit(f)}>Open</button> <button class="danger" onclick={() => deleteFit(f)}>Delete</button></td>
+        <div class="history-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Made</th>
+                <th>Sport</th>
+                <th class="num">CP</th>
+                <th class="num">W′</th>
+                <th class="num">Pmax</th>
+                <th>Model</th>
+                <th>Efforts</th>
+                <th>Range</th>
+                <th></th>
               </tr>
-            {/each}
-          </tbody>
-        </table>
-        <p class="muted">Open a fit to see it, save it as a threshold, propose zones, or change the settings and fit again (a new fit is kept alongside).</p>
+            </thead>
+            <tbody>
+              {#each history as f (f.id)}
+                <tr class:current={fit?.id === f.id}>
+                  <td>{fitDate(f)}</td>
+                  <td>{f.sport}{f.sub_sport ? ` · ${f.sub_sport}` : ""}</td>
+                  <td class="num">{Math.round(f.fit.cp)} W</td>
+                  <td class="num">{(f.fit.w_prime / 1000).toFixed(1)} kJ</td>
+                  <td class="num">{f.fit.pmax ? `${Math.round(f.fit.pmax)} W` : "–"}</td>
+                  <td>{f.request.model === "extended" ? "eCP" : f.request.model === "two_param" ? "2-param" : "3-param"}</td>
+                  <td>{f.request.source === "all" ? "best efforts" : "tests"}</td>
+                  <td class="muted">{f.request.from ?? "…"} – {f.request.to ?? "…"}</td>
+                  <td>
+                    <button onclick={() => openFit(f)}>Open</button>
+                    <button class="danger" onclick={() => deleteFit(f)}>Delete</button>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        <p class="muted">
+          Open a fit to inspect it, save it as a threshold, propose zones, or adjust settings and fit again.
+        </p>
       </details>
     {/if}
-    <p class="muted">Range: {$range.from} to {$range.to}</p>
-    <div class="grid">
-      <label>Sport
+
+    <div class="controls-grid">
+      <label>
+        Timeframe
+        <select value={timeframeKey} onchange={(e) => applyTimeframe((e.target as HTMLSelectElement).value)}>
+          <option value="custom">Custom dates</option>
+          <optgroup label="Rolling">
+            {#each ROLLING as r (r.key)}
+              <option value={`rolling:${r.key}`}>{r.name}</option>
+            {/each}
+          </optgroup>
+          {#if seasons.length}
+            <optgroup label="Seasons / blocks">
+              {#each seasons as s (s.id)}
+                <option value={`season:${s.id}`}>
+                  {seasonIndent(s)}{s.name} ({s.start_date} – {s.end_date})
+                </option>
+              {/each}
+            </optgroup>
+          {/if}
+        </select>
+      </label>
+
+      <label>
+        Date range
+        <span class="inline-pair">
+          <input type="date" bind:value={fromDate} onchange={onDateEdited} />
+          <span>to</span>
+          <input type="date" bind:value={toDate} onchange={onDateEdited} />
+        </span>
+      </label>
+
+      <label>
+        Sport
         <select bind:value={sport}>
           <option value="bike">Bike power</option>
           <option value="run">Run power</option>
@@ -245,20 +451,25 @@
           <option value="row">Row power</option>
         </select>
       </label>
+
       <label>Sub-sport <input bind:value={subSport} placeholder="any" /></label>
-      <label>Efforts
+
+      <label>
+        Efforts
         <select bind:value={source}>
           <option value="all">Best efforts from all activities</option>
           <option value="tests">Test intervals only</option>
         </select>
       </label>
-      <label>Model
+
+      <label>
+        Model
         <select
           bind:value={model}
           onchange={() => {
             if (model === "extended") {
-              if (windowMin >= 1) windowMin = 0.05;
-              if (windowMax < 40) windowMax = 60;
+              windowMin = 0.05;
+              windowMax = 60;
             } else if (model === "three_param") {
               windowMin = 0.05;
               windowMax = 30;
@@ -274,47 +485,73 @@
           <option value="two_param">2-parameter</option>
         </select>
       </label>
-      <label>Window <span><input type="number" min="0" step="0.05" bind:value={windowMin} style="width:64px" /> to <input type="number" min="1" bind:value={windowMax} style="width:60px" /> min</span></label>
+
+      <label>
+        Window (min)
+        <span class="inline-pair">
+          <input type="number" min="0" step="0.05" bind:value={windowMin} style="width:74px" />
+          <span>to</span>
+          <input type="number" min="1" bind:value={windowMax} style="width:74px" />
+        </span>
+      </label>
+
+      <div class="row action-row">
+        <button onclick={findEfforts}>Find efforts</button>
+        {#if efforts.length}
+          <button class="primary" onclick={runFit}>Fit</button>
+        {/if}
+      </div>
     </div>
-    <div class="row"><button onclick={findEfforts}>Find efforts</button>{#if efforts.length}<button class="primary" onclick={runFit}>Fit</button>{/if}</div>
+
     {#if error}<p class="error">{error}</p>{/if}
 
     {#if efforts.length}
-      <svg bind:this={plot}></svg>
-      <p class="muted">Click a point (or untick a row) to leave it out.</p>
-      <table>
-        <thead><tr><th>Use</th><th class="num">Duration</th><th class="num">Power</th><th>Date</th></tr></thead>
-        <tbody>
-          {#each efforts as e (e.key)}
-            <tr>
-              <td><input type="checkbox" checked={!e.excluded} onchange={() => toggle(e.key)} /></td>
-              <td class="num">{duration(e.duration_s)}</td>
-              <td class="num">{Math.round(e.power)} W</td>
-              <td>{e.date ?? "–"}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    {/if}
+      <div class="workspace">
+        <div class="plot-col">
+          <svg bind:this={plot}></svg>
+          <p class="muted">Click a point (or untick a row) to exclude it from the fit.</p>
 
-    {#if fit}
-      {@const f = fit.fit}
-      <h4>Result</h4>
-      <p>
-        <b>CP {Math.round(f.cp)} W</b>{#if f.cp_se} ± {f.cp_se.toFixed(1)}{/if} ·
-        <b>W′ {(f.w_prime / 1000).toFixed(1)} kJ</b>{#if f.w_prime_se} ± {(f.w_prime_se / 1000).toFixed(1)}{/if}
-        {#if f.pmax} · Pmax {Math.round(f.pmax)} W{/if}
-        {#if f.aerobic_decay != null && f.aerobic_decay > 0.1} · Decay {f.aerobic_decay.toFixed(1)} W/ln(t){/if}
-        · R² {f.r2.toFixed(3)} · SEE {f.see.toFixed(1)} W
-      </p>
-      {#each f.warnings as w (w)}<p class="error">⚠ {w}</p>{/each}
-      <div class="row">
-        <label>Valid from <input type="date" bind:value={validFrom} /></label>
-        <button class="primary" onclick={saveThresholds}>Save as threshold</button>
-        <select onchange={(e) => propose((e.target as HTMLSelectElement).value)}>
-          <option value="">Propose zones…</option>
-          {#each templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-        </select>
+          {#if fit}
+            {@const f = fit.fit}
+            <div class="result-card">
+              <h4>Result</h4>
+              <p class="metrics-line">
+                <b>CP {Math.round(f.cp)} W</b>{#if f.cp_se} ± {f.cp_se.toFixed(1)}{/if} ·
+                <b>W′ {(f.w_prime / 1000).toFixed(1)} kJ</b>{#if f.w_prime_se} ± {(f.w_prime_se / 1000).toFixed(1)}{/if}
+                {#if f.pmax} · <b>Pmax {Math.round(f.pmax)} W</b>{/if}
+                {#if f.aerobic_decay != null && f.aerobic_decay > 0.1} · Decay {f.aerobic_decay.toFixed(1)} W/ln(t){/if}
+                · R² {f.r2.toFixed(3)} · SEE {f.see.toFixed(1)} W
+              </p>
+              {#each f.warnings as w (w)}<p class="error">⚠ {w}</p>{/each}
+              <div class="row save-row">
+                <label>Valid from <input type="date" bind:value={validFrom} /></label>
+                <button class="primary" onclick={saveThresholds}>Save as threshold</button>
+                <select onchange={(e) => propose((e.target as HTMLSelectElement).value)}>
+                  <option value="">Propose zones…</option>
+                  {#each templates as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+                </select>
+              </div>
+            </div>
+          {/if}
+        </div>
+
+        <div class="efforts-col">
+          <table>
+            <thead>
+              <tr><th>Use</th><th class="num">Duration</th><th class="num">Power</th><th>Date</th></tr>
+            </thead>
+            <tbody>
+              {#each efforts as e (e.key)}
+                <tr class:excluded={e.excluded}>
+                  <td><input type="checkbox" checked={!e.excluded} onchange={() => toggle(e.key)} /></td>
+                  <td class="num">{duration(e.duration_s)}</td>
+                  <td class="num">{Math.round(e.power)} W</td>
+                  <td>{e.date ?? "–"}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
       </div>
     {/if}
 
@@ -335,7 +572,11 @@
           {/each}
         </tbody>
       </table>
-      <div class="row"><span class="grow"></span><button onclick={() => (proposal = null)}>Discard</button><button class="primary" onclick={saveZones}>Save zones</button></div>
+      <div class="row">
+        <span class="grow"></span>
+        <button onclick={() => (proposal = null)}>Discard</button>
+        <button class="primary" onclick={saveZones}>Save zones</button>
+      </div>
     {/if}
     {#if saved}<p class="muted">{saved}</p>{/if}
   </div>
@@ -343,23 +584,82 @@
 
 <style>
   .cp {
-    width: 560px;
+    width: min(1120px, 94vw);
+    max-width: 94vw;
+    max-height: 92vh;
+    overflow-y: auto;
+  }
+  .history-wrap {
+    max-height: 220px;
+    overflow: auto;
+    margin: 6px 0;
   }
   tr.current {
     background: var(--selection);
   }
+  tr.excluded {
+    opacity: 0.45;
+  }
   details {
-    margin-bottom: 8px;
+    margin-bottom: 10px;
   }
-  .grid {
+  .controls-grid {
     display: grid;
-    gap: 6px;
-    margin-bottom: 8px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 16px;
+    margin-bottom: 10px;
+    align-items: center;
   }
-  .grid label {
+  .controls-grid label {
     display: grid;
-    grid-template-columns: 90px 1fr;
+    grid-template-columns: 100px 1fr;
     align-items: center;
     gap: 8px;
+  }
+  .inline-pair {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .action-row {
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(240px, 1fr);
+    gap: 16px;
+    align-items: start;
+    margin-top: 8px;
+  }
+  .efforts-col {
+    max-height: 400px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 6px;
+  }
+  .result-card {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .result-card h4 {
+    margin: 0 0 6px;
+  }
+  .metrics-line {
+    margin: 0 0 8px;
+  }
+  .save-row {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  @media (max-width: 820px) {
+    .controls-grid,
+    .workspace {
+      grid-template-columns: 1fr;
+    }
   }
 </style>

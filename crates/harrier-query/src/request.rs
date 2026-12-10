@@ -248,6 +248,13 @@ pub enum DataRequest {
         #[serde(default)]
         window_days: Option<u32>,
     },
+    /// Step-wise active training zone bands and primary threshold over time.
+    ZoneHistory {
+        sport: Sport,
+        zone_kind: ZoneKind,
+        from: NaiveDate,
+        to: NaiveDate,
+    },
 }
 
 fn default_true() -> bool {
@@ -402,9 +409,26 @@ pub enum DataResult {
         #[serde(default)]
         fits: Vec<CpFitSpan>,
     },
+    ZoneHistory {
+        sport: Sport,
+        zone_kind: ZoneKind,
+        segments: Vec<ZoneHistorySegment>,
+    },
     Error {
         message: String,
     },
+}
+
+/// One piecewise-constant span of active training zones and primary threshold.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct ZoneHistorySegment {
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+    pub zone_names: Vec<String>,
+    /// Lower bound of each zone in native units (W, bpm, or m/s).
+    pub bounds: Vec<f64>,
+    pub threshold_value: Option<f64>,
+    pub threshold_label: Option<String>,
 }
 
 /// An activity's zones: their kind, the set in effect and its lower bounds

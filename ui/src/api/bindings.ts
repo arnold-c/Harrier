@@ -735,7 +735,9 @@ event_kinds?: EventKind[] } | { kind: "laps"; activity: number } | { kind: "rout
  *  Rolling Kalman-smoothed CP / W′ / Pmax history derived from mean-max
  *  power curves over a trailing window (default 60 days).
  */
-{ kind: "kalman-cp"; sport: Sport; from: string; to: string; window_days?: number | null };
+{ kind: "kalman-cp"; sport: Sport; from: string; to: string; window_days?: number | null } | 
+/**  Step-wise active training zone bands and primary threshold over time. */
+{ kind: "zone-history"; sport: Sport; zone_kind: ZoneKind; from: string; to: string };
 
 /**  The result for one request, tagged with the same kind. */
 export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; length: number } | { kind: "metric-series"; metric: string; points: MetricPoint[] } | { kind: "activities"; rows: ActivityRow[] } | { kind: "pmc"; lens: string; points: PmcPoint[] } | { kind: "mean-max"; curve: MeanMaxCurve } | { kind: "cp-fit"; id: number | null; fit: CpFit | null } | { kind: "sets"; rows: SetRow[] } | { kind: "strength-progress"; exercise: string; points: StrengthPoint[] } | { kind: "body-metrics"; points: BodyPoint[] } | 
@@ -744,7 +746,7 @@ export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; len
  *  the thresholds in effect on the request's `from` date (or the set's
  *  own date), or `null` when one it needs is missing.
  */
-{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "activity-zones"; zones: PreferredZones | null } | { kind: "capacity-forecast"; series: CapacitySeries } | { kind: "plan"; days: PlanVsActualDay[] } | { kind: "kalman-cp"; sport: Sport; window_days: number; points: KalmanCpPoint[]; fits?: CpFitSpan[] } | { kind: "error"; message: string };
+{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "activity-zones"; zones: PreferredZones | null } | { kind: "capacity-forecast"; series: CapacitySeries } | { kind: "plan"; days: PlanVsActualDay[] } | { kind: "kalman-cp"; sport: Sport; window_days: number; points: KalmanCpPoint[]; fits?: CpFitSpan[] } | { kind: "zone-history"; sport: Sport; zone_kind: ZoneKind; segments: ZoneHistorySegment[] } | { kind: "error"; message: string };
 
 /**  Stored explanation for why a specific day received its template. */
 export type DayExplanation = {
@@ -1822,6 +1824,17 @@ export type ZoneBound =
 ({ percent: number; of: ZoneRef }) & { value?: never } | 
 /**  A value in the zone kind's unit: bpm, W, or m/s for pace. */
 ({ value: number }) & { of?: never; percent?: never };
+
+/**  One piecewise-constant span of active training zones and primary threshold. */
+export type ZoneHistorySegment = {
+	from: string,
+	to: string,
+	zone_names: string[],
+	/**  Lower bound of each zone in native units (W, bpm, or m/s). */
+	bounds: number[],
+	threshold_value: number | null,
+	threshold_label: string | null,
+};
 
 /**  What a zone set divides. */
 export type ZoneKind = "hr" | "power" | "pace";

@@ -11,6 +11,7 @@ import { routeMap } from "./route-map";
 import { segmentEfforts, segmentMap, segmentOverlay, segmentProgression } from "./segment";
 import { activityTable, lapsTable, setsTable } from "./tables";
 import { metricTrend, pmc, scatter, strengthProgress, weightTrend } from "./trends";
+import { zoneHistory } from "./zone-history";
 import type { PageTab } from "../state/context";
 import type { AnyChart } from "./types";
 
@@ -24,6 +25,7 @@ const builtins: AnyChart[] = [
   meanMax,
   pmc,
   kalmanCp,
+  zoneHistory,
   metricTrend,
   scatter,
   weightTrend,

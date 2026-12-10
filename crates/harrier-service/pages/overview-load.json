@@ -65,6 +65,20 @@
         "show_raw": true,
         "show_annotations": true
       }
+    },
+    {
+      "id": "zone-history",
+      "x": 0,
+      "y": 13,
+      "w": 12,
+      "h": 4,
+      "chart": "zone-history",
+      "config": {
+        "zone_kind": "power",
+        "sport": "bike",
+        "show_threshold": true,
+        "show_annotations": true
+      }
     }
   ]
 }

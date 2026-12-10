@@ -315,6 +315,16 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
                 fits: lib.cp_fit_spans(*sport, *from, *to)?,
             }
         }
+        DataRequest::ZoneHistory {
+            sport,
+            zone_kind,
+            from,
+            to,
+        } => DataResult::ZoneHistory {
+            sport: *sport,
+            zone_kind: *zone_kind,
+            segments: resolve_zone_history(lib, *sport, *zone_kind, *from, *to)?,
+        },
     })
 }
 
@@ -587,4 +597,127 @@ fn resolve_active_cp_fit(
         return Ok(None);
     }
     Ok(lib.cp_fits(sport)?.into_iter().next().map(|s| (Some(s.id), s.fit)))
+}
+
+fn resolve_zone_history(
+    lib: &Library,
+    sport: harrier_core::Sport,
+    zone_kind: harrier_core::ZoneKind,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<ZoneHistorySegment>> {
+    use harrier_core::{ThresholdKind, ZoneKind};
+    use std::collections::BTreeSet;
+
+    let profile = lib.profile()?;
+    let matches_sport = |s: Option<harrier_core::Sport>| s == Some(sport) || s.is_none();
+
+    let mut change_dates: BTreeSet<NaiveDate> = BTreeSet::new();
+    for zs in &profile.zone_sets {
+        if zs.kind == zone_kind && matches_sport(zs.sport) {
+            change_dates.insert(zs.valid_from);
+        }
+    }
+    for t in &profile.thresholds {
+        if matches_sport(t.sport) {
+            change_dates.insert(t.valid_from);
+        }
+    }
+
+    let sentinel = NaiveDate::from_ymd_opt(2000, 1, 1).unwrap();
+    let effective_from = if from <= sentinel {
+        match change_dates.iter().next().copied() {
+            Some(first) if first <= to => first,
+            _ => return Ok(Vec::new()),
+        }
+    } else {
+        from
+    };
+    if effective_from > to {
+        return Ok(Vec::new());
+    }
+
+    let mut breaks: Vec<NaiveDate> = Vec::new();
+    breaks.push(effective_from);
+    for d in change_dates {
+        if d > effective_from && d < to {
+            breaks.push(d);
+        }
+    }
+    breaks.push(to);
+
+    let threshold_on = |d: NaiveDate| -> (Option<f64>, Option<String>) {
+        match zone_kind {
+            ZoneKind::Power => {
+                if let Some(cp) = profile.threshold_value(ThresholdKind::Cp, sport, None, d) {
+                    (Some(cp), Some("CP".into()))
+                } else if let Some(ftp) =
+                    profile.threshold_value(ThresholdKind::Ftp, sport, None, d)
+                {
+                    (Some(ftp), Some("FTP".into()))
+                } else {
+                    (None, None)
+                }
+            }
+            ZoneKind::Hr => {
+                if let Some(lthr) = profile.threshold_value(ThresholdKind::Lthr, sport, None, d) {
+                    (Some(lthr), Some("LTHR".into()))
+                } else if let Some(aet) =
+                    profile.threshold_value(ThresholdKind::AetHr, sport, None, d)
+                {
+                    (Some(aet), Some("AeT HR".into()))
+                } else {
+                    (None, None)
+                }
+            }
+            ZoneKind::Pace => {
+                if let Some(tp) =
+                    profile.threshold_value(ThresholdKind::ThresholdPace, sport, None, d)
+                {
+                    (Some(tp), Some("Threshold pace".into()))
+                } else {
+                    (None, None)
+                }
+            }
+        }
+    };
+
+    let mut segments: Vec<ZoneHistorySegment> = Vec::new();
+    for win in breaks.windows(2) {
+        let seg_from = win[0];
+        let seg_to = win[1];
+        let (names, bounds) = profile
+            .zones(zone_kind, sport, None, seg_from)
+            .and_then(|set| {
+                profile
+                    .zone_bounds(set, sport, None, seg_from)
+                    .map(|b| (set.names.clone(), b))
+            })
+            .unwrap_or_default();
+        let (threshold_value, threshold_label) = threshold_on(seg_from);
+        if bounds.is_empty() && threshold_value.is_none() {
+            continue;
+        }
+        if let Some(prev) = segments.last_mut() {
+            if prev.to == seg_from
+                && prev.zone_names == names
+                && prev.bounds == bounds
+                && prev.threshold_value == threshold_value
+                && prev.threshold_label == threshold_label
+            {
+                prev.to = seg_to;
+                continue;
+            }
+        }
+        segments.push(ZoneHistorySegment {
+            from: seg_from,
+            to: seg_to,
+            zone_names: names,
+            bounds,
+            threshold_value,
+            threshold_label,
+        });
+    }
+
+    Ok(segments)
 }

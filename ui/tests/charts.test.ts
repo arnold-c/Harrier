@@ -203,6 +203,37 @@ describe("activity series mounting", () => {
     expect(el.querySelector("rect.zoom-overlay")).not.toBeNull();
     expect(el.querySelector(".chart-tooltip")).not.toBeNull();
     k.destroy();
+
+    const zhChart = chartType("zone-history")!;
+    const zhData = [
+      {
+        kind: "zone-history" as const,
+        sport: "bike" as const,
+        zone_kind: "power" as const,
+        segments: [
+          {
+            from: "2025-01-01",
+            to: "2025-06-01",
+            zone_names: ["Z1", "Z2", "Z3", "Z4"],
+            bounds: [0, 140, 195, 255],
+            threshold_value: 260,
+            threshold_label: "CP",
+          },
+          {
+            from: "2025-06-01",
+            to: "2025-12-31",
+            zone_names: ["Z1", "Z2", "Z3", "Z4"],
+            bounds: [0, 155, 210, 275],
+            threshold_value: 280,
+            threshold_label: "CP",
+          },
+        ],
+      },
+    ];
+    const zh = zhChart.mount(el, zhData, zhChart.defaultConfig, ctx());
+    expect(el.querySelectorAll("rect.zone-band").length).toBe(8);
+    expect(el.querySelector("path.active-threshold-line")).not.toBeNull();
+    zh.destroy();
   });
 });
 

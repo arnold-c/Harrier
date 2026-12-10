@@ -66,7 +66,7 @@ pub struct SavedCpFit {
 /// standard severe-domain durations (1–60 min).
 pub const CANDIDATE_DURATIONS: &[usize] = &[
     1, 5, 10, 15, 30, 45, 60, 120, 150, 180, 240, 300, 360, 420, 480, 600, 720, 900, 1200, 1500,
-    1800, 2400, 3600,
+    1800, 2400, 3600, 5400, 7200, 10800,
 ];
 
 impl Library {

@@ -16,9 +16,9 @@
   let sport = $state<Sport>("bike");
   let subSport = $state("");
   let source = $state<CpSource>("all");
-  let model = $state<CpModel>("two_param");
-  let windowMin = $state(2);
-  let windowMax = $state(20);
+  let model = $state<CpModel>("extended");
+  let windowMin = $state(0.05);
+  let windowMax = $state(60);
   let efforts = $state<Effort[]>([]);
   let fit = $state<SavedCpFit | null>(null);
   let error = $state<string | null>(null);
@@ -179,7 +179,7 @@
     const svg = d3.select(plot).attr("width", w).attr("height", h);
     svg.selectAll("*").remove();
     if (efforts.length === 0) return;
-    const minDur = Math.min(d3.min(efforts, (e) => e.duration_s) ?? 60, model === "three_param" ? 5 : 60);
+    const minDur = Math.min(d3.min(efforts, (e) => e.duration_s) ?? 60, model === "two_param" ? 60 : 5);
     const maxDur = Math.max(3600, d3.max(efforts, (e) => e.duration_s) ?? 3600);
     const curve = fit?.fit.curve.filter(([t]) => t >= minDur * 0.9 && t <= maxDur) ?? [];
     const x = d3.scaleLog().domain([Math.max(1, minDur), maxDur]).range([m.l, w - m.r]);
@@ -224,7 +224,7 @@
                 <td>{f.sport}{f.sub_sport ? ` · ${f.sub_sport}` : ""}</td>
                 <td class="num">{Math.round(f.fit.cp)} W</td>
                 <td class="num">{(f.fit.w_prime / 1000).toFixed(1)} kJ</td>
-                <td>{f.request.model === "two_param" ? "2-param" : "3-param"}</td>
+                <td>{f.request.model === "extended" ? "eCP" : f.request.model === "two_param" ? "2-param" : "3-param"}</td>
                 <td>{f.request.source === "all" ? "best efforts" : "tests"}</td>
                 <td class="muted">{f.request.from ?? "…"} – {f.request.to ?? "…"}</td>
                 <td><button onclick={() => openFit(f)}>Open</button> <button class="danger" onclick={() => deleteFit(f)}>Delete</button></td>
@@ -256,13 +256,21 @@
         <select
           bind:value={model}
           onchange={() => {
-            if (model === "three_param" && windowMin >= 1) windowMin = 0.05;
-            else if (model === "two_param" && windowMin < 1) windowMin = 2;
+            if (model === "extended") {
+              if (windowMin >= 1) windowMin = 0.05;
+              if (windowMax < 40) windowMax = 60;
+            } else if (model === "three_param") {
+              if (windowMin >= 1) windowMin = 0.05;
+            } else if (model === "two_param") {
+              if (windowMin < 1) windowMin = 2;
+              if (windowMax > 30) windowMax = 20;
+            }
             if (efforts.length > 0) void findEfforts();
           }}
         >
+          <option value="extended">Extended CP (eCP, robust)</option>
+          <option value="three_param">3-parameter (Morton)</option>
           <option value="two_param">2-parameter</option>
-          <option value="three_param">3-parameter</option>
         </select>
       </label>
       <label>Window <span><input type="number" min="0" step="0.05" bind:value={windowMin} style="width:64px" /> to <input type="number" min="1" bind:value={windowMax} style="width:60px" /> min</span></label>
@@ -295,6 +303,7 @@
         <b>CP {Math.round(f.cp)} W</b>{#if f.cp_se} ± {f.cp_se.toFixed(1)}{/if} ·
         <b>W′ {(f.w_prime / 1000).toFixed(1)} kJ</b>{#if f.w_prime_se} ± {(f.w_prime_se / 1000).toFixed(1)}{/if}
         {#if f.pmax} · Pmax {Math.round(f.pmax)} W{/if}
+        {#if f.aerobic_decay != null && f.aerobic_decay > 0.1} · Decay {f.aerobic_decay.toFixed(1)} W/ln(t){/if}
         · R² {f.r2.toFixed(3)} · SEE {f.see.toFixed(1)} W
       </p>
       {#each f.warnings as w (w)}<p class="error">⚠ {w}</p>{/each}

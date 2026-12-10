@@ -602,6 +602,8 @@ export type CpFit = {
 	cp: number,
 	w_prime: number,
 	pmax: number | null,
+	/**  Extended CP aerobic decay rate beyond 30 min (W per e-fold of time), if fitted. */
+	aerobic_decay?: number | null,
 	/**  Of power predictions over the efforts used. */
 	r2: number,
 	/**  Standard error of the power estimate, W. */
@@ -628,7 +630,7 @@ export type CpFitRequest = {
 	excluded: string[],
 };
 
-export type CpModel = "two_param" | "three_param";
+export type CpModel = "two_param" | "three_param" | "extended";
 
 export type CpSource = 
 /**  Best efforts from the range's mean-max curve. */

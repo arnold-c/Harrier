@@ -82,6 +82,8 @@ export type CpFit = {
 	cp: number,
 	w_prime: number,
 	pmax: number | null,
+	/**  Extended CP aerobic decay rate beyond 30 min (W per e-fold of time), if fitted. */
+	aerobic_decay?: number | null,
 	/**  Of power predictions over the efforts used. */
 	r2: number,
 	/**  Standard error of the power estimate, W. */
@@ -94,7 +96,7 @@ export type CpFit = {
 	curve: ([number, number])[],
 };
 
-export type CpModel = "two_param" | "three_param";
+export type CpModel = "two_param" | "three_param" | "extended";
 
 /**  Where a mean-max curve comes from. */
 export type CurveScope = { type: "activity"; activity: number } | { type: "range"; from: string | null; to: string | null } | { type: "season"; season: number };

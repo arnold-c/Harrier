@@ -14,6 +14,12 @@
 //! variable projection in `τ` so `(CP, W′)` is solved in closed form for each `τ`,
 //! guaranteeing positive, well-conditioned estimates without Levenberg–Marquardt
 //! divergence.
+//!
+//! The **Extended CP (`eCP`)** model (`CpModel::Extended`, OmniPD / exponential-anaerobic
+//! formulation) uses `P(t) = CP + W′·(1 − exp(−t/τ))/t − A·ln(max(1, t/1800))`
+//! with an **outlier-resistant soft upper envelope**: steep bounded-influence penalty
+//! for under-predicting legitimate efforts so the curve hugs the upper hull, while
+//! redescending on extreme single-point power-meter spikes or cross-era anomalies.
 
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
@@ -24,6 +30,7 @@ use specta::Type;
 pub enum CpModel {
     TwoParam,
     ThreeParam,
+    Extended,
 }
 
 /// One maximal effort: a duration and the average power held for it.
@@ -45,6 +52,9 @@ pub struct CpFit {
     pub cp: f64,
     pub w_prime: f64,
     pub pmax: Option<f64>,
+    /// Extended CP aerobic decay rate beyond 30 min (W per e-fold of time), if fitted.
+    #[serde(default)]
+    pub aerobic_decay: Option<f64>,
     /// Of power predictions over the efforts used.
     pub r2: f64,
     /// Standard error of the power estimate, W.
@@ -68,11 +78,35 @@ pub enum CpError {
 /// Shortest effort counted as long enough to pin CP down.
 pub const LONG_EFFORT_S: f64 = 720.0;
 
+/// Duration (30 min) above which the Extended CP model applies aerobic fatigue decay.
+pub const ECP_DECAY_ONSET_S: f64 = 1800.0;
+
 impl CpModel {
     pub fn predict(self, cp: f64, w_prime: f64, pmax: Option<f64>, t: f64) -> f64 {
+        self.predict_with_decay(cp, w_prime, pmax, None, t)
+    }
+
+    pub fn predict_with_decay(
+        self,
+        cp: f64,
+        w_prime: f64,
+        pmax: Option<f64>,
+        aerobic_decay: Option<f64>,
+        t: f64,
+    ) -> f64 {
         match (self, pmax) {
             (CpModel::ThreeParam, Some(pmax)) if pmax > cp => {
                 cp + w_prime / (t + w_prime / (pmax - cp))
+            }
+            (CpModel::Extended, Some(pmax)) if pmax > cp => {
+                let tau = w_prime / (pmax - cp);
+                let anaer = w_prime * (1.0 - (-t / tau).exp()) / t;
+                let decay = if t > ECP_DECAY_ONSET_S {
+                    aerobic_decay.unwrap_or(0.0).max(0.0) * (t / ECP_DECAY_ONSET_S).ln()
+                } else {
+                    0.0
+                };
+                (cp + anaer - decay).max(0.0)
             }
             _ => cp + w_prime / t,
         }
@@ -83,37 +117,49 @@ impl CpModel {
 /// two-sided measurement noise).
 pub fn fit(efforts: &[Effort], model: CpModel) -> Result<CpFit, CpError> {
     let used = usable_efforts(efforts, model)?;
-    let (cp, w_prime, pmax, cp_se, w_prime_se) = match model {
+    let (cp, w_prime, pmax, decay, cp_se, w_prime_se) = match model {
         CpModel::TwoParam => {
             let (cp, w, cp_se, w_se) = linear(&used);
-            (cp, w, None, Some(cp_se), Some(w_se))
+            (cp, w, None, None, Some(cp_se), Some(w_se))
         }
         CpModel::ThreeParam => {
             let (cp, w, pmax) = morton_least_squares(&used).ok_or(CpError::Implausible)?;
-            (cp, w, Some(pmax), None, None)
+            (cp, w, Some(pmax), None, None, None)
+        }
+        CpModel::Extended => {
+            let (cp, w, pmax, a) = ecp_fit(&used, false).ok_or(CpError::Implausible)?;
+            (cp, w, Some(pmax), a, None, None)
         }
     };
-    build_fit(efforts, &used, model, cp, w_prime, pmax, cp_se, w_prime_se)
+    build_fit(
+        efforts, &used, model, cp, w_prime, pmax, decay, cp_se, w_prime_se,
+    )
 }
 
-/// Fits CP as a tight upper envelope over a mean-max curve: `P_model(t) >= P_obs(t)`
-/// for every non-excluded effort, minimising the excess above the observed curve.
-///
-/// Matches GoldenCheetah's MMP envelope fitting so sub-maximal intermediate
-/// durations never drag the curve below actual best efforts.
+/// Fits CP as a tight upper envelope over a mean-max curve:
+/// - For `TwoParam` and `ThreeParam`: strict upper envelope (`P_model(t) >= P_obs(t)`),
+///   minimising excess energy `∫ (P_model − P_obs) dt`.
+/// - For `Extended` (`eCP`): **outlier-resistant soft upper envelope** using a steep
+///   bounded-influence (redescending) penalty for under-predictions so legitimate peak
+///   efforts anchor the upper hull while isolated power-meter spikes or cross-era
+///   anomalies are down-weighted and flagged in `warnings`.
 pub fn fit_envelope(efforts: &[Effort], model: CpModel) -> Result<CpFit, CpError> {
     let used = usable_efforts(efforts, model)?;
-    let (cp, w_prime, pmax) = match model {
+    let (cp, w_prime, pmax, decay) = match model {
         CpModel::TwoParam => {
             let (cp, w, _) = solve_linear_envelope(&used, 0.0).ok_or(CpError::Implausible)?;
-            (cp, w, None)
+            (cp, w, None, None)
         }
         CpModel::ThreeParam => {
             let (cp, w, pmax) = morton_envelope(&used).ok_or(CpError::Implausible)?;
-            (cp, w, Some(pmax))
+            (cp, w, Some(pmax), None)
+        }
+        CpModel::Extended => {
+            let (cp, w, pmax, a) = ecp_fit(&used, true).ok_or(CpError::Implausible)?;
+            (cp, w, Some(pmax), a)
         }
     };
-    build_fit(efforts, &used, model, cp, w_prime, pmax, None, None)
+    build_fit(efforts, &used, model, cp, w_prime, pmax, decay, None, None)
 }
 
 fn usable_efforts(efforts: &[Effort], model: CpModel) -> Result<Vec<&Effort>, CpError> {
@@ -121,7 +167,10 @@ fn usable_efforts(efforts: &[Effort], model: CpModel) -> Result<Vec<&Effort>, Cp
         .iter()
         .filter(|e| !e.excluded && e.duration_s > 0.0 && e.power > 0.0)
         .collect();
-    let min = if model == CpModel::ThreeParam { 3 } else { 2 };
+    let min = match model {
+        CpModel::TwoParam => 2,
+        CpModel::ThreeParam | CpModel::Extended => 3,
+    };
     if used.len() < min {
         return Err(CpError::TooFewEfforts(min));
     }
@@ -136,6 +185,7 @@ fn build_fit(
     cp: f64,
     w_prime: f64,
     pmax: Option<f64>,
+    aerobic_decay: Option<f64>,
     cp_se: Option<f64>,
     w_prime_se: Option<f64>,
 ) -> Result<CpFit, CpError> {
@@ -143,13 +193,14 @@ fn build_fit(
         || cp <= 0.0
         || w_prime <= 0.0
         || pmax.is_some_and(|pm| !pm.is_finite() || pm <= cp)
+        || aerobic_decay.is_some_and(|a| !a.is_finite() || a < 0.0)
     {
         return Err(CpError::Implausible);
     }
 
     let predicted: Vec<f64> = used
         .iter()
-        .map(|e| model.predict(cp, w_prime, pmax, e.duration_s))
+        .map(|e| model.predict_with_decay(cp, w_prime, pmax, aerobic_decay, e.duration_s))
         .collect();
     let mean = used.iter().map(|e| e.power).sum::<f64>() / used.len() as f64;
     let ss_res: f64 = used
@@ -158,7 +209,17 @@ fn build_fit(
         .map(|(e, p)| (e.power - p).powi(2))
         .sum();
     let ss_tot: f64 = used.iter().map(|e| (e.power - mean).powi(2)).sum();
-    let params = if pmax.is_some() { 3 } else { 2 };
+    let params = match model {
+        CpModel::TwoParam => 2,
+        CpModel::ThreeParam => 3,
+        CpModel::Extended => {
+            if aerobic_decay.is_some() {
+                4
+            } else {
+                3
+            }
+        }
+    };
     let dof = (used.len() as f64 - params as f64).max(1.0);
 
     let mut warnings = Vec::new();
@@ -169,15 +230,43 @@ fn build_fit(
     if !used.iter().any(|e| e.duration_s >= LONG_EFFORT_S) {
         warnings.push("No effort of 12 minutes or longer: CP is likely too high.".into());
     }
-    if model == CpModel::ThreeParam && !used.iter().any(|e| e.duration_s <= 60.0) {
+    if matches!(model, CpModel::ThreeParam | CpModel::Extended)
+        && !used.iter().any(|e| e.duration_s <= 60.0)
+    {
         warnings.push(
             "No short effort (≤ 60 s): Pmax is weakly constrained; lower the window minimum to include sprints."
                 .into(),
         );
     }
+    if model == CpModel::Extended {
+        let mut outliers: Vec<String> = Vec::new();
+        for (e, &pred) in used.iter().zip(&predicted) {
+            if e.power - pred > (15.0_f64).max(0.04 * e.power) {
+                let dur = if e.duration_s < 60.0 {
+                    format!("{}s", e.duration_s.round() as u32)
+                } else {
+                    format!("{}m", (e.duration_s / 60.0).round() as u32)
+                };
+                outliers.push(format!("{dur} ({} W)", e.power.round() as u32));
+            }
+        }
+        if !outliers.is_empty() {
+            warnings.push(format!(
+                "Outlier-resistant envelope down-weighted {} suspected spike(s): {}.",
+                outliers.len(),
+                outliers.join(", ")
+            ));
+        }
+    }
+
+    let max_t = used
+        .iter()
+        .map(|e| e.duration_s)
+        .fold(3600.0_f64, f64::max);
+    let max_log = max_t.log10();
     let curve = (0..=80)
-        .map(|i| 10f64.powf(i as f64 * 3.5563 / 80.0))
-        .map(|t| (t, model.predict(cp, w_prime, pmax, t)))
+        .map(|i| 10f64.powf(i as f64 * max_log / 80.0))
+        .map(|t| (t, model.predict_with_decay(cp, w_prime, pmax, aerobic_decay, t)))
         .collect();
 
     Ok(CpFit {
@@ -185,6 +274,7 @@ fn build_fit(
         cp,
         w_prime,
         pmax,
+        aerobic_decay,
         r2: if ss_tot > 0.0 {
             (1.0 - ss_res / ss_tot).clamp(-1.0, 1.0)
         } else {
@@ -474,6 +564,231 @@ fn morton_envelope(efforts: &[&Effort]) -> Option<(f64, f64, f64)> {
     Some((best_pair.0, best_pair.1, best_pair.0 + best_pair.1 / tau0))
 }
 
+/// Extended CP (`eCP` / OmniPD exponential-anaerobic + aerobic drift) fitter.
+///
+/// `P(t) = CP + W′·(1 − exp(−t/τ))/t − A·ln(max(1, t/1800))`, where `τ = W′/(Pmax − CP)`.
+///
+/// - When `robust_envelope` is `true` (MMP curve mode): uses an **outlier-resistant
+///   soft upper envelope** with a steep redescending penalty for under-predictions
+///   (slope 15× near zero, bounded influence beyond ~6% relative deficit) so real peak
+///   efforts anchor the upper hull while isolated power-meter spikes or mismatched
+///   multi-year anomalies cannot distort `CP` or `W′`.
+/// - When `robust_envelope` is `false` (explicit test intervals): uses weighted
+///   relative least squares.
+fn ecp_fit(efforts: &[&Effort], robust_envelope: bool) -> Option<(f64, f64, f64, Option<f64>)> {
+    let n = efforts.len();
+    if n < 3 {
+        return None;
+    }
+    let mut sorted: Vec<&Effort> = efforts.to_vec();
+    sorted.sort_by(|a, b| a.duration_s.total_cmp(&b.duration_s));
+
+    let ts: Vec<f64> = sorted.iter().map(|e| e.duration_s).collect();
+    let ps: Vec<f64> = sorted.iter().map(|e| e.power).collect();
+    let max_p = ps.iter().copied().fold(0.0_f64, f64::max);
+    let has_long = ts.iter().any(|&t| t > ECP_DECAY_ONSET_S);
+    let has_short = ts.iter().any(|&t| t <= 60.0);
+
+    // Hybrid time weights: 80% linear time (trapezoidal dt -> protects endurance CP)
+    // + 20% log-time (keeps short-duration sprint/anaerobic shape responsive).
+    let dts: Vec<f64> = (0..n)
+        .map(|i| {
+            let dt = if i == 0 {
+                0.5 * (ts[1] - ts[0])
+            } else if i == n - 1 {
+                0.5 * (ts[n - 1] - ts[n - 2])
+            } else {
+                0.5 * (ts[i + 1] - ts[i - 1])
+            };
+            dt.max(1.0)
+        })
+        .collect();
+    let total_dt: f64 = dts.iter().sum::<f64>().max(1.0);
+
+    let lnts: Vec<f64> = ts.iter().map(|t| t.ln()).collect();
+    let dlnts: Vec<f64> = (0..n)
+        .map(|i| {
+            let d = if i == 0 {
+                0.5 * (lnts[1] - lnts[0])
+            } else if i == n - 1 {
+                0.5 * (lnts[n - 1] - lnts[n - 2])
+            } else {
+                0.5 * (lnts[i + 1] - lnts[i - 1])
+            };
+            d.max(0.05)
+        })
+        .collect();
+    let total_dlnt: f64 = dlnts.iter().sum::<f64>().max(1e-6);
+
+    let weights: Vec<f64> = (0..n)
+        .map(|i| 0.80 * (dts[i] / total_dt) + 0.20 * (dlnts[i] / total_dlnt))
+        .collect();
+
+    let pmax_cap = (max_p * 3.5).max(3000.0);
+
+    let eval = |x: &[f64; 4]| -> f64 {
+        let [cp, w, log_tau, a_raw] = *x;
+        let tau = log_tau.exp();
+        let a = if has_long { a_raw } else { 0.0 };
+        if !(cp.is_finite() && w.is_finite() && tau.is_finite() && a.is_finite()) {
+            return 1e9;
+        }
+        if cp < 20.0 || cp > max_p * 1.15 || w < 1000.0 || w > 80_000.0 {
+            return 1e9;
+        }
+        if !(2.0..=120.0).contains(&tau) || a < 0.0 || a > cp * 0.35 {
+            return 1e9;
+        }
+        let pmax = cp + w / tau;
+        if pmax > pmax_cap || pmax <= cp + 20.0 {
+            return 1e9;
+        }
+        let mut loss = 0.0;
+        for i in 0..n {
+            let t = ts[i];
+            let p = ps[i];
+            let decay = if t > ECP_DECAY_ONSET_S {
+                a * (t / ECP_DECAY_ONSET_S).ln()
+            } else {
+                0.0
+            };
+            let pred = cp + w * (1.0 - (-t / tau).exp()) / t - decay;
+            let r = pred - p;
+            if robust_envelope {
+                if r >= 0.0 {
+                    loss += weights[i] * (r / p);
+                } else {
+                    let u = -r / p;
+                    let delta = 0.06;
+                    loss += 15.0 * weights[i] * (delta * u) / (delta + u);
+                }
+            } else {
+                loss += weights[i] * (r / p).powi(2);
+            }
+        }
+        if !has_short {
+            loss += 0.005 * (tau.ln() - 22.0_f64.ln()).powi(2);
+        }
+        loss
+    };
+
+    // Multi-start coarse grid -> polish top 4 seeds with Nelder–Mead simplex.
+    let p_anchor = sorted
+        .iter()
+        .find(|e| e.duration_s >= 1200.0)
+        .unwrap_or(&sorted[n - 1])
+        .power;
+    let mut seeds: Vec<([f64; 4], f64)> = Vec::new();
+    for &tau in &[10.0_f64, 22.0, 45.0] {
+        for &w in &[12_000.0, 22_000.0, 35_000.0] {
+            for &cp_frac in &[0.85, 0.96] {
+                let x = [
+                    (p_anchor * cp_frac).max(30.0),
+                    w,
+                    tau.ln(),
+                    if has_long { 15.0 } else { 0.0 },
+                ];
+                let f = eval(&x);
+                seeds.push((x, f));
+            }
+        }
+    }
+    seeds.sort_by(|a, b| a.1.total_cmp(&b.1));
+
+    let mut best: Option<([f64; 4], f64)> = None;
+    for (seed, _) in seeds.into_iter().take(4) {
+        let scales = [
+            seed[0] * 0.12,
+            seed[1] * 0.25,
+            0.40,
+            if has_long { 10.0 } else { 0.01 },
+        ];
+        let cand = nelder_mead_4d(&eval, seed, scales, 500);
+        if best.is_none_or(|b| cand.1 < b.1) {
+            best = Some(cand);
+        }
+    }
+    let (x1, _) = best?;
+    let polish_scales = [
+        x1[0] * 0.04,
+        x1[1] * 0.08,
+        0.15,
+        if has_long { 4.0 } else { 0.001 },
+    ];
+    let (x, cost) = nelder_mead_4d(&eval, x1, polish_scales, 400);
+    if cost >= 1e8 {
+        return None;
+    }
+    let cp = x[0];
+    let w = x[1];
+    let tau = x[2].exp();
+    let pmax = cp + w / tau;
+    let decay = if has_long { Some(x[3].max(0.0)) } else { None };
+    Some((cp, w, pmax, decay))
+}
+
+fn nelder_mead_4d(
+    f: &impl Fn(&[f64; 4]) -> f64,
+    x0: [f64; 4],
+    scales: [f64; 4],
+    max_iter: usize,
+) -> ([f64; 4], f64) {
+    let mut simplex: [([f64; 4], f64); 5] = [([0.0; 4], 0.0); 5];
+    simplex[0] = (x0, f(&x0));
+    for i in 0..4 {
+        let mut xi = x0;
+        xi[i] += scales[i];
+        simplex[i + 1] = (xi, f(&xi));
+    }
+    for _ in 0..max_iter {
+        simplex.sort_by(|a, b| a.1.total_cmp(&b.1));
+        if simplex[4].1 - simplex[0].1 < 1e-10 {
+            break;
+        }
+        let mut c = [0.0; 4];
+        for s in &simplex[..4] {
+            for j in 0..4 {
+                c[j] += s.0[j] * 0.25;
+            }
+        }
+        let worst = simplex[4];
+        let mut xr = [0.0; 4];
+        for j in 0..4 {
+            xr[j] = c[j] + (c[j] - worst.0[j]);
+        }
+        let fr = f(&xr);
+        if fr < simplex[0].1 {
+            let mut xe = [0.0; 4];
+            for j in 0..4 {
+                xe[j] = c[j] + 2.0 * (xr[j] - c[j]);
+            }
+            let fe = f(&xe);
+            simplex[4] = if fe < fr { (xe, fe) } else { (xr, fr) };
+        } else if fr < simplex[3].1 {
+            simplex[4] = (xr, fr);
+        } else {
+            let mut xc = [0.0; 4];
+            for j in 0..4 {
+                xc[j] = c[j] + 0.5 * (worst.0[j] - c[j]);
+            }
+            let fc = f(&xc);
+            if fc < worst.1 {
+                simplex[4] = (xc, fc);
+            } else {
+                let best_x = simplex[0].0;
+                for s in &mut simplex[1..] {
+                    for j in 0..4 {
+                        s.0[j] = best_x[j] + 0.5 * (s.0[j] - best_x[j]);
+                    }
+                    s.1 = f(&s.0);
+                }
+            }
+        }
+    }
+    simplex.sort_by(|a, b| a.1.total_cmp(&b.1));
+    simplex[0]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -644,6 +959,55 @@ mod tests {
         assert!(
             (p20 - 265.0).abs() < 5.0,
             "20-min prediction failed to track drop: {p20:.1} W vs 265 W"
+        );
+    }
+
+    #[test]
+    fn extended_cp_recovers_truth_and_resists_multi_year_spikes() {
+        let truth = |t: f64| {
+            CpModel::Extended.predict_with_decay(270.0, 20_000.0, Some(1100.0), Some(25.0), t)
+        };
+        let durs = [
+            1.0, 5.0, 10.0, 15.0, 30.0, 45.0, 60.0, 120.0, 180.0, 240.0, 300.0, 360.0, 480.0,
+            600.0, 720.0, 900.0, 1200.0, 1800.0, 2400.0, 3600.0,
+        ];
+        let clean = efforts(truth, &durs, &[0.0]);
+        let f_clean = fit_envelope(&clean, CpModel::Extended).unwrap();
+        assert!((f_clean.cp - 270.0).abs() < 1.5, "cp={}", f_clean.cp);
+        assert!((f_clean.w_prime - 20_000.0).abs() < 400.0, "w'={}", f_clean.w_prime);
+        assert!((f_clean.pmax.unwrap() - 1100.0).abs() < 20.0, "pmax={:?}", f_clean.pmax);
+        assert!(
+            (f_clean.aerobic_decay.unwrap() - 25.0).abs() < 2.0,
+            "decay={:?}",
+            f_clean.aerobic_decay
+        );
+
+        // Inject two +80 W miscalibrated-trainer spikes at 3m and 4m (multi-year anomaly):
+        // outlier-resistant eCP envelope must stay close to true CP/W'/Pmax and flag them.
+        let mut spiked = clean.clone();
+        for e in &mut spiked {
+            if (e.duration_s - 180.0).abs() < 1.0 || (e.duration_s - 240.0).abs() < 1.0 {
+                e.power += 80.0;
+            }
+        }
+        let f_spiked = fit_envelope(&spiked, CpModel::Extended).unwrap();
+        assert!(
+            (f_spiked.cp - 270.0).abs() < 5.0,
+            "spiked cp drifted too far: {}",
+            f_spiked.cp
+        );
+        assert!(
+            (f_spiked.w_prime - 20_000.0).abs() < 1500.0,
+            "spiked w' drifted too far: {}",
+            f_spiked.w_prime
+        );
+        assert!(
+            f_spiked
+                .warnings
+                .iter()
+                .any(|w| w.contains("suspected spike")),
+            "expected outlier warning, got {:?}",
+            f_spiked.warnings
         );
     }
 

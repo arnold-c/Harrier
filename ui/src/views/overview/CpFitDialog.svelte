@@ -260,10 +260,11 @@
               if (windowMin >= 1) windowMin = 0.05;
               if (windowMax < 40) windowMax = 60;
             } else if (model === "three_param") {
-              if (windowMin >= 1) windowMin = 0.05;
+              windowMin = 0.05;
+              windowMax = 30;
             } else if (model === "two_param") {
-              if (windowMin < 1) windowMin = 2;
-              if (windowMax > 30) windowMax = 20;
+              windowMin = 2;
+              windowMax = 20;
             }
             if (efforts.length > 0) void findEfforts();
           }}

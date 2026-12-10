@@ -69,6 +69,32 @@ export const selectedPages: Writable<Record<string, string>> = writable({});
 /** Bumped when data changes (import finished, metrics recomputed). */
 export const dataVersion: Writable<number> = writable(0);
 
+const ACTIVITY_LIMIT_KEY = "harrier.activityListLimit.v1";
+
+function loadActivityListLimit(): number | null {
+  if (typeof localStorage === "undefined") return 200;
+  try {
+    const raw = localStorage.getItem(ACTIVITY_LIMIT_KEY);
+    if (raw === null) return 200;
+    if (raw === "all") return null;
+    const n = Number(raw);
+    return Number.isFinite(n) && n > 0 ? Math.round(n) : 200;
+  } catch {
+    return 200;
+  }
+}
+
+/** Max activities shown per load in the Activities list (`null` = All). */
+export const activityListLimit: Writable<number | null> = writable(loadActivityListLimit());
+activityListLimit.subscribe((v) => {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(ACTIVITY_LIMIT_KEY, v === null ? "all" : String(v));
+  } catch {
+    // Ignore storage errors.
+  }
+});
+
 export function bumpData(): void {
   dataVersion.update((v) => v + 1);
 }

@@ -632,6 +632,7 @@ export type CpFitRequest = {
 	excluded: string[],
 };
 
+/**  One horizontal CP fit or manual-threshold span overlaid on the Kalman CP chart. */
 export type CpFitSpan = {
 	id: number | null,
 	/**  `"extended"`, `"three_param"`, `"two_param"`, or `"manual"`. */

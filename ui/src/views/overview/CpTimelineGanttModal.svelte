@@ -148,6 +148,26 @@
     }
   }
 
+  async function deleteExploratoryFit(entry: CpTimelineEntry) {
+    if (entry.fitId === null) return;
+    if (
+      !(await askConfirm(
+        `Delete the exploratory ${CP_MODEL_LABELS[entry.model]} fit (CP ${Math.round(entry.cp)} W, ${entry.dataFrom} – ${entry.dataTo})?`,
+        { action: "Delete", danger: true },
+      ))
+    ) {
+      return;
+    }
+    try {
+      await api.cpFitsDelete(entry.fitId);
+      statusMsg = `Deleted exploratory ${CP_MODEL_LABELS[entry.model]} fit (${Math.round(entry.cp)} W).`;
+      bumpData();
+      await load();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
   const timelineWidth = 720;
   const bounds = $derived.by(() => {
     const dates: Date[] = [];
@@ -333,6 +353,14 @@
                 {#if entry.activeFrom}
                   <button class="mini danger" onclick={() => deactivateEntry(entry)}>
                     {entry.fitId !== null ? "Deactivate" : "Delete"}
+                  </button>
+                {:else if entry.fitId !== null}
+                  <button
+                    class="mini danger"
+                    onclick={() => deleteExploratoryFit(entry)}
+                    title="Permanently delete this exploratory fit"
+                  >
+                    Delete
                   </button>
                 {/if}
                 {#if entry.fitId !== null && onopenfit}

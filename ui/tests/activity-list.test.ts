@@ -606,11 +606,24 @@ describe("ActivityList", () => {
     expect(renderedIds()).toEqual([2]);
     expect(target.querySelector(".note-snippet")?.textContent).toContain("calf soreness");
 
-    // Prefixing with > also activates expression mode automatically (and ? stays plain text).
+    // Typing ">" as the first character consumes ">" and turns the existing button blue.
+    search.value = ">";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await tick();
+    expect(exprBtn.classList.contains("active")).toBe(true);
+    expect(search.value).toBe("");
+
+    // Pressing Backspace in an empty expr box returns to plain-text mode.
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", bubbles: true }));
+    await tick();
+    expect(exprBtn.classList.contains("active")).toBe(false);
+
+    // Pasting "> expr" also consumes the leading ">" and evaluates the expression.
     search.value = '> ["rpe", "workout_code"].map(s => s.exists).every(Boolean)';
     search.dispatchEvent(new Event("input", { bubbles: true }));
     await flush();
     expect(exprBtn.classList.contains("active")).toBe(true);
+    expect(search.value).toBe('["rpe", "workout_code"].map(s => s.exists).every(Boolean)');
     expect(renderedIds()).toEqual([1]);
 
     // Opening the ? reference drawer lists streams and activity fields.
@@ -652,6 +665,7 @@ describe("ActivityList", () => {
     const copyBtn = [...target.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Copy as > query")!;
     copyBtn.click();
     await flush();
-    expect(search.value).toBe('> data("power") ^ segment("Box Hill")');
+    expect(exprBtn.classList.contains("active")).toBe(true);
+    expect(search.value).toBe('data("power") ^ segment("Box Hill")');
   });
 });

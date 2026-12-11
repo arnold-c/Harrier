@@ -154,6 +154,22 @@
   const compiledExpr = $derived(exprMode ? compileActivityQuery(exprSource) : null);
   const exprError = $derived(compiledExpr && !compiledExpr.ok ? compiledExpr.error : null);
 
+  function handleSearchInput(e: Event) {
+    cancelLocate();
+    const input = e.currentTarget as HTMLInputElement;
+    if (!exprToggle && isExpressionQuery(input.value)) {
+      exprToggle = true;
+      text = stripQueryPrefix(input.value);
+      input.value = text;
+    }
+  }
+
+  function handleSearchKeydown(e: KeyboardEvent) {
+    if (e.key === "Backspace" && exprToggle && text === "") {
+      exprToggle = false;
+    }
+  }
+
   function toggleExprMode() {
     cancelLocate();
     if (exprMode) {
@@ -473,7 +489,7 @@
     if (!generated) return;
     clearDrawerOnly();
     exprToggle = true;
-    text = generated;
+    text = stripQueryPrefix(generated);
     filtersOpen = false;
     searchEl?.focus();
   }
@@ -957,9 +973,10 @@
           class="search-input"
           type="search"
           placeholder={exprMode ? 'data(["power", "hr"]) && exists("rpe")' : "Search name, notes, workout… (or >)"}
-          title="Plain text searches name, notes, workout code, keywords & places; click > or prefix with > for expressions"
+          title="Plain text searches name, notes, workout code, keywords & places; click > or type > to switch to expression mode"
           bind:value={text}
-          oninput={cancelLocate}
+          oninput={handleSearchInput}
+          onkeydown={handleSearchKeydown}
           bind:this={searchEl}
         />
       </div>

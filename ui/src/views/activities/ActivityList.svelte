@@ -1,11 +1,12 @@
 <script lang="ts">
   // The activity list, newest first. Search matches names, notes, workout
-  // codes and the places routes pass; filters narrow by year, sport/sub-sport,
-  // RPE, workout zone, workout code and test efforts; jump-to-date and external
-  // activity selection automatically shift filters/window and scroll into view.
+  // codes and the places routes pass; filters narrow by year/season/block/phase,
+  // sport/sub-sport, RPE, workout zone, workout code and test efforts;
+  // jump-to-date and external activity selection automatically shift the
+  // window and scroll into view.
   import { onMount, tick, untrack } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
-  import type { Activity, Sport } from "../../api/client";
+  import type { Activity, Season, Sport } from "../../api/client";
   import { onActions } from "../../app/actions";
   import { autocomplete } from "../../lib/autocomplete";
   import {
@@ -21,25 +22,32 @@
     placeName,
     subSportLabel,
   } from "../../lib/format";
+  import { resolvePeriodBounds } from "../../lib/period-picker";
+  import type { PeriodValue } from "../../lib/period-picker";
   import { activityListLimit, dataVersion, selectedActivity, units } from "../../state/context";
+  import PeriodPicker from "./PeriodPicker.svelte";
 
   let text = $state("");
   // "" for all, "bike" for a sport, "bike/road" for one of its sub-sports.
   let kind = $state("");
   const sport = $derived(kind.split("/")[0] as Sport | "");
   const subSport = $derived(kind.split("/")[1] ?? null);
-  // "" for any year, else "YYYY".
-  let year = $state("");
+  // Selected period: "All years", a calendar year, or an Overview season/block/phase.
+  let period = $state<PeriodValue>({ kind: "all" });
   let availableYears = $state<string[]>([]);
+  let seasons = $state<Season[]>([]);
+  const periodBounds = $derived(resolvePeriodBounds(period, seasons));
   let jumpDate = $state("");
-  // Active date anchor for jump-to-date while year is reset to "All years".
+  // Active date anchor for jump-to-date while period is reset to "All years".
   let jumpAnchorDate = $state("");
   // "" for any, else a whole RPE or a zone number.
   let rpe = $state("");
   let zone = $state("");
   let code = $state("");
   let testsOnly = $state(false);
-  const filtered = $derived(!!(text.trim() || kind || year || jumpDate || rpe || zone || code.trim() || testsOnly));
+  const filtered = $derived(
+    !!(text.trim() || kind || period.kind !== "all" || jumpDate || rpe || zone || code.trim() || testsOnly),
+  );
   let activities = $state<Activity[]>([]);
   let error = $state<string | null>(null);
   let extraLimit = $state(0);
@@ -108,6 +116,27 @@
     }
   }
 
+  async function refreshSeasons() {
+    try {
+      const list = await api.seasonsList();
+      seasons = list;
+      const activeSeasonId = period.kind === "season" ? period.id : null;
+      if (activeSeasonId !== null && !list.some((s) => s.id === activeSeasonId)) {
+        period = { kind: "all" };
+      }
+    } catch {
+      // Leave seasons empty when unavailable.
+    }
+  }
+
+  function selectPeriod(next: PeriodValue) {
+    cancelLocate();
+    period = next;
+    jumpDate = "";
+    jumpAnchorDate = "";
+    extraLimit = 0;
+  }
+
   async function scrollToSelected(id: number) {
     await tick();
     const row = listEl?.querySelector<HTMLElement>(`li[data-activity-id="${id}"]`);
@@ -140,14 +169,15 @@
         [text, kind, rpe, zone, code, testsOnly] = ["", "", "", "", "", false];
         changed = true;
       }
-      if (effectiveLimit !== null && (year !== targetYear || jumpAnchorDate !== "")) {
-        year = targetYear;
+      const alreadyOnTargetYear = period.kind === "year" && period.year === targetYear;
+      if (effectiveLimit !== null && (!alreadyOnTargetYear || jumpAnchorDate !== "")) {
+        period = { kind: "year", year: targetYear };
         jumpDate = "";
         jumpAnchorDate = "";
         extraLimit = 0;
         changed = true;
-      } else if (year && year !== targetYear) {
-        year = targetYear;
+      } else if (period.kind !== "all" && !alreadyOnTargetYear) {
+        period = { kind: "year", year: targetYear };
         jumpDate = "";
         jumpAnchorDate = "";
         extraLimit = 0;
@@ -188,8 +218,8 @@
         tests_only: testsOnly,
       };
       let rows: Activity[];
-      if (!year && jumpAnchorDate && effectiveLimit !== null) {
-        // Center the page window around the jumped-to date while year stays "All years".
+      if (period.kind === "all" && jumpAnchorDate && effectiveLimit !== null) {
+        // Center the page window around the jumped-to date while period stays "All years".
         const afterCap = Math.floor(effectiveLimit / 2);
         const afterAll =
           afterCap > 0
@@ -216,8 +246,8 @@
       } else {
         rows = await api.listActivities({
           ...base,
-          from: year ? `${year}-01-01` : null,
-          to: year ? `${year}-12-31` : null,
+          from: periodBounds.from,
+          to: periodBounds.to,
           limit: effectiveLimit,
         });
         if (seq !== loadSeq) return;
@@ -290,19 +320,19 @@
         if (seq !== jumpSeq) return;
         target = after[after.length - 1];
       }
-      const prevYear = year;
+      const prevWasAll = period.kind === "all";
       const prevAnchor = jumpAnchorDate;
       const prevExtraLimit = extraLimit;
       const nextAnchor = target ? activityDate(target.start_utc, target.tz_offset_s) : "";
-      // Using jump-to-date resets the year selector back to its default ("All years").
-      year = "";
+      // Using jump-to-date resets the period selector back to its default ("All years").
+      period = { kind: "all" };
       jumpAnchorDate = nextAnchor;
       extraLimit = 0;
       if (target) {
         trackedSelectedId = target.id;
         lastScrolledId = null;
         selectedActivity.set(target.id);
-        const windowUnchanged = prevYear === "" && prevAnchor === nextAnchor && prevExtraLimit === 0;
+        const windowUnchanged = prevWasAll && prevAnchor === nextAnchor && prevExtraLimit === 0;
         if (windowUnchanged && activities.some((a) => a.id === target.id)) {
           pendingLocateId = null;
           pendingLocateKeepFilters = false;
@@ -323,11 +353,25 @@
   $effect(() => {
     void $dataVersion;
     void refreshYears();
+    void refreshSeasons();
   });
 
   $effect(() => {
-    // Reload when filters, year, jump window, page size or data change.
-    void [text, kind, year, jumpAnchorDate, rpe, zone, code, testsOnly, effectiveLimit, $dataVersion];
+    // Reload when filters, period, jump window, page size or data change.
+    void [
+      text,
+      kind,
+      periodBounds.from,
+      periodBounds.to,
+      period.kind,
+      jumpAnchorDate,
+      rpe,
+      zone,
+      code,
+      testsOnly,
+      effectiveLimit,
+      $dataVersion,
+    ];
     void load();
   });
 
@@ -356,7 +400,8 @@
 
   function clearFilters() {
     cancelLocate();
-    [text, kind, year, rpe, zone, code, testsOnly] = ["", "", "", "", "", "", false];
+    [text, kind, rpe, zone, code, testsOnly] = ["", "", "", "", "", false];
+    period = { kind: "all" };
     jumpDate = "";
     jumpAnchorDate = "";
     extraLimit = 0;
@@ -411,22 +456,7 @@
       bind:this={searchEl}
     />
     <div class="row choices">
-      <select
-        bind:value={year}
-        onchange={() => {
-          cancelLocate();
-          jumpDate = "";
-          jumpAnchorDate = "";
-          extraLimit = 0;
-        }}
-        title="Filter by year"
-        aria-label="Filter by year"
-      >
-        <option value="">All years</option>
-        {#each availableYears as y (y)}
-          <option value={y}>{y}</option>
-        {/each}
-      </select>
+      <PeriodPicker value={period} years={availableYears} {seasons} onselect={selectPeriod} />
       <input
         type="date"
         class="jump-date"

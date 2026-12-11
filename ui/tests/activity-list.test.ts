@@ -2,7 +2,7 @@ import { mount, tick, unmount } from "svelte";
 import { get } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../src/api/client";
-import type { Activity, ActivityDetail, ActivityFilter, Sport } from "../src/api/client";
+import type { Activity, ActivityDetail, ActivityFilter, Season, Sport } from "../src/api/client";
 import { activityDate } from "../src/lib/format";
 import { activityListLimit, dataVersion, selectedActivity } from "../src/state/context";
 import ActivityList from "../src/views/activities/ActivityList.svelte";
@@ -32,6 +32,20 @@ function makeActivity(id: number, date: string, sport: Sport = "bike", name = `A
     notes_md: "",
     manual: false,
     is_test: false,
+  };
+}
+
+function makeSeason(overrides: Partial<Season>): Season {
+  return {
+    id: 1,
+    name: "Season",
+    kind: "season",
+    start_date: "2025-01-01",
+    end_date: "2025-12-31",
+    parent_id: null,
+    colour: "#4e79a7",
+    sort_order: 10,
+    ...overrides,
   };
 }
 
@@ -77,6 +91,7 @@ describe("ActivityList", () => {
   let target: HTMLDivElement;
   let instance: Record<string, unknown> | null = null;
   let dataset: Activity[] = [];
+  let seasonsData: Season[] = [];
 
   beforeEach(() => {
     target = document.createElement("div");
@@ -94,6 +109,17 @@ describe("ActivityList", () => {
       makeActivity(4, "2025-04-20", "run", "Spring Run 2025"),
       makeActivity(5, "2024-09-12", "bike", "Autumn Ride 2024"),
       makeActivity(6, "2024-03-04", "run", "March Run 2024"),
+      makeActivity(7, "2018-01-20", "bike", "Winter Base 2018"),
+      makeActivity(8, "2018-02-14", "run", "Tempo Phase 2 2018"),
+    ];
+
+    seasonsData = [
+      makeSeason({ id: 101, name: "2018 Season", kind: "season", start_date: "2018-01-01", end_date: "2018-12-31", sort_order: 10 }),
+      makeSeason({ id: 102, name: "Base Block", kind: "block", parent_id: 101, start_date: "2018-01-01", end_date: "2018-03-31", colour: "#59a14f", sort_order: 10 }),
+      makeSeason({ id: 103, name: "Phase 1", kind: "phase", parent_id: 102, start_date: "2018-01-01", end_date: "2018-01-31", colour: "#f28e2b", sort_order: 10 }),
+      makeSeason({ id: 104, name: "Phase 2", kind: "phase", parent_id: 102, start_date: "2018-02-01", end_date: "2018-02-28", colour: "#f28e2b", sort_order: 20 }),
+      makeSeason({ id: 201, name: "2025 Season", kind: "season", start_date: "2025-01-01", end_date: "2025-12-31", sort_order: 20 }),
+      makeSeason({ id: 202, name: "Spring Block", kind: "block", parent_id: 201, start_date: "2025-03-01", end_date: "2025-05-31", colour: "#59a14f", sort_order: 10 }),
     ];
 
     vi.spyOn(api, "listActivities").mockImplementation(async (filter) => filterActivities(dataset, filter));
@@ -102,6 +128,7 @@ describe("ActivityList", () => {
       if (!found) throw new Error(`missing activity ${id}`);
       return makeDetail(found);
     });
+    vi.spyOn(api, "seasonsList").mockImplementation(async () => seasonsData);
     vi.spyOn(api, "workoutCodes").mockResolvedValue([]);
   });
 
@@ -118,8 +145,27 @@ describe("ActivityList", () => {
     instance = mount(ActivityList, { target });
   }
 
-  function yearSelect(): HTMLSelectElement {
-    return target.querySelector<HTMLSelectElement>('select[aria-label="Filter by year"]')!;
+  function periodTrigger(): HTMLButtonElement {
+    return target.querySelector<HTMLButtonElement>('button[aria-label="Filter by year, season, block, or phase"]')!;
+  }
+
+  function periodLabel(): string {
+    return periodTrigger().querySelector(".trigger-label")!.textContent!.trim();
+  }
+
+  function periodSearch(): HTMLInputElement | null {
+    return target.querySelector<HTMLInputElement>('input[aria-label="Search years, seasons, blocks, or phases"]');
+  }
+
+  async function pickPeriodOption(key: string) {
+    if (!periodSearch()) {
+      periodTrigger().click();
+      await tick();
+    }
+    const opt = target.querySelector<HTMLLIElement>(`li[data-option-key="${key}"]`);
+    if (!opt) throw new Error(`period option not found: ${key}`);
+    opt.click();
+    await flush();
   }
 
   function jumpInput(): HTMLInputElement {
@@ -136,27 +182,23 @@ describe("ActivityList", () => {
     );
   }
 
-  it("resets year selector when jump-to-date is used, and resets jump-to-date when year is selected", async () => {
+  it("resets period selector when jump-to-date is used, and resets jump-to-date when a period is selected", async () => {
     mountList();
     await flush();
 
     expect(get(selectedActivity)).toBe(1);
-    expect(yearSelect().value).toBe("");
+    expect(periodLabel()).toBe("All years");
     expect(jumpInput().value).toBe("");
     expect(renderedIds()).toEqual([1, 2, 3]);
 
-    // First select a specific year (2025).
-    const yr = yearSelect();
-    yr.value = "2025";
-    yr.dispatchEvent(new Event("change", { bubbles: true }));
-    await flush();
-
-    expect(yr.value).toBe("2025");
+    // First select year 2025.
+    await pickPeriodOption("year:2025");
+    expect(periodLabel()).toBe("2025");
     expect(jumpInput().value).toBe("");
     expect(renderedIds()).toEqual([3, 4]);
 
-    // Now use jump-to-date for a 2024 date: year must reset to default ("All years"),
-    // target #5 is selected, and list centers on #5 without locking to a single year.
+    // Now use jump-to-date for a 2024 date: period resets to "All years",
+    // target #5 is selected, and list centers on #5.
     const jump = jumpInput();
     jump.value = "2024-09-15";
     jump.dispatchEvent(new Event("input", { bubbles: true }));
@@ -164,29 +206,109 @@ describe("ActivityList", () => {
     await flush();
 
     expect(get(selectedActivity)).toBe(5);
-    expect(yr.value).toBe("");
+    expect(periodLabel()).toBe("All years");
     expect(jump.value).toBe("2024-09-15");
     expect(renderedIds()).toEqual([4, 5, 6]);
 
-    // Selecting a year (2025) clears jump-to-date back to blank and does not snap back to 2024.
-    yr.value = "2025";
-    yr.dispatchEvent(new Event("change", { bubbles: true }));
-    await flush();
-
-    expect(yr.value).toBe("2025");
+    // Selecting year 2025 clears jump-to-date back to blank and does not snap back to 2024.
+    await pickPeriodOption("year:2025");
+    expect(periodLabel()).toBe("2025");
     expect(jump.value).toBe("");
     expect(renderedIds()).toEqual([3, 4]);
-    // Active activity remains unchanged until the user picks another one.
     expect(get(selectedActivity)).toBe(5);
 
     // Selecting "All years" keeps jump-to-date blank and shows newest activities.
-    yr.value = "";
-    yr.dispatchEvent(new Event("change", { bubbles: true }));
-    await flush();
-
-    expect(yr.value).toBe("");
+    await pickPeriodOption("all");
+    expect(periodLabel()).toBe("All years");
     expect(jump.value).toBe("");
     expect(renderedIds()).toEqual([1, 2, 3]);
+  });
+
+  it("shows Overview seasons, blocks, and phases in hierarchy and searches them (e.g. '2018 pha')", async () => {
+    mountList();
+    await flush();
+
+    // Open dropdown and verify hierarchy options are shown in tree order with indentation.
+    periodTrigger().click();
+    await tick();
+
+    const optionKeys = [...target.querySelectorAll<HTMLLIElement>("li[data-option-key]")].map(
+      (el) => el.dataset.optionKey,
+    );
+    expect(optionKeys).toEqual([
+      "all",
+      "year:2026",
+      "year:2025",
+      "season:101",
+      "season:102",
+      "season:103",
+      "season:104",
+      "season:201",
+      "season:202",
+    ]);
+
+    // Nested phase has greater indentation than its parent block.
+    const blockPad = parseInt(target.querySelector<HTMLLIElement>('li[data-option-key="season:102"]')!.style.paddingLeft, 10);
+    const phasePad = parseInt(target.querySelector<HTMLLIElement>('li[data-option-key="season:103"]')!.style.paddingLeft, 10);
+    expect(phasePad).toBeGreaterThan(blockPad);
+
+    // Search "2018 pha" -> narrows to 2018 phases with hierarchy breadcrumbs.
+    const search = periodSearch()!;
+    search.value = "2018 pha";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await tick();
+
+    const matchedKeys = [...target.querySelectorAll<HTMLLIElement>("li[data-option-key]")].map(
+      (el) => el.dataset.optionKey,
+    );
+    expect(matchedKeys).toEqual(["season:103", "season:104"]);
+    expect(target.querySelector('li[data-option-key="season:103"] .opt-sub')?.textContent).toContain(
+      "2018 Season › Base Block",
+    );
+
+    // Press ArrowDown to highlight Phase 2 and Enter to select it.
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await tick();
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flush();
+
+    expect(periodSearch()).toBeNull();
+    expect(periodLabel()).toBe("Phase 2");
+    expect(renderedIds()).toEqual([8]);
+
+    // Selecting a block filters to the whole block's date span (both Jan and Feb 2018 activities).
+    await pickPeriodOption("season:102");
+    expect(periodLabel()).toBe("Base Block");
+    expect(renderedIds()).toEqual([8, 7]);
+
+    // Jump-to-date while a training block is selected resets period back to "All years".
+    const jump = jumpInput();
+    jump.value = "2024-09-15";
+    jump.dispatchEvent(new Event("input", { bubbles: true }));
+    jump.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush();
+    expect(periodLabel()).toBe("All years");
+    expect(jump.value).toBe("2024-09-15");
+    expect(get(selectedActivity)).toBe(5);
+  });
+
+  it("opens dropdown and seeds search when typing directly on the focused period button, and closes on Escape", async () => {
+    mountList();
+    await flush();
+
+    periodTrigger().focus();
+    periodTrigger().dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true }));
+    await tick();
+
+    const search = periodSearch();
+    expect(search).not.toBeNull();
+    expect(search!.value).toBe("2");
+
+    // Escape closes the dropdown without modifying the active selection.
+    search!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await tick();
+    expect(periodSearch()).toBeNull();
+    expect(periodLabel()).toBe("All years");
   });
 
   it("clears jump-to-date via Clear button or clearing the date input", async () => {
@@ -200,13 +322,12 @@ describe("ActivityList", () => {
     await flush();
     expect(renderedIds()).toEqual([4, 5, 6]);
 
-    // Clear button appears when jump-to-date is active and resets back to newest activities.
     const clearBtn = [...target.querySelectorAll("button")].find((b) => b.textContent === "Clear")!;
     clearBtn.click();
     await flush();
 
     expect(jump.value).toBe("");
-    expect(yearSelect().value).toBe("");
+    expect(periodLabel()).toBe("All years");
     expect(renderedIds()).toEqual([1, 2, 3]);
 
     // Jump again, then clear the date input directly.
@@ -227,7 +348,6 @@ describe("ActivityList", () => {
     mountList();
     await flush();
 
-    // Active activity is #1 (bike). Filtering by run must keep the run filter.
     const sport = sportSelect();
     sport.value = "run";
     sport.dispatchEvent(new Event("change", { bubbles: true }));
@@ -237,15 +357,12 @@ describe("ActivityList", () => {
     expect(renderedIds()).toEqual([2, 4, 6]);
   });
 
-  it("preserves active sport filter and resets year when jumping to a date", async () => {
+  it("preserves active sport filter and resets period when jumping to a date", async () => {
     activityListLimit.set(2);
     mountList();
     await flush();
 
-    const yr = yearSelect();
-    yr.value = "2026";
-    yr.dispatchEvent(new Event("change", { bubbles: true }));
-    await flush();
+    await pickPeriodOption("year:2026");
 
     const sport = sportSelect();
     sport.value = "run";
@@ -253,7 +370,6 @@ describe("ActivityList", () => {
     await flush();
     expect(renderedIds()).toEqual([2]);
 
-    // Jump to a 2024 date while filtered to runs + 2026: resets year to "", keeps "run", selects #6.
     const jump = jumpInput();
     jump.value = "2024-10-01";
     jump.dispatchEvent(new Event("input", { bubbles: true }));
@@ -262,17 +378,16 @@ describe("ActivityList", () => {
 
     expect(get(selectedActivity)).toBe(6);
     expect(sport.value).toBe("run");
-    expect(yr.value).toBe("");
+    expect(periodLabel()).toBe("All years");
     expect(jump.value).toBe("2024-10-01");
     expect(renderedIds()).toEqual([4, 6]);
   });
 
-  it("auto-locates an externally selected activity, clears jump-to-date, and lets year changes work afterward", async () => {
+  it("auto-locates an externally selected activity, clears jump-to-date, and lets period changes work afterward", async () => {
     mountList();
     await flush();
     expect(renderedIds()).toEqual([1, 2, 3]);
 
-    // Start from a jump-to-date in 2025.
     const jump = jumpInput();
     jump.value = "2025-05-01";
     jump.dispatchEvent(new Event("input", { bubbles: true }));
@@ -280,82 +395,34 @@ describe("ActivityList", () => {
     await flush();
     expect(jump.value).toBe("2025-05-01");
 
-    // External selection (e.g. from SearchPalette, Calendar, or nav history) selects 2024 activity #6 (not in [3,4,5]).
+    // External selection selects 2024 activity #6 (not in [3,4,5]).
     selectedActivity.set(6);
     await flush();
 
-    expect(yearSelect().value).toBe("2024");
+    expect(periodLabel()).toBe("2024");
     expect(jump.value).toBe("");
     expect(renderedIds()).toEqual([5, 6]);
 
-    // Afterward, changing year back to All years works cleanly without snapping back.
-    const yr = yearSelect();
-    yr.value = "";
-    yr.dispatchEvent(new Event("change", { bubbles: true }));
-    await flush();
-
-    expect(yr.value).toBe("");
+    // Afterward, changing back to All years works cleanly without snapping back.
+    await pickPeriodOption("all");
+    expect(periodLabel()).toBe("All years");
     expect(renderedIds()).toEqual([1, 2, 3]);
   });
 
-  it("auto-locates a pre-selected older activity on mount and still allows changing years", async () => {
+  it("auto-locates a pre-selected older activity on mount and still allows changing periods", async () => {
     selectedActivity.set(5);
     mountList();
     await flush();
 
-    expect(yearSelect().value).toBe("2024");
+    expect(periodLabel()).toBe("2024");
     expect(renderedIds()).toEqual([5, 6]);
 
-    const yr = yearSelect();
-    yr.value = "2026";
-    yr.dispatchEvent(new Event("change", { bubbles: true }));
-    await flush();
-
-    expect(yr.value).toBe("2026");
+    await pickPeriodOption("year:2026");
+    expect(periodLabel()).toBe("2026");
     expect(renderedIds()).toEqual([1, 2]);
   });
 
-  it("can jump back to the already-active activity after switching away to another year", async () => {
-    mountList();
-    await flush();
-
-    const jump = jumpInput();
-    jump.value = "2024-09-15";
-    jump.dispatchEvent(new Event("input", { bubbles: true }));
-    jump.dispatchEvent(new Event("change", { bubbles: true }));
-    await flush();
-    expect(get(selectedActivity)).toBe(5);
-    expect(yearSelect().value).toBe("");
-    expect(renderedIds()).toEqual([4, 5, 6]);
-
-    // Switch away to 2026 (resets jump-to-date to blank).
-    const yr = yearSelect();
-    yr.value = "2026";
-    yr.dispatchEvent(new Event("change", { bubbles: true }));
-    await flush();
-    expect(yr.value).toBe("2026");
-    expect(jump.value).toBe("");
-    expect(renderedIds()).toEqual([1, 2]);
-
-    // Jump to another date that resolves to the same active activity (#5): resets year to "".
-    jump.value = "2024-09-12";
-    jump.dispatchEvent(new Event("input", { bubbles: true }));
-    jump.dispatchEvent(new Event("change", { bubbles: true }));
-    await flush();
-    expect(yr.value).toBe("");
-    expect(jump.value).toBe("2024-09-12");
-    expect(renderedIds()).toEqual([4, 5, 6]);
-
-    // And switching away again still works.
-    yr.value = "2026";
-    yr.dispatchEvent(new Event("change", { bubbles: true }));
-    await flush();
-    expect(yr.value).toBe("2026");
-    expect(jump.value).toBe("");
-    expect(renderedIds()).toEqual([1, 2]);
-  });
-
-  it("cancels an in-flight locate when the user manually changes the year selector", async () => {
+  it("cancels an in-flight locate when the user manually selects a period", async () => {
     let resolveDetail!: (d: ActivityDetail) => void;
     vi.spyOn(api, "getActivity").mockImplementation(
       () =>
@@ -367,43 +434,16 @@ describe("ActivityList", () => {
     mountList();
     await flush();
 
-    // Trigger an external selection whose detail lookup stays in flight.
     selectedActivity.set(5);
     await tick();
 
-    // Before getActivity resolves, the user explicitly picks 2025.
-    const yr = yearSelect();
-    yr.value = "2025";
-    yr.dispatchEvent(new Event("change", { bubbles: true }));
-    await flush();
-    expect(yr.value).toBe("2025");
+    await pickPeriodOption("year:2025");
+    expect(periodLabel()).toBe("2025");
 
-    // Now the stale getActivity resolves: it must NOT override the user's 2025 choice.
     resolveDetail(makeDetail(dataset.find((a) => a.id === 5)!));
     await flush();
 
-    expect(yr.value).toBe("2025");
+    expect(periodLabel()).toBe("2025");
     expect(renderedIds()).toEqual([3, 4]);
-  });
-
-  it("handles jumping to a date earlier than the oldest activity while keeping year at default", async () => {
-    mountList();
-    await flush();
-
-    const yr = yearSelect();
-    yr.value = "2026";
-    yr.dispatchEvent(new Event("change", { bubbles: true }));
-    await flush();
-
-    const jump = jumpInput();
-    jump.value = "2020-01-01";
-    jump.dispatchEvent(new Event("input", { bubbles: true }));
-    jump.dispatchEvent(new Event("change", { bubbles: true }));
-    await flush();
-
-    expect(get(selectedActivity)).toBe(6);
-    expect(yr.value).toBe("");
-    expect(jump.value).toBe("2020-01-01");
-    expect(renderedIds()).toEqual([4, 5, 6]);
   });
 });

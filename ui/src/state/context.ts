@@ -118,6 +118,28 @@ cpDefaultAnchor.subscribe((v) => {
   }
 });
 
+const SEASONS_REVERSED_KEY = "harrier.seasonsReversed.v1";
+
+function loadSeasonsReversed(): boolean {
+  if (typeof localStorage === "undefined") return false;
+  try {
+    return localStorage.getItem(SEASONS_REVERSED_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+/** Whether seasons on the Overview page are displayed in reverse order (most recent first). */
+export const seasonsReversed: Writable<boolean> = writable(loadSeasonsReversed());
+seasonsReversed.subscribe((v) => {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(SEASONS_REVERSED_KEY, v ? "true" : "false");
+  } catch {
+    // Ignore storage errors.
+  }
+});
+
 export function bumpData(): void {
   dataVersion.update((v) => v + 1);
 }

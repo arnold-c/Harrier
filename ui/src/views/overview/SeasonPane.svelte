@@ -2,7 +2,7 @@
   // Season pane: rolling ranges and seasons (selecting one sets the shared
   // range), events, and the entry point to CP fitting.
   import { onMount, tick } from "svelte";
-  import { api, errorMessage } from "../../api/client";
+  import { api, errorMessage, inTauri } from "../../api/client";
   import { onActions } from "../../app/actions";
   import type { Event, EventKind, Priority, Season, SeasonKind, Sport } from "../../api/client";
   import { askConfirm } from "../../lib/ask";
@@ -18,6 +18,7 @@
     rangeChoice,
     resolveCustomRange,
     rolling,
+    seasonsReversed,
   } from "../../state/context";
   import type { CustomRangeDef } from "../../state/context";
   import { activeOverlay, closeOverlay, openOverlay } from "../../state/history";
@@ -41,6 +42,7 @@
     to: string;
   } | null>(null);
   let seasonsListEl: HTMLUListElement | undefined = $state();
+  let orderTouched = false;
   let quickFrom = $state($rangeChoice.range.from);
   let quickTo = $state($rangeChoice.range.to);
 
@@ -146,8 +148,17 @@
     };
   }
 
+  function toggleSeasonOrder() {
+    orderTouched = true;
+    const next = !$seasonsReversed;
+    seasonsReversed.set(next);
+    if (inTauri()) {
+      void api.settingsSet("overview_seasons_reversed", next).catch(() => {});
+    }
+  }
+
   async function moveSeason(id: number, delta: -1 | 1) {
-    const updates = reorderSibling(seasons, id, delta);
+    const updates = reorderSibling(seasons, id, delta, { reverse: $seasonsReversed });
     if (updates.length === 0) return;
     try {
       await Promise.all(updates.map((s) => api.seasonsUpsert(s)));
@@ -221,19 +232,28 @@
     });
   }
 
-  onMount(() =>
-    onActions({
+  onMount(() => {
+    if (inTauri()) {
+      void api
+        .settingsGet("overview_seasons_reversed")
+        .then((v) => {
+          if (!orderTouched && typeof v === "boolean") seasonsReversed.set(v);
+        })
+        .catch(() => {});
+    }
+    return onActions({
       "season-next": () => step(1),
       "season-previous": () => step(-1),
+      "season-reverse-order": toggleSeasonOrder,
       "season-new": () => newSeason(),
       "event-new": newEvent,
-    }),
-  );
+    });
+  });
 
   const KINDS: SeasonKind[] = ["season", "block", "phase"];
   const EVENT_KINDS: EventKind[] = ["race", "target", "test", "illness", "travel", "other"];
   const PRIORITIES: Priority[] = ["A", "B", "C"];
-  const seasonRows = $derived(flattenSeasonTree(seasons));
+  const seasonRows = $derived(flattenSeasonTree(seasons, { reverse: $seasonsReversed }));
   const parentOptions = $derived.by(() => {
     const curId = editingSeason?.id ?? null;
     return seasonRows.filter((r) => r.season.id !== null && (curId === null || canReparent(seasons, curId, r.season.id)));
@@ -277,8 +297,20 @@
     <button onclick={applyQuickCustom}>Apply range</button>
   </div>
 
-  <div class="row">
+  <div class="row seasons-head">
     <h4 class="grow">Seasons</h4>
+    <button
+      class="order-btn"
+      class:active={$seasonsReversed}
+      aria-pressed={$seasonsReversed}
+      aria-label="Reverse season order"
+      onclick={toggleSeasonOrder}
+      title={$seasonsReversed
+        ? "Season order reversed (most recent at top) — click to restore original order"
+        : "Reverse season order (show most recent at top)"}
+    >
+      {$seasonsReversed ? "↓↑" : "↑↓"}
+    </button>
     <button onclick={() => openOverlay({ kind: "season-gantt" })} title="View seasons/blocks Gantt timeline">Timeline</button>
     <button onclick={() => newSeason()} title="New season">＋</button>
   </div>
@@ -413,6 +445,8 @@
   <SeasonGanttModal
     {seasons}
     {events}
+    reversed={$seasonsReversed}
+    ontogglereverse={toggleSeasonOrder}
     onclose={closeOverlay}
     onselect={(s) => chooseSeason(s)}
     onedit={(s) => (editingSeason = { ...s })}
@@ -573,5 +607,16 @@
   .cp-actions {
     gap: 6px;
     flex-wrap: wrap;
+  }
+  .seasons-head {
+    gap: 5px;
+  }
+  .order-btn {
+    padding: 3px 7px;
+  }
+  .order-btn.active {
+    border-color: var(--accent);
+    background: var(--selection);
+    font-weight: 600;
   }
 </style>

@@ -11,6 +11,8 @@
   let {
     seasons,
     events,
+    reversed = false,
+    ontogglereverse,
     onclose,
     onselect,
     onedit,
@@ -20,6 +22,8 @@
   }: {
     seasons: Season[];
     events: Event[];
+    reversed?: boolean;
+    ontogglereverse?: () => void;
     onclose: () => void;
     onselect: (s: Season) => void;
     onedit: (s: Season) => void;
@@ -28,7 +32,7 @@
     onmove: (seasonId: number, delta: -1 | 1) => void;
   } = $props();
 
-  const rows = $derived(flattenSeasonTree(seasons));
+  const rows = $derived(flattenSeasonTree(seasons, { reverse: reversed }));
   const overlapCount = $derived(rows.filter((r) => r.overlaps.length > 0).length);
 
   // Timeline horizontal bounds across all seasons (and events within ±30d).
@@ -88,6 +92,18 @@
           {/if}
         </p>
       </div>
+      {#if ontogglereverse}
+        <button
+          class:active-btn={reversed}
+          aria-pressed={reversed}
+          onclick={ontogglereverse}
+          title={reversed
+            ? "Season order reversed (most recent at top) — click to restore original order"
+            : "Reverse season order (show most recent at top)"}
+        >
+          {reversed ? "↓↑ Reversed" : "↑↓ Reverse order"}
+        </button>
+      {/if}
       <button onclick={onnewroot}>＋ New season</button>
       <button onclick={onclose}>Close</button>
     </div>
@@ -400,5 +416,10 @@
   }
   .gantt-bar {
     cursor: pointer;
+  }
+  .active-btn {
+    border-color: var(--accent);
+    background: var(--selection);
+    font-weight: 600;
   }
 </style>

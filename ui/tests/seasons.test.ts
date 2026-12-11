@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { mount, tick, unmount } from "svelte";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../src/api/client";
 import type { Season } from "../src/api/bindings";
+import { runAction } from "../src/app/actions";
 import { canReparent, dateOverlap, flattenSeasonTree, reorderSibling, stepSeason } from "../src/lib/seasons";
+import { rangeChoice, rolling, seasonsReversed } from "../src/state/context";
+import SeasonPane from "../src/views/overview/SeasonPane.svelte";
 
 const mk = (overrides: Partial<Season>): Season => ({
   id: 1,
@@ -92,5 +97,134 @@ describe("season hierarchy, reordering and overlap helpers", () => {
     const withUnsaved = flattenSeasonTree([mk({ id: null, name: "Draft", sort_order: 1 }), ...seasons]);
     expect(stepSeason(withUnsaved, null, 1)?.id).toBe(1);
     expect(stepSeason(withUnsaved, 1, -1)).toBeNull();
+  });
+
+  it("reverses seasons and nested children at every level while keeping hierarchy valid", () => {
+    const seasons: Season[] = [
+      mk({ id: 1, name: "2024", kind: "season", start_date: "2024-01-01", end_date: "2024-12-31", sort_order: 10 }),
+      mk({ id: 2, name: "2024 Base", kind: "block", parent_id: 1, start_date: "2024-01-01", end_date: "2024-04-30", sort_order: 10 }),
+      mk({ id: 3, name: "2024 Build", kind: "block", parent_id: 1, start_date: "2024-04-15", end_date: "2024-08-31", sort_order: 20 }),
+      mk({ id: 4, name: "2025", kind: "season", start_date: "2025-01-01", end_date: "2025-12-31", sort_order: 20 }),
+      mk({ id: 5, name: "2025 Base", kind: "block", parent_id: 4, start_date: "2025-01-01", end_date: "2025-03-31", sort_order: 10 }),
+      mk({ id: 6, name: "2025 Build", kind: "block", parent_id: 4, start_date: "2025-04-01", end_date: "2025-07-31", sort_order: 20 }),
+      mk({ id: 7, name: "Phase 1", kind: "phase", parent_id: 6, start_date: "2025-04-01", end_date: "2025-05-15", sort_order: 10 }),
+      mk({ id: 8, name: "Phase 2", kind: "phase", parent_id: 6, start_date: "2025-05-16", end_date: "2025-07-31", sort_order: 20 }),
+      mk({ id: 9, name: "2026", kind: "season", start_date: "2026-01-01", end_date: "2026-12-31", sort_order: 30 }),
+    ];
+
+    const reversed = flattenSeasonTree(seasons, { reverse: true });
+    expect(reversed.map((r) => [r.season.name, r.depth, r.siblingIndex, r.siblingCount])).toEqual([
+      ["2026", 0, 0, 3],
+      ["2025", 0, 1, 3],
+      ["2025 Build", 1, 0, 2],
+      ["Phase 2", 2, 0, 2],
+      ["Phase 1", 2, 1, 2],
+      ["2025 Base", 1, 1, 2],
+      ["2024", 0, 2, 3],
+      ["2024 Build", 1, 0, 2],
+      ["2024 Base", 1, 1, 2],
+    ]);
+    // Overlap diagnostics remain intact in reversed order (2024 Base & 2024 Build).
+    expect(reversed[7].overlaps).toHaveLength(1);
+    expect(reversed[7].overlaps[0]).toMatchObject({ withName: "2024 Base", days: 16 });
+    expect(reversed[8].overlaps).toHaveLength(1);
+
+    // Stepping follows the reversed display order (most recent year first).
+    expect(stepSeason(reversed, null, 1)?.name).toBe("2026");
+    expect(stepSeason(reversed, null, -1)?.name).toBe("2024 Base");
+    expect(stepSeason(reversed, 9, 1)?.name).toBe("2025");
+    expect(stepSeason(reversed, 9, -1)).toBeNull();
+  });
+
+  it("reorders siblings in visual direction when reversed", () => {
+    const seasons: Season[] = [
+      mk({ id: 1, name: "2024", start_date: "2024-01-01", end_date: "2024-12-31", sort_order: 10 }),
+      mk({ id: 2, name: "2025", start_date: "2025-01-01", end_date: "2025-12-31", sort_order: 20 }),
+      mk({ id: 3, name: "2026", start_date: "2026-01-01", end_date: "2026-12-31", sort_order: 30 }),
+    ];
+
+    // Reversed display is [2026, 2025, 2024].
+    // Moving 2026 up (-1) is already at top -> no-op.
+    expect(reorderSibling(seasons, 3, -1, { reverse: true })).toEqual([]);
+    // Moving 2024 down (+1) is already at bottom -> no-op.
+    expect(reorderSibling(seasons, 1, 1, { reverse: true })).toEqual([]);
+
+    // Moving 2026 down (+1) moves it below 2025 -> reversed display becomes [2025, 2026, 2024].
+    const movedDown = reorderSibling(seasons, 3, 1, { reverse: true });
+    expect(flattenSeasonTree(movedDown, { reverse: true }).map((r) => r.season.name)).toEqual(["2025", "2026", "2024"]);
+
+    // Moving 2025 up (-1) from original list puts it above 2026 -> reversed display becomes [2025, 2026, 2024].
+    const movedUp = reorderSibling(seasons, 2, -1, { reverse: true });
+    expect(flattenSeasonTree(movedUp, { reverse: true }).map((r) => r.season.name)).toEqual(["2025", "2026", "2024"]);
+  });
+});
+
+describe("SeasonPane season order toggle", () => {
+  let host: HTMLDivElement;
+  let component: ReturnType<typeof mount> | null = null;
+  let storedSeasons: Season[];
+
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    seasonsReversed.set(false);
+    localStorage.clear();
+    rangeChoice.set(rolling("6w"));
+    storedSeasons = [
+      mk({ id: 1, name: "2024", start_date: "2024-01-01", end_date: "2024-12-31", sort_order: 10 }),
+      mk({ id: 2, name: "2025", start_date: "2025-01-01", end_date: "2025-12-31", sort_order: 20 }),
+      mk({ id: 3, name: "2026", start_date: "2026-01-01", end_date: "2026-12-31", sort_order: 30 }),
+    ];
+    vi.spyOn(api, "seasonsList").mockImplementation(async () => storedSeasons.map((s) => ({ ...s })));
+    vi.spyOn(api, "eventsList").mockResolvedValue([]);
+    vi.spyOn(api, "seasonsUpsert").mockImplementation(async (s) => {
+      const idx = storedSeasons.findIndex((x) => x.id === s.id);
+      if (idx >= 0) storedSeasons[idx] = { ...s };
+      return s;
+    });
+  });
+
+  afterEach(() => {
+    if (component) {
+      void unmount(component);
+      component = null;
+    }
+    host.remove();
+    vi.restoreAllMocks();
+    seasonsReversed.set(false);
+    localStorage.clear();
+  });
+
+  const displayedSeasonIds = () =>
+    [...host.querySelectorAll<HTMLLIElement>("li[data-season-id]")].map((li) => Number(li.dataset.seasonId));
+
+  it("reverses displayed seasons on button click and persists the preference", async () => {
+    component = mount(SeasonPane, { target: host, props: { onfitcp: () => {} } });
+    await vi.waitFor(() => expect(displayedSeasonIds()).toEqual([1, 2, 3]));
+
+    const btn = host.querySelector<HTMLButtonElement>('button[aria-label="Reverse season order"]');
+    expect(btn).not.toBeNull();
+    expect(btn?.getAttribute("aria-pressed")).toBe("false");
+
+    btn!.click();
+    await tick();
+
+    expect(displayedSeasonIds()).toEqual([3, 2, 1]);
+    expect(btn?.getAttribute("aria-pressed")).toBe("true");
+    expect(localStorage.getItem("harrier.seasonsReversed.v1")).toBe("true");
+
+    // Clicking the ↓ button on the top reversed row (2026, id 3) moves it down below 2025 (id 2).
+    const topRow = host.querySelector<HTMLLIElement>('li[data-season-id="3"]')!;
+    const moveDownBtn = topRow.querySelector<HTMLButtonElement>('button[title="Move down"]');
+    expect(topRow.querySelector('button[title="Move up"]')).toBeNull();
+    expect(moveDownBtn).not.toBeNull();
+    moveDownBtn!.click();
+    await vi.waitFor(() => expect(displayedSeasonIds()).toEqual([2, 3, 1]));
+
+    // Action toggles order back to normal.
+    expect(runAction("season-reverse-order")).toBe(true);
+    await tick();
+    expect(displayedSeasonIds()).toEqual([1, 3, 2]);
+    expect(localStorage.getItem("harrier.seasonsReversed.v1")).toBe("false");
   });
 });

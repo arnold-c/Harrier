@@ -58,17 +58,25 @@ export function dateOverlap(
   return { from, to, days };
 }
 
+export interface SeasonTreeOptions {
+  /** Reverse sibling order at every level of the tree (e.g. newest season at the top). */
+  reverse?: boolean;
+}
+
 /** Flattens seasons into pre-order tree rows with sibling order and overlap diagnostics. */
-export function flattenSeasonTree(seasons: Season[]): SeasonRow[] {
+export function flattenSeasonTree(seasons: Season[], options?: SeasonTreeOptions): SeasonRow[] {
+  const reverse = options?.reverse === true;
   const byId = new Set(seasons.map((s) => s.id).filter((id): id is number => id !== null));
-  const childrenOf = (parentId: number | null): Season[] =>
-    seasons
+  const childrenOf = (parentId: number | null): Season[] => {
+    const list = seasons
       .filter((s) => {
         // Treat orphaned parent_ids (pointing outside the list) as top-level.
         const pid = s.parent_id !== null && byId.has(s.parent_id) ? s.parent_id : null;
         return pid === parentId;
       })
       .sort(cmpSeason);
+    return reverse ? list.reverse() : list;
+  };
 
   const rows: SeasonRow[] = [];
   const visited = new Set<number>();
@@ -107,16 +115,23 @@ export function flattenSeasonTree(seasons: Season[]): SeasonRow[] {
 
 /**
  * Computes updated `sort_order` values for a sibling group after moving `seasonId`
- * by `delta` (`-1` up, `+1` down). Returns only the rows that need to be persisted.
+ * by `delta` (`-1` up, `+1` down) in the current display order. Returns only the
+ * rows that need to be persisted.
  */
-export function reorderSibling(seasons: Season[], seasonId: number, delta: -1 | 1): Season[] {
+export function reorderSibling(
+  seasons: Season[],
+  seasonId: number,
+  delta: -1 | 1,
+  options?: SeasonTreeOptions,
+): Season[] {
   const target = seasons.find((s) => s.id === seasonId);
   if (!target) return [];
   const sibs = seasons
     .filter((s) => s.parent_id === target.parent_id)
     .sort(cmpSeason);
   const idx = sibs.findIndex((s) => s.id === seasonId);
-  const swapIdx = idx + delta;
+  const canonicalDelta = options?.reverse ? -delta : delta;
+  const swapIdx = idx + canonicalDelta;
   if (idx < 0 || swapIdx < 0 || swapIdx >= sibs.length) return [];
 
   const next = [...sibs];

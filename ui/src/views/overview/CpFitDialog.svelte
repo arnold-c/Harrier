@@ -24,8 +24,9 @@
   import { escapeClose } from "../../lib/escape";
   import { CP_MODEL_COLOURS, CP_MODEL_LABELS, isGcSource } from "../../lib/cp-timeline";
   import { duration } from "../../lib/format";
+  import { flattenSeasonTree } from "../../lib/seasons";
   import { bindings, shortcutHint } from "../../app/actions";
-  import { ROLLING, bumpData, cpDefaultAnchor, current, range, rolling, seasonId } from "../../state/context";
+  import { ROLLING, bumpData, cpDefaultAnchor, current, range, rolling, seasonId, seasonsReversed } from "../../state/context";
   import type { CpAnchor } from "../../state/context";
   import { backLabel, canGoBack, canGoForward, forwardLabel, goBack, goForward } from "../../state/history";
 
@@ -467,8 +468,10 @@
     efforts = efforts.map((e) => (e.key === key ? { ...e, excluded: !e.excluded } : e));
   }
 
-  function seasonIndent(s: Season): string {
-    return s.parent_id !== null ? "↳ " : "";
+  const seasonRows = $derived(flattenSeasonTree(seasons, { reverse: $seasonsReversed }));
+
+  function seasonIndent(depth: number): string {
+    return depth > 0 ? `${"\u00A0".repeat((depth - 1) * 2)}↳ ` : "";
   }
 </script>
 
@@ -591,11 +594,11 @@
               <option value={`rolling:${r.key}`}>{r.name}</option>
             {/each}
           </optgroup>
-          {#if seasons.length}
+          {#if seasonRows.length}
             <optgroup label="Seasons / blocks">
-              {#each seasons as s (s.id)}
-                <option value={`season:${s.id}`}>
-                  {seasonIndent(s)}{s.name} ({s.start_date} – {s.end_date})
+              {#each seasonRows as row (row.season.id)}
+                <option value={`season:${row.season.id}`}>
+                  {seasonIndent(row.depth)}{row.season.name} ({row.season.start_date} – {row.season.end_date})
                 </option>
               {/each}
             </optgroup>

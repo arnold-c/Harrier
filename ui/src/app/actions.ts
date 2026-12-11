@@ -88,6 +88,7 @@ export const ACTIONS = [
 
   action("season-next", "Next season", "Overview"),
   action("season-previous", "Previous season", "Overview"),
+  action("season-reverse-order", "Reverse season order", "Overview"),
   action("season-new", "New season…", "Overview"),
   action("event-new", "New event…", "Overview"),
   action("fit-cp", "Fit critical power…", "Overview"),

@@ -5,8 +5,24 @@
 
 import { get, writable } from "svelte/store";
 import { api, inTauri } from "../api/client";
-import type { MergeMode, StagedActivity } from "../api/client";
+import type { MergeField, MergeMode, StagedActivity } from "../api/client";
+import type { FieldDiffKind } from "../lib/merge";
 import { bumpData } from "../state/context";
+
+export type MergeFieldHighlight = {
+  diff: FieldDiffKind;
+  selectedLabel: string;
+  tooltip: string;
+  onCycle: () => void;
+};
+
+export type MergeHighlights = {
+  previewId: number;
+  fields: Partial<Record<MergeField, MergeFieldHighlight>>;
+};
+
+/** Active merge diff highlights for the preview ActivityPane & activity-summary tile. */
+export const mergeFieldHighlights = writable<MergeHighlights | null>(null);
 
 /** One merge to set up: the activities in order (the first is the base for Combine). */
 export type MergeRequest = { ids: number[]; mode: MergeMode; label: string | null; deleteSources?: boolean };

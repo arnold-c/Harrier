@@ -9,7 +9,7 @@
   import SplitView from "../layout/SplitView.svelte";
   import ActivityPane from "../views/activities/ActivityPane.svelte";
   import { onActions } from "./actions";
-  import { acceptStaged, closeFullScreen, mergeLabels, skipStaged, staged } from "./review";
+  import { acceptStaged, closeFullScreen, mergeLabels, showFullScreen, skipStaged, staged } from "./review";
 
   let { ids }: { ids: number[] } = $props();
 
@@ -17,6 +17,23 @@
   const waiting = $derived($staged.filter((s) => ids.includes(s.activity.id)));
   let current = $state<number | null>(null);
   let error = $state<string | null>(null);
+  const currentStaged = $derived(waiting.find((s) => s.activity.id === current) ?? null);
+
+  function mergeCurrentWithDuplicate() {
+    if (!currentStaged?.likely_duplicate) return;
+    showFullScreen({
+      kind: "merge",
+      queue: [
+        {
+          ids: [currentStaged.likely_duplicate.id, currentStaged.activity.id],
+          mode: "combine",
+          label: currentStaged.activity.name,
+          deleteSources: true,
+        },
+      ],
+      from: "review",
+    });
+  }
 
   $effect(() => {
     if (waiting.length === 0) closeFullScreen();
@@ -95,7 +112,14 @@
       {#if current !== null}
         <ActivityPane id={current} deletable={false}>
           {#snippet actions()}
-            <button class="primary" onclick={() => decide(acceptStaged)}>Accept</button>
+            {#if currentStaged?.likely_duplicate}
+              <button
+                class="primary"
+                onclick={mergeCurrentWithDuplicate}
+                title={`Compare differences and merge with “${currentStaged.likely_duplicate.name}”`}
+              >Merge with duplicate…</button>
+            {/if}
+            <button class={currentStaged?.likely_duplicate ? "" : "primary"} onclick={() => decide(acceptStaged)}>Accept</button>
             <button onclick={() => decide((ids) => skipStaged(ids, false))} title="Offered again next time Harrier sees the file">Skip once</button>
             <button class="danger" onclick={() => decide((ids) => skipStaged(ids, true))} title="Never offer this file again">Skip for good</button>
           {/snippet}

@@ -8,6 +8,7 @@
   import { api, errorMessage } from "../../api/client";
   import type { Sport } from "../../api/client";
   import { onActions } from "../../app/actions";
+  import { mergeFieldHighlights } from "../../app/review";
   import { SPORT_COLOURS, SPORT_LABELS, SUB_SPORTS, activityDate, activityTime, subSportKey, subSportLabel } from "../../lib/format";
   import { makeContext } from "../../layout/context";
   import { askConfirm, askText } from "../../lib/ask";
@@ -47,6 +48,11 @@
   onMount(() => () => activityDetail.set(null));
 
   const activity = $derived($activityDetail?.activity ?? null);
+  const activeHighlights = $derived(
+    activity && $mergeFieldHighlights?.previewId === activity.id ? $mergeFieldHighlights.fields : null,
+  );
+  const sportDiff = $derived(activeHighlights?.sport && activeHighlights.sport.diff !== "agree" ? activeHighlights.sport : null);
+  const nameDiff = $derived(activeHighlights?.name && activeHighlights.name.diff !== "agree" ? activeHighlights.name : null);
   // Deduplicated unconfirmed segments matched on this activity.
   const unconfirmedEfforts = $derived.by(() => {
     const efforts = $activityDetail?.efforts ?? [];
@@ -167,16 +173,35 @@
   {#if error}<p class="error">{error}</p>{/if}
   {#if activity && ctx}
     <header class="row">
-      <select
-        class="sport"
-        style:background={SPORT_COLOURS[activity.sport]}
-        value={activity.sport}
-        onchange={(e) => changeSport((e.target as HTMLSelectElement).value as Sport)}
+      <span
+        class="merge-wrap"
+        class:merge-existing={sportDiff?.diff === "existing_only"}
+        class:merge-incoming={sportDiff?.diff === "incoming_only"}
+        class:merge-conflict={sportDiff?.diff === "conflict"}
+        title={sportDiff?.tooltip}
       >
-        {#each Object.entries(SPORT_LABELS) as [key, label] (key)}
-          <option value={key}>{label}</option>
-        {/each}
-      </select>
+        <select
+          class="sport"
+          style:background={SPORT_COLOURS[activity.sport]}
+          value={activity.sport}
+          onchange={(e) => changeSport((e.target as HTMLSelectElement).value as Sport)}
+        >
+          {#each Object.entries(SPORT_LABELS) as [key, label] (key)}
+            <option value={key}>{label}</option>
+          {/each}
+        </select>
+        {#if sportDiff}
+          <button
+            type="button"
+            class="merge-pill"
+            class:pill-orange={sportDiff.diff === "existing_only"}
+            class:pill-blue={sportDiff.diff === "incoming_only"}
+            class:pill-red={sportDiff.diff === "conflict"}
+            onclick={sportDiff.onCycle}
+            title={sportDiff.tooltip}
+          >{sportDiff.selectedLabel}{sportDiff.diff === "conflict" ? " ⇄" : ""}</button>
+        {/if}
+      </span>
       <select title="Sub-sport" value={activity.sub_sport ?? ""} onchange={(e) => changeSubSport(e.target as HTMLSelectElement)}>
         <option value="">No sub-sport</option>
         {#each subSports as sub (sub)}
@@ -184,8 +209,27 @@
         {/each}
         <option value={OTHER_SUB_SPORT}>Other…</option>
       </select>
-      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-      <h2 class="grow" title="Click to rename" onclick={rename}>{activity.name}</h2>
+      <div
+        class="title-wrap grow"
+        class:merge-existing={nameDiff?.diff === "existing_only"}
+        class:merge-incoming={nameDiff?.diff === "incoming_only"}
+        class:merge-conflict={nameDiff?.diff === "conflict"}
+        title={nameDiff?.tooltip}
+      >
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+        <h2 class="grow" title="Click to rename" onclick={rename}>{activity.name}</h2>
+        {#if nameDiff}
+          <button
+            type="button"
+            class="merge-pill"
+            class:pill-orange={nameDiff.diff === "existing_only"}
+            class:pill-blue={nameDiff.diff === "incoming_only"}
+            class:pill-red={nameDiff.diff === "conflict"}
+            onclick={nameDiff.onCycle}
+            title={nameDiff.tooltip}
+          >{nameDiff.selectedLabel}{nameDiff.diff === "conflict" ? " ⇄" : ""}</button>
+        {/if}
+      </div>
       <span class="muted">{activityTime(activity.start_utc, activity.tz_offset_s)}</span>
       <label class="muted">
         x
@@ -305,5 +349,59 @@
   }
   .seg-name {
     font-weight: 600;
+  }
+  .merge-wrap,
+  .title-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border-radius: 5px;
+  }
+  .title-wrap {
+    min-width: 0;
+  }
+  .title-wrap h2 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .merge-existing {
+    border: 1.5px solid #ea580c;
+    background: rgba(234, 88, 12, 0.12);
+    padding: 2px 5px;
+  }
+  .merge-incoming {
+    border: 1.5px solid #2563eb;
+    background: rgba(37, 99, 235, 0.12);
+    padding: 2px 5px;
+  }
+  .merge-conflict {
+    border: 1.5px solid #dc2626;
+    background: rgba(220, 38, 38, 0.12);
+    padding: 2px 5px;
+  }
+  .merge-pill {
+    font-size: calc(10px * var(--font-scale, 1));
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 4px;
+    white-space: nowrap;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .pill-orange {
+    border: 1px solid #ea580c;
+    background: rgba(234, 88, 12, 0.18);
+    color: #c2410c;
+  }
+  .pill-blue {
+    border: 1px solid #2563eb;
+    background: rgba(37, 99, 235, 0.18);
+    color: #1d4ed8;
+  }
+  .pill-red {
+    border: 1px solid #dc2626;
+    background: rgba(220, 38, 38, 0.18);
+    color: #b91c1c;
   }
 </style>

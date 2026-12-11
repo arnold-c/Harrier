@@ -374,17 +374,18 @@ impl Library {
 
 /// The user's edits on a preview, to carry to the next one.
 fn edits_of(a: &NewActivity) -> ActivityPatch {
+    let has = |k: &str| a.edited_fields.iter().any(|f| f == k);
     ActivityPatch {
-        name: Some(a.name.clone()),
-        sport: Some(a.sport),
-        sub_sport: Some(a.sub_sport.clone()),
-        rpe: Some(a.rpe),
-        weight_kg: Some(a.weight_kg),
-        workout_zone: Some(a.workout_zone),
-        workout_code: Some(a.workout_code.clone()),
-        keywords: Some(a.keywords.clone()),
-        notes_md: Some(a.notes_md.clone()),
-        is_test: Some(a.is_test),
+        name: has("name").then(|| a.name.clone()),
+        sport: has("sport").then_some(a.sport),
+        sub_sport: has("sport").then(|| a.sub_sport.clone()),
+        rpe: has("rpe").then_some(a.rpe),
+        weight_kg: has("weight").then_some(a.weight_kg),
+        workout_zone: has("workout_zone").then_some(a.workout_zone),
+        workout_code: has("workout_code").then(|| a.workout_code.clone()),
+        keywords: has("keywords").then(|| a.keywords.clone()),
+        notes_md: has("notes").then(|| a.notes_md.clone()),
+        is_test: has("is_test").then_some(a.is_test),
     }
 }
 
@@ -1507,9 +1508,25 @@ mod tests {
         assert!(lib.activity(first).is_err());
         let merged = lib.activity(second).unwrap();
         assert_eq!(merged.fields.name, "Ride and ski");
+        // Switching field_choices on an unedited field takes effect even when
+        // rebuilding from a previous preview.
+        lib.update_activity(
+            ski,
+            &ActivityPatch {
+                notes_md: Some("Ski notes".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        plan.field_choices
+            .insert(MergeField::Notes, MergeFieldChoice::Part { activity: ski });
+        let third = lib.preview_merge(&plan, Some(second)).unwrap();
+        let merged_third = lib.activity(third).unwrap();
+        assert_eq!(merged_third.fields.name, "Ride and ski");
+        assert_eq!(merged_third.fields.notes_md, "Ski notes");
         // The ski's interval, moved along with it and measured again.
         let ski_interval = &lib.test_intervals(ski).unwrap()[0];
-        let moved = lib.test_intervals(second).unwrap();
+        let moved = lib.test_intervals(third).unwrap();
         assert_eq!(moved.len(), 1);
         let at = plan.parts[1].offset_s as f64;
         assert_eq!((moved[0].start_s, moved[0].end_s), (600.0 + at, 900.0 + at));
@@ -1517,7 +1534,7 @@ mod tests {
         let ride_len = lib.streams(ride, &[]).unwrap().len();
         let ski_len = lib.streams(ski, &[]).unwrap().len();
         assert_eq!(
-            lib.streams(second, &[]).unwrap().len(),
+            lib.streams(third, &[]).unwrap().len(),
             plan.parts[1].offset_s as usize + ski_len
         );
         assert!(plan.parts[1].offset_s as usize >= ride_len);
@@ -1527,7 +1544,7 @@ mod tests {
         );
 
         // Committing keeps the library ride as a copy and drops the staged ski.
-        lib.commit_merge(second, &[ride, ski], false).unwrap();
+        lib.commit_merge(third, &[ride, ski], false).unwrap();
         let listed: Vec<ActivityId> = lib
             .list_activities(&Default::default())
             .unwrap()
@@ -1535,7 +1552,7 @@ mod tests {
             .map(|a| a.id)
             .collect();
         assert_eq!(listed.len(), 2);
-        assert!(listed.contains(&ride) && listed.contains(&second));
+        assert!(listed.contains(&ride) && listed.contains(&third));
         assert!(lib.activity(ski).is_err());
         assert_eq!(
             lib.auto_import_file(&fixture(SKI), crate::auto_import::ReadMode::REVIEW)[0].outcome,

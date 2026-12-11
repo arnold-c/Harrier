@@ -5,8 +5,8 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { MergeField, MergeFieldChoice, MergeMode, MergePlan, MergeSetup, StreamChannel } from "../../api/client";
-  import { loadStaged, staged } from "../../app/review";
-  import type { MergeRequest } from "../../app/review";
+  import { loadStaged, mergeFieldHighlights, staged } from "../../app/review";
+  import type { MergeFieldHighlight, MergeRequest } from "../../app/review";
   import { notify } from "../../lib/ask";
   import { SPORT_COLOURS, activityTime, duration, signedDuration } from "../../lib/format";
   import {
@@ -133,6 +133,7 @@
   });
 
   onDestroy(() => {
+    mergeFieldHighlights.set(null);
     if (preview !== null && !finished) api.mergeDiscard(preview).catch(() => {});
   });
 
@@ -168,6 +169,7 @@
   function setFieldChoiceValue(field: MergeField, choice: MergeFieldChoice) {
     if (!plan) return;
     plan = { ...plan, field_choices: { ...(plan.field_choices ?? {}), [field]: choice } };
+    if (preview !== null) void run(() => buildPreview(false));
   }
 
   function cycleField(f: (typeof fields)[number]) {
@@ -196,6 +198,7 @@
       sources,
       laps: lapOpt ? lapOpt.source : plan.laps,
     };
+    if (preview !== null) void run(() => buildPreview(false));
   }
 
   /** Restores Harrier's automatic per-section recommendation (existing edits win). */
@@ -211,15 +214,55 @@
       sources: { ...setup.plan.sources },
       laps: setup.plan.laps,
     };
+    if (preview !== null) void run(() => buildPreview(false));
   }
 
-  async function buildPreview() {
+  async function buildPreview(keepPreviewEdits = true) {
     if (!plan) return;
     const snapshot = $state.snapshot(plan);
-    preview = await api.mergePreview(snapshot, preview);
+    const prev = preview;
+    if (!keepPreviewEdits && prev !== null) {
+      preview = await api.mergePreview(snapshot, null);
+      api.mergeDiscard(prev).catch(() => {});
+    } else {
+      preview = await api.mergePreview(snapshot, prev);
+    }
     built = JSON.stringify(snapshot);
     bumpData();
   }
+
+  // Publish 4-state field diff highlights so the right-hand ActivityPane and
+  // Activity Summary colour-code each field in place (orange / blue / red).
+  $effect(() => {
+    if (preview === null || !setup || !plan) {
+      mergeFieldHighlights.set(null);
+      return;
+    }
+    const map: Partial<Record<MergeField, MergeFieldHighlight>> = {};
+    for (const f of setup.fields ?? []) {
+      const diff = fieldDiffKind(f);
+      const choice = plan.field_choices?.[f.field] ?? f.recommended;
+      const chosenKey = choiceKey(choice, order[0]);
+      let selectedLabel: string;
+      if (chosenKey === "combine") {
+        selectedLabel = "Combined";
+      } else {
+        const pickedId = choice.kind === "part" ? choice.activity : order[0];
+        const short = partShortLabels.get(pickedId) ?? "Part";
+        selectedLabel = short.startsWith("GoldenCheetah") ? "GC" : short.startsWith("Existing") ? "Existing" : short;
+      }
+      const tooltip = f.values
+        .map((v) => `${partShortLabels.get(v.activity) ?? "Part"}: ${v.empty ? "(empty)" : v.display}`)
+        .join("\n");
+      map[f.field] = {
+        diff,
+        selectedLabel,
+        tooltip: diff === "agree" ? tooltip : `${tooltip}\n\nClick badge to switch between options`,
+        onCycle: () => cycleField(f),
+      };
+    }
+    mergeFieldHighlights.set({ previewId: preview, fields: map });
+  });
 
   const commit = () =>
     run(async () => {
@@ -277,60 +320,67 @@
     <SplitView name="merge" width={440} max={760}>
       {#snippet side()}
         <div class="setup">
-          <p class="muted">
-            {#if mode === "combine"}
-              Puts recordings of the same session side by side: one activity with every stream. Parts are matched on a
-              stream they share where possible, else by start time. The first part is the base: its name, sport and laps
-              are kept, and its streams win unless you choose otherwise below.
-            {:else}
-              Puts recordings of one session one after another, in this order: one longer activity. Parts that follow one
-              another in time keep the gap between them.
-            {/if}
-          </p>
           {#if setup && plan}
-            {#each setup.activities as a, i (a.id)}
-              {@const value = mode === "combine" ? offsets[i] : gaps[i]}
-              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-              <div class="part" class:focus={mode === "combine" && i === focus} onclick={() => i > 0 && (focus = i)}>
-                <div class="row">
-                  <span class="bar" style:background={SPORT_COLOURS[a.sport]}></span>
-                  <strong class="grow">{i + 1}. {a.name}</strong>
-                  {#if mode === "combine" && i === 0}<span class="chip" style:background="var(--accent)">base</span>{/if}
-                  <button disabled={busy || i === 0} onclick={(e) => {
-                      e.stopPropagation();
-                      reorder(i, -1);
-                    }} title={mode === "combine" ? "Move up; the first is the base" : "Move earlier"}>▲</button>
-                  <button disabled={busy || i === order.length - 1} onclick={(e) => {
-                      e.stopPropagation();
-                      reorder(i, 1);
-                    }} title="Move down">▼</button>
-                </div>
-                <div class="muted">
-                  {activityTime(a.start_utc, a.tz_offset_s)} · {duration(setup.lengths[i])}{a.device ? ` · ${a.device}` : ""} ·
-                  {inLibrary.includes(a.id) ? "in the library" : "new"}
-                </div>
-                {#if i > 0}
-                  <div class="row">
-                    <span>{mode === "combine" ? "Starts" : "Gap before"}</span>
-                    <input class="seconds" type="number" step="1" value={value} onchange={(e) => setOffset(i, Number((e.target as HTMLInputElement).value))} />
-                    <span class="muted">s {mode === "combine" ? `(${signedDuration(value)} from the base)` : `(${duration(value)})`}</span>
-                  </div>
-                  <div class="row nudges">
-                    {#each NUDGES as d (d)}
-                      <button
-                        onclick={(e) => {
-                          e.stopPropagation();
-                          setOffset(i, value + d);
-                        }}>{d > 0 ? `+${d}` : d}</button>
-                    {/each}
-                  </div>
-                  <div class="muted">Placed {alignmentText(plan.parts[i].alignment)}</div>
+            {#snippet partsBlock(curSetup: MergeSetup, curPlan: MergePlan)}
+              <p class="muted">
+                {#if mode === "combine"}
+                  Puts recordings of the same session side by side: one activity with every stream. Parts are matched on a
+                  stream they share where possible, else by start time. The first part is the base: its name, sport and laps
+                  are kept, and its streams win unless you choose otherwise below.
+                {:else}
+                  Puts recordings of one session one after another, in this order: one longer activity. Parts that follow one
+                  another in time keep the gap between them.
                 {/if}
+              </p>
+              {#each curSetup.activities as a, i (a.id)}
+                {@const value = mode === "combine" ? offsets[i] : gaps[i]}
+                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                <div class="part" class:focus={mode === "combine" && i === focus} onclick={() => i > 0 && (focus = i)}>
+                  <div class="row">
+                    <span class="bar" style:background={SPORT_COLOURS[a.sport]}></span>
+                    <strong class="grow">{i + 1}. {a.name}</strong>
+                    {#if mode === "combine" && i === 0}<span class="chip" style:background="var(--accent)">base</span>{/if}
+                    <button disabled={busy || i === 0} onclick={(e) => {
+                        e.stopPropagation();
+                        reorder(i, -1);
+                      }} title={mode === "combine" ? "Move up; the first is the base" : "Move earlier"}>▲</button>
+                    <button disabled={busy || i === order.length - 1} onclick={(e) => {
+                        e.stopPropagation();
+                        reorder(i, 1);
+                      }} title="Move down">▼</button>
+                  </div>
+                  <div class="muted">
+                    {activityTime(a.start_utc, a.tz_offset_s)} · {duration(curSetup.lengths[i])}{a.device ? ` · ${a.device}` : ""} ·
+                    {inLibrary.includes(a.id) ? "in the library" : "new"}
+                  </div>
+                  {#if i > 0}
+                    <div class="row">
+                      <span>{mode === "combine" ? "Starts" : "Gap before"}</span>
+                      <input class="seconds" type="number" step="1" value={value} onchange={(e) => setOffset(i, Number((e.target as HTMLInputElement).value))} />
+                      <span class="muted">s {mode === "combine" ? `(${signedDuration(value)} from the base)` : `(${duration(value)})`}</span>
+                    </div>
+                    <div class="row nudges">
+                      {#each NUDGES as d (d)}
+                        <button
+                          onclick={(e) => {
+                            e.stopPropagation();
+                            setOffset(i, value + d);
+                          }}>{d > 0 ? `+${d}` : d}</button>
+                      {/each}
+                    </div>
+                    <div class="muted">Placed {alignmentText(curPlan.parts[i].alignment)}</div>
+                  {/if}
+                </div>
+              {/each}
+              <div class="row">
+                <button disabled={busy} onclick={() => suggest(false)} title="Match the parts again, as at the start">Match again automatically</button>
               </div>
-            {/each}
-            <div class="row">
-              <button disabled={busy} onclick={() => suggest(false)} title="Match the parts again, as at the start">Match again automatically</button>
-            </div>
+            {/snippet}
+
+            {#if !hasGcPart}
+              {@render partsBlock(setup, plan)}
+            {/if}
+
             {#if activeFields.length > 0}
               <div class="row section-head">
                 <h4 class="grow">Details &amp; diff</h4>
@@ -425,6 +475,18 @@
                   {/if}
                 {/each}
               </div>
+            {/if}
+
+            {#if hasGcPart}
+              <details class="streams-details">
+                <summary>
+                  <strong>Parts &amp; alignment</strong>
+                  <span class="muted"> — {setup.activities.map((a) => partShortLabels.get(a.id)).join(" + ")}</span>
+                </summary>
+                <div class="parts-inner">
+                  {@render partsBlock(setup, plan)}
+                </div>
+              </details>
             {/if}
             {#if laps.length}
               <h4>Laps</h4>
@@ -743,5 +805,10 @@
   .streams-details summary {
     cursor: pointer;
     padding: 2px 0;
+  }
+  .parts-inner {
+    display: grid;
+    gap: 8px;
+    margin-top: 6px;
   }
 </style>

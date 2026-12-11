@@ -5,7 +5,9 @@
 // Uses host actions, so it is built-in only.
 
 import type { Unsubscriber } from "svelte/store";
-import type { ActivityDetail, MetricInfo } from "../api/bindings";
+import type { ActivityDetail, MergeField, MetricInfo } from "../api/bindings";
+import { mergeFieldHighlights } from "../app/review";
+import type { MergeFieldHighlight, MergeHighlights } from "../app/review";
 import { autocomplete } from "../lib/autocomplete";
 import type { Autocomplete } from "../lib/autocomplete";
 import { debounce, renderMarkdown } from "../lib/markdown";
@@ -129,6 +131,7 @@ export const activitySummary: ChartType<Config> = {
   mount(el, data, config, ctx) {
     let cfg = config;
     let detail: ActivityDetail | null = null;
+    let highlights: MergeHighlights | null = null;
     let names = zoneNames(data);
     if (!ctx.actions) {
       message(el, "The summary is only available as a built-in tile.");
@@ -174,6 +177,24 @@ export const activitySummary: ChartType<Config> = {
       const a = detail.activity;
       const m = detail.metrics;
       const u = ctx.units;
+      const activeFields = highlights?.previewId === a.id ? highlights.fields : null;
+      const hl = (field: MergeField): MergeFieldHighlight | null => {
+        const h = activeFields?.[field];
+        return h && h.diff !== "agree" ? h : null;
+      };
+      const hlClass = (field: MergeField): string => {
+        const h = hl(field);
+        if (!h) return "";
+        return h.diff === "existing_only" ? " mf-box mf-orange" : h.diff === "incoming_only" ? " mf-box mf-blue" : " mf-box mf-red";
+      };
+      const hlBadge = (field: MergeField): string => {
+        const h = hl(field);
+        if (!h) return "";
+        const cls = h.diff === "existing_only" ? "mf-orange" : h.diff === "incoming_only" ? "mf-blue" : "mf-red";
+        const arrow = h.diff === "conflict" ? " ⇄" : "";
+        return `<button type="button" class="mf-pill ${cls}" data-mf-cycle="${field}" title="${esc(h.tooltip)}">${esc(h.selectedLabel)}${arrow}</button>`;
+      };
+      const anyDiff = activeFields ? Object.values(activeFields).some((h) => h && h.diff !== "agree") : false;
       const stats: [string, string][] = [
         ["Duration", duration(a.duration_s)],
         ["Moving", duration(a.moving_s)],
@@ -185,18 +206,36 @@ export const activitySummary: ChartType<Config> = {
       ];
       el.innerHTML = `
         <div class="summary">
+          ${
+            anyDiff
+              ? `<div class="mf-legend">
+                  <span><i class="mf-dot orange"></i>Existing only</span>
+                  <span><i class="mf-dot blue"></i>GC addition</span>
+                  <span><i class="mf-dot red"></i>Disagreement (click badge to switch)</span>
+                  <span><i class="mf-dot neutral"></i>Agrees</span>
+                </div>`
+              : ""
+          }
           <div class="stats">${stats.map(([k, v]) => `<div><span class="muted">${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>
           <div class="session">
             <span>RPE</span>
             <div class="row">
-              <select class="rpe" aria-label="RPE">${options(RPES, String(a.rpe ?? ""))}</select>
-              ${weightField(a.weight_kg, m.weight, u)}
-              <label><input type="checkbox" class="is-test" ${a.is_test ? "checked" : ""}> Test effort</label>
+              <span class="mf-inline${hlClass("rpe")}" title="${esc(hl("rpe")?.tooltip ?? "")}">
+                <select class="rpe" aria-label="RPE">${options(RPES, String(a.rpe ?? ""))}</select>${hlBadge("rpe")}
+              </span>
+              <span class="mf-inline${hlClass("weight")}" title="${esc(hl("weight")?.tooltip ?? "")}">
+                ${weightField(a.weight_kg, m.weight, u)}${hlBadge("weight")}
+              </span>
+              <span class="mf-inline${hlClass("is_test")}" title="${esc(hl("is_test")?.tooltip ?? "")}">
+                <label><input type="checkbox" class="is-test" ${a.is_test ? "checked" : ""}> Test effort</label>${hlBadge("is_test")}
+              </span>
               <span class="muted grow device">${esc(a.device ?? "")}</span>
             </div>
             <span>Zone</span>
             <div class="row">
-              <select class="zone" aria-label="Workout zone">${options(zoneOptions(names, a.workout_zone), String(a.workout_zone ?? ""))}</select>
+              <span class="mf-inline${hlClass("workout_zone")}" title="${esc(hl("workout_zone")?.tooltip ?? "")}">
+                <select class="zone" aria-label="Workout zone">${options(zoneOptions(names, a.workout_zone), String(a.workout_zone ?? ""))}</select>${hlBadge("workout_zone")}
+              </span>
               ${
                 a.workout_zone === null && m.suggested_zone
                   ? `<span class="muted">Suggested: ${esc(zoneLabel(m.suggested_zone, names))}</span><button class="use-zone">Use</button>`
@@ -204,11 +243,15 @@ export const activitySummary: ChartType<Config> = {
               }
             </div>
             <span>Workout</span>
-            <input class="workout-code" type="text" aria-label="Workout code" value="${esc(a.workout_code ?? "")}"
-              placeholder="The session in one line, e.g. 5x10min Z4 efforts">
+            <div class="mf-field${hlClass("workout_code")}" title="${esc(hl("workout_code")?.tooltip ?? "")}">
+              <input class="workout-code" type="text" aria-label="Workout code" value="${esc(a.workout_code ?? "")}"
+                placeholder="The session in one line, e.g. 5x10min Z4 efforts">${hlBadge("workout_code")}
+            </div>
             <span>Keywords</span>
-            <input class="keywords" type="text" aria-label="Keywords" value="${esc((a.keywords ?? []).join(", "))}"
-              placeholder="Comma-separated tags, e.g. Hills, Race, FTP">
+            <div class="mf-field${hlClass("keywords")}" title="${esc(hl("keywords")?.tooltip ?? "")}">
+              <input class="keywords" type="text" aria-label="Keywords" value="${esc((a.keywords ?? []).join(", "))}"
+                placeholder="Comma-separated tags, e.g. Hills, Race, FTP">${hlBadge("keywords")}
+            </div>
             ${
               a.places.length
                 ? `<span>Route</span><span class="muted places" title="${esc(a.places.join(" → "))}">${esc(a.places.map(placeName).join(" · "))}</span>`
@@ -230,8 +273,8 @@ export const activitySummary: ChartType<Config> = {
                    .join("")}</ul></div>`
               : ""
           }
-          <div class="notes">
-            <div class="row"><b class="grow">Notes</b><button class="toggle">Edit</button></div>
+          <div class="notes${hlClass("notes")}" title="${esc(hl("notes")?.tooltip ?? "")}">
+            <div class="row"><b class="grow">Notes</b>${hlBadge("notes")}<button class="toggle">Edit</button></div>
             <div class="rendered">${renderMarkdown(a.notes_md) || '<p class="muted">No notes.</p>'}</div>
             <textarea class="editor" rows="8" style="display:none;width:100%">${esc(a.notes_md)}</textarea>
           </div>
@@ -298,6 +341,12 @@ export const activitySummary: ChartType<Config> = {
       el.querySelectorAll<HTMLButtonElement>("button[data-delete]").forEach((b) => {
         b.onclick = () => actions.deleteTestInterval(Number(b.dataset.delete));
       });
+      el.querySelectorAll<HTMLButtonElement>("button[data-mf-cycle]").forEach((b) => {
+        b.onclick = () => {
+          const field = b.dataset.mfCycle as MergeField;
+          hl(field)?.onCycle();
+        };
+      });
       const editor = q<HTMLTextAreaElement>(".editor");
       const rendered = q<HTMLDivElement>(".rendered");
       const toggle = q<HTMLButtonElement>(".toggle");
@@ -328,7 +377,26 @@ export const activitySummary: ChartType<Config> = {
       .summary .aet.found { border-color: var(--accent); background: var(--selection); }
       .summary .weight-kg { width: 6em; }
       .summary .device, .summary .places { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .summary .notes { margin-top: 8px; }`;
+      .summary .notes { margin-top: 8px; }
+      .summary .mf-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 0.82em; color: var(--muted); margin-bottom: 8px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel-2, rgba(128,128,128,0.06)); }
+      .summary .mf-legend span { display: inline-flex; align-items: center; gap: 4px; }
+      .summary .mf-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
+      .summary .mf-dot.orange { background: #ea580c; }
+      .summary .mf-dot.blue { background: #2563eb; }
+      .summary .mf-dot.red { background: #dc2626; }
+      .summary .mf-dot.neutral { background: var(--border); }
+      .summary .mf-inline { display: inline-flex; align-items: center; gap: 5px; border-radius: 5px; }
+      .summary .mf-field { display: flex; align-items: center; gap: 6px; border-radius: 5px; }
+      .summary .mf-field > input { flex: 1; min-width: 0; }
+      .summary .mf-box { padding: 3px 6px; border-radius: 5px; }
+      .summary .notes.mf-box { padding: 8px; }
+      .summary .mf-box.mf-orange { border: 1.5px solid #ea580c; background: rgba(234, 88, 12, 0.11); }
+      .summary .mf-box.mf-blue { border: 1.5px solid #2563eb; background: rgba(37, 99, 235, 0.11); }
+      .summary .mf-box.mf-red { border: 1.5px solid #dc2626; background: rgba(220, 38, 38, 0.11); }
+      .summary .mf-pill { font-size: 0.78em; font-weight: 600; padding: 1px 6px; border-radius: 4px; white-space: nowrap; cursor: pointer; flex-shrink: 0; }
+      .summary .mf-pill.mf-orange { border: 1px solid #ea580c; background: rgba(234, 88, 12, 0.18); color: #c2410c; }
+      .summary .mf-pill.mf-blue { border: 1px solid #2563eb; background: rgba(37, 99, 235, 0.18); color: #1d4ed8; }
+      .summary .mf-pill.mf-red { border: 1px solid #dc2626; background: rgba(220, 38, 38, 0.18); color: #b91c1c; }`;
     function show() {
       render();
       el.prepend(style);
@@ -341,6 +409,10 @@ export const activitySummary: ChartType<Config> = {
       detail = d;
       if (!(editing() && same)) show();
     });
+    const unsubHighlights: Unsubscriber = mergeFieldHighlights.subscribe((h) => {
+      highlights = h;
+      if (detail && !editing()) show();
+    });
 
     return {
       update(d, next) {
@@ -352,6 +424,7 @@ export const activitySummary: ChartType<Config> = {
       destroy() {
         save.flush();
         unsub();
+        unsubHighlights();
         suggest?.destroy();
         el.innerHTML = "";
       },

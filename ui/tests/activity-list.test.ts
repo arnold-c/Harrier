@@ -2,7 +2,7 @@ import { mount, tick, unmount } from "svelte";
 import { get } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../src/api/client";
-import type { Activity, ActivityDetail, ActivityFilter, Season, Sport } from "../src/api/client";
+import type { Activity, ActivityDetail, ActivityFilter, ActivitySearchEntry, Season, SegmentInfo, Sport } from "../src/api/client";
 import { activityDate } from "../src/lib/format";
 import { staged } from "../src/app/review";
 import { activityListLimit, dataVersion, selectedActivity } from "../src/state/context";
@@ -137,6 +137,8 @@ describe("ActivityList", () => {
     });
     vi.spyOn(api, "seasonsList").mockImplementation(async () => seasonsData);
     vi.spyOn(api, "workoutCodes").mockResolvedValue([]);
+    vi.spyOn(api, "segmentsList").mockResolvedValue([]);
+    vi.spyOn(api, "activitySearchIndex").mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -148,8 +150,12 @@ describe("ActivityList", () => {
     vi.restoreAllMocks();
   });
 
-  function mountList() {
+  function mountList(openDrawer = true) {
     instance = mount(ActivityList, { target });
+    if (openDrawer) {
+      const toggle = target.querySelector<HTMLButtonElement>('button[title="Show or hide activity filter dropdowns"]');
+      toggle?.click();
+    }
   }
 
   function periodTrigger(): HTMLButtonElement {
@@ -501,5 +507,115 @@ describe("ActivityList", () => {
     btn!.click();
     await flush();
     expect(renderedIds()).toEqual([1, 2, 3]);
+  });
+
+  it("folds filter dropdowns by default and supports expression queries, used workout codes, and AND/OR/XOR", async () => {
+    const segs: SegmentInfo[] = [
+      {
+        id: 50,
+        name: "Box Hill",
+        sport: "bike",
+        sub_sport: null,
+        common_sub_sport: null,
+        length_m: 2500,
+        gain_m: 130,
+        avg_grade: 5,
+        geometry: {
+          polyline: [],
+          bounds: { min_lat: 0, min_lon: 0, max_lat: 0, max_lon: 0 },
+          start_gate: { lat: 0, lon: 0, bearing_deg: 0, radius_m: 25 },
+          end_gate: { lat: 0, lon: 0, bearing_deg: 0, radius_m: 25 },
+          length_m: 2500,
+          gain_m: 130,
+        },
+        effort_count: 2,
+        best_s: 360,
+        mean_s: 380,
+        confirmed: true,
+        is_route: false,
+      },
+      {
+        id: 60,
+        name: "Surrey Loop",
+        sport: "bike",
+        sub_sport: null,
+        common_sub_sport: null,
+        length_m: 40000,
+        gain_m: 400,
+        avg_grade: 1,
+        geometry: {
+          polyline: [],
+          bounds: { min_lat: 0, min_lon: 0, max_lat: 0, max_lon: 0 },
+          start_gate: { lat: 0, lon: 0, bearing_deg: 0, radius_m: 25 },
+          end_gate: { lat: 0, lon: 0, bearing_deg: 0, radius_m: 25 },
+          length_m: 40000,
+          gain_m: 400,
+        },
+        effort_count: 1,
+        best_s: 4500,
+        mean_s: 4500,
+        confirmed: true,
+        is_route: true,
+      },
+    ];
+    const index: ActivitySearchEntry[] = [
+      { activity_id: 1, streams: ["power", "hr", "gps"], segment_ids: [50, 60] },
+      { activity_id: 2, streams: ["hr", "cadence", "gps"], segment_ids: [] },
+      { activity_id: 3, streams: ["power", "hr", "cadence"], segment_ids: [50] },
+    ];
+    dataset[0].rpe = 8;
+    dataset[0].workout_code = "5x10min";
+    dataset[2].workout_code = "Easy Spin";
+
+    vi.spyOn(api, "segmentsList").mockResolvedValue(segs);
+    vi.spyOn(api, "activitySearchIndex").mockResolvedValue(index);
+    vi.spyOn(api, "workoutCodes").mockResolvedValue(["5x10min", "Easy Spin"]);
+
+    // Mount with drawer closed: only the search bar is exposed.
+    mountList(false);
+    await flush();
+    expect(target.querySelector(".filter-drawer")).toBeNull();
+
+    // Expression query with streams + segment + negation.
+    const search = target.querySelector<HTMLInputElement>("input.search-input")!;
+    search.value = '= contains(data(["power", "hr"]), segment("Box Hill")) && !data("cadence")';
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+    expect(renderedIds()).toEqual([1]);
+
+    // Clear search and open filters drawer to verify used workout codes dropdown + XOR combiner.
+    search.value = "";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+
+    target.querySelector<HTMLButtonElement>('button[title="Show or hide activity filter dropdowns"]')!.click();
+    await tick();
+
+    const wcSelect = target.querySelector<HTMLSelectElement>('select[aria-label="Filter by workout code"]')!;
+    const wcOptions = [...wcSelect.options].map((o) => o.value);
+    expect(wcOptions).toEqual(["", "5x10min", "Easy Spin"]);
+
+    // Filter by Power stream + XOR with Cadence stream => activities 1 (power only) and 2 (cadence only), NOT 3 (both)!
+    const powerBtn = [...target.querySelectorAll<HTMLButtonElement>(".chip-btn")].find((b) => b.textContent === "Power")!;
+    powerBtn.click();
+    await flush();
+    expect(renderedIds()).toEqual([1, 3]);
+
+    // Switch to Segment = Box Hill with XOR against Sport = bike: test Copy as = query
+    const segSelect = target.querySelector<HTMLSelectElement>('select[aria-label="Filter by segment"]')!;
+    segSelect.value = "50";
+    segSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush();
+    const segOp = target.querySelector<HTMLSelectElement>('select[aria-label="Combine operator for segment"]')!;
+    segOp.value = "xor";
+    segOp.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush();
+    // Both 1 and 3 have power AND Box Hill, so Power XOR Box Hill matches neither!
+    expect(renderedIds()).toEqual([]);
+
+    const copyBtn = [...target.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Copy as = query")!;
+    copyBtn.click();
+    await flush();
+    expect(search.value).toBe('= data("power") ^ segment("Box Hill")');
   });
 });

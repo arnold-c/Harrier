@@ -1,15 +1,23 @@
 <script lang="ts">
-  // The activity list, newest first. Search matches names, notes, workout
-  // codes and the places routes pass; filters narrow by year/season/block/phase,
-  // sport/sub-sport, RPE, workout zone, workout code and test efforts;
-  // jump-to-date and external activity selection automatically shift the
-  // window and scroll into view.
+  // The activity list, newest first. Exposes a compact search bar (supporting
+  // plain text search or JS/Python-like `=` / `?` filter expressions) with all
+  // dropdown filters folded into a collapsible drawer supporting per-criterion
+  // AND / OR / XOR + NOT combination, used workout codes, data streams,
+  // segments, and routes.
   import { onMount, tick, untrack } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
-  import type { Activity, Season, Sport } from "../../api/client";
+  import type { Activity, ActivitySearchEntry, Season, SegmentInfo, Sport } from "../../api/client";
   import { onActions, runAction } from "../../app/actions";
   import { openReview, pendingMergesByActivity } from "../../app/review";
-  import { autocomplete } from "../../lib/autocomplete";
+  import {
+    buildActivityQueryContext,
+    clausesToExpression,
+    compileActivityQuery,
+    evaluateFilterClauses,
+    isExpressionQuery,
+    type CombineOp,
+    type FilterClause,
+  } from "../../lib/activity-query";
   import {
     SPORT_COLOURS,
     SPORT_LABELS,
@@ -28,6 +36,62 @@
   import { activityListLimit, dataVersion, selectedActivity, units } from "../../state/context";
   import PeriodPicker from "./PeriodPicker.svelte";
 
+  const STREAM_OPTIONS: { key: string; label: string }[] = [
+    { key: "power", label: "Power" },
+    { key: "hr", label: "HR" },
+    { key: "cadence", label: "Cadence" },
+    { key: "speed", label: "Speed" },
+    { key: "alt", label: "Alt" },
+    { key: "gps", label: "GPS" },
+  ];
+
+  const EXPR_EXAMPLES: { label: string; query: string }[] = [
+    {
+      label: "Power + HR, with RPE, no cadence",
+      query: '= contains(data(["power", "hr"]), attribute("RPE")) && !data("cadence")',
+    },
+    {
+      label: "List map/every over streams",
+      query: '= ["power", "hr"].every(s => data.includes(s)) && rpe >= 7',
+    },
+    {
+      label: "Season regex & workout match",
+      query: '= season("phase.*") && workout("5x10")',
+    },
+    {
+      label: "Segment or route filter",
+      query: '= segments.some(s => /hill/i.test(s)) || route("loop")',
+    },
+  ];
+
+  type ClauseKey = "period" | "sport" | "streams" | "segment" | "route" | "workout" | "rpe" | "zone" | "tests";
+
+  const DEFAULT_OPS: Record<ClauseKey, CombineOp> = {
+    period: "and",
+    sport: "and",
+    streams: "and",
+    segment: "and",
+    route: "and",
+    workout: "and",
+    rpe: "and",
+    zone: "and",
+    tests: "and",
+  };
+
+  const DEFAULT_NEG: Record<ClauseKey, boolean> = {
+    period: false,
+    sport: false,
+    streams: false,
+    segment: false,
+    route: false,
+    workout: false,
+    rpe: false,
+    zone: false,
+    tests: false,
+  };
+
+  let filtersOpen = $state(false);
+  let helpOpen = $state(false);
   let text = $state("");
   // "" for all, "bike" for a sport, "bike/road" for one of its sub-sports.
   let kind = $state("");
@@ -39,31 +103,192 @@
   let seasons = $state<Season[]>([]);
   const periodBounds = $derived(resolvePeriodBounds(period, seasons));
   let jumpDate = $state("");
-  // Active date anchor for jump-to-date while period is reset to "All years".
   let jumpAnchorDate = $state("");
-  // "" for any, else a whole RPE or a zone number.
   let rpe = $state("");
   let zone = $state("");
   let code = $state("");
   let testsOnly = $state(false);
+  let selectedStreams = $state<string[]>([]);
+  let streamMatchMode = $state<"all" | "any">("all");
+  let selectedSegmentId = $state("");
+  let selectedRouteId = $state("");
+  let clauseOps = $state<Record<ClauseKey, CombineOp>>({ ...DEFAULT_OPS });
+  let clauseNeg = $state<Record<ClauseKey, boolean>>({ ...DEFAULT_NEG });
+
   let unconfirmedOnly = $state(false);
   let pendingMergesOnly = $state(false);
   let unconfirmedActivityIds = $state<Set<number>>(new Set());
+  let usedWorkoutCodes = $state<string[]>([]);
+  let allSegments = $state<SegmentInfo[]>([]);
+  let searchIndex = $state<ActivitySearchEntry[]>([]);
+
+  const partialSegments = $derived(allSegments.filter((s) => !s.is_route));
+  const routeSegments = $derived(allSegments.filter((s) => Boolean(s.is_route)));
+  const segmentsById = $derived(new Map(allSegments.map((s) => [s.id, s])));
+  const searchIndexById = $derived(new Map(searchIndex.map((e) => [e.activity_id, e])));
+
   const pendingMergeCount = $derived($pendingMergesByActivity.size);
-  const filtered = $derived(
-    !!(
-      text.trim() ||
-      kind ||
-      period.kind !== "all" ||
-      jumpDate ||
-      rpe ||
-      zone ||
-      code.trim() ||
-      testsOnly ||
-      unconfirmedOnly ||
-      pendingMergesOnly
-    ),
+
+  const exprMode = $derived(isExpressionQuery(text));
+  const compiledExpr = $derived(exprMode ? compileActivityQuery(text) : null);
+  const exprError = $derived(compiledExpr && !compiledExpr.ok ? compiledExpr.error : null);
+
+  function toggleStream(key: string) {
+    cancelLocate();
+    selectedStreams = selectedStreams.includes(key)
+      ? selectedStreams.filter((k) => k !== key)
+      : [...selectedStreams, key];
+  }
+
+  function setClauseOp(key: ClauseKey, op: CombineOp) {
+    cancelLocate();
+    clauseOps = { ...clauseOps, [key]: op };
+  }
+
+  function toggleClauseNeg(key: ClauseKey) {
+    cancelLocate();
+    clauseNeg = { ...clauseNeg, [key]: !clauseNeg[key] };
+  }
+
+  const activeClauses = $derived.by((): FilterClause[] => {
+    const out: FilterClause[] = [];
+
+    if (period.kind !== "all") {
+      const from = periodBounds.from;
+      const to = periodBounds.to;
+      const periodExpr =
+        period.kind === "year"
+          ? `season(${JSON.stringify(period.year)})`
+          : (() => {
+              const sid = period.id;
+              return `season(${JSON.stringify(seasons.find((s) => s.id === sid)?.name ?? "")})`;
+            })();
+      out.push({
+        id: "period",
+        op: clauseOps.period,
+        negate: clauseNeg.period,
+        expr: periodExpr,
+        test: (ctx) => (!from || ctx.date >= from) && (!to || ctx.date <= to),
+      });
+    }
+
+    if (sport) {
+      const expr = subSport
+        ? `(sport == ${JSON.stringify(sport)} && sub_sport == ${JSON.stringify(subSport)})`
+        : `sport == ${JSON.stringify(sport)}`;
+      out.push({
+        id: "sport",
+        op: clauseOps.sport,
+        negate: clauseNeg.sport,
+        expr,
+        test: (ctx) => ctx.activity.sport === sport && (!subSport || ctx.activity.sub_sport === subSport),
+      });
+    }
+
+    if (selectedStreams.length > 0) {
+      const list = [...selectedStreams];
+      const expr =
+        list.length === 1
+          ? `data(${JSON.stringify(list[0])})`
+          : streamMatchMode === "all"
+            ? `data(${JSON.stringify(list)})`
+            : `${JSON.stringify(list)}.some(s => data.includes(s))`;
+      out.push({
+        id: "streams",
+        op: clauseOps.streams,
+        negate: clauseNeg.streams,
+        expr,
+        test: (ctx) =>
+          streamMatchMode === "all"
+            ? list.every((k) => ctx.streams.includes(k))
+            : list.some((k) => ctx.streams.includes(k)),
+      });
+    }
+
+    if (selectedSegmentId) {
+      const sid = Number(selectedSegmentId);
+      const segName = segmentsById.get(sid)?.name ?? String(sid);
+      out.push({
+        id: "segment",
+        op: clauseOps.segment,
+        negate: clauseNeg.segment,
+        expr: `segment(${JSON.stringify(segName)})`,
+        test: (ctx) => ctx.segmentIds.includes(sid),
+      });
+    }
+
+    if (selectedRouteId) {
+      const rid = Number(selectedRouteId);
+      const routeName = segmentsById.get(rid)?.name ?? String(rid);
+      out.push({
+        id: "route",
+        op: clauseOps.route,
+        negate: clauseNeg.route,
+        expr: `route(${JSON.stringify(routeName)})`,
+        test: (ctx) => ctx.segmentIds.includes(rid),
+      });
+    }
+
+    if (code) {
+      const target = code;
+      out.push({
+        id: "workout",
+        op: clauseOps.workout,
+        negate: clauseNeg.workout,
+        expr: `workout(${JSON.stringify(target)})`,
+        test: (ctx) => (ctx.activity.workout_code ?? "").toLowerCase() === target.toLowerCase(),
+      });
+    }
+
+    if (rpe) {
+      const target = Number(rpe);
+      out.push({
+        id: "rpe",
+        op: clauseOps.rpe,
+        negate: clauseNeg.rpe,
+        expr: `rpe(${target})`,
+        test: (ctx) => ctx.activity.rpe !== null && Math.round(ctx.activity.rpe) === target,
+      });
+    }
+
+    if (zone) {
+      const target = Number(zone);
+      out.push({
+        id: "zone",
+        op: clauseOps.zone,
+        negate: clauseNeg.zone,
+        expr: `zone(${target})`,
+        test: (ctx) => ctx.activity.workout_zone === target,
+      });
+    }
+
+    if (testsOnly) {
+      out.push({
+        id: "tests",
+        op: clauseOps.tests,
+        negate: clauseNeg.tests,
+        expr: "is_test",
+        test: (ctx) => ctx.activity.is_test,
+      });
+    }
+
+    return out;
+  });
+
+  const drawerFilterCount = $derived(activeClauses.length + (jumpDate ? 1 : 0));
+
+  const needsClientEval = $derived(
+    exprMode ||
+      selectedStreams.length > 0 ||
+      Boolean(selectedSegmentId) ||
+      Boolean(selectedRouteId) ||
+      activeClauses.some((c, i) => c.negate || (i > 0 && c.op !== "and")),
   );
+
+  const filtered = $derived(
+    Boolean(text.trim() || drawerFilterCount > 0 || unconfirmedOnly || pendingMergesOnly),
+  );
+
   let activities = $state<Activity[]>([]);
   let error = $state<string | null>(null);
   let extraLimit = $state(0);
@@ -74,8 +299,6 @@
   let lastScrolledId: number | null = null;
   let locatingId: number | null = null;
   let trackedSelectedId: number | null = null;
-  // Only non-null while actively locating a newly selected or jumped-to activity,
-  // so subsequent user filter/year edits are never overwritten by the active activity.
   let pendingLocateId: number | null = null;
   let pendingLocateKeepFilters = false;
   let loadedOnce = false;
@@ -155,12 +378,65 @@
     }
   }
 
+  async function refreshFilterMetadata() {
+    try {
+      usedWorkoutCodes = await api.workoutCodes();
+    } catch {
+      usedWorkoutCodes = [];
+    }
+    try {
+      allSegments = await api.segmentsList();
+    } catch {
+      allSegments = [];
+    }
+    try {
+      searchIndex = await api.activitySearchIndex();
+    } catch {
+      searchIndex = [];
+    }
+  }
+
   function selectPeriod(next: PeriodValue) {
     cancelLocate();
     period = next;
     jumpDate = "";
     jumpAnchorDate = "";
     extraLimit = 0;
+  }
+
+  function copyFiltersAsQuery() {
+    const generated = clausesToExpression(activeClauses);
+    if (!generated) return;
+    clearDrawerOnly();
+    text = generated;
+    filtersOpen = false;
+    searchEl?.focus();
+  }
+
+  function clearDrawerOnly() {
+    kind = "";
+    rpe = "";
+    zone = "";
+    code = "";
+    testsOnly = false;
+    selectedStreams = [];
+    streamMatchMode = "all";
+    selectedSegmentId = "";
+    selectedRouteId = "";
+    clauseOps = { ...DEFAULT_OPS };
+    clauseNeg = { ...DEFAULT_NEG };
+    period = { kind: "all" };
+    jumpDate = "";
+    jumpAnchorDate = "";
+    extraLimit = 0;
+  }
+
+  function clearFilters() {
+    cancelLocate();
+    text = "";
+    unconfirmedOnly = false;
+    pendingMergesOnly = false;
+    clearDrawerOnly();
   }
 
   async function scrollToSelected(id: number) {
@@ -188,11 +464,34 @@
       const d = activityDate(detail.activity.start_utc, detail.activity.tz_offset_s);
       const targetYear = d.slice(0, 4);
       mergeYears([targetYear]);
-      // Clear any narrowing filters that could hide an externally selected activity,
-      // and shift the year filter to that activity's year (unless showing all activities).
       let changed = false;
-      if (!pendingLocateKeepFilters && (text || kind || rpe || zone || code || testsOnly || unconfirmedOnly || pendingMergesOnly)) {
-        [text, kind, rpe, zone, code, testsOnly, unconfirmedOnly, pendingMergesOnly] = ["", "", "", "", "", false, false, false];
+      if (
+        !pendingLocateKeepFilters &&
+        (text ||
+          kind ||
+          rpe ||
+          zone ||
+          code ||
+          testsOnly ||
+          selectedStreams.length > 0 ||
+          selectedSegmentId ||
+          selectedRouteId ||
+          unconfirmedOnly ||
+          pendingMergesOnly)
+      ) {
+        text = "";
+        unconfirmedOnly = false;
+        pendingMergesOnly = false;
+        kind = "";
+        rpe = "";
+        zone = "";
+        code = "";
+        testsOnly = false;
+        selectedStreams = [];
+        selectedSegmentId = "";
+        selectedRouteId = "";
+        clauseOps = { ...DEFAULT_OPS };
+        clauseNeg = { ...DEFAULT_NEG };
         changed = true;
       }
       const alreadyOnTargetYear = period.kind === "year" && period.year === targetYear;
@@ -209,18 +508,14 @@
         extraLimit = 0;
         changed = true;
       } else if (effectiveLimit !== null && extraLimit < 2000 && activities.length >= effectiveLimit) {
-        // Still outside current page size within the same year: load the full year.
         extraLimit = 2000;
         changed = true;
       }
       if (!changed && pendingLocateId === targetId) {
-        // Already showing the full matching window for this activity's year;
-        // stop locating so we never loop or override later filter changes.
         pendingLocateId = null;
         pendingLocateKeepFilters = false;
       }
     } catch {
-      // Activity may not exist anymore.
       if (pendingLocateId === targetId) {
         pendingLocateId = null;
         pendingLocateKeepFilters = false;
@@ -230,65 +525,124 @@
     }
   }
 
+  function plainTextMatches(a: Activity, raw: string): boolean {
+    const terms = raw
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (terms.length === 0) return true;
+    const hay = [a.name, a.notes_md, a.workout_code ?? "", ...(a.keywords ?? []), ...a.places]
+      .join(" ")
+      .toLowerCase();
+    return terms.every((t) => hay.includes(t));
+  }
+
   async function load() {
     const seq = ++loadSeq;
     try {
-      const base = {
-        text: text.trim() || null,
-        sports: sport ? [sport] : [],
-        sub_sports: subSport ? [subSport] : [],
-        rpes: rpe ? [Number(rpe)] : [],
-        workout_zones: zone ? [Number(zone)] : [],
-        workout_code: code.trim() || null,
-        offset: null,
-        tests_only: testsOnly,
-        unconfirmed_segments_only: unconfirmedOnly,
-      };
       let rows: Activity[];
-      if (pendingMergesOnly) {
-        const pendingMap = $pendingMergesByActivity;
+
+      if (needsClientEval) {
+        if (compiledExpr && !compiledExpr.ok) {
+          // Keep current list while user finishes typing an incomplete expression.
+          return;
+        }
         const all = await api.listActivities({
-          ...base,
-          from: periodBounds.from,
-          to: periodBounds.to,
-          limit: null,
-        });
-        if (seq !== loadSeq) return;
-        rows = all.filter((a) => pendingMap.has(a.id));
-      } else if (period.kind === "all" && jumpAnchorDate && effectiveLimit !== null) {
-        // Center the page window around the jumped-to date while period stays "All years".
-        const afterCap = Math.floor(effectiveLimit / 2);
-        const afterAll =
-          afterCap > 0
-            ? await api.listActivities({
-                ...base,
-                from: addDays(jumpAnchorDate, 1),
-                to: null,
-                limit: null,
-              })
-            : [];
-        if (seq !== loadSeq) return;
-        const newer = afterCap > 0 ? afterAll.slice(-afterCap) : [];
-        const beforeLimit = Math.max(1, effectiveLimit - newer.length);
-        const older = await api.listActivities({
-          ...base,
+          text: null,
+          sports: [],
+          sub_sports: [],
+          rpes: [],
+          workout_zones: [],
+          workout_code: null,
           from: null,
-          to: jumpAnchorDate,
-          limit: beforeLimit,
+          to: null,
+          limit: null,
+          offset: null,
+          tests_only: false,
+          unconfirmed_segments_only: unconfirmedOnly,
         });
         if (seq !== loadSeq) return;
-        const extraNewer = effectiveLimit - newer.length - older.length;
-        const finalNewer = extraNewer > 0 ? afterAll.slice(-(newer.length + extraNewer)) : newer;
-        rows = [...finalNewer, ...older];
+        const pendingMap = pendingMergesOnly ? $pendingMergesByActivity : null;
+        const exprTest = compiledExpr?.ok ? compiledExpr.query.test : null;
+        const clauses = activeClauses;
+        const idxMap = searchIndexById;
+        const segMap = segmentsById;
+        const sList = seasons;
+
+        const matched = all.filter((a) => {
+          if (pendingMap && !pendingMap.has(a.id)) return false;
+          if (!exprMode && text.trim() && !plainTextMatches(a, text)) return false;
+          const meta = idxMap.get(a.id);
+          const ctx = buildActivityQueryContext(
+            a,
+            meta?.streams ?? [],
+            meta?.segment_ids ?? [],
+            segMap,
+            sList,
+          );
+          if (exprTest && !exprTest(ctx)) return false;
+          if (clauses.length > 0 && !evaluateFilterClauses(clauses, ctx)) return false;
+          return true;
+        });
+        rows = effectiveLimit !== null ? matched.slice(0, effectiveLimit) : matched;
       } else {
-        rows = await api.listActivities({
-          ...base,
-          from: periodBounds.from,
-          to: periodBounds.to,
-          limit: effectiveLimit,
-        });
-        if (seq !== loadSeq) return;
+        const base = {
+          text: text.trim() || null,
+          sports: sport ? [sport] : [],
+          sub_sports: subSport ? [subSport] : [],
+          rpes: rpe ? [Number(rpe)] : [],
+          workout_zones: zone ? [Number(zone)] : [],
+          workout_code: code.trim() || null,
+          offset: null,
+          tests_only: testsOnly,
+          unconfirmed_segments_only: unconfirmedOnly,
+        };
+        if (pendingMergesOnly) {
+          const pendingMap = $pendingMergesByActivity;
+          const all = await api.listActivities({
+            ...base,
+            from: periodBounds.from,
+            to: periodBounds.to,
+            limit: null,
+          });
+          if (seq !== loadSeq) return;
+          rows = all.filter((a) => pendingMap.has(a.id));
+        } else if (period.kind === "all" && jumpAnchorDate && effectiveLimit !== null) {
+          const afterCap = Math.floor(effectiveLimit / 2);
+          const afterAll =
+            afterCap > 0
+              ? await api.listActivities({
+                  ...base,
+                  from: addDays(jumpAnchorDate, 1),
+                  to: null,
+                  limit: null,
+                })
+              : [];
+          if (seq !== loadSeq) return;
+          const newer = afterCap > 0 ? afterAll.slice(-afterCap) : [];
+          const beforeLimit = Math.max(1, effectiveLimit - newer.length);
+          const older = await api.listActivities({
+            ...base,
+            from: null,
+            to: jumpAnchorDate,
+            limit: beforeLimit,
+          });
+          if (seq !== loadSeq) return;
+          const extraNewer = effectiveLimit - newer.length - older.length;
+          const finalNewer = extraNewer > 0 ? afterAll.slice(-(newer.length + extraNewer)) : newer;
+          rows = [...finalNewer, ...older];
+        } else {
+          rows = await api.listActivities({
+            ...base,
+            from: periodBounds.from,
+            to: periodBounds.to,
+            limit: effectiveLimit,
+          });
+          if (seq !== loadSeq) return;
+        }
       }
+
       loadedOnce = true;
       activities = rows;
       error = null;
@@ -326,7 +680,7 @@
     const seq = ++jumpSeq;
     try {
       const before = await api.listActivities({
-        text: text.trim() || null,
+        text: exprMode ? null : text.trim() || null,
         sports: sport ? [sport] : [],
         sub_sports: subSport ? [subSport] : [],
         rpes: rpe ? [Number(rpe)] : [],
@@ -343,7 +697,7 @@
       let target = before[0];
       if (!target) {
         const after = await api.listActivities({
-          text: text.trim() || null,
+          text: exprMode ? null : text.trim() || null,
           sports: sport ? [sport] : [],
           sub_sports: subSport ? [subSport] : [],
           rpes: rpe ? [Number(rpe)] : [],
@@ -363,7 +717,6 @@
       const prevAnchor = jumpAnchorDate;
       const prevExtraLimit = extraLimit;
       const nextAnchor = target ? activityDate(target.start_utc, target.tz_offset_s) : "";
-      // Using jump-to-date resets the period selector back to its default ("All years").
       period = { kind: "all" };
       jumpAnchorDate = nextAnchor;
       extraLimit = 0;
@@ -394,6 +747,7 @@
     void refreshYears();
     void refreshSeasons();
     void refreshUnconfirmed();
+    void refreshFilterMetadata();
   });
 
   $effect(() => {
@@ -403,7 +757,6 @@
   });
 
   $effect(() => {
-    // Reload when filters, period, jump window, page size or data change.
     void [
       text,
       kind,
@@ -415,6 +768,15 @@
       zone,
       code,
       testsOnly,
+      selectedStreams,
+      streamMatchMode,
+      selectedSegmentId,
+      selectedRouteId,
+      clauseOps,
+      clauseNeg,
+      searchIndex,
+      allSegments,
+      seasons,
       unconfirmedOnly,
       pendingMergesOnly,
       $pendingMergesByActivity,
@@ -446,15 +808,6 @@
       }
     });
   });
-
-  function clearFilters() {
-    cancelLocate();
-    [text, kind, rpe, zone, code, testsOnly, unconfirmedOnly, pendingMergesOnly] = ["", "", "", "", "", false, false, false];
-    period = { kind: "all" };
-    jumpDate = "";
-    jumpAnchorDate = "";
-    extraLimit = 0;
-  }
 
   /** Selects the activity `by` places down the list; false at either end. */
   function step(by: number): boolean {
@@ -494,72 +847,236 @@
   });
 </script>
 
+{#snippet clauseControl(key: ClauseKey, active: boolean)}
+  {#if active}
+    <span class="clause-ctl">
+      <select
+        class="op-select"
+        aria-label={`Combine operator for ${key}`}
+        value={clauseOps[key]}
+        onchange={(e) => setClauseOp(key, (e.target as HTMLSelectElement).value as CombineOp)}
+        title="How this filter combines with previous filters"
+      >
+        <option value="and">AND</option>
+        <option value="or">OR</option>
+        <option value="xor">XOR</option>
+      </select>
+      <button
+        type="button"
+        class="neg-btn"
+        class:active={clauseNeg[key]}
+        onclick={() => toggleClauseNeg(key)}
+        title={clauseNeg[key] ? "Negated (NOT) — click to match normally" : "Negate this filter (NOT)"}
+      >!</button>
+    </span>
+  {/if}
+{/snippet}
+
 <div class="list">
   <div class="filters">
-    <input
-      class="wide"
-      type="search"
-      placeholder="Search names, notes, places, workouts"
-      bind:value={text}
-      oninput={cancelLocate}
-      bind:this={searchEl}
-    />
-    <div class="row choices">
-      <PeriodPicker value={period} years={availableYears} {seasons} onselect={selectPeriod} />
-      <input
-        type="date"
-        class="jump-date"
-        bind:value={jumpDate}
-        onchange={jumpToSelectedDate}
-        title="Jump to nearest activity on or before this date"
-        aria-label="Jump to date"
-      />
+    <div class="row search-row">
+      <div class="search-wrap grow" class:expr-active={exprMode} class:expr-err={Boolean(exprError)}>
+        {#if exprMode}<span class="expr-badge" title="Expression filter mode">expr</span>{/if}
+        <input
+          class="search-input"
+          type="search"
+          placeholder="Search… or = expr"
+          title="Plain text search, or start with = or ? for JS/Python filter expressions"
+          bind:value={text}
+          oninput={cancelLocate}
+          bind:this={searchEl}
+        />
+      </div>
+      <button
+        type="button"
+        class="mini"
+        class:active-btn={helpOpen}
+        onclick={() => (helpOpen = !helpOpen)}
+        title="Expression syntax help"
+        aria-label="Expression syntax help"
+      >?</button>
+      <button
+        type="button"
+        class="mini"
+        class:active-btn={filtersOpen || drawerFilterCount > 0}
+        onclick={() => (filtersOpen = !filtersOpen)}
+        aria-expanded={filtersOpen}
+        title="Show or hide activity filter dropdowns"
+      >
+        Filters{drawerFilterCount > 0 ? ` (${drawerFilterCount})` : ""}
+      </button>
+      {#if filtered}
+        <button type="button" class="mini" onclick={clearFilters} title="Clear the search and filters">Clear</button>
+      {/if}
     </div>
-    <div class="row choices">
-      <select bind:value={kind} onchange={cancelLocate} title="Sport">
-        <option value="">All sports</option>
-        {#each Object.entries(SPORT_LABELS) as [key, label] (key)}
-          {@const subs = SUB_SPORTS[key as Sport]}
-          {#if subs.length}
-            <optgroup {label}>
-              <option value={key}>All {label.toLowerCase()}</option>
-              {#each subs as sub (sub)}
-                <option value={`${key}/${sub}`}>{subSportLabel(sub)}</option>
-              {/each}
-            </optgroup>
-          {:else}
-            <option value={key}>{label}</option>
-          {/if}
-        {/each}
-      </select>
-      <select bind:value={rpe} onchange={cancelLocate} title="RPE">
-        <option value="">Any RPE</option>
-        {#each Array.from({ length: 10 }, (_, i) => i + 1) as r (r)}<option value={String(r)}>RPE {r}</option>{/each}
-      </select>
-      <select bind:value={zone} onchange={cancelLocate} title="Workout zone">
-        <option value="">Any zone</option>
-        {#each WORKOUT_ZONES as z (z.zone)}<option value={String(z.zone)}>{z.label}</option>{/each}
-      </select>
-      <label class="muted" title="Only activities marked as tests"><input type="checkbox" bind:checked={testsOnly} onchange={cancelLocate} /> Tests</label>
-    </div>
-    <div class="row">
-      <input
-        class="grow"
-        type="search"
-        placeholder="Workout code, e.g. 5x10min"
-        title="Every word must appear in the workout code"
-        bind:value={code}
-        oninput={cancelLocate}
-        use:autocomplete={{
-          source: () => api.workoutCodes(),
-          onpick: (v) => {
-            cancelLocate();
-            code = v;
-          },
-        }}
-      />
-      {#if filtered}<button onclick={clearFilters} title="Clear the search and filters">Clear</button>{/if}
-    </div>
+
+    {#if exprError}
+      <p class="error expr-error">{exprError}</p>
+    {/if}
+
+    {#if helpOpen}
+      <div class="help-box">
+        <div class="row">
+          <strong class="grow">Expression search (prefix with <code>=</code> or <code>?</code>)</strong>
+          <button type="button" class="mini" onclick={() => (helpOpen = false)}>✕</button>
+        </div>
+        <p class="muted help-desc">
+          Operators: <code>&amp;&amp;</code> / <code>and</code>, <code>||</code> / <code>or</code>, <code>^</code> / <code>xor</code>, <code>!</code> / <code>not</code>, <code>in</code>, <code>~=</code>, <code>/regex/i</code>.<br />
+          Vectors &amp; methods: <code>data</code>, <code>segments</code>, <code>routes</code>, <code>seasons</code>, <code>keywords</code> with <code>.includes()</code>, <code>.some()</code>, <code>.every()</code>, <code>.map()</code>, <code>.filter()</code>.<br />
+          Helpers: <code>contains(...)</code>, <code>data([...])</code>, <code>attribute("RPE")</code>, <code>season(...)</code>, <code>segment(...)</code>, <code>route(...)</code>, <code>workout(...)</code>.
+        </p>
+        <div class="examples">
+          {#each EXPR_EXAMPLES as ex (ex.label)}
+            <button
+              type="button"
+              class="example-btn"
+              onclick={() => {
+                cancelLocate();
+                text = ex.query;
+                helpOpen = false;
+                searchEl?.focus();
+              }}
+              title={ex.query}
+            >
+              <span>{ex.label}</span>
+              <code>{ex.query}</code>
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
+    {#if filtersOpen}
+      <div class="filter-drawer">
+        <div class="filter-row">
+          <PeriodPicker value={period} years={availableYears} {seasons} onselect={selectPeriod} />
+          {@render clauseControl("period", period.kind !== "all")}
+          <input
+            type="date"
+            class="jump-date"
+            bind:value={jumpDate}
+            onchange={jumpToSelectedDate}
+            title="Jump to nearest activity on or before this date"
+            aria-label="Jump to date"
+          />
+        </div>
+
+        <div class="filter-row">
+          <select class="grow" bind:value={kind} onchange={cancelLocate} title="Sport">
+            <option value="">All sports</option>
+            {#each Object.entries(SPORT_LABELS) as [key, label] (key)}
+              {@const subs = SUB_SPORTS[key as Sport]}
+              {#if subs.length}
+                <optgroup {label}>
+                  <option value={key}>All {label.toLowerCase()}</option>
+                  {#each subs as sub (sub)}
+                    <option value={`${key}/${sub}`}>{subSportLabel(sub)}</option>
+                  {/each}
+                </optgroup>
+              {:else}
+                <option value={key}>{label}</option>
+              {/if}
+            {/each}
+          </select>
+          {@render clauseControl("sport", Boolean(sport))}
+        </div>
+
+        <div class="filter-block">
+          <div class="row stream-head">
+            <span class="muted">Data streams</span>
+            {#if selectedStreams.length > 1}
+              <select
+                class="op-select"
+                aria-label="Data stream match mode"
+                bind:value={streamMatchMode}
+                onchange={cancelLocate}
+              >
+                <option value="all">All</option>
+                <option value="any">Any</option>
+              </select>
+            {/if}
+            <span class="grow"></span>
+            {@render clauseControl("streams", selectedStreams.length > 0)}
+          </div>
+          <div class="stream-chips">
+            {#each STREAM_OPTIONS as opt (opt.key)}
+              <button
+                type="button"
+                class="chip-btn"
+                class:active={selectedStreams.includes(opt.key)}
+                onclick={() => toggleStream(opt.key)}
+              >{opt.label}</button>
+            {/each}
+          </div>
+        </div>
+
+        <div class="filter-row">
+          <select class="grow" bind:value={selectedSegmentId} onchange={cancelLocate} aria-label="Filter by segment" title="Segment">
+            <option value="">Any segment</option>
+            {#each partialSegments as s (s.id)}
+              <option value={String(s.id)}>{s.name}</option>
+            {/each}
+          </select>
+          {@render clauseControl("segment", Boolean(selectedSegmentId))}
+        </div>
+
+        <div class="filter-row">
+          <select class="grow" bind:value={selectedRouteId} onchange={cancelLocate} aria-label="Filter by route" title="Route">
+            <option value="">Any route</option>
+            {#each routeSegments as r (r.id)}
+              <option value={String(r.id)}>{r.name}</option>
+            {/each}
+          </select>
+          {@render clauseControl("route", Boolean(selectedRouteId))}
+        </div>
+
+        <div class="filter-row">
+          <select class="grow" bind:value={code} onchange={cancelLocate} aria-label="Filter by workout code" title="Used workout codes">
+            <option value="">Any workout code</option>
+            {#each usedWorkoutCodes as wc (wc)}
+              <option value={wc}>{wc}</option>
+            {/each}
+          </select>
+          {@render clauseControl("workout", Boolean(code))}
+        </div>
+
+        <div class="filter-row">
+          <select class="grow" bind:value={rpe} onchange={cancelLocate} title="RPE">
+            <option value="">Any RPE</option>
+            {#each Array.from({ length: 10 }, (_, i) => i + 1) as r (r)}<option value={String(r)}>RPE {r}</option>{/each}
+          </select>
+          {@render clauseControl("rpe", Boolean(rpe))}
+        </div>
+
+        <div class="filter-row">
+          <select class="grow" bind:value={zone} onchange={cancelLocate} title="Workout zone">
+            <option value="">Any zone</option>
+            {#each WORKOUT_ZONES as z (z.zone)}<option value={String(z.zone)}>{z.label}</option>{/each}
+          </select>
+          {@render clauseControl("zone", Boolean(zone))}
+        </div>
+
+        <div class="filter-row">
+          <label class="muted grow" title="Only activities marked as tests">
+            <input type="checkbox" bind:checked={testsOnly} onchange={cancelLocate} /> Tests only
+          </label>
+          {@render clauseControl("tests", testsOnly)}
+        </div>
+
+        {#if activeClauses.length > 0}
+          <div class="row drawer-foot">
+            <button
+              type="button"
+              class="mini grow"
+              onclick={copyFiltersAsQuery}
+              title="Move these dropdown filters into the search bar as an editable = expression"
+            >Copy as = query</button>
+            <button type="button" class="mini" onclick={clearFilters}>Reset all</button>
+          </div>
+        {/if}
+      </div>
+    {/if}
+
     {#if pendingMergeCount > 0 || pendingMergesOnly}
       <div class="row pending-merge-bar">
         <button
@@ -665,18 +1182,161 @@
     flex-direction: column;
     gap: 6px;
     padding: 8px;
+    border-bottom: 1px solid var(--border);
   }
-  .wide {
+  .search-row {
+    gap: 4px;
+    align-items: center;
+  }
+  .search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 0 4px;
+    background: var(--bg);
+  }
+  .search-wrap.expr-active {
+    border-color: #2563eb;
+  }
+  .search-wrap.expr-err {
+    border-color: #dc2626;
+  }
+  .search-input {
+    border: none;
+    background: transparent;
     width: 100%;
+    min-width: 0;
+    outline: none;
+    padding: 3px 2px;
   }
-  .choices {
-    flex-wrap: wrap;
+  .expr-badge {
+    font-size: calc(10px * var(--font-scale, 1));
+    font-weight: 600;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: rgba(37, 99, 235, 0.16);
+    color: #1d4ed8;
+    flex-shrink: 0;
+  }
+  .expr-error {
+    margin: 0;
+    font-size: calc(11px * var(--font-scale, 1));
+  }
+  .mini {
+    padding: 2px 6px;
+    font-size: calc(11px * var(--font-scale, 1));
+    white-space: nowrap;
+  }
+  .active-btn {
+    border-color: var(--accent);
+    background: var(--selection);
+    font-weight: 600;
+  }
+  .help-box {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    background: var(--panel-2, rgba(128, 128, 128, 0.06));
+    font-size: calc(11px * var(--font-scale, 1));
+    display: grid;
     gap: 6px;
   }
-  .choices select,
+  .help-desc {
+    margin: 0;
+    line-height: 1.4;
+  }
+  .examples {
+    display: grid;
+    gap: 4px;
+  }
+  .example-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    text-align: left;
+    padding: 3px 6px;
+    font-size: calc(10.5px * var(--font-scale, 1));
+  }
+  .example-btn code {
+    font-size: calc(10px * var(--font-scale, 1));
+    color: var(--muted);
+    white-space: normal;
+    word-break: break-all;
+  }
+  .filter-drawer {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel-2, rgba(128, 128, 128, 0.05));
+    max-height: 52vh;
+    overflow: auto;
+  }
+  .filter-row {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .filter-row select,
   .jump-date {
-    flex: 1 1 auto;
     min-width: 0;
+  }
+  .filter-block {
+    display: grid;
+    gap: 4px;
+  }
+  .stream-head {
+    gap: 6px;
+    align-items: center;
+    font-size: calc(11px * var(--font-scale, 1));
+  }
+  .stream-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .chip-btn {
+    padding: 1px 6px;
+    font-size: calc(11px * var(--font-scale, 1));
+  }
+  .chip-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
+    font-weight: 600;
+  }
+  .clause-ctl {
+    display: inline-flex;
+    gap: 2px;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .op-select {
+    font-size: calc(10.5px * var(--font-scale, 1));
+    padding: 1px 2px;
+    width: auto;
+  }
+  .neg-btn {
+    padding: 1px 5px;
+    font-size: calc(10.5px * var(--font-scale, 1));
+    font-weight: 700;
+  }
+  .neg-btn.active {
+    background: #dc2626;
+    border-color: #b91c1c;
+    color: #fff;
+  }
+  .drawer-foot {
+    gap: 6px;
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
   }
   .clip {
     overflow: hidden;

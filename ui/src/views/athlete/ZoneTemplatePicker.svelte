@@ -5,6 +5,7 @@
   // in the editor.
   import { untrack } from "svelte";
   import type { Sport, Threshold, ZoneKind, ZoneTemplate } from "../../api/client";
+  import { escapeClose } from "../../lib/escape";
   import { SPORT_LABELS, isoDate } from "../../lib/format";
   import { THRESHOLD_KINDS } from "../../lib/thresholds";
   import { boundText, boundValue, kindUnit, neededThresholds, refValue, valueText } from "../../lib/zone-rules";
@@ -67,7 +68,7 @@
   });
 </script>
 
-<div class="modal-backdrop">
+<div class="modal-backdrop" use:escapeClose={oncancel}>
   <div class="modal picker">
     <h3>New zone set</h3>
     <div class="fields">

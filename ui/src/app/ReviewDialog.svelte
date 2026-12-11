@@ -4,6 +4,7 @@
   // Labels such as A1, A2 and B1 set up several merges at once.
   import { errorMessage } from "../api/client";
   import type { StagedActivity } from "../api/client";
+  import { escapeClose } from "../lib/escape";
   import { SPORT_COLOURS, activityTime, distance, duration } from "../lib/format";
   import { byStart, guessMode, labelAsGroup, labelProblems, mergeGroups, suggestGroups, tidyLabel } from "../lib/merge";
   import { units } from "../state/context";
@@ -75,8 +76,7 @@
 </script>
 
 {#if $reviewOpen && ids.length > 0}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onkeydown={(e) => e.key === "Escape" && close()}>
+  <div class="modal-backdrop" use:escapeClose={close}>
     <div class="modal review" role="dialog" aria-modal="true" aria-label="New activities">
       <div class="row">
         <h3 class="grow">New activities to review ({ids.length})</h3>

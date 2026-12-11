@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { api, errorMessage } from "../../api/client";
   import type { BodyMetric, CalendarDay, Sport } from "../../api/client";
+  import { escapeClose } from "../../lib/escape";
   import { SPORT_LABELS, fromKg, parseDate, toKg, weight } from "../../lib/format";
   import { bumpData, units } from "../../state/context";
   import { openActivity } from "../../layout/context";
@@ -89,7 +90,7 @@
   }
 </script>
 
-<div class="modal-backdrop">
+<div class="modal-backdrop" use:escapeClose={onclose}>
   <div class="modal day">
     <div class="row">
       <h3 class="grow">{parseDate(day.date).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</h3>

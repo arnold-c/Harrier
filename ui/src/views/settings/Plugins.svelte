@@ -5,6 +5,7 @@
   import type { PluginManifest, PluginRecord } from "../../api/client";
   import { askConfirm } from "../../lib/ask";
   import { pickFolder } from "../../lib/dialog";
+  import { escapeClose } from "../../lib/escape";
   import { loadPlugins } from "../../plugins/host";
 
   let plugins = $state<PluginRecord[]>([]);
@@ -72,7 +73,7 @@
 </section>
 
 {#if pending}
-  <div class="modal-backdrop">
+  <div class="modal-backdrop" use:escapeClose={() => (pending = null)}>
     <div class="modal">
       <h3>Install {pending.manifest.name}?</h3>
       <p><b>{pending.manifest.id}</b> version {pending.manifest.version}, for {pending.manifest.scope} pages.</p>

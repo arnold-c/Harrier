@@ -4,6 +4,7 @@
   import { api, errorMessage } from "../../api/client";
   import type { Activity, MergeMode } from "../../api/client";
   import { showFullScreen } from "../../app/review";
+  import { escapeClose } from "../../lib/escape";
   import { SPORT_COLOURS, activityDate, activityTime, addDays, distance, duration } from "../../lib/format";
   import { byStart, guessMode } from "../../lib/merge";
   import { units } from "../../state/context";
@@ -40,8 +41,7 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="modal-backdrop" onkeydown={(e) => e.key === "Escape" && onclose()}>
+<div class="modal-backdrop" use:escapeClose={onclose}>
   <div class="modal" role="dialog" aria-modal="true" aria-label="Merge activities">
     <h3>Merge “{activity.name}” with…</h3>
     {#if error}<p class="error">{error}</p>{/if}

@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { Athlete, Sport, ZoneKind } from "../../api/client";
+  import { escapeClose } from "../../lib/escape";
   import { SPORT_LABELS, fromKg, heightText, parseHeight, toKg } from "../../lib/format";
   import { PLACES, fromRows, newRow, priorityRows } from "../../lib/zone-priority";
   import type { PriorityRow } from "../../lib/zone-priority";
@@ -74,15 +75,15 @@
   }
 
   function keydown(e: KeyboardEvent) {
-    if (e.key === "Escape") onclose();
-    else if (e.key === "Enter" && (e.target as Element).matches("input")) save();
-    else return;
-    e.preventDefault();
+    if (e.key === "Enter" && (e.target as Element).matches("input")) {
+      e.preventDefault();
+      save();
+    }
   }
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="modal-backdrop" onkeydown={keydown}>
+<div class="modal-backdrop" use:escapeClose={onclose} onkeydown={keydown}>
   <div class="modal" role="dialog" aria-modal="true" aria-label="Athlete settings">
     <h3>Athlete settings</h3>
     {#if error}<p class="error">{error}</p>{/if}

@@ -7,6 +7,7 @@
   import { api, errorMessage } from "../../api/client";
   import type { SavedCpFit, Sport, Threshold } from "../../api/bindings";
   import { askConfirm } from "../../lib/ask";
+  import { escapeClose } from "../../lib/escape";
   import {
     CP_MODEL_COLOURS,
     CP_MODEL_LABELS,
@@ -290,7 +291,7 @@
   }
 </script>
 
-<div class="modal-backdrop">
+<div class="modal-backdrop" use:escapeClose={onclose}>
   <div class="modal gantt-modal">
     <div class="row header">
       <div class="modal-nav">

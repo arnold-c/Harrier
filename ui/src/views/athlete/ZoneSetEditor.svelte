@@ -6,6 +6,7 @@
   // typing a value into a rule keeps the rule and changes its percentage.
   import { untrack } from "svelte";
   import type { Sport, Threshold, ZoneBound, ZoneKind, ZoneRef, ZoneSet } from "../../api/client";
+  import { escapeClose } from "../../lib/escape";
   import { SPORT_LABELS } from "../../lib/format";
   import { THRESHOLD_KINDS } from "../../lib/thresholds";
   import {
@@ -98,7 +99,7 @@
   }
 </script>
 
-<div class="modal-backdrop">
+<div class="modal-backdrop" use:escapeClose={oncancel}>
   <div class="modal form">
     <h3>{editing.id ? "Edit zone set" : "New zone set"}</h3>
     {#if error}<p class="error">{error}</p>{/if}

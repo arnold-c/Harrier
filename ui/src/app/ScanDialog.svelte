@@ -3,6 +3,7 @@
   // timeframe of file modification times (all files by default).
   import { api, errorMessage } from "../api/client";
   import { notify } from "../lib/ask";
+  import { escapeClose } from "../lib/escape";
   import { scanOpen } from "./review";
 
   const CHOICES: { label: string; days: number | null }[] = [
@@ -57,8 +58,7 @@
 </script>
 
 {#if $scanOpen}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onkeydown={(e) => e.key === "Escape" && close()}>
+  <div class="modal-backdrop" use:escapeClose={close}>
     <div class="modal" role="dialog" aria-modal="true" aria-label="Scan watched folders">
       <h3>Scan watched folders</h3>
       <p class="muted">

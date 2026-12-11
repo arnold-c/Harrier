@@ -5,6 +5,7 @@
   import { api, errorMessage } from "../../api/client";
   import type { BodyCsvMapping, BodyCsvPreview, BodyCsvResult } from "../../api/client";
   import { pickFile } from "../../lib/dialog";
+  import { escapeClose } from "../../lib/escape";
   import { bumpData } from "../../state/context";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -68,7 +69,7 @@
   }
 </script>
 
-<div class="modal-backdrop">
+<div class="modal-backdrop" use:escapeClose={onclose}>
   <div class="modal wide">
     <div class="row"><h3 class="grow">Import body metrics from CSV</h3><button onclick={onclose}>Close</button></div>
     <div class="row"><button onclick={choose}>Choose file…</button><span class="muted">{path ?? ""}</span></div>

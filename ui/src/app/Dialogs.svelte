@@ -2,6 +2,7 @@
   // Shows the first queued text, confirmation or message dialog from
   // `lib/ask`.
   import { asks } from "../lib/ask";
+  import { escapeClose } from "../lib/escape";
 
   const ask = $derived($asks[0] ?? null);
   let value = $state("");
@@ -30,16 +31,16 @@
   }
 
   function keydown(e: KeyboardEvent) {
-    if (e.key === "Escape") cancel();
-    else if (e.key === "Enter") accept();
-    else return;
-    e.preventDefault();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      accept();
+    }
   }
 </script>
 
 {#if ask}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="modal-backdrop" onkeydown={keydown}>
+  <div class="modal-backdrop" use:escapeClose={cancel} onkeydown={keydown}>
     <div class="modal" role="dialog" aria-modal="true" aria-label={ask.title}>
       {#if ask.kind === "text"}
         <label>

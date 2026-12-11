@@ -4,6 +4,7 @@
   import { onJobProgress } from "../api/client";
   import type { ImportReport, JobProgress } from "../api/client";
   import { notices, tell } from "../lib/ask";
+  import { escapeClose } from "../lib/escape";
   import { bumpData } from "../state/context";
   import { autoImportNews, importError, importPaths, needsDecision, nothingNewDetail, summarise } from "./import";
   import { openReview } from "./review";
@@ -71,7 +72,7 @@
 </div>
 
 {#if pending.length > 0}
-  <div class="modal-backdrop">
+  <div class="modal-backdrop" use:escapeClose={() => (pending = [])}>
     <div class="modal">
       <h3>Possible duplicates</h3>
       <p class="muted">

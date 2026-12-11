@@ -6,6 +6,7 @@
   import { onActions } from "../../app/actions";
   import type { Event, EventKind, Priority, Season, SeasonKind, Sport } from "../../api/client";
   import { askConfirm } from "../../lib/ask";
+  import { escapeClose } from "../../lib/escape";
   import { SPORT_LABELS, isoDate } from "../../lib/format";
   import { canReparent, flattenSeasonTree, reorderSibling } from "../../lib/seasons";
   import {
@@ -363,7 +364,7 @@
 </div>
 
 {#if editingCustomRange}
-  <div class="modal-backdrop">
+  <div class="modal-backdrop" use:escapeClose={() => (editingCustomRange = null)}>
     <div class="modal form">
       <h3>{editingCustomRange.id ? "Edit" : "New"} custom range</h3>
       <label>Name <input bind:value={editingCustomRange.name} placeholder="e.g. Spring Build or Last 90 days" /></label>
@@ -402,7 +403,7 @@
 {/if}
 
 {#if editingSeason}
-  <div class="modal-backdrop">
+  <div class="modal-backdrop" use:escapeClose={() => (editingSeason = null)}>
     <div class="modal form">
       <h3>{editingSeason.id ? "Edit" : "New"} {editingSeason.kind}</h3>
       <label>Name <input bind:value={editingSeason.name} /></label>
@@ -435,7 +436,7 @@
 {/if}
 
 {#if editingEvent}
-  <div class="modal-backdrop">
+  <div class="modal-backdrop" use:escapeClose={() => (editingEvent = null)}>
     <div class="modal form">
       <h3>{editingEvent.id ? "Edit" : "New"} event</h3>
       <label>Name <input bind:value={editingEvent.name} /></label>

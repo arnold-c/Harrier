@@ -4,6 +4,7 @@
   import { api, errorMessage } from "../../api/client";
   import type { Sport, Threshold, ThresholdKind } from "../../api/client";
   import { askConfirm } from "../../lib/ask";
+  import { escapeClose } from "../../lib/escape";
   import { SPORT_LABELS, isoDate } from "../../lib/format";
   import { THRESHOLD_KINDS, fromInput, inputUnit, toInput } from "../../lib/thresholds";
   import { bumpData, dataVersion, units } from "../../state/context";
@@ -87,7 +88,7 @@
 </section>
 
 {#if editing}
-  <div class="modal-backdrop">
+  <div class="modal-backdrop" use:escapeClose={() => (editing = null)}>
     <div class="modal form">
       <h3>{editing.t.id ? "Edit" : "New"} threshold</h3>
       <label>Sport

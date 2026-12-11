@@ -21,6 +21,7 @@
   import { boundValue, isFixed, refLabel } from "../../lib/zone-rules";
   import type { Where } from "../../lib/zone-rules";
   import { askConfirm } from "../../lib/ask";
+  import { escapeClose } from "../../lib/escape";
   import { CP_MODEL_COLOURS, CP_MODEL_LABELS } from "../../lib/cp-timeline";
   import { duration } from "../../lib/format";
   import { bindings, shortcutHint } from "../../app/actions";
@@ -108,7 +109,10 @@
     void cleanupDrafts();
   });
 
+  let closing = false;
   async function closeDialog() {
+    if (closing) return;
+    closing = true;
     await cleanupDrafts();
     onclose();
   }
@@ -467,7 +471,7 @@
   }
 </script>
 
-<div class="modal-backdrop">
+<div class="modal-backdrop" use:escapeClose={closeDialog}>
   <div class="modal cp">
     <div class="row">
       <div class="modal-nav">

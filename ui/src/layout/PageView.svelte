@@ -13,6 +13,7 @@
   import type { ChartContext } from "../charts/types";
   import { onActions } from "../app/actions";
   import { askConfirm, askText } from "../lib/ask";
+  import { escapeClose } from "../lib/escape";
   import { createChartScript, openChartScript, renameChartScript, scriptName } from "../scripts/host";
   import { saveFile } from "../lib/dialog";
   import ConfigForm from "./ConfigForm.svelte";
@@ -445,7 +446,7 @@
 </div>
 
 {#if picking}
-  <div class="modal-backdrop">
+  <div class="modal-backdrop" use:escapeClose={() => (picking = false)}>
     <div class="modal">
       <div class="row">
         <h3 class="grow">Add a tile</h3>
@@ -470,7 +471,7 @@
 
 {#if configuring}
   {@const chart = chartType(configuring.chart)}
-  <div class="modal-backdrop">
+  <div class="modal-backdrop" use:escapeClose={() => (configuring = null)}>
     <div class="modal">
       <h3>{chart?.name ?? configuring.chart}</h3>
       {#if scopes.length > 1}

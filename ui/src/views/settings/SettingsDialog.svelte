@@ -5,6 +5,7 @@
   import type { Component } from "svelte";
   import { SETTINGS_TABS } from "../../app/settings";
   import type { SettingsTab } from "../../app/settings";
+  import { escapeClose } from "../../lib/escape";
   import { clearHighlights, filterSections, highlightMatches, queryWords } from "../../lib/settings-search";
   import AutoImportSettings from "./AutoImportSettings.svelte";
   import ChartScripts from "./ChartScripts.svelte";
@@ -72,12 +73,13 @@
     query = "";
   }
 
+  function handleEscape() {
+    if (query) query = "";
+    else onclose();
+  }
+
   function keydown(e: KeyboardEvent) {
-    if (e.key === "Escape" && !(e.target as Element).closest(".modal")) {
-      e.preventDefault();
-      if (query) query = "";
-      else onclose();
-    } else if (e.key === "f" && (e.metaKey || e.ctrlKey)) {
+    if (e.key === "f" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       search?.focus();
     }
@@ -92,7 +94,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="scrim" onclick={(e) => e.target === e.currentTarget && onclose()}></div>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="dialog" role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1" onkeydown={keydown}>
+<div class="dialog" role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1" use:escapeClose={handleEscape} onkeydown={keydown}>
   <header>
     <h2>Settings</h2>
     <input bind:this={search} use:focus type="search" placeholder="Search settings" aria-label="Search settings" bind:value={query} />

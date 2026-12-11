@@ -4,6 +4,7 @@
   // reorder, reparent, create or edit items while seeing the timeline update live.
   import * as d3 from "d3";
   import type { Event, Season } from "../../api/bindings";
+  import { escapeClose } from "../../lib/escape";
   import { isoDate, parseDate } from "../../lib/format";
   import { flattenSeasonTree } from "../../lib/seasons";
 
@@ -73,7 +74,7 @@
   }
 </script>
 
-<div class="modal-backdrop">
+<div class="modal-backdrop" use:escapeClose={onclose}>
   <div class="modal gantt-modal">
     <div class="row header">
       <div class="grow">

@@ -3,6 +3,7 @@
   import { api, errorMessage } from "../../api/client";
   import type { CustomMetricDef, Diagnostics, Sport, Unit } from "../../api/client";
   import { askConfirm } from "../../lib/ask";
+  import { escapeClose } from "../../lib/escape";
   import { SPORT_LABELS } from "../../lib/format";
   import { metricInfos } from "../../lib/metrics";
   import { bumpData, dataVersion, selectedActivity } from "../../state/context";
@@ -89,7 +90,7 @@ p.filter(|w| w > 0.9 * ftp).len().to_float() / 60.0`;
 </section>
 
 {#if editing}
-  <div class="modal-backdrop">
+  <div class="modal-backdrop" use:escapeClose={() => (editing = null)}>
     <div class="modal editor">
       <h3>{editing.version ? "Edit" : "New"} metric</h3>
       <div class="form">

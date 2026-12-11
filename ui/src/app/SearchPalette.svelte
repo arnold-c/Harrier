@@ -2,6 +2,7 @@
   // ⌘K search over activity names, activity notes and day notes.
   import { api, errorMessage } from "../api/client";
   import type { SearchHit } from "../api/client";
+  import { escapeClose } from "../lib/escape";
 
   let { onclose, onactivity, onday }: {
     onclose: () => void;
@@ -35,8 +36,7 @@
   }
 
   function keydown(e: KeyboardEvent) {
-    if (e.key === "Escape") onclose();
-    else if (e.key === "ArrowDown") active = Math.min(active + 1, hits.length - 1);
+    if (e.key === "ArrowDown") active = Math.min(active + 1, hits.length - 1);
     else if (e.key === "ArrowUp") active = Math.max(active - 1, 0);
     else if (e.key === "Enter" && hits[active]) choose(hits[active]);
   }
@@ -48,7 +48,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="modal-backdrop" onclick={onclose}>
+<div class="modal-backdrop" use:escapeClose={onclose} onclick={onclose}>
   <div class="modal palette" onclick={(e) => e.stopPropagation()}>
     <!-- svelte-ignore a11y_autofocus -->
     <input autofocus placeholder="Search activities and notes…" bind:value={text} oninput={run} onkeydown={keydown} />

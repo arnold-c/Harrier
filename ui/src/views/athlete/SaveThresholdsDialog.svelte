@@ -7,6 +7,7 @@
   import { api, errorMessage } from "../../api/client";
   import type { Sport } from "../../api/client";
   import { notify } from "../../lib/ask";
+  import { escapeClose } from "../../lib/escape";
   import { SPORT_LABELS } from "../../lib/format";
   import { THRESHOLD_KINDS, fromInput, inputUnit, toInput } from "../../lib/thresholds";
   import type { ThresholdProposal } from "../../lib/thresholds";
@@ -45,7 +46,7 @@
   }
 </script>
 
-<div class="modal-backdrop">
+<div class="modal-backdrop" use:escapeClose={onclose}>
   <div class="modal" role="dialog" aria-modal="true" aria-label={p.title}>
     <h3>{p.title}</h3>
     <p class="muted">{p.detail}</p>

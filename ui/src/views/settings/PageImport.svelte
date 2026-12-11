@@ -4,6 +4,7 @@
   import { api } from "../../api/client";
   import type { BundlePreview } from "../../api/client";
   import { pickFile } from "../../lib/dialog";
+  import { escapeClose } from "../../lib/escape";
   import { bumpData } from "../../state/context";
   import { Feedback } from "./feedback.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
@@ -31,7 +32,7 @@
 
 {#if bundle}
   {@const p = bundle.preview}
-  <div class="modal-backdrop">
+  <div class="modal-backdrop" use:escapeClose={() => (bundle = null)}>
     <div class="modal">
       <h3>Import “{p.name}”?</h3>
       <p>A page for the {p.tab} tab with {p.tiles} tiles.</p>

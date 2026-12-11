@@ -23,6 +23,18 @@ pub fn import_files(
     Ok(state.jobs.submit(Job::Import { paths, policy }) as u32)
 }
 
+/// Queues a full GoldenCheetah athlete-folder import (profile, measurements,
+/// dated thresholds/zones, seasons, activities and unconfirmed segments).
+#[tauri::command(async)]
+#[specta::specta]
+pub fn import_gc_athlete(
+    state: State<'_, AppState>,
+    folder: PathBuf,
+    policy: DuplicatePolicy,
+) -> AppResult<u32> {
+    Ok(state.jobs.submit(Job::ImportGcAthlete { folder, policy }) as u32)
+}
+
 #[tauri::command(async)]
 #[specta::specta]
 pub fn recompute_metrics(state: State<'_, AppState>) -> AppResult<u32> {

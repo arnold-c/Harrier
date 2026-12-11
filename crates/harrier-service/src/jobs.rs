@@ -25,6 +25,12 @@ pub enum Job {
         paths: Vec<PathBuf>,
         policy: DuplicatePolicy,
     },
+    /// Import an entire GoldenCheetah athlete folder (profile, body metrics,
+    /// thresholds/zones, seasons, activities and unconfirmed segments).
+    ImportGcAthlete {
+        folder: PathBuf,
+        policy: DuplicatePolicy,
+    },
     /// Read new files from watched folders: stage them for review or
     /// import them, as `mode` says. Files already read or in the ignore
     /// list are left alone, and with `modified_since`, files modified
@@ -146,6 +152,13 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
     };
     let result: crate::Result<Vec<ImportReport>> = (|| match &job {
         Job::Import { paths, policy } => {
+            // If the user picked or dropped a GoldenCheetah athlete folder
+            // directly, run the full athlete-folder import automatically.
+            if paths.len() == 1 && harrier_import::gc_athlete::looks_like_athlete_dir(&paths[0]) {
+                let (_summary, reports) =
+                    lib.import_gc_athlete(&paths[0], *policy, &mut |l, d, t| emit(l, d, t))?;
+                return Ok(reports);
+            }
             let files = collect_files(paths)?;
             let mut reports = Vec::new();
             for (i, f) in files.iter().enumerate() {
@@ -153,6 +166,11 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
                 emit("Importing", i + 1, files.len());
             }
             after_import(reports)
+        }
+        Job::ImportGcAthlete { folder, policy } => {
+            let (_summary, reports) =
+                lib.import_gc_athlete(folder, *policy, &mut |l, d, t| emit(l, d, t))?;
+            Ok(reports)
         }
         Job::AutoImport {
             paths,
@@ -205,6 +223,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
     })();
     let label = match job {
         Job::Import { .. } => "Import",
+        Job::ImportGcAthlete { .. } => "GoldenCheetah import",
         Job::AutoImport { scan: true, .. } => "Folder scan",
         Job::AutoImport { .. } => "Auto-import",
         Job::MatchSegments { .. } => "Segments",
@@ -259,7 +278,7 @@ pub(crate) mod tests {
         let lib = Arc::new(Library::open(dir.path()).unwrap());
         let sink = Arc::new(Collect::default());
         let jobs = Jobs::start(lib.clone(), sink.clone());
-        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../activities");
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
         let id = jobs.submit(Job::Import {
             paths: vec![fixtures],
             policy: DuplicatePolicy::Ask,

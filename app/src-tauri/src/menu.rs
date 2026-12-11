@@ -33,6 +33,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let item = |id: &str, text: &str| MenuItemBuilder::with_id(id, text).build(app);
     let import_files = item("import-files", "Import Files…")?;
     let import_folder = item("import-folder", "Import Folder…")?;
+    let import_gc = item("import-gc-athlete", "Import GoldenCheetah Athlete…")?;
     let import_scan = item("import-scan", "Scan Watched Folders…")?;
     let search = item("search", "Search…")?;
     let export = item("export-library", "Export Library…")?;
@@ -41,9 +42,10 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         PredefinedMenuItem::separator(app)?,
         PredefinedMenuItem::separator(app)?,
     );
-    let ours: [&dyn IsMenuItem<Wry>; 7] = [
+    let ours: [&dyn IsMenuItem<Wry>; 8] = [
         &import_files,
         &import_folder,
+        &import_gc,
         &import_scan,
         &sep1,
         &search,

@@ -30,6 +30,15 @@ enum Command {
         #[arg(long, default_value = "ask")]
         duplicates: String,
     },
+    /// Import an entire GoldenCheetah athlete folder (profile, measurements,
+    /// dated CP/zones, seasons, activities and segments).
+    ImportGc {
+        /// Path to the GoldenCheetah athlete folder (containing `config/` and `activities/`).
+        folder: PathBuf,
+        /// What to do with likely duplicate activities: ask, skip, replace, merge or keep.
+        #[arg(long, default_value = "skip")]
+        duplicates: String,
+    },
     /// List activities, newest first.
     List {
         #[arg(long)]
@@ -60,6 +69,7 @@ fn main() -> Result<()> {
     let mut out = std::io::stdout().lock();
     match cli.command {
         Command::Import { paths, duplicates } => import(&lib, &paths, &duplicates, &mut out),
+        Command::ImportGc { folder, duplicates } => import_gc(&lib, &folder, &duplicates, &mut out),
         Command::List { sport, text, limit } => list(&lib, sport, text, limit, &mut out),
         Command::Show { id } => show(&lib, id, &mut out),
         Command::Streams { id, channels } => dump_streams(&lib, id, &channels, &mut out),
@@ -95,6 +105,20 @@ fn import(lib: &Library, paths: &[PathBuf], duplicates: &str, out: &mut impl Wri
         "{} files: {imported} imported, {other} not imported; metrics computed for {computed}",
         files.len()
     )?;
+    Ok(())
+}
+
+fn import_gc(
+    lib: &Library,
+    folder: &PathBuf,
+    duplicates: &str,
+    out: &mut impl Write,
+) -> Result<()> {
+    let policy: DuplicatePolicy =
+        serde_json::from_value(serde_json::Value::String(duplicates.into()))
+            .with_context(|| format!("unknown duplicate policy {duplicates}"))?;
+    let (summary, _reports) = lib.import_gc_athlete(folder, policy, &mut |_, _, _| {})?;
+    writeln!(out, "{}", serde_json::to_string_pretty(&summary)?)?;
     Ok(())
 }
 
@@ -177,7 +201,7 @@ mod tests {
     fn imports_lists_and_dumps() {
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
-        let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../activities");
+        let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
         let mut buf = Vec::new();
         import(&lib, &[fixtures], "ask", &mut buf).unwrap();
         assert!(String::from_utf8_lossy(&buf).contains("3 imported"));

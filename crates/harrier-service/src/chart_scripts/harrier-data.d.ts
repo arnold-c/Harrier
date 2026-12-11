@@ -25,6 +25,8 @@ export type ActivityFilter = {
 	offset?: number | null,
 	/**  Only activities marked as tests. */
 	tests_only?: boolean,
+	/**  Only activities that match at least one unconfirmed segment. */
+	unconfirmed_segments_only?: boolean,
 };
 
 export type ActivityRow = {
@@ -349,6 +351,8 @@ export type NewActivity = {
 	workout_zone: number | null,
 	/**  The session plan in one line, such as "5x10min Z4 efforts". */
 	workout_code: string | null,
+	/**  User keywords / tags attached to the activity (e.g. "Hills", "Race"). */
+	keywords?: string[],
 	/**
 	 *  Places the route passes, where it starts first, such as
 	 *  "Toronto, Ontario, CA". Empty without GPS.
@@ -359,6 +363,11 @@ export type NewActivity = {
 	manual: boolean,
 	/**  Marked as a test effort for CP fitting. */
 	is_test: boolean,
+	/**
+	 *  Names of fields explicitly edited by the user in Harrier (e.g. "name",
+	 *  "notes_md", "rpe"), used so existing edits take precedence on merge.
+	 */
+	edited_fields?: string[],
 };
 
 /**  Kind of observation used by response models, likelihood, and backtests. */
@@ -478,6 +487,10 @@ export type SegmentEffort = {
 	date: string | null,
 	/**  Filled when read back. */
 	segment_name: string | null,
+	/**  Filled when read back: whether the segment has been confirmed by the user. */
+	segment_confirmed?: boolean,
+	/**  Filled when read back: the segment's sport. */
+	segment_sport?: Sport | null,
 	/**  Filled when read back. */
 	activity_name: string | null,
 	start_s: number,
@@ -501,6 +514,11 @@ export type SegmentInfo = {
 	geometry: Segment,
 	effort_count: number,
 	best_s: number | null,
+	/**
+	 *  `false` when the segment was imported with an inferred sport and awaits
+	 *  user confirmation.
+	 */
+	confirmed?: boolean,
 };
 
 /**

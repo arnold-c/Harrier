@@ -1,6 +1,6 @@
 //! Routes and segments.
 
-use harrier_core::ActivityId;
+use harrier_core::{ActivityId, Sport};
 use harrier_geo::Route;
 use harrier_service::jobs::Job;
 use harrier_service::segments::SegmentInfo;
@@ -69,4 +69,34 @@ pub fn segments_efforts(state: State<'_, AppState>, id: i64) -> AppResult<Vec<Se
 #[specta::specta]
 pub fn segments_rematch(state: State<'_, AppState>, id: i64) -> AppResult<u32> {
     Ok(state.jobs.submit(Job::RematchSegment { segment: id }) as u32)
+}
+
+/// Confirms an imported segment (optionally changing its sport, which rematches
+/// its efforts against activities of the chosen sport).
+#[tauri::command(async)]
+#[specta::specta]
+pub fn segments_confirm(
+    state: State<'_, AppState>,
+    id: i64,
+    sport: Option<Sport>,
+) -> AppResult<SegmentInfo> {
+    Ok(state.lib.confirm_segment(id, sport)?)
+}
+
+/// Changes a segment's sport and rematches its efforts.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn segments_set_sport(
+    state: State<'_, AppState>,
+    id: i64,
+    sport: Sport,
+) -> AppResult<SegmentInfo> {
+    Ok(state.lib.set_segment_sport(id, sport)?)
+}
+
+/// Activity IDs that match at least one unconfirmed segment.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn segments_unconfirmed_activities(state: State<'_, AppState>) -> AppResult<Vec<ActivityId>> {
+    Ok(state.lib.unconfirmed_segment_activities()?)
 }

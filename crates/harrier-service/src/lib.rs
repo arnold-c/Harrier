@@ -9,6 +9,7 @@ pub mod body_csv;
 pub mod calendar;
 pub mod chart_scripts;
 mod custom;
+pub mod gc_import;
 pub mod import;
 pub mod jobs;
 mod library;

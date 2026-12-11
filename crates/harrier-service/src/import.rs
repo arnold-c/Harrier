@@ -14,6 +14,10 @@ use crate::{Library, Result, ServiceError, originals};
 
 /// Seconds between start times within which two activities may be the same.
 pub const DUPLICATE_WINDOW_S: i64 = 60;
+/// Maximum timezone offset shift (14 hours) to consider when matching
+/// GoldenCheetah files whose `STARTTIME` was saved with the host's local
+/// timezone instead of the recording's timezone.
+const GC_TZ_SHIFT_WINDOW_S: i64 = 14 * 3600 + DUPLICATE_WINDOW_S;
 /// Relative duration difference within which two activities may be the same.
 pub const DUPLICATE_DURATION_TOLERANCE: f64 = 0.05;
 
@@ -164,6 +168,125 @@ impl Library {
         Ok(reports)
     }
 
+    /// Imports one GoldenCheetah activity file with merge-aware duplicate
+    /// handling:
+    /// - Already-ignored (previously merged/skipped) files are left alone.
+    /// - With `DuplicatePolicy::Ask`, a likely duplicate of an existing library
+    ///   activity is staged at `Stage::Review` so the user can resolve conflicts
+    ///   in the Merge UI (keeping one merged result and discarding the other).
+    /// - With `DuplicatePolicy::Merge`, a likely duplicate is automatically
+    ///   merged using Harrier's conflict-aware proposal (existing user edits
+    ///   take precedence; FIT streams kept; GC metadata fills unedited blanks)
+    ///   and both originals are replaced by the merged activity.
+    pub fn import_gc_activity_file(
+        &self,
+        path: &Path,
+        policy: DuplicatePolicy,
+    ) -> Vec<ImportReport> {
+        let shown = path.display().to_string();
+        let failed = |e: String| {
+            vec![ImportReport {
+                path: shown.clone(),
+                index: 0,
+                outcome: ImportOutcome::Failed { error: e },
+            }]
+        };
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(e) => return failed(e.to_string()),
+        };
+        let hash = originals::hash(&bytes);
+        if harrier_store::imports::is_ignored(&self.conn(), self.athlete(), &hash)
+            .unwrap_or(false)
+        {
+            return vec![ImportReport {
+                path: shown,
+                index: 0,
+                outcome: ImportOutcome::Ignored,
+            }];
+        }
+        let file = match self.read_bytes(&bytes, Some(&shown)) {
+            Ok(f) => f,
+            Err(e) => return failed(e.to_string()),
+        };
+        let mut reports = Vec::with_capacity(file.activities.len());
+        let mut keep_orig = false;
+        for (i, n) in file.activities.into_iter().enumerate() {
+            let outcome = self
+                .store_gc_activity(n, policy)
+                .unwrap_or_else(|e| ImportOutcome::Failed {
+                    error: e.to_string(),
+                });
+            if matches!(
+                outcome,
+                ImportOutcome::Imported { .. }
+                    | ImportOutcome::Replaced { .. }
+                    | ImportOutcome::Merged { .. }
+                    | ImportOutcome::Staged { .. }
+            ) {
+                keep_orig = true;
+            }
+            reports.push(ImportReport {
+                path: shown.clone(),
+                index: i as u32,
+                outcome,
+            });
+        }
+        if keep_orig {
+            let _ = originals::keep(self.root(), &file.hash, &file.ext, &bytes);
+        }
+        reports
+    }
+
+    fn store_gc_activity(&self, n: Normalised, policy: DuplicatePolicy) -> Result<ImportOutcome> {
+        let mut conn = self.conn();
+        let hash = n.activity.file_hash.as_deref().unwrap_or_default();
+        if let Some(existing) = activities::find_by_hash(&conn, self.athlete(), hash)? {
+            return Ok(ImportOutcome::Duplicate { existing });
+        }
+        let Some(existing) = likely_duplicate(&conn, &n.activity)? else {
+            return Ok(ImportOutcome::Imported {
+                id: insert(&mut conn, &n, Stage::Library)?,
+            });
+        };
+        match policy {
+            DuplicatePolicy::Ask => {
+                let staged_id = insert(&mut conn, &n, Stage::Review)?;
+                Ok(ImportOutcome::Staged {
+                    id: staged_id,
+                    likely_duplicate: Some(existing),
+                })
+            }
+            DuplicatePolicy::Merge => {
+                let staged_id = insert(&mut conn, &n, Stage::Review)?;
+                drop(conn);
+                let setup = self.suggest_merge(
+                    crate::merge::MergeMode::Combine,
+                    &[existing, staged_id],
+                )?;
+                let preview_id = self.preview_merge(&setup.plan, None)?;
+                self.commit_merge(preview_id, &[existing, staged_id], true)?;
+                Ok(ImportOutcome::Replaced {
+                    id: preview_id,
+                    replaced: existing,
+                })
+            }
+            DuplicatePolicy::Skip => Ok(ImportOutcome::Skipped { existing }),
+            DuplicatePolicy::Keep => Ok(ImportOutcome::Imported {
+                id: insert(&mut conn, &n, Stage::Library)?,
+            }),
+            DuplicatePolicy::Replace => {
+                let tx = conn.transaction()?;
+                activities::delete(&tx, existing)?;
+                tx.commit()?;
+                Ok(ImportOutcome::Replaced {
+                    id: insert(&mut conn, &n, Stage::Library)?,
+                    replaced: existing,
+                })
+            }
+        }
+    }
+
     /// Parses and normalises every activity in `bytes`, ready to store.
     pub(crate) fn read_bytes(&self, bytes: &[u8], source_path: Option<&str>) -> Result<ReadFile> {
         let file_hash = originals::hash(bytes);
@@ -226,18 +349,90 @@ impl Library {
     }
 }
 
+fn duration_close(a: f64, b: f64) -> bool {
+    let longest = a.max(b).max(1.0);
+    (a - b).abs() / longest <= DUPLICATE_DURATION_TOLERANCE
+}
+
+fn distance_close(a: Option<f64>, b: Option<f64>) -> bool {
+    match (a, b) {
+        (Some(da), Some(db)) if da > 50.0 && db > 50.0 => {
+            (da - db).abs() / da.max(db) <= DUPLICATE_DURATION_TOLERANCE
+        }
+        _ => false,
+    }
+}
+
+fn sports_compatible(a: &NewActivity, b: &NewActivity) -> bool {
+    if a.sport == b.sport {
+        return true;
+    }
+    if a.sub_sport.is_some()
+        && b.sub_sport.is_some()
+        && a.sub_sport
+            .as_deref()
+            .zip(b.sub_sport.as_deref())
+            .is_some_and(|(sa, sb)| sa.eq_ignore_ascii_case(sb))
+    {
+        return true;
+    }
+    matches!(
+        (a.sport, b.sport),
+        (harrier_core::Sport::Other, harrier_core::Sport::Strength)
+            | (harrier_core::Sport::Strength, harrier_core::Sport::Other)
+    ) || distance_close(a.distance_m, b.distance_m)
+}
+
+/// True when `delta_s` is within [`DUPLICATE_WINDOW_S`] of an integer multiple
+/// of 30 minutes (a timezone offset difference, as happens when GoldenCheetah
+/// converts a travel activity's local time using the host timezone).
+fn looks_like_tz_shift(delta_s: i64) -> bool {
+    let abs = delta_s.abs();
+    if abs <= DUPLICATE_WINDOW_S || abs > GC_TZ_SHIFT_WINDOW_S {
+        return false;
+    }
+    let rem = abs % 1800;
+    rem <= DUPLICATE_WINDOW_S || (1800 - rem) <= DUPLICATE_WINDOW_S
+}
+
 /// A library activity that looks like `a`: same sport, a start within
 /// [`DUPLICATE_WINDOW_S`] and a duration within
-/// [`DUPLICATE_DURATION_TOLERANCE`].
+/// [`DUPLICATE_DURATION_TOLERANCE`]. When either activity is a GoldenCheetah
+/// file, also checks compatible sport/sub-sport mappings (e.g. FIT `other/yoga`
+/// vs GC `strength/yoga`) and timezone-shifted start times (within ±14 h on an
+/// integer 30-minute boundary) with matching duration and sport or distance.
 pub(crate) fn likely_duplicate(conn: &Connection, a: &NewActivity) -> Result<Option<ActivityId>> {
+    // 1. Standard ±60 s window: prefer exact sport match first.
     let near = activities::find_near(conn, a.athlete_id, a.start_utc, DUPLICATE_WINDOW_S)?;
-    Ok(near
+    if let Some(exact) = near
+        .iter()
+        .find(|b| b.fields.sport == a.sport && duration_close(a.duration_s, b.fields.duration_s))
+    {
+        return Ok(Some(exact.id));
+    }
+
+    let is_gc = a.format == harrier_core::SourceFormat::GoldenCheetah;
+    if let Some(compat) = near.iter().find(|b| {
+        (is_gc || b.fields.format == harrier_core::SourceFormat::GoldenCheetah)
+            && duration_close(a.duration_s, b.fields.duration_s)
+            && sports_compatible(a, &b.fields)
+    }) {
+        return Ok(Some(compat.id));
+    }
+
+    // 2. Wider ±14 h window for GoldenCheetah timezone-shifted activities.
+    let wide = activities::find_near(conn, a.athlete_id, a.start_utc, GC_TZ_SHIFT_WINDOW_S)?;
+    Ok(wide
         .into_iter()
         .find(|b| {
-            let longest = a.duration_s.max(b.fields.duration_s).max(1.0);
-            b.fields.sport == a.sport
-                && (a.duration_s - b.fields.duration_s).abs() / longest
-                    <= DUPLICATE_DURATION_TOLERANCE
+            let gc_pair = is_gc || b.fields.format == harrier_core::SourceFormat::GoldenCheetah;
+            if !gc_pair {
+                return false;
+            }
+            let delta = (a.start_utc - b.fields.start_utc).num_seconds();
+            looks_like_tz_shift(delta)
+                && duration_close(a.duration_s, b.fields.duration_s)
+                && (a.sport == b.fields.sport || distance_close(a.distance_m, b.fields.distance_m))
         })
         .map(|b| b.id))
 }
@@ -251,6 +446,28 @@ pub(crate) fn insert(conn: &mut Connection, n: &Normalised, stage: Stage) -> Res
     activities::insert_laps(&tx, id, &n.laps)?;
     streams::save(&tx, id, &n.streams)?;
     harrier_store::strength::save_sets(&tx, id, &n.sets)?;
+    for &(start_s, end_s) in &n.test_intervals {
+        let range_mean = |c: Channel| {
+            let v = n.streams.get(c)?;
+            let (a, b) = (
+                start_s.floor().max(0.0) as usize,
+                (end_s.ceil() as usize).min(v.len()),
+            );
+            (a < b)
+                .then(|| harrier_metrics::series::mean(&v[a..b]))
+                .flatten()
+        };
+        let t = harrier_store::cp::TestInterval {
+            id: None,
+            activity_id: id,
+            start_s,
+            end_s,
+            duration_s: end_s - start_s,
+            avg_power: range_mean(Channel::Power),
+            avg_speed: range_mean(Channel::Speed),
+        };
+        harrier_store::cp::insert_test_interval(&tx, &t)?;
+    }
     tx.commit()?;
     Ok(id)
 }
@@ -362,7 +579,7 @@ mod tests {
 
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../activities")
+            .join("../../test-files/activities")
             .join(name)
     }
 

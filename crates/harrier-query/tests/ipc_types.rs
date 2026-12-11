@@ -80,6 +80,7 @@ fn ipc_types() -> Types {
         .register::<harrier_service::merge::MergePlan>()
         .register::<harrier_service::merge::MergeSetup>()
         .register::<harrier_service::ImportReport>()
+        .register::<harrier_service::gc_import::GcImportSummary>()
         .register::<harrier_service::jobs::JobProgress>()
         .register::<harrier_service::calendar::ManualActivity>()
         .register::<harrier_service::calendar::CalendarView>()

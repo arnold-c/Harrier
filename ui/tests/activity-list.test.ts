@@ -66,7 +66,13 @@ function filterActivities(all: Activity[], filter: ActivityFilter): Activity[] {
   const sorted = [...all].sort((a, b) => b.start_utc.localeCompare(a.start_utc));
   const matched = sorted.filter((a) => {
     const d = activityDate(a.start_utc, a.tz_offset_s);
-    if (filter.text && !a.name.toLowerCase().includes(filter.text.toLowerCase())) return false;
+    if (filter.text) {
+      const hay = [a.name, a.notes_md, a.workout_code ?? "", ...(a.keywords ?? []), ...a.places]
+        .join(" ")
+        .toLowerCase();
+      const words = filter.text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      if (!words.every((w) => hay.includes(w))) return false;
+    }
     if (filter.sports?.length && !filter.sports.includes(a.sport)) return false;
     if (filter.sub_sports?.length && (!a.sub_sport || !filter.sub_sports.includes(a.sub_sport))) return false;
     if (filter.rpes?.length && (a.rpe === null || !filter.rpes.includes(Math.round(a.rpe)))) return false;
@@ -571,17 +577,49 @@ describe("ActivityList", () => {
     vi.spyOn(api, "activitySearchIndex").mockResolvedValue(index);
     vi.spyOn(api, "workoutCodes").mockResolvedValue(["5x10min", "Easy Spin"]);
 
-    // Mount with drawer closed: only the search bar is exposed.
+    // Mount with drawer closed: only the search bar and permanent > expr toggle are exposed.
     mountList(false);
     await flush();
     expect(target.querySelector(".filter-drawer")).toBeNull();
+    const exprBtn = target.querySelector<HTMLButtonElement>("button.expr-toggle")!;
+    expect(exprBtn).not.toBeNull();
+    expect(exprBtn.classList.contains("active")).toBe(false);
 
-    // Expression query with streams + segment + negation.
+    // Clicking the permanent > toggle activates expression mode without needing a prefix.
+    exprBtn.click();
+    await tick();
+    expect(exprBtn.classList.contains("active")).toBe(true);
     const search = target.querySelector<HTMLInputElement>("input.search-input")!;
-    search.value = '= contains(data(["power", "hr"]), segment("Box Hill")) && !data("cadence")';
+    search.value = 'data(["power", "hr"]) && exists(["rpe", "workout_code"]) && !data("cadence")';
     search.dispatchEvent(new Event("input", { bubbles: true }));
     await flush();
     expect(renderedIds()).toEqual([1]);
+
+    // Clicking the blue > button toggles back to plain text mode and searches notes_md too.
+    dataset[1].notes_md = "Felt calf soreness on the final climb";
+    exprBtn.click();
+    await tick();
+    expect(exprBtn.classList.contains("active")).toBe(false);
+    search.value = "calf soreness";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+    expect(renderedIds()).toEqual([2]);
+    expect(target.querySelector(".note-snippet")?.textContent).toContain("calf soreness");
+
+    // Prefixing with > also activates expression mode automatically (and ? stays plain text).
+    search.value = '> ["rpe", "workout_code"].map(s => s.exists).every(Boolean)';
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+    expect(exprBtn.classList.contains("active")).toBe(true);
+    expect(renderedIds()).toEqual([1]);
+
+    // Opening the ? reference drawer lists streams and activity fields.
+    target.querySelector<HTMLButtonElement>('button[aria-label="Expression syntax help"]')!.click();
+    await tick();
+    const helpText = target.querySelector(".help-box")?.textContent ?? "";
+    expect(helpText).toContain("power");
+    expect(helpText).toContain("workout_code");
+    expect(helpText).toContain("exists");
 
     // Clear search and open filters drawer to verify used workout codes dropdown + XOR combiner.
     search.value = "";
@@ -595,13 +633,12 @@ describe("ActivityList", () => {
     const wcOptions = [...wcSelect.options].map((o) => o.value);
     expect(wcOptions).toEqual(["", "5x10min", "Easy Spin"]);
 
-    // Filter by Power stream + XOR with Cadence stream => activities 1 (power only) and 2 (cadence only), NOT 3 (both)!
+    // Filter by Power stream + XOR with Box Hill segment => Copy as > query.
     const powerBtn = [...target.querySelectorAll<HTMLButtonElement>(".chip-btn")].find((b) => b.textContent === "Power")!;
     powerBtn.click();
     await flush();
     expect(renderedIds()).toEqual([1, 3]);
 
-    // Switch to Segment = Box Hill with XOR against Sport = bike: test Copy as = query
     const segSelect = target.querySelector<HTMLSelectElement>('select[aria-label="Filter by segment"]')!;
     segSelect.value = "50";
     segSelect.dispatchEvent(new Event("change", { bubbles: true }));
@@ -610,12 +647,11 @@ describe("ActivityList", () => {
     segOp.value = "xor";
     segOp.dispatchEvent(new Event("change", { bubbles: true }));
     await flush();
-    // Both 1 and 3 have power AND Box Hill, so Power XOR Box Hill matches neither!
     expect(renderedIds()).toEqual([]);
 
-    const copyBtn = [...target.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Copy as = query")!;
+    const copyBtn = [...target.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Copy as > query")!;
     copyBtn.click();
     await flush();
-    expect(search.value).toBe('= data("power") ^ segment("Box Hill")');
+    expect(search.value).toBe('> data("power") ^ segment("Box Hill")');
   });
 });

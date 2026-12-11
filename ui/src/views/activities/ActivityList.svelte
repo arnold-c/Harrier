@@ -10,11 +10,15 @@
   import { onActions, runAction } from "../../app/actions";
   import { openReview, pendingMergesByActivity } from "../../app/review";
   import {
+    QUERY_COLLECTION_DOCS,
+    QUERY_FIELD_DOCS,
+    QUERY_STREAM_DOCS,
     buildActivityQueryContext,
     clausesToExpression,
     compileActivityQuery,
     evaluateFilterClauses,
     isExpressionQuery,
+    stripQueryPrefix,
     type CombineOp,
     type FilterClause,
   } from "../../lib/activity-query";
@@ -47,20 +51,20 @@
 
   const EXPR_EXAMPLES: { label: string; query: string }[] = [
     {
-      label: "Power + HR, with RPE, no cadence",
-      query: '= contains(data(["power", "hr"]), attribute("RPE")) && !data("cadence")',
+      label: "Power + HR, has RPE & workout, no cadence",
+      query: 'data(["power", "hr"]) && exists(["rpe", "workout_code"]) && !data("cadence")',
     },
     {
-      label: "List map/every over streams",
-      query: '= ["power", "hr"].every(s => data.includes(s)) && rpe >= 7',
+      label: "Functional .map() + .exists over fields",
+      query: '["rpe", "workout_code"].map(s => s.exists).every(Boolean) && rpe >= 7',
     },
     {
       label: "Season regex & workout match",
-      query: '= season("phase.*") && workout("5x10")',
+      query: 'season("phase.*") && workout("5x10")',
     },
     {
       label: "Segment or route filter",
-      query: '= segments.some(s => /hill/i.test(s)) || route("loop")',
+      query: 'segments.some(s => /hill/i.test(s)) || route("loop")',
     },
   ];
 
@@ -92,6 +96,7 @@
 
   let filtersOpen = $state(false);
   let helpOpen = $state(false);
+  let exprToggle = $state(false);
   let text = $state("");
   // "" for all, "bike" for a sport, "bike/road" for one of its sub-sports.
   let kind = $state("");
@@ -129,9 +134,68 @@
 
   const pendingMergeCount = $derived($pendingMergesByActivity.size);
 
-  const exprMode = $derived(isExpressionQuery(text));
-  const compiledExpr = $derived(exprMode ? compileActivityQuery(text) : null);
+  // Extra/custom recorded stream keys found in the user's library beyond standard streams.
+  const extraStreamKeys = $derived.by(() => {
+    const standard = new Set(QUERY_STREAM_DOCS.map((d) => d.name));
+    standard.add("lat");
+    standard.add("lon");
+    const found = new Set<string>();
+    for (const e of searchIndex) {
+      for (const s of e.streams) {
+        const low = s.toLowerCase();
+        if (!standard.has(low)) found.add(low);
+      }
+    }
+    return [...found].sort();
+  });
+
+  const exprMode = $derived(exprToggle || isExpressionQuery(text));
+  const exprSource = $derived(exprMode ? stripQueryPrefix(text) : "");
+  const compiledExpr = $derived(exprMode ? compileActivityQuery(exprSource) : null);
   const exprError = $derived(compiledExpr && !compiledExpr.ok ? compiledExpr.error : null);
+
+  function toggleExprMode() {
+    cancelLocate();
+    if (exprMode) {
+      exprToggle = false;
+      if (isExpressionQuery(text)) {
+        text = stripQueryPrefix(text);
+      }
+    } else {
+      exprToggle = true;
+    }
+    searchEl?.focus();
+  }
+
+  function insertExprSnippet(snippet: string) {
+    cancelLocate();
+    exprToggle = true;
+    const cur = stripQueryPrefix(text).trim();
+    text = cur ? `${cur} && ${snippet}` : snippet;
+    searchEl?.focus();
+  }
+
+  /** Extracts a short snippet around the first matching search term inside `notes_md`. */
+  function notesMatchSnippet(notes: string, query: string): string | null {
+    if (!notes || exprMode) return null;
+    const terms = query
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (terms.length === 0) return null;
+    const flat = notes.replace(/\s+/g, " ").trim();
+    const lower = flat.toLowerCase();
+    let bestIdx = -1;
+    for (const t of terms) {
+      const idx = lower.indexOf(t);
+      if (idx !== -1 && (bestIdx === -1 || idx < bestIdx)) bestIdx = idx;
+    }
+    if (bestIdx === -1) return null;
+    const start = Math.max(0, bestIdx - 28);
+    const end = Math.min(flat.length, bestIdx + 64);
+    return `${start > 0 ? "…" : ""}${flat.slice(start, end)}${end < flat.length ? "…" : ""}`;
+  }
 
   function toggleStream(key: string) {
     cancelLocate();
@@ -408,6 +472,7 @@
     const generated = clausesToExpression(activeClauses);
     if (!generated) return;
     clearDrawerOnly();
+    exprToggle = true;
     text = generated;
     filtersOpen = false;
     searchEl?.focus();
@@ -433,6 +498,7 @@
 
   function clearFilters() {
     cancelLocate();
+    exprToggle = false;
     text = "";
     unconfirmedOnly = false;
     pendingMergesOnly = false;
@@ -759,6 +825,7 @@
   $effect(() => {
     void [
       text,
+      exprToggle,
       kind,
       periodBounds.from,
       periodBounds.to,
@@ -876,12 +943,21 @@
   <div class="filters">
     <div class="row search-row">
       <div class="search-wrap grow" class:expr-active={exprMode} class:expr-err={Boolean(exprError)}>
-        {#if exprMode}<span class="expr-badge" title="Expression filter mode">expr</span>{/if}
+        <button
+          type="button"
+          class="expr-toggle"
+          class:active={exprMode}
+          onclick={toggleExprMode}
+          aria-pressed={exprMode}
+          title={exprMode
+            ? "Expression filter mode active (click to return to plain text search)"
+            : "Switch to expression filter mode (or prefix search with >)"}
+        >&gt;</button>
         <input
           class="search-input"
           type="search"
-          placeholder="Search… or = expr"
-          title="Plain text search, or start with = or ? for JS/Python filter expressions"
+          placeholder={exprMode ? 'data(["power", "hr"]) && exists("rpe")' : "Search name, notes, workout… (or >)"}
+          title="Plain text searches name, notes, workout code, keywords & places; click > or prefix with > for expressions"
           bind:value={text}
           oninput={cancelLocate}
           bind:this={searchEl}
@@ -892,7 +968,7 @@
         class="mini"
         class:active-btn={helpOpen}
         onclick={() => (helpOpen = !helpOpen)}
-        title="Expression syntax help"
+        title="Show all expression fields, data streams, and syntax reference"
         aria-label="Expression syntax help"
       >?</button>
       <button
@@ -917,14 +993,76 @@
     {#if helpOpen}
       <div class="help-box">
         <div class="row">
-          <strong class="grow">Expression search (prefix with <code>=</code> or <code>?</code>)</strong>
+          <strong class="grow">Expression reference (click <code>&gt;</code> or prefix with <code>&gt;</code>)</strong>
           <button type="button" class="mini" onclick={() => (helpOpen = false)}>✕</button>
         </div>
         <p class="muted help-desc">
-          Operators: <code>&amp;&amp;</code> / <code>and</code>, <code>||</code> / <code>or</code>, <code>^</code> / <code>xor</code>, <code>!</code> / <code>not</code>, <code>in</code>, <code>~=</code>, <code>/regex/i</code>.<br />
-          Vectors &amp; methods: <code>data</code>, <code>segments</code>, <code>routes</code>, <code>seasons</code>, <code>keywords</code> with <code>.includes()</code>, <code>.some()</code>, <code>.every()</code>, <code>.map()</code>, <code>.filter()</code>.<br />
-          Helpers: <code>contains(...)</code>, <code>data([...])</code>, <code>attribute("RPE")</code>, <code>season(...)</code>, <code>segment(...)</code>, <code>route(...)</code>, <code>workout(...)</code>.
+          <strong>Operators:</strong> <code>&amp;&amp;</code>/<code>and</code>, <code>||</code>/<code>or</code>, <code>^</code>/<code>xor</code>, <code>!</code>/<code>not</code>, <code>in</code>, <code>not in</code>, <code>~=</code>, <code>/regex/i</code>.<br />
+          <strong>Existence vs values:</strong> use fields directly for values (<code>rpe &gt;= 8</code>), or <code>exists(["rpe", "workout_code"])</code> / <code>rpe.exists</code> / <code>["rpe", "workout_code"].map(s =&gt; s.exists)</code>.<br />
+          <strong>List methods:</strong> <code>.includes()</code>, <code>.some()</code>, <code>.every()</code>, <code>.map()</code>, <code>.filter()</code>, <code>.length</code> · <strong>Units:</strong> <code>s</code>, <code>min</code>, <code>h</code>, <code>km</code>, <code>mi</code>.
         </p>
+
+        <div class="ref-group">
+          <div class="ref-title">Recorded streams — <code>data(...)</code> / <code>data</code></div>
+          <div class="ref-chips">
+            {#each QUERY_STREAM_DOCS as item (item.name)}
+              <button
+                type="button"
+                class="ref-chip"
+                onclick={() => insertExprSnippet(item.insert)}
+                title={`${item.detail}${item.aliases?.length ? ` (aliases: ${item.aliases.join(", ")})` : ""} — click to insert`}
+              ><code>{item.name}</code></button>
+            {/each}
+            {#each extraStreamKeys as extra (extra)}
+              <button
+                type="button"
+                class="ref-chip extra"
+                onclick={() => insertExprSnippet(`data(${JSON.stringify(extra)})`)}
+                title={`Custom stream field in your library — click to insert`}
+              ><code>{extra}</code></button>
+            {/each}
+          </div>
+        </div>
+
+        <div class="ref-group">
+          <div class="ref-title">Activity fields — values &amp; <code>exists(...)</code> / <code>.exists</code></div>
+          <div class="ref-grid">
+            {#each QUERY_FIELD_DOCS as item (item.name)}
+              <button
+                type="button"
+                class="ref-item"
+                onclick={() => insertExprSnippet(item.insert)}
+                title={`${item.detail}${item.aliases?.length ? ` (aliases: ${item.aliases.join(", ")})` : ""} — click to insert ${item.insert}`}
+              >
+                <code>{item.name}</code>
+                <span class="ref-kind">{item.kind}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+
+        <div class="ref-group">
+          <div class="ref-title">Collections &amp; helpers</div>
+          <div class="ref-chips">
+            {#each QUERY_COLLECTION_DOCS as item (item.name)}
+              {@const count =
+                item.name === "segments"
+                  ? partialSegments.length
+                  : item.name === "routes"
+                    ? routeSegments.length
+                    : item.name === "seasons"
+                      ? seasons.length
+                      : null}
+              <button
+                type="button"
+                class="ref-chip"
+                onclick={() => insertExprSnippet(item.insert)}
+                title={`${item.detail} — click to insert ${item.insert}`}
+              ><code>{item.name}</code>{#if count !== null}<span class="ref-count">{count}</span>{/if}</button>
+            {/each}
+          </div>
+        </div>
+
         <div class="examples">
           {#each EXPR_EXAMPLES as ex (ex.label)}
             <button
@@ -932,6 +1070,7 @@
               class="example-btn"
               onclick={() => {
                 cancelLocate();
+                exprToggle = true;
                 text = ex.query;
                 helpOpen = false;
                 searchEl?.focus();
@@ -939,7 +1078,7 @@
               title={ex.query}
             >
               <span>{ex.label}</span>
-              <code>{ex.query}</code>
+              <code>&gt; {ex.query}</code>
             </button>
           {/each}
         </div>
@@ -1069,8 +1208,8 @@
               type="button"
               class="mini grow"
               onclick={copyFiltersAsQuery}
-              title="Move these dropdown filters into the search bar as an editable = expression"
-            >Copy as = query</button>
+              title="Move these dropdown filters into the search bar as an editable > expression"
+            >Copy as &gt; query</button>
             <button type="button" class="mini" onclick={clearFilters}>Reset all</button>
           </div>
         {/if}
@@ -1116,6 +1255,7 @@
   <ul tabindex="0" onkeydown={keydown} bind:this={listEl}>
     {#each activities as a (a.id)}
       {@const pendingMerge = $pendingMergesByActivity.get(a.id)}
+      {@const noteSnippet = text.trim() ? notesMatchSnippet(a.notes_md, text) : null}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
       <li
         data-activity-id={a.id}
@@ -1151,6 +1291,9 @@
               {#if (a.keywords?.length ?? 0) > 0}<span class="clip kw" title={a.keywords?.join(", ")}>{a.keywords?.join(", ")}</span>{/if}
               {#if a.places.length}<span class="clip place" title={a.places.join(" → ")}>{placeName(a.places[0])}</span>{/if}
             </div>
+          {/if}
+          {#if noteSnippet}
+            <div class="muted note-snippet" title={a.notes_md}>Notes: {noteSnippet}</div>
           {/if}
         </div>
       </li>
@@ -1212,14 +1355,27 @@
     outline: none;
     padding: 3px 2px;
   }
-  .expr-badge {
-    font-size: calc(10px * var(--font-scale, 1));
-    font-weight: 600;
-    padding: 0 4px;
+  .expr-toggle {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: calc(11px * var(--font-scale, 1));
+    font-weight: 700;
+    padding: 0 5px;
+    line-height: 1.45;
     border-radius: 3px;
-    background: rgba(37, 99, 235, 0.16);
-    color: #1d4ed8;
+    border: 1px solid var(--border);
+    background: var(--panel-2, rgba(128, 128, 128, 0.08));
+    color: var(--muted);
+    cursor: pointer;
     flex-shrink: 0;
+  }
+  .expr-toggle:hover {
+    border-color: var(--accent);
+    color: var(--fg);
+  }
+  .expr-toggle.active {
+    border-color: #2563eb;
+    background: rgba(37, 99, 235, 0.18);
+    color: #1d4ed8;
   }
   .expr-error {
     margin: 0;
@@ -1242,11 +1398,68 @@
     background: var(--panel-2, rgba(128, 128, 128, 0.06));
     font-size: calc(11px * var(--font-scale, 1));
     display: grid;
-    gap: 6px;
+    gap: 7px;
+    max-height: 55vh;
+    overflow: auto;
   }
   .help-desc {
     margin: 0;
     line-height: 1.4;
+  }
+  .ref-group {
+    display: grid;
+    gap: 4px;
+  }
+  .ref-title {
+    font-weight: 600;
+    font-size: calc(10.5px * var(--font-scale, 1));
+    color: var(--muted);
+  }
+  .ref-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .ref-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    font-size: calc(10.5px * var(--font-scale, 1));
+    cursor: pointer;
+  }
+  .ref-chip.extra {
+    border-style: dashed;
+  }
+  .ref-count {
+    font-size: calc(9.5px * var(--font-scale, 1));
+    color: var(--muted);
+  }
+  .ref-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    gap: 3px;
+  }
+  .ref-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 2px 5px;
+    font-size: calc(10.5px * var(--font-scale, 1));
+    text-align: left;
+    cursor: pointer;
+  }
+  .ref-kind {
+    font-size: calc(9.5px * var(--font-scale, 1));
+    color: var(--muted);
+  }
+  .note-snippet {
+    font-size: calc(11px * var(--font-scale, 1));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-top: 1px;
   }
   .examples {
     display: grid;

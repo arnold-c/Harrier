@@ -744,6 +744,7 @@ pub(crate) mod tests {
         let b = insert(&conn, &b).unwrap();
         let mut c = sample(at(3, 8), Sport::Run);
         c.workout_code = Some("100% effort".into());
+        c.notes_md = "Warmup easy.\nFelt hamstring tightness on last lap.".into();
         let c = insert(&conn, &c).unwrap();
 
         let ids = |f: ActivityFilter| -> Vec<ActivityId> {
@@ -755,6 +756,12 @@ pub(crate) mod tests {
         };
         assert_eq!(ids(text("toronto")), vec![a]);
         assert_eq!(ids(text("ontario")), vec![b, a]);
+        assert_eq!(ids(text("hamstring")), vec![c], "plain-text search matches notes_md");
+        assert_eq!(
+            ids(text("HAMSTRING lap")),
+            vec![c],
+            "notes search is case-insensitive across words"
+        );
         assert_eq!(
             ids(text("  toronto  z4 ")),
             vec![a],

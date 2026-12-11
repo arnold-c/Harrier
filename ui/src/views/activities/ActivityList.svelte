@@ -3,7 +3,7 @@
   // codes and the places routes pass; filters narrow by year, sport/sub-sport,
   // RPE, workout zone, workout code and test efforts; jump-to-date and external
   // activity selection automatically shift filters/window and scroll into view.
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { Activity, Sport } from "../../api/client";
   import { onActions } from "../../app/actions";
@@ -15,6 +15,7 @@
     WORKOUT_ZONES,
     activityDate,
     activityTime,
+    addDays,
     distance,
     duration,
     placeName,
@@ -31,12 +32,14 @@
   let year = $state("");
   let availableYears = $state<string[]>([]);
   let jumpDate = $state("");
+  // Active date anchor for jump-to-date while year is reset to "All years".
+  let jumpAnchorDate = $state("");
   // "" for any, else a whole RPE or a zone number.
   let rpe = $state("");
   let zone = $state("");
   let code = $state("");
   let testsOnly = $state(false);
-  const filtered = $derived(!!(text.trim() || kind || year || rpe || zone || code.trim() || testsOnly));
+  const filtered = $derived(!!(text.trim() || kind || year || jumpDate || rpe || zone || code.trim() || testsOnly));
   let activities = $state<Activity[]>([]);
   let error = $state<string | null>(null);
   let extraLimit = $state(0);
@@ -46,7 +49,35 @@
   let listEl: HTMLUListElement | undefined = $state();
   let lastScrolledId: number | null = null;
   let locatingId: number | null = null;
+  let trackedSelectedId: number | null = null;
+  // Only non-null while actively locating a newly selected or jumped-to activity,
+  // so subsequent user filter/year edits are never overwritten by the active activity.
+  let pendingLocateId: number | null = null;
+  let pendingLocateKeepFilters = false;
+  let loadedOnce = false;
   let loadSeq = 0;
+  let jumpSeq = 0;
+
+  function cancelLocate() {
+    pendingLocateId = null;
+    pendingLocateKeepFilters = false;
+    locatingId = null;
+    jumpSeq += 1;
+  }
+
+  function mergeYears(years: Iterable<string>) {
+    const set = new Set(availableYears);
+    let added = false;
+    for (const y of years) {
+      if (y && !set.has(y)) {
+        set.add(y);
+        added = true;
+      }
+    }
+    if (added) {
+      availableYears = [...set].sort((a, b) => b.localeCompare(a));
+    }
+  }
 
   async function refreshYears() {
     if (!inTauri()) return;
@@ -87,7 +118,10 @@
   }
 
   async function ensureSelectedVisible(targetId: number) {
+    if (pendingLocateId !== targetId) return;
     if (activities.some((a) => a.id === targetId)) {
+      pendingLocateId = null;
+      pendingLocateKeepFilters = false;
       if (lastScrolledId !== targetId) await scrollToSelected(targetId);
       return;
     }
@@ -95,33 +129,46 @@
     locatingId = targetId;
     try {
       const detail = await api.getActivity(targetId);
+      if (pendingLocateId !== targetId) return;
       const d = activityDate(detail.activity.start_utc, detail.activity.tz_offset_s);
       const targetYear = d.slice(0, 4);
-      // Clear any narrowing filters that could hide the jumped-to activity, and
-      // shift the year filter to that activity's year (unless showing all activities).
+      mergeYears([targetYear]);
+      // Clear any narrowing filters that could hide an externally selected activity,
+      // and shift the year filter to that activity's year (unless showing all activities).
       let changed = false;
-      if (text || kind || rpe || zone || code || testsOnly) {
+      if (!pendingLocateKeepFilters && (text || kind || rpe || zone || code || testsOnly)) {
         [text, kind, rpe, zone, code, testsOnly] = ["", "", "", "", "", false];
         changed = true;
       }
-      if (effectiveLimit !== null && year !== targetYear) {
+      if (effectiveLimit !== null && (year !== targetYear || jumpAnchorDate !== "")) {
         year = targetYear;
+        jumpDate = "";
+        jumpAnchorDate = "";
         extraLimit = 0;
         changed = true;
       } else if (year && year !== targetYear) {
         year = targetYear;
+        jumpDate = "";
+        jumpAnchorDate = "";
         extraLimit = 0;
         changed = true;
-      } else if (effectiveLimit !== null) {
+      } else if (effectiveLimit !== null && extraLimit < 2000 && activities.length >= effectiveLimit) {
         // Still outside current page size within the same year: load the full year.
-        extraLimit = Math.max(extraLimit, 2000);
+        extraLimit = 2000;
         changed = true;
       }
-      if (!changed) {
-        await load();
+      if (!changed && pendingLocateId === targetId) {
+        // Already showing the full matching window for this activity's year;
+        // stop locating so we never loop or override later filter changes.
+        pendingLocateId = null;
+        pendingLocateKeepFilters = false;
       }
     } catch {
       // Activity may not exist anymore.
+      if (pendingLocateId === targetId) {
+        pendingLocateId = null;
+        pendingLocateKeepFilters = false;
+      }
     } finally {
       if (locatingId === targetId) locatingId = null;
     }
@@ -130,33 +177,71 @@
   async function load() {
     const seq = ++loadSeq;
     try {
-      const rows = await api.listActivities({
+      const base = {
         text: text.trim() || null,
         sports: sport ? [sport] : [],
         sub_sports: subSport ? [subSport] : [],
         rpes: rpe ? [Number(rpe)] : [],
         workout_zones: zone ? [Number(zone)] : [],
         workout_code: code.trim() || null,
-        from: year ? `${year}-01-01` : null,
-        to: year ? `${year}-12-31` : null,
-        limit: effectiveLimit,
         offset: null,
         tests_only: testsOnly,
-      });
-      if (seq !== loadSeq) return;
+      };
+      let rows: Activity[];
+      if (!year && jumpAnchorDate && effectiveLimit !== null) {
+        // Center the page window around the jumped-to date while year stays "All years".
+        const afterCap = Math.floor(effectiveLimit / 2);
+        const afterAll =
+          afterCap > 0
+            ? await api.listActivities({
+                ...base,
+                from: addDays(jumpAnchorDate, 1),
+                to: null,
+                limit: null,
+              })
+            : [];
+        if (seq !== loadSeq) return;
+        const newer = afterCap > 0 ? afterAll.slice(-afterCap) : [];
+        const beforeLimit = Math.max(1, effectiveLimit - newer.length);
+        const older = await api.listActivities({
+          ...base,
+          from: null,
+          to: jumpAnchorDate,
+          limit: beforeLimit,
+        });
+        if (seq !== loadSeq) return;
+        const extraNewer = effectiveLimit - newer.length - older.length;
+        const finalNewer = extraNewer > 0 ? afterAll.slice(-(newer.length + extraNewer)) : newer;
+        rows = [...finalNewer, ...older];
+      } else {
+        rows = await api.listActivities({
+          ...base,
+          from: year ? `${year}-01-01` : null,
+          to: year ? `${year}-12-31` : null,
+          limit: effectiveLimit,
+        });
+        if (seq !== loadSeq) return;
+      }
+      loadedOnce = true;
       activities = rows;
       error = null;
-      if (availableYears.length === 0 && rows.length > 0) {
-        availableYears = [...new Set(rows.map((a) => activityDate(a.start_utc, a.tz_offset_s).slice(0, 4)))].sort(
-          (a, b) => b.localeCompare(a),
-        );
+      if (rows.length > 0) {
+        mergeYears(rows.map((a) => activityDate(a.start_utc, a.tz_offset_s).slice(0, 4)));
       }
       const sel = $selectedActivity;
       if (sel === null && rows.length > 0) {
+        trackedSelectedId = rows[0].id;
+        pendingLocateId = null;
+        pendingLocateKeepFilters = false;
+        lastScrolledId = rows[0].id;
         selectedActivity.set(rows[0].id);
-      } else if (sel !== null && rows.some((a) => a.id === sel) && lastScrolledId !== sel) {
-        await scrollToSelected(sel);
-      } else if (sel !== null && !rows.some((a) => a.id === sel)) {
+      } else if (sel !== null && rows.some((a) => a.id === sel)) {
+        if (pendingLocateId === sel) {
+          pendingLocateId = null;
+          pendingLocateKeepFilters = false;
+        }
+        if (lastScrolledId !== sel) await scrollToSelected(sel);
+      } else if (sel !== null && pendingLocateId === sel) {
         void ensureSelectedVisible(sel);
       }
     } catch (e) {
@@ -165,7 +250,13 @@
   }
 
   async function jumpToSelectedDate() {
-    if (!jumpDate) return;
+    if (!jumpDate) {
+      cancelLocate();
+      jumpAnchorDate = "";
+      extraLimit = 0;
+      return;
+    }
+    const seq = ++jumpSeq;
     try {
       const before = await api.listActivities({
         text: text.trim() || null,
@@ -180,6 +271,7 @@
         offset: null,
         tests_only: testsOnly,
       });
+      if (seq !== jumpSeq) return;
       let target = before[0];
       if (!target) {
         const after = await api.listActivities({
@@ -195,20 +287,36 @@
           offset: null,
           tests_only: testsOnly,
         });
+        if (seq !== jumpSeq) return;
         target = after[after.length - 1];
       }
+      const prevYear = year;
+      const prevAnchor = jumpAnchorDate;
+      const prevExtraLimit = extraLimit;
+      const nextAnchor = target ? activityDate(target.start_utc, target.tz_offset_s) : "";
+      // Using jump-to-date resets the year selector back to its default ("All years").
+      year = "";
+      jumpAnchorDate = nextAnchor;
+      extraLimit = 0;
       if (target) {
-        const targetYear = activityDate(target.start_utc, target.tz_offset_s).slice(0, 4);
-        if (year && year !== targetYear) {
-          year = targetYear;
-          extraLimit = 0;
-        }
+        trackedSelectedId = target.id;
         lastScrolledId = null;
         selectedActivity.set(target.id);
-        await ensureSelectedVisible(target.id);
+        const windowUnchanged = prevYear === "" && prevAnchor === nextAnchor && prevExtraLimit === 0;
+        if (windowUnchanged && activities.some((a) => a.id === target.id)) {
+          pendingLocateId = null;
+          pendingLocateKeepFilters = false;
+          await scrollToSelected(target.id);
+        } else {
+          pendingLocateId = target.id;
+          pendingLocateKeepFilters = true;
+          if (windowUnchanged && loadedOnce) {
+            await ensureSelectedVisible(target.id);
+          }
+        }
       }
     } catch (e) {
-      error = errorMessage(e);
+      if (seq === jumpSeq) error = errorMessage(e);
     }
   }
 
@@ -218,30 +326,52 @@
   });
 
   $effect(() => {
-    // Reload when filters, year, page size or data change.
-    void [text, kind, year, rpe, zone, code, testsOnly, effectiveLimit, $dataVersion];
+    // Reload when filters, year, jump window, page size or data change.
+    void [text, kind, year, jumpAnchorDate, rpe, zone, code, testsOnly, effectiveLimit, $dataVersion];
     void load();
   });
 
   $effect(() => {
     const sel = $selectedActivity;
-    if (sel === null) return;
-    if (activities.some((a) => a.id === sel)) {
-      if (lastScrolledId !== sel) void scrollToSelected(sel);
-    } else if (activities.length > 0 || filtered) {
-      void ensureSelectedVisible(sel);
+    if (sel === null) {
+      trackedSelectedId = null;
+      pendingLocateId = null;
+      pendingLocateKeepFilters = false;
+      return;
     }
+    if (sel === trackedSelectedId) return;
+    trackedSelectedId = sel;
+    pendingLocateId = sel;
+    pendingLocateKeepFilters = false;
+    untrack(() => {
+      if (!loadedOnce) return;
+      if (activities.some((a) => a.id === sel)) {
+        pendingLocateId = null;
+        if (lastScrolledId !== sel) void scrollToSelected(sel);
+      } else {
+        void ensureSelectedVisible(sel);
+      }
+    });
   });
 
   function clearFilters() {
+    cancelLocate();
     [text, kind, year, rpe, zone, code, testsOnly] = ["", "", "", "", "", "", false];
+    jumpDate = "";
+    jumpAnchorDate = "";
     extraLimit = 0;
   }
 
   /** Selects the activity `by` places down the list; false at either end. */
   function step(by: number): boolean {
     const next = activities[activities.findIndex((a) => a.id === $selectedActivity) + by];
-    if (next) selectedActivity.set(next.id);
+    if (next) {
+      trackedSelectedId = next.id;
+      pendingLocateId = null;
+      pendingLocateKeepFilters = false;
+      selectedActivity.set(next.id);
+      void scrollToSelected(next.id);
+    }
     return !!next;
   }
 
@@ -277,12 +407,18 @@
       type="search"
       placeholder="Search names, notes, places, workouts"
       bind:value={text}
+      oninput={cancelLocate}
       bind:this={searchEl}
     />
     <div class="row choices">
       <select
         bind:value={year}
-        onchange={() => (extraLimit = 0)}
+        onchange={() => {
+          cancelLocate();
+          jumpDate = "";
+          jumpAnchorDate = "";
+          extraLimit = 0;
+        }}
         title="Filter by year"
         aria-label="Filter by year"
       >
@@ -301,7 +437,7 @@
       />
     </div>
     <div class="row choices">
-      <select bind:value={kind} title="Sport">
+      <select bind:value={kind} onchange={cancelLocate} title="Sport">
         <option value="">All sports</option>
         {#each Object.entries(SPORT_LABELS) as [key, label] (key)}
           {@const subs = SUB_SPORTS[key as Sport]}
@@ -317,15 +453,15 @@
           {/if}
         {/each}
       </select>
-      <select bind:value={rpe} title="RPE">
+      <select bind:value={rpe} onchange={cancelLocate} title="RPE">
         <option value="">Any RPE</option>
         {#each Array.from({ length: 10 }, (_, i) => i + 1) as r (r)}<option value={String(r)}>RPE {r}</option>{/each}
       </select>
-      <select bind:value={zone} title="Workout zone">
+      <select bind:value={zone} onchange={cancelLocate} title="Workout zone">
         <option value="">Any zone</option>
         {#each WORKOUT_ZONES as z (z.zone)}<option value={String(z.zone)}>{z.label}</option>{/each}
       </select>
-      <label class="muted" title="Only activities marked as tests"><input type="checkbox" bind:checked={testsOnly} /> Tests</label>
+      <label class="muted" title="Only activities marked as tests"><input type="checkbox" bind:checked={testsOnly} onchange={cancelLocate} /> Tests</label>
     </div>
     <div class="row">
       <input
@@ -334,7 +470,14 @@
         placeholder="Workout code, e.g. 5x10min"
         title="Every word must appear in the workout code"
         bind:value={code}
-        use:autocomplete={{ source: () => api.workoutCodes(), onpick: (v) => (code = v) }}
+        oninput={cancelLocate}
+        use:autocomplete={{
+          source: () => api.workoutCodes(),
+          onpick: (v) => {
+            cancelLocate();
+            code = v;
+          },
+        }}
       />
       {#if filtered}<button onclick={clearFilters} title="Clear the search and filters">Clear</button>{/if}
     </div>
@@ -348,6 +491,9 @@
         data-activity-id={a.id}
         class:selected={a.id === $selectedActivity}
         onclick={() => {
+          trackedSelectedId = a.id;
+          pendingLocateId = null;
+          pendingLocateKeepFilters = false;
           lastScrolledId = a.id;
           selectedActivity.set(a.id);
         }}

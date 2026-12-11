@@ -24,6 +24,7 @@ function d3Source(): Plugin {
 // Tauri serves the dev build on a fixed port and loads ui/dist in release.
 export default defineConfig({
   plugins: [svelte(), d3Source()],
+  resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
   clearScreen: false,
   server: { port: 5173, strictPort: true },
   build: { target: "safari16", outDir: "dist", emptyOutDir: true, chunkSizeWarningLimit: 4000 },

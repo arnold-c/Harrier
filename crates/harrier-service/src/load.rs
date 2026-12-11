@@ -747,6 +747,7 @@ impl Library {
                 Some(CpModel::Extended) => "extended",
                 Some(CpModel::ThreeParam) => "three_param",
                 Some(CpModel::TwoParam) => "two_param",
+                None if t.source.starts_with("goldencheetah") => "gc",
                 None => "manual",
             }
             .to_string();

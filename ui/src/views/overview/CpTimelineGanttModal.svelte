@@ -12,9 +12,13 @@
     CP_MODEL_COLOURS,
     CP_MODEL_LABELS,
     buildCpTimeline,
+    clampBarRect,
+    computeFullTimelineBounds,
+    computeInitialTimelineBounds,
     cpGroupFoldKey,
     formatActiveSpansRange,
     visibleGroupNumbers,
+    type CpModelKind,
     type CpOverlapGroup,
     type CpTimelineEntry,
     type SpannedGroupRef,
@@ -44,6 +48,10 @@
   let statusMsg = $state<string | null>(null);
   let activationDates = $state<Record<string, string>>({});
   let foldedGroups = $state<Record<string, boolean>>({});
+  let zoomRange = $state<[Date, Date] | null>(null);
+  let dragAnchorX = $state<number | null>(null);
+  let dragCurrentX = $state<number | null>(null);
+  let axisSvgEl = $state<SVGSVGElement | null>(null);
 
   async function load() {
     try {
@@ -106,6 +114,7 @@
     if (entry.fitId !== null) {
       await api.cpSaveThresholds(entry.fitId, validFrom);
     } else {
+      const source = entry.source || "manual";
       await api.thresholdsUpsert({
         id: null,
         sport,
@@ -113,7 +122,7 @@
         kind: "cp",
         value: entry.cp,
         valid_from: validFrom,
-        source: "manual",
+        source,
       });
       if (entry.wPrime !== null && entry.wPrime > 0) {
         await api.thresholdsUpsert({
@@ -123,7 +132,7 @@
           kind: "w_prime",
           value: entry.wPrime,
           valid_from: validFrom,
-          source: "manual",
+          source,
         });
       }
     }
@@ -238,7 +247,7 @@
       !(await askConfirm(
         entry.fitId !== null
           ? `Stop using ${CP_MODEL_LABELS[entry.model]} CP ${Math.round(entry.cp)} W for load & zone calculations? The saved fit itself is kept.`
-          : `Delete manual CP threshold ${Math.round(entry.cp)} W from ${entry.activeFrom}?`,
+          : `Delete ${entry.model === "gc" ? "GC" : "manual"} CP threshold ${Math.round(entry.cp)} W from ${entry.activeFrom}?`,
         { action: entry.fitId !== null ? "Deactivate" : "Delete", danger: true },
       ))
     ) {
@@ -277,35 +286,107 @@
   }
 
   const timelineWidth = 720;
-  const bounds = $derived.by(() => {
-    const dates: Date[] = [];
-    for (const s of activeSchedule) {
-      dates.push(parseDate(s.from), parseDate(s.to));
-    }
-    for (const e of entries) {
-      dates.push(parseDate(e.dataFrom), parseDate(e.dataTo));
-    }
-    if (dates.length === 0) {
-      const now = new Date();
-      return [new Date(now.getFullYear(), 0, 1), now] as [Date, Date];
-    }
-    const [lo, hi] = d3.extent(dates) as [Date, Date];
-    const spanMs = Math.max(86_400_000 * 30, hi.getTime() - lo.getTime());
-    const padMs = spanMs * 0.04;
-    return [new Date(lo.getTime() - padMs), new Date(hi.getTime() + padMs)] as [Date, Date];
-  });
+  const fullBounds = $derived(computeFullTimelineBounds(activeSchedule, entries));
+  const initialBounds = $derived(computeInitialTimelineBounds(activeSchedule, entries));
+  const bounds = $derived<[Date, Date]>(zoomRange ?? initialBounds);
+  const hasWiderFullRange = $derived(
+    fullBounds[0].getTime() < initialBounds[0].getTime() - 86_400_000 ||
+      fullBounds[1].getTime() > initialBounds[1].getTime() + 86_400_000,
+  );
+  const isFullRangeActive = $derived(
+    zoomRange !== null &&
+      zoomRange[0].getTime() === fullBounds[0].getTime() &&
+      zoomRange[1].getTime() === fullBounds[1].getTime(),
+  );
+  const hasFitEntries = $derived(entries.some((e) => e.fitId !== null));
 
   const xScale = $derived(d3.scaleTime().domain(bounds).range([0, timelineWidth]));
   const ticks = $derived(xScale.ticks(8));
   const todayX = $derived(xScale(parseDate(today)));
 
-  function barRect(from: string, to: string): { x: number; w: number } {
+  const dragSelection = $derived.by(() => {
+    if (dragAnchorX === null || dragCurrentX === null) return null;
+    const x0 = Math.min(dragAnchorX, dragCurrentX);
+    const x1 = Math.max(dragAnchorX, dragCurrentX);
+    if (x1 - x0 < 3) return null;
+    return {
+      x: x0,
+      w: x1 - x0,
+      from: isoDate(xScale.invert(x0)),
+      to: isoDate(xScale.invert(x1)),
+    };
+  });
+
+  function localAxisX(e: PointerEvent): number {
+    if (!axisSvgEl) return 0;
+    const rect = axisSvgEl.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    const x = ((e.clientX - rect.left) / rect.width) * timelineWidth;
+    return Math.max(0, Math.min(timelineWidth, x));
+  }
+
+  function onAxisPointerDown(e: PointerEvent) {
+    if (e.button !== 0 || !axisSvgEl) return;
+    axisSvgEl.setPointerCapture(e.pointerId);
+    const x = localAxisX(e);
+    dragAnchorX = x;
+    dragCurrentX = x;
+  }
+
+  function onAxisPointerMove(e: PointerEvent) {
+    if (dragAnchorX === null) return;
+    dragCurrentX = localAxisX(e);
+  }
+
+  function finishAxisDrag(e: PointerEvent, commit: boolean) {
+    if (dragAnchorX === null) return;
+    if (axisSvgEl?.hasPointerCapture(e.pointerId)) {
+      axisSvgEl.releasePointerCapture(e.pointerId);
+    }
+    const x0 = Math.min(dragAnchorX, dragCurrentX ?? dragAnchorX);
+    const x1 = Math.max(dragAnchorX, dragCurrentX ?? dragAnchorX);
+    dragAnchorX = null;
+    dragCurrentX = null;
+    if (!commit || x1 - x0 < 8) return;
+    const d0 = xScale.invert(x0);
+    const d1 = xScale.invert(x1);
+    if (d1.getTime() - d0.getTime() < 86_400_000) return;
+    zoomRange = [d0, d1];
+  }
+
+  function resetZoom() {
+    zoomRange = null;
+  }
+
+  function showFullRange() {
+    zoomRange = [new Date(fullBounds[0].getTime()), new Date(fullBounds[1].getTime())];
+  }
+
+  function barRect(from: string, to: string): { x: number; w: number; visible: boolean } {
     const x0 = xScale(parseDate(from));
     const x1 = xScale(parseDate(to));
-    return { x: x0, w: Math.max(6, x1 - x0) };
+    return clampBarRect(x0, x1, timelineWidth, 6);
+  }
+
+  function staticFill(model: CpModelKind, suffix: string): string {
+    if (model === "manual") return `url(#cp-manual-hatch-${suffix})`;
+    if (model === "gc") return `url(#cp-gc-hatch-${suffix})`;
+    return CP_MODEL_COLOURS[model];
+  }
+
+  function isStaticModel(model: CpModelKind): boolean {
+    return model === "manual" || model === "gc";
+  }
+
+  function staticTooltipSuffix(model: CpModelKind): string {
+    return model === "gc" ? " (GC import)" : " (manual static value)";
   }
 
   function formatTick(d: Date): string {
+    const spanDays = (bounds[1].getTime() - bounds[0].getTime()) / 86_400_000;
+    if (spanDays <= 120) {
+      return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    }
     if (d.getMonth() === 0 && d.getDate() === 1) {
       return String(d.getFullYear());
     }
@@ -346,7 +427,7 @@
         <h3>Active CP timeline &amp; fit schedule</h3>
         <p class="muted">
           Active CP sets the CP &amp; W′ used for training load (TSS/PMC), power zones, and Mean-Max from each start date until superseded.
-          Overlapping fits are grouped so you can pick the active option; suggested model order: <b>eCP &gt; 3P Morton &gt; 2P &gt; Manual</b>.
+          Overlapping fits are grouped so you can pick the active option; suggested model order: <b>eCP &gt; 3P Morton &gt; 2P &gt; GC &gt; Manual</b>.
         </p>
       </div>
       <select
@@ -354,6 +435,7 @@
         onchange={(e) => {
           const next = (e.target as HTMLSelectElement).value as Sport;
           selectedSport = next;
+          zoomRange = null;
           onsportchange?.(next);
         }}
         aria-label="Sport"
@@ -367,25 +449,41 @@
     </div>
 
     <div class="legend row">
-      {#each (["extended", "three_param", "two_param", "manual"] as const) as m (m)}
+      {#each (["extended", "three_param", "two_param", "gc", "manual"] as const) as m (m)}
         <span class="legend-item">
           <span class="swatch" style:background={CP_MODEL_COLOURS[m]}></span>
           {CP_MODEL_LABELS[m]}
         </span>
       {/each}
-      <span class="muted">· Solid bar = active · Translucent bar = fit data range · Click any fitted pill or bar to inspect its curve</span>
+      <span class="muted">· Drag across top date axis to zoom · Double-click axis to reset</span>
+      <span class="grow"></span>
+      {#if dragSelection}
+        <span class="zoom-readout">{dragSelection.from} – {dragSelection.to}</span>
+      {:else if zoomRange}
+        <span class="zoom-readout">{isoDate(zoomRange[0])} – {isoDate(zoomRange[1])}</span>
+      {/if}
+      {#if zoomRange !== null}
+        <button type="button" class="mini" onclick={resetZoom} title="Reset timeline zoom to default range">
+          {hasFitEntries ? "Fit range" : "Reset zoom"}
+        </button>
+      {/if}
+      {#if hasWiderFullRange && !isFullRangeActive}
+        <button type="button" class="mini" onclick={showFullRange} title="Zoom out to include all entries (including older GC / manual thresholds)">
+          Full range
+        </button>
+      {/if}
     </div>
 
     {#if error}<p class="error">{error}</p>{/if}
     {#if statusMsg}<p class="muted">{statusMsg}</p>{/if}
 
     {#if entries.length === 0}
-      <p class="muted empty">No saved CP fits or manual CP thresholds for {sport} yet.</p>
+      <p class="muted empty">No saved CP fits, GC imports, or manual CP thresholds for {sport} yet.</p>
     {:else}
       <div class="gantt-scroll">
         <div class="gantt-grid">
           <div class="col-label head-cell head-label">
-            <span>CP fits &amp; manual thresholds</span>
+            <span>CP fits, GC &amp; manual thresholds</span>
             {#if multiGroups.length > 0}
               <button
                 type="button"
@@ -398,7 +496,32 @@
             {/if}
           </div>
           <div class="col-timeline head-cell">
-            <svg width={timelineWidth} height="28" class="axis-svg">
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <svg
+              bind:this={axisSvgEl}
+              width={timelineWidth}
+              height="28"
+              class="axis-svg axis-zoomable"
+              onpointerdown={onAxisPointerDown}
+              onpointermove={onAxisPointerMove}
+              onpointerup={(e) => finishAxisDrag(e, true)}
+              onpointercancel={(e) => finishAxisDrag(e, false)}
+              ondblclick={resetZoom}
+            >
+              <title>Drag across timeline axis to zoom · Double-click to reset</title>
+              <rect x="0" y="0" width={timelineWidth} height="28" fill="transparent" />
+              {#if dragSelection}
+                <rect
+                  x={dragSelection.x}
+                  y="0"
+                  width={dragSelection.w}
+                  height="28"
+                  fill="var(--accent)"
+                  fill-opacity="0.24"
+                  stroke="var(--accent)"
+                  stroke-width="1"
+                />
+              {/if}
               {#each ticks as t (t.getTime())}
                 {@const tx = xScale(t)}
                 <line x1={tx} x2={tx} y1="18" y2="28" stroke="var(--border)" />
@@ -419,6 +542,10 @@
                   <rect width="6" height="6" fill={CP_MODEL_COLOURS.manual} fill-opacity="0.72" />
                   <line x1="0" y1="0" x2="0" y2="6" stroke="#fff" stroke-width="1.5" stroke-opacity="0.45" />
                 </pattern>
+                <pattern id="cp-gc-hatch-top" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                  <rect width="6" height="6" fill={CP_MODEL_COLOURS.gc} fill-opacity="0.78" />
+                  <line x1="0" y1="0" x2="0" y2="6" stroke="#fff" stroke-width="1.5" stroke-opacity="0.4" />
+                </pattern>
               </defs>
               {#each ticks as t (t.getTime())}
                 {@const tx = xScale(t)}
@@ -429,29 +556,31 @@
               {/if}
               {#each activeSchedule as seg (seg.from + (seg.thresholdId ?? 0))}
                 {@const r = barRect(seg.from, seg.to)}
-                {@const clickable = seg.fitId !== null && !!onopenfit}
-                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-                <g class:bar-clickable={clickable} onclick={() => inspectFitById(seg.fitId)}>
-                  <rect
-                    x={r.x}
-                    y="5"
-                    width={r.w}
-                    height="24"
-                    rx="4"
-                    fill={seg.model === "manual" ? "url(#cp-manual-hatch-top)" : CP_MODEL_COLOURS[seg.model]}
-                    fill-opacity={seg.model === "manual" ? 1 : 0.88}
-                    stroke="var(--bg)"
-                    stroke-width="1"
-                  />
-                  {#if r.w >= 54}
-                    <text x={r.x + 6} y="21" font-size="11" font-weight="600" fill="#fff">
-                      {Math.round(seg.cp)} W ({CP_MODEL_LABELS[seg.model]})
-                    </text>
-                  {/if}
-                  <title>
-                    Active {CP_MODEL_LABELS[seg.model]}: CP {Math.round(seg.cp)} W{seg.wPrime ? ` · W′ ${(seg.wPrime / 1000).toFixed(1)} kJ` : ""} ({seg.from} – {seg.isCurrent ? "present" : seg.to}){clickable ? " — click to inspect fit" : " (manual static value)"}
-                  </title>
-                </g>
+                {#if r.visible}
+                  {@const clickable = seg.fitId !== null && !!onopenfit}
+                  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                  <g class:bar-clickable={clickable} onclick={() => inspectFitById(seg.fitId)}>
+                    <rect
+                      x={r.x}
+                      y="5"
+                      width={r.w}
+                      height="24"
+                      rx="4"
+                      fill={staticFill(seg.model, "top")}
+                      fill-opacity={isStaticModel(seg.model) ? 1 : 0.88}
+                      stroke="var(--bg)"
+                      stroke-width="1"
+                    />
+                    {#if r.w >= 54}
+                      <text x={r.x + 6} y="21" font-size="11" font-weight="600" fill="#fff">
+                        {Math.round(seg.cp)} W ({CP_MODEL_LABELS[seg.model]})
+                      </text>
+                    {/if}
+                    <title>
+                      Active {CP_MODEL_LABELS[seg.model]}: CP {Math.round(seg.cp)} W{seg.wPrime ? ` · W′ ${(seg.wPrime / 1000).toFixed(1)} kJ` : ""} ({seg.from} – {seg.isCurrent ? "present" : seg.to}){clickable ? " — click to inspect fit" : staticTooltipSuffix(seg.model)}
+                    </title>
+                  </g>
+                {/if}
               {/each}
             </svg>
           </div>
@@ -497,31 +626,35 @@
                   {#if todayX >= 0 && todayX <= timelineWidth}
                     <line x1={todayX} x2={todayX} y1="0" y2="24" stroke="var(--accent)" stroke-dasharray="3 2" />
                   {/if}
-                  <rect
-                    x={groupRect.x}
-                    y="8"
-                    width={groupRect.w}
-                    height="8"
-                    rx="3"
-                    fill="var(--border)"
-                    fill-opacity="0.55"
-                  />
+                  {#if groupRect.visible}
+                    <rect
+                      x={groupRect.x}
+                      y="8"
+                      width={groupRect.w}
+                      height="8"
+                      rx="3"
+                      fill="var(--border)"
+                      fill-opacity="0.55"
+                    />
+                  {/if}
                   {#if folded && activeEntry}
                     {#each activeEntry.activeSpans as sp (sp.from + (sp.thresholdId ?? 0))}
                       {@const activeRect = barRect(sp.from, sp.to)}
-                      <rect
-                        x={activeRect.x}
-                        y="6"
-                        width={activeRect.w}
-                        height="12"
-                        rx="3"
-                        fill={CP_MODEL_COLOURS[activeEntry.model]}
-                        fill-opacity="0.82"
-                      >
-                        <title>
-                          Active {CP_MODEL_LABELS[activeEntry.model]}: {Math.round(activeEntry.cp)} W ({sp.from} – {sp.isCurrent ? "present" : sp.to})
-                        </title>
-                      </rect>
+                      {#if activeRect.visible}
+                        <rect
+                          x={activeRect.x}
+                          y="6"
+                          width={activeRect.w}
+                          height="12"
+                          rx="3"
+                          fill={CP_MODEL_COLOURS[activeEntry.model]}
+                          fill-opacity="0.82"
+                        >
+                          <title>
+                            Active {CP_MODEL_LABELS[activeEntry.model]}: {Math.round(activeEntry.cp)} W ({sp.from} – {sp.isCurrent ? "present" : sp.to})
+                          </title>
+                        </rect>
+                      {/if}
                     {/each}
                   {/if}
                 </svg>
@@ -562,11 +695,15 @@
                       </button>
                     {:else}
                       <span
-                        class="pill pill-manual"
+                        class="pill"
+                        class:pill-gc={entry.model === "gc"}
+                        class:pill-manual={entry.model !== "gc"}
                         style:border-color={CP_MODEL_COLOURS[entry.model]}
-                        title="Manually entered static CP threshold (no fitted curve)"
+                        title={entry.model === "gc"
+                          ? `Imported from GoldenCheetah (${entry.source})`
+                          : "Manually entered static CP threshold (no fitted curve)"}
                       >
-                        {CP_MODEL_LABELS[entry.model]} (static)
+                        {entry.model === "gc" ? CP_MODEL_LABELS.gc : `${CP_MODEL_LABELS[entry.model]} (static)`}
                       </span>
                     {/if}
                     {#if entry.activeSpans.length > 0}
@@ -583,7 +720,7 @@
                       {/if}
                     {/if}
                     {#if isRecommended && !isGroupActive}
-                      <span class="rec-badge" title="Preferred model order: eCP > 3P > 2P > Manual">Suggested</span>
+                      <span class="rec-badge" title="Preferred model order: eCP > 3P > 2P > GC > Manual">Suggested</span>
                     {/if}
                   </div>
                   <div class="entry-controls row">
@@ -679,6 +816,10 @@
                         <rect width="6" height="6" fill={CP_MODEL_COLOURS.manual} fill-opacity="0.72" />
                         <line x1="0" y1="0" x2="0" y2="6" stroke="#fff" stroke-width="1.5" stroke-opacity="0.45" />
                       </pattern>
+                      <pattern id={`cp-gc-hatch-${entry.key}`} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                        <rect width="6" height="6" fill={CP_MODEL_COLOURS.gc} fill-opacity="0.78" />
+                        <line x1="0" y1="0" x2="0" y2="6" stroke="#fff" stroke-width="1.5" stroke-opacity="0.4" />
+                      </pattern>
                     </defs>
                     {#each ticks as t (t.getTime())}
                       {@const tx = xScale(t)}
@@ -689,55 +830,59 @@
                     {/if}
 
                     <!-- Data span (translucent; clickable when backed by a CP fit) -->
-                    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-                    <g
-                      class:bar-clickable={entry.fitId !== null && !!onopenfit}
-                      onclick={() => inspectFitById(entry.fitId)}
-                    >
-                      <rect
-                        x={dataRect.x}
-                        y="14"
-                        width={dataRect.w}
-                        height="20"
-                        rx="4"
-                        fill={CP_MODEL_COLOURS[entry.model]}
-                        fill-opacity="0.22"
-                        stroke={CP_MODEL_COLOURS[entry.model]}
-                        stroke-dasharray={entry.activeSpans.length > 0 ? null : "4 2"}
-                      >
-                        <title>
-                          Data range: {entry.dataFrom} – {entry.dataTo}{entry.fitId !== null ? " — click to inspect CP fit" : " (manual static value)"}
-                        </title>
-                      </rect>
-                    </g>
-
-                    <!-- Active spans (solid; supports multiple spans when split across groups) -->
-                    {#each entry.activeSpans as sp (sp.from + (sp.thresholdId ?? 0))}
-                      {@const activeRect = barRect(sp.from, sp.to)}
+                    {#if dataRect.visible}
                       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
                       <g
                         class:bar-clickable={entry.fitId !== null && !!onopenfit}
                         onclick={() => inspectFitById(entry.fitId)}
                       >
                         <rect
-                          x={activeRect.x}
-                          y="10"
-                          width={activeRect.w}
-                          height="28"
+                          x={dataRect.x}
+                          y="14"
+                          width={dataRect.w}
+                          height="20"
                           rx="4"
-                          fill={entry.model === "manual" ? `url(#cp-manual-hatch-${entry.key})` : CP_MODEL_COLOURS[entry.model]}
-                          fill-opacity={entry.model === "manual" ? 1 : 0.82}
+                          fill={CP_MODEL_COLOURS[entry.model]}
+                          fill-opacity="0.22"
+                          stroke={CP_MODEL_COLOURS[entry.model]}
+                          stroke-dasharray={entry.activeSpans.length > 0 ? null : "4 2"}
                         >
                           <title>
-                            Active for load/zones: {sp.from} – {sp.to}{entry.fitId !== null ? " — click to inspect CP fit" : " (manual static value)"}
+                            Data range: {entry.dataFrom} – {entry.dataTo}{entry.fitId !== null ? " — click to inspect CP fit" : staticTooltipSuffix(entry.model)}
                           </title>
                         </rect>
-                        {#if activeRect.w >= 48}
-                          <text x={activeRect.x + 6} y="28" font-size="11" font-weight="600" fill="#fff">
-                            {Math.round(entry.cp)} W
-                          </text>
-                        {/if}
                       </g>
+                    {/if}
+
+                    <!-- Active spans (solid; supports multiple spans when split across groups) -->
+                    {#each entry.activeSpans as sp (sp.from + (sp.thresholdId ?? 0))}
+                      {@const activeRect = barRect(sp.from, sp.to)}
+                      {#if activeRect.visible}
+                        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                        <g
+                          class:bar-clickable={entry.fitId !== null && !!onopenfit}
+                          onclick={() => inspectFitById(entry.fitId)}
+                        >
+                          <rect
+                            x={activeRect.x}
+                            y="10"
+                            width={activeRect.w}
+                            height="28"
+                            rx="4"
+                            fill={staticFill(entry.model, entry.key)}
+                            fill-opacity={isStaticModel(entry.model) ? 1 : 0.82}
+                          >
+                            <title>
+                              Active for load/zones: {sp.from} – {sp.to}{entry.fitId !== null ? " — click to inspect CP fit" : staticTooltipSuffix(entry.model)}
+                            </title>
+                          </rect>
+                          {#if activeRect.w >= 48}
+                            <text x={activeRect.x + 6} y="28" font-size="11" font-weight="600" fill="#fff">
+                              {Math.round(entry.cp)} W
+                            </text>
+                          {/if}
+                        </g>
+                      {/if}
                     {/each}
                   </svg>
                 </div>
@@ -933,6 +1078,22 @@
   .pill-manual {
     background: rgba(225, 87, 89, 0.14);
     color: #e15759;
+  }
+  .pill-gc {
+    background: rgba(78, 121, 167, 0.16);
+    color: #4e79a7;
+    font-weight: 600;
+  }
+  .zoom-readout {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .axis-zoomable {
+    cursor: crosshair;
+    user-select: none;
+    touch-action: none;
   }
   .bar-clickable {
     cursor: pointer;

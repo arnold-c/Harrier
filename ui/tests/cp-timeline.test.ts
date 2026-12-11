@@ -2,11 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { SavedCpFit, Threshold } from "../src/api/bindings";
 import {
   buildCpTimeline,
+  clampBarRect,
+  computeFullTimelineBounds,
+  computeInitialTimelineBounds,
   cpGroupFoldKey,
   cpModelRank,
   formatActiveSpansRange,
   visibleGroupNumbers,
 } from "../src/lib/cp-timeline";
+import { isoDate } from "../src/lib/format";
 
 const mkFit = (id: number, model: "extended" | "three_param" | "two_param", cp: number, from: string, to: string): SavedCpFit => ({
   id,
@@ -160,5 +164,64 @@ describe("CP timeline unification", () => {
     // Fold keys are sport-scoped and uniquely identify disjoint groups.
     expect(cpGroupFoldKey("bike", groups[1])).toBe("bike:2023-01-01:2023-12-31");
     expect(cpGroupFoldKey("run", groups[1])).toBe("run:2023-01-01:2023-12-31");
+  });
+
+  it("labels goldencheetah CP thresholds as gc instead of manual and preserves source", () => {
+    const thresholds = [
+      mkTh(1, "1900-01-01", 250, "goldencheetah:power.zones"),
+      mkTh(2, "2020-09-01", 271, "goldencheetah:power.zones"),
+      mkTh(3, "2020-09-01", 19_500, "goldencheetah:power.zones", "w_prime"),
+      mkTh(4, "2023-05-01", 285, "manual"),
+    ];
+    const { activeSchedule, entries } = buildCpTimeline([], thresholds, "bike", "2025-01-01");
+    expect(activeSchedule.map((s) => [s.model, s.cp, s.from])).toEqual([
+      ["gc", 250, "1900-01-01"],
+      ["gc", 271, "2020-09-01"],
+      ["manual", 285, "2023-05-01"],
+    ]);
+    const gcEntry = entries.find((e) => e.cp === 271)!;
+    expect(gcEntry.model).toBe("gc");
+    expect(gcEntry.source).toBe("goldencheetah:power.zones");
+    expect(gcEntry.wPrime).toBe(19_500);
+    expect(cpModelRank("two_param")).toBeLessThan(cpModelRank("gc"));
+    expect(cpModelRank("gc")).toBeLessThan(cpModelRank("manual"));
+  });
+
+  it("starts initial timeline bounds on the full range contained by saved fits", () => {
+    const fits = [
+      mkFit(1, "extended", 275, "2023-01-01", "2023-12-31"),
+      mkFit(2, "extended", 290, "2024-01-01", "2024-12-31"),
+    ];
+    const thresholds = [
+      mkTh(1, "1900-01-01", 250, "goldencheetah:power.zones"),
+      mkTh(2, "2023-01-01", 275, "cp_fit:1"),
+      mkTh(3, "2024-01-01", 290, "cp_fit:2"),
+    ];
+    const { activeSchedule, entries } = buildCpTimeline(fits, thresholds, "bike", "2025-03-01");
+    const initBounds = computeInitialTimelineBounds(activeSchedule, entries);
+    const fullBounds = computeFullTimelineBounds(activeSchedule, entries);
+
+    // Initial bounds frame the saved fits (2023..2025), ignoring the 1900 GC baseline.
+    expect(isoDate(initBounds[0]) > "2022-01-01").toBe(true);
+    expect(isoDate(initBounds[1]) >= "2025-03-01").toBe(true);
+    // Full bounds still reach back to 1900.
+    expect(isoDate(fullBounds[0]) < "1901-01-01").toBe(true);
+  });
+
+  it("skips 1900 sentinel in initial bounds when only GC/manual entries exist", () => {
+    const thresholds = [
+      mkTh(1, "1900-01-01", 250, "goldencheetah:power.zones"),
+      mkTh(2, "2021-04-01", 275, "goldencheetah:power.zones"),
+    ];
+    const { activeSchedule, entries } = buildCpTimeline([], thresholds, "bike", "2025-01-01");
+    const initBounds = computeInitialTimelineBounds(activeSchedule, entries);
+    expect(isoDate(initBounds[0]) > "2020-01-01").toBe(true);
+  });
+
+  it("clips zoomed bar rects cleanly to the visible viewport", () => {
+    expect(clampBarRect(-50, -10, 720)).toEqual({ x: 0, w: 0, visible: false });
+    expect(clampBarRect(740, 800, 720)).toEqual({ x: 0, w: 0, visible: false });
+    expect(clampBarRect(-100, 120, 720)).toEqual({ x: 0, w: 120, visible: true });
+    expect(clampBarRect(600, 900, 720)).toEqual({ x: 600, w: 120, visible: true });
   });
 });

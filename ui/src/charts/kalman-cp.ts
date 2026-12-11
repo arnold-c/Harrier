@@ -27,7 +27,7 @@ type ParsedKalmanPoint = KalmanCpPoint & { d: Date; ms: number };
 type ParsedSpan = CpFitSpan & { d0: Date; d1: Date; ms0: number; ms1: number; modelKind: CpModelKind };
 
 function modelKindOf(m: string): CpModelKind {
-  if (m === "extended" || m === "three_param" || m === "two_param") return m;
+  if (m === "extended" || m === "three_param" || m === "two_param" || m === "gc") return m;
   return "manual";
 }
 

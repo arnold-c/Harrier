@@ -22,7 +22,7 @@
   import type { Where } from "../../lib/zone-rules";
   import { askConfirm } from "../../lib/ask";
   import { escapeClose } from "../../lib/escape";
-  import { CP_MODEL_COLOURS, CP_MODEL_LABELS } from "../../lib/cp-timeline";
+  import { CP_MODEL_COLOURS, CP_MODEL_LABELS, isGcSource } from "../../lib/cp-timeline";
   import { duration } from "../../lib/format";
   import { bindings, shortcutHint } from "../../app/actions";
   import { ROLLING, bumpData, cpDefaultAnchor, current, range, rolling, seasonId } from "../../state/context";
@@ -159,7 +159,8 @@
   );
 
   async function deleteManualThreshold(t: Threshold) {
-    if (!t.id || !(await askConfirm(`Delete manual CP ${Math.round(t.value)} W from ${t.valid_from}?`, { action: "Delete", danger: true }))) {
+    const label = isGcSource(t.source) ? "GC" : "manual";
+    if (!t.id || !(await askConfirm(`Delete ${label} CP ${Math.round(t.value)} W from ${t.valid_from}?`, { action: "Delete", danger: true }))) {
       return;
     }
     try {
@@ -546,6 +547,7 @@
                 </tr>
               {/each}
               {#each manualCpThresholds as m (m.id ?? m.valid_from)}
+                {@const isGc = isGcSource(m.source)}
                 <tr>
                   <td>{m.valid_from}</td>
                   <td>{m.sport ?? "all"}{m.sub_sport ? ` · ${m.sub_sport}` : ""}</td>
@@ -553,10 +555,13 @@
                   <td class="num">–</td>
                   <td class="num">–</td>
                   <td>
-                    <span class="model-tag" style:border-color={CP_MODEL_COLOURS.manual}>Manual</span>
+                    <span
+                      class="model-tag"
+                      style:border-color={isGc ? CP_MODEL_COLOURS.gc : CP_MODEL_COLOURS.manual}
+                    >{isGc ? CP_MODEL_LABELS.gc : CP_MODEL_LABELS.manual}</span>
                   </td>
                   <td><span class="active-tag">Active from {m.valid_from}</span></td>
-                  <td class="muted">manual threshold</td>
+                  <td class="muted">{isGc ? "GC import" : "manual threshold"}</td>
                   <td>
                     <button class="danger" onclick={() => deleteManualThreshold(m)}>Delete</button>
                   </td>

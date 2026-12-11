@@ -1,17 +1,19 @@
-// Pure helpers for unifying saved CP fits and manually entered CP thresholds
-// into an active-CP timeline, non-bridging overlap groups, and Gantt schedule.
+// Pure helpers for unifying saved CP fits, GoldenCheetah CP imports, and
+// manually entered CP thresholds into an active-CP timeline, non-bridging
+// overlap groups, and Gantt schedule.
 //
-// Model preference order: eCP (extended) > 3P Morton (three_param) > 2P (two_param) > Manual.
+// Model preference order: eCP (extended) > 3P Morton (three_param) > 2P (two_param) > GC > Manual.
 
 import type { CpModel, SavedCpFit, Sport, Threshold } from "../api/bindings";
 import { isoDate, parseDate } from "./format";
 
-export type CpModelKind = CpModel | "manual";
+export type CpModelKind = CpModel | "gc" | "manual";
 
 export const CP_MODEL_COLOURS: Record<CpModelKind, string> = {
   extended: "#59a14f",
   three_param: "#f28e2b",
   two_param: "#b07aa1",
+  gc: "#4e79a7",
   manual: "#e15759",
 };
 
@@ -19,10 +21,15 @@ export const CP_MODEL_LABELS: Record<CpModelKind, string> = {
   extended: "eCP",
   three_param: "3P Morton",
   two_param: "2P",
+  gc: "GC",
   manual: "Manual",
 };
 
-/** Preference rank (lower is preferred): eCP > 3P Morton > 2P > Manual. */
+export function isGcSource(source: string): boolean {
+  return source.startsWith("goldencheetah");
+}
+
+/** Preference rank (lower is preferred): eCP > 3P Morton > 2P > GC > Manual. */
 export function cpModelRank(kind: CpModelKind): number {
   switch (kind) {
     case "extended":
@@ -31,8 +38,10 @@ export function cpModelRank(kind: CpModelKind): number {
       return 1;
     case "two_param":
       return 2;
-    case "manual":
+    case "gc":
       return 3;
+    case "manual":
+      return 4;
   }
 }
 
@@ -49,6 +58,8 @@ export interface CpTimelineEntry {
   sport: Sport | null;
   subSport: string | null;
   model: CpModelKind;
+  /** Raw threshold source string (e.g. "cp_fit:3", "goldencheetah:power.zones", "manual"). */
+  source: string;
   cp: number;
   wPrime: number | null;
   pmax: number | null;
@@ -260,18 +271,25 @@ export function buildCpTimeline(
     const linked = fitId !== null && Number.isFinite(fitId) ? fitById.get(fitId) ?? null : null;
     const wpRow = linked
       ? wpThresholds.find((w) => w.source === `cp_fit:${linked.id}` && w.valid_from === t.valid_from) ?? null
-      : wpThresholds.find((w) => w.valid_from === t.valid_from && !w.source.startsWith("cp_fit:")) ?? null;
+      : wpThresholds.find((w) => w.valid_from === t.valid_from && w.source === t.source) ??
+        wpThresholds.find((w) => w.valid_from === t.valid_from && !w.source.startsWith("cp_fit:")) ??
+        null;
     const wp =
       linked?.fit.w_prime ??
       wpRow?.value ??
       wpThresholds.filter((w) => w.valid_from <= t.valid_from).at(-1)?.value ??
       null;
     const to = next ? next.valid_from : today >= t.valid_from ? today : t.valid_from;
+    const model: CpModelKind = linked
+      ? linked.request.model
+      : isGcSource(t.source)
+        ? "gc"
+        : "manual";
     return {
       thresholdId: t.id,
       wPrimeThresholdId: wpRow?.id ?? null,
       fitId: linked?.id ?? null,
-      model: linked ? linked.request.model : "manual",
+      model,
       cp: t.value,
       wPrime: wp,
       pmax: linked?.fit.pmax ?? null,
@@ -313,6 +331,7 @@ export function buildCpTimeline(
       sport: f.sport,
       subSport: f.sub_sport,
       model: f.request.model,
+      source: `cp_fit:${f.id}`,
       cp: f.fit.cp,
       wPrime: f.fit.w_prime,
       pmax: f.fit.pmax,
@@ -328,16 +347,17 @@ export function buildCpTimeline(
     });
   }
 
-  // Include manually entered CP thresholds (and thresholds whose fit was deleted).
+  // Include GC-imported and manually entered CP thresholds (and thresholds whose fit was deleted).
   for (const span of activeSchedule) {
     if (span.fitId !== null) continue;
     const t = orderedActive.find((x) => x.id === span.thresholdId);
     entries.push({
-      key: `manual:${span.thresholdId ?? span.from}`,
+      key: `${span.model}:${span.thresholdId ?? span.from}`,
       fitId: null,
       sport: t?.sport ?? sport,
       subSport: t?.sub_sport ?? null,
-      model: "manual",
+      model: span.model,
+      source: t?.source ?? (span.model === "gc" ? "goldencheetah" : "manual"),
       cp: span.cp,
       wPrime: span.wPrime,
       pmax: null,
@@ -364,4 +384,95 @@ export function buildCpTimeline(
 
   const groups = groupOverlappingEntries(entries);
   return { activeSchedule, entries, groups };
+}
+
+function padDateRange(dates: Date[], now = new Date()): [Date, Date] {
+  if (dates.length === 0) {
+    return [new Date(now.getFullYear(), 0, 1), now];
+  }
+  let lo = dates[0].getTime();
+  let hi = dates[0].getTime();
+  for (const d of dates) {
+    const t = d.getTime();
+    if (t < lo) lo = t;
+    if (t > hi) hi = t;
+  }
+  const spanMs = Math.max(86_400_000 * 30, hi - lo);
+  const padMs = spanMs * 0.04;
+  return [new Date(lo - padMs), new Date(hi + padMs)];
+}
+
+/** Full padded date bounds covering every active span and timeline entry. */
+export function computeFullTimelineBounds(
+  activeSchedule: ActiveCpSpan[],
+  entries: CpTimelineEntry[],
+  now = new Date(),
+): [Date, Date] {
+  const dates: Date[] = [];
+  for (const s of activeSchedule) {
+    dates.push(parseDate(s.from), parseDate(s.to));
+  }
+  for (const e of entries) {
+    dates.push(parseDate(e.dataFrom), parseDate(e.dataTo));
+  }
+  return padDateRange(dates, now);
+}
+
+/**
+ * Default initial Gantt timeline bounds:
+ * 1. Full range contained by saved CP fits (data spans + their active spans) when fits exist.
+ * 2. Otherwise, all entries/spans strictly after 1900 (so GoldenCheetah's 1900-01-01 baseline
+ *    sentinel does not stretch an otherwise recent timeline across a century).
+ * 3. Fallback to the full bounds across all entries.
+ */
+export function computeInitialTimelineBounds(
+  activeSchedule: ActiveCpSpan[],
+  entries: CpTimelineEntry[],
+  now = new Date(),
+): [Date, Date] {
+  const fitDates: Date[] = [];
+  for (const e of entries) {
+    if (e.fitId === null) continue;
+    fitDates.push(parseDate(e.dataFrom), parseDate(e.dataTo));
+    for (const sp of e.activeSpans) {
+      fitDates.push(parseDate(sp.from), parseDate(sp.to));
+    }
+  }
+  if (fitDates.length > 0) {
+    return padDateRange(fitDates, now);
+  }
+
+  const modernDates: Date[] = [];
+  const pushModern = (d: string) => {
+    if (d > "1900-12-31") modernDates.push(parseDate(d));
+  };
+  for (const s of activeSchedule) {
+    pushModern(s.from);
+    pushModern(s.to);
+  }
+  for (const e of entries) {
+    pushModern(e.dataFrom);
+    pushModern(e.dataTo);
+  }
+  if (modernDates.length > 0) {
+    return padDateRange(modernDates, now);
+  }
+
+  return computeFullTimelineBounds(activeSchedule, entries, now);
+}
+
+/** Clips a projected `[x0, x1]` bar interval to `[0, width]` for zoomed Gantt rendering. */
+export function clampBarRect(
+  x0: number,
+  x1: number,
+  width: number,
+  minWidth = 6,
+): { x: number; w: number; visible: boolean } {
+  const hi = Math.max(x1, x0 + minWidth);
+  if (hi < 0 || x0 > width) {
+    return { x: 0, w: 0, visible: false };
+  }
+  const cx0 = Math.max(0, x0);
+  const cx1 = Math.min(width, hi);
+  return { x: cx0, w: Math.max(minWidth, cx1 - cx0), visible: true };
 }

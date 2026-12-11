@@ -8,10 +8,11 @@
   import { onActions } from "../../app/actions";
   import type { RangeStats } from "../../api/client";
   import { nearestIndex } from "../../charts/util";
-  import { activityDate, distance, duration, elevation, speed } from "../../lib/format";
+  import { escapeClose } from "../../lib/escape";
+  import { SUB_SPORTS, activityDate, distance, duration, elevation, speed, subSportKey, subSportLabel } from "../../lib/format";
   import { activityDetail, bumpData, selection, units, xAxis } from "../../state/context";
   import { activityActions } from "../../layout/context";
-  import { askText, notify } from "../../lib/ask";
+  import { notify } from "../../lib/ask";
   import { thresholdProposal } from "../../app/athlete";
   import { aetVerdict } from "../../charts/activity-summary";
   import type { ThresholdKind } from "../../api/client";
@@ -20,6 +21,7 @@
   let seconds = $state<[number, number] | null>(null);
   let error = $state<string | null>(null);
   let info = $state<string | null>(null);
+  let creatingSeg = $state<{ id: number; range: [number, number]; name: string; subSport: string; customSub: string } | null>(null);
 
   /** The selection in seconds; distance selections are mapped through the distance stream. */
   async function toSeconds(sel: [number, number], id: number): Promise<[number, number]> {
@@ -59,13 +61,30 @@
     }
   }
 
-  async function createSegment() {
+  function createSegment() {
     if (!seconds || !$activityDetail) return;
-    const [id, range] = [$activityDetail.activity.id, seconds];
-    const name = await askText("Segment name");
-    if (name === null) return;
+    const a = $activityDetail.activity;
+    creatingSeg = {
+      id: a.id,
+      range: [seconds[0], seconds[1]],
+      name: "",
+      subSport: a.sub_sport ?? "",
+      customSub: "",
+    };
+  }
+
+  async function submitSegment() {
+    if (!creatingSeg) return;
+    const { id, range, name, subSport, customSub } = creatingSeg;
+    const resolvedSub =
+      subSport === "*other"
+        ? customSub.trim()
+          ? subSportKey(customSub.trim())
+          : null
+        : subSport || null;
     try {
-      const created = await api.segmentsCreate(id, range[0], range[1], name);
+      const created = await api.segmentsCreate(id, range[0], range[1], name, resolvedSub);
+      creatingSeg = null;
       // A toast, since reloading the activity clears the selection and this strip.
       notify(`Segment “${created.segment.name}” created; matching it against your history…`);
       bumpData();
@@ -158,10 +177,66 @@
 {/if}
 {#if error}<p class="error">{error}</p>{/if}
 
+{#if creatingSeg && $activityDetail}
+  {@const a = $activityDetail.activity}
+  {@const subs = SUB_SPORTS[a.sport]}
+  <div class="modal-backdrop" use:escapeClose={() => (creatingSeg = null)}>
+    <div class="modal seg-form" role="dialog" aria-modal="true" aria-label="Create segment">
+      <h3>Create segment</h3>
+      <label>
+        Name
+        <input
+          type="text"
+          bind:value={creatingSeg.name}
+          placeholder={`Segment from ${a.name}`}
+          onkeydown={(e) => e.key === "Enter" && void submitSegment()}
+        />
+      </label>
+      <label>
+        Sub-sport
+        <select bind:value={creatingSeg.subSport}>
+          <option value="">None (use efforts)</option>
+          {#each subs as sub (sub)}
+            <option value={sub}>{subSportLabel(sub)}</option>
+          {/each}
+          {#if a.sub_sport && !subs.includes(a.sub_sport)}
+            <option value={a.sub_sport}>{subSportLabel(a.sub_sport)}</option>
+          {/if}
+          <option value="*other">Other…</option>
+        </select>
+      </label>
+      {#if creatingSeg.subSport === "*other"}
+        <label>
+          Custom sub-sport
+          <input type="text" bind:value={creatingSeg.customSub} placeholder="e.g. commuting" />
+        </label>
+      {/if}
+      <div class="row">
+        <span class="grow"></span>
+        <button type="button" onclick={() => (creatingSeg = null)}>Cancel</button>
+        <button type="button" class="primary" onclick={submitSegment}>Create</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 <style>
   .strip {
     padding: 4px 8px;
     flex-wrap: wrap;
     font-variant-numeric: tabular-nums;
+  }
+  .seg-form {
+    display: grid;
+    gap: 8px;
+  }
+  .seg-form h3 {
+    margin: 0;
+  }
+  .seg-form label {
+    display: grid;
+    grid-template-columns: 110px 1fr;
+    gap: 8px;
+    align-items: center;
   }
 </style>

@@ -11,7 +11,8 @@
   import { MERGE_CTA_LABEL, mergeFieldHighlights, openDuplicateMerge, pendingMergesByActivity } from "../../app/review";
   import { SPORT_COLOURS, SPORT_LABELS, SUB_SPORTS, activityDate, activityTime, subSportKey, subSportLabel } from "../../lib/format";
   import { makeContext } from "../../layout/context";
-  import { askConfirm, askText } from "../../lib/ask";
+  import { askConfirm, askText, notify } from "../../lib/ask";
+  import { sessionSkippedRouteActivities, skipRouteForNow } from "../../lib/segments";
   import PageView from "../../layout/PageView.svelte";
   import { activityDetail, bumpData, clearActivitySelection, dataVersion, selectedSegment, tab, units, xAxis } from "../../state/context";
   import SelectionStrip from "./SelectionStrip.svelte";
@@ -49,6 +50,56 @@
 
   const activity = $derived($activityDetail?.activity ?? null);
   const pendingMerge = $derived(activity && deletable ? ($pendingMergesByActivity.get(activity.id) ?? null) : null);
+  const showRouteProposal = $derived.by(() => {
+    const d = $activityDetail;
+    if (!deletable || !d) return false;
+    if (d.has_route_segment || d.route_proposal_skipped) return false;
+    if ($sessionSkippedRouteActivities.has(d.activity.id)) return false;
+    return d.channels.includes("lat") && d.channels.includes("lon") && (d.activity.distance_m ?? 0) >= 200;
+  });
+  let routeName = $state("");
+  let routeSubSport = $state("");
+  let routeBusy = $state(false);
+  let routeForActivityId = $state<number | null>(null);
+
+  $effect(() => {
+    const a = activity;
+    if (!a || routeForActivityId === a.id) return;
+    routeForActivityId = a.id;
+    routeName = a.name;
+    routeSubSport = a.sub_sport ?? "";
+  });
+
+  async function acceptRouteProposal() {
+    if (!activity) return;
+    routeBusy = true;
+    try {
+      const created = await api.segmentsCreateRoute(
+        activity.id,
+        routeName.trim() || activity.name,
+        routeSubSport.trim() || null,
+      );
+      notify(`Route “${created.segment.name}” created; matching against your history…`);
+      bumpData();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      routeBusy = false;
+    }
+  }
+
+  async function skipRoutePermanently() {
+    if (!activity) return;
+    routeBusy = true;
+    try {
+      await api.segmentsSkipRouteProposal(activity.id, true);
+      bumpData();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      routeBusy = false;
+    }
+  }
   const activeHighlights = $derived(
     activity && $mergeFieldHighlights?.previewId === activity.id ? $mergeFieldHighlights.fields : null,
   );
@@ -251,6 +302,42 @@
       {#if deletable}<button class="danger" onclick={remove}>Delete</button>{/if}
     </header>
     <SelectionStrip />
+    {#if showRouteProposal && activity}
+      <div class="route-proposal-box row" role="region" aria-label="Create full-route segment">
+        <strong>Track this GPS route?</strong>
+        <input
+          class="route-name-input"
+          type="text"
+          bind:value={routeName}
+          placeholder={activity.name}
+          disabled={routeBusy}
+          aria-label="Proposed route name"
+        />
+        <select
+          aria-label="Proposed route sub-sport"
+          bind:value={routeSubSport}
+          disabled={routeBusy}
+        >
+          <option value="">No sub-sport</option>
+          {#each subSports as sub (sub)}
+            <option value={sub}>{subSportLabel(sub)}</option>
+          {/each}
+        </select>
+        <button type="button" class="primary" disabled={routeBusy} onclick={acceptRouteProposal}>Create route</button>
+        <button
+          type="button"
+          disabled={routeBusy}
+          onclick={() => skipRouteForNow(activity.id)}
+          title="Hide for this session; offered again later"
+        >Skip for now</button>
+        <button
+          type="button"
+          disabled={routeBusy}
+          onclick={skipRoutePermanently}
+          title="Never suggest a route for this activity again"
+        >Skip permanently</button>
+      </div>
+    {/if}
     {#if unconfirmedEfforts.length > 0}
       <div class="unconfirmed-box" role="region" aria-label="Unconfirmed segments">
         <div class="unconfirmed-head">
@@ -426,5 +513,22 @@
     background: #c2410c;
     border-color: #9a3412;
     color: #fff;
+  }
+  .route-proposal-box {
+    margin: 0 4px;
+    padding: 6px 10px;
+    border: 1.5px solid #2563eb;
+    border-radius: 6px;
+    background: rgba(37, 99, 235, 0.09);
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .route-proposal-box strong {
+    color: #1d4ed8;
+  }
+  .route-name-input {
+    min-width: 160px;
+    flex: 1 1 180px;
   }
 </style>

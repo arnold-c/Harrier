@@ -181,8 +181,8 @@ function compareSportScope(
   a: { sport: Sport | null; sub_sport: string | null },
   b: { sport: Sport | null; sub_sport: string | null },
 ): number {
-  if (a.sport === null && b.sport !== null) return 1;
-  if (a.sport !== null && b.sport === null) return -1;
+  if (a.sport === null && b.sport !== null) return -1;
+  if (a.sport !== null && b.sport === null) return 1;
   if (a.sport !== b.sport) return (a.sport ?? "").localeCompare(b.sport ?? "");
   if (a.sub_sport === null && b.sub_sport !== null) return -1;
   if (a.sub_sport !== null && b.sub_sport === null) return 1;

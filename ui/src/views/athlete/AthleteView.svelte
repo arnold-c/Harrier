@@ -294,11 +294,11 @@
                 {/key}
               </div>
             {:else if t.id === "thresholds"}
-              <div class="tile-inner padded" class:with-bar={editing} bind:this={thresholdsPanel}>
+              <div class="tile-inner flex-tile" class:with-bar={editing} bind:this={thresholdsPanel}>
                 <Thresholds />
               </div>
             {:else if t.id === "zones"}
-              <div class="tile-inner padded" class:with-bar={editing}>
+              <div class="tile-inner flex-tile" class:with-bar={editing}>
                 <ZoneSets />
               </div>
             {/if}
@@ -362,6 +362,12 @@
     padding: 8px 12px;
     display: flex;
     flex-direction: column;
+    overflow: hidden;
+  }
+  .tile-inner.flex-tile {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
   }
   .tile-inner.chart-inner {
     overflow: hidden;

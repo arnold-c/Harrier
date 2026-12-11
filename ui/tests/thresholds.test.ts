@@ -82,9 +82,9 @@ describe("source classification and athlete tables", () => {
     ];
 
     const tables = groupThresholdsBySport(rows);
-    expect(tables.map((t) => t.sport)).toEqual(["bike", "run", null]);
+    expect(tables.map((t) => t.sport)).toEqual([null, "bike", "run"]);
 
-    const bike = tables[0];
+    const bike = tables[1];
     expect(bike.columns).toEqual(["cp", "w_prime", "lthr"]);
     // Same date 2024-05-01 splits cleanly into Fit row + GC row.
     expect(bike.rows).toHaveLength(2);

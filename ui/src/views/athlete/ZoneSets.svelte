@@ -111,42 +111,44 @@
   }
 </script>
 
-<section>
-  <div class="row header">
-    <h3 class="grow">Zones</h3>
-    <div class="legend row" aria-label="Source colour key">
-      {#each (["fit", "gc", "manual"] as SourceKind[]) as sk (sk)}
-        <span class="legend-item">
-          <span class="swatch" style:background={SOURCE_COLOURS[sk]}></span>
-          {SOURCE_LABELS[sk]}
-        </span>
-      {/each}
-    </div>
-    <button type="button" onclick={() => (picking = { kind: "hr", sport: null })}>New zone set…</button>
-  </div>
-  {#if error}<p class="error">{error}</p>{/if}
-
-  {#each sections as sec (sec.kind)}
-    <div class="kind-section">
-      <div class="row kind-head">
-        <h4 class="grow">{sec.label}</h4>
-        <button type="button" class="mini" onclick={() => (picking = { kind: sec.kind, sport: null })}>
-          + New {sec.label.toLowerCase()} zones
-        </button>
+<section class="tile-section">
+  <div class="section-header">
+    <div class="row header">
+      <h3 class="grow">Zones</h3>
+      <div class="legend row" aria-label="Source colour key">
+        {#each (["fit", "gc", "manual"] as SourceKind[]) as sk (sk)}
+          <span class="legend-item">
+            <span class="swatch" style:background={SOURCE_COLOURS[sk]}></span>
+            {SOURCE_LABELS[sk]}
+          </span>
+        {/each}
       </div>
+      <button type="button" onclick={() => (picking = { kind: "hr", sport: null })}>New zone set…</button>
+    </div>
+    {#if error}<p class="error">{error}</p>{/if}
+  </div>
 
-      {#each sec.tables as table (table.key)}
-        {@const zoneIndices = Array.from({ length: table.maxZones }, (_, i) => i)}
-        <div class="sport-block">
-          <div class="row sport-head">
-            <h5 class="grow">{sportHeading(table.sport, table.sub_sport)}</h5>
-            <button
-              type="button"
-              class="mini"
-              onclick={() => (picking = { kind: table.kind, sport: table.sport })}
-            >+ Add</button>
-          </div>
-          <div class="table-wrap">
+  <div class="section-body">
+    {#each sections as sec (sec.kind)}
+      <div class="kind-section">
+        <div class="row kind-head">
+          <h4 class="grow">{sec.label}</h4>
+          <button type="button" class="mini" onclick={() => (picking = { kind: sec.kind, sport: null })}>
+            + New {sec.label.toLowerCase()} zones
+          </button>
+        </div>
+
+        {#each sec.tables as table (table.key)}
+          {@const zoneIndices = Array.from({ length: table.maxZones }, (_, i) => i)}
+          <div class="sport-block">
+            <div class="row sport-head">
+              <h5 class="grow">{sportHeading(table.sport, table.sub_sport)}</h5>
+              <button
+                type="button"
+                class="mini"
+                onclick={() => (picking = { kind: table.kind, sport: table.sport })}
+              >+ Add</button>
+            </div>
             <table class="zone-table">
               <thead>
                 <tr>
@@ -202,12 +204,12 @@
               </tbody>
             </table>
           </div>
-        </div>
-      {/each}
-    </div>
-  {:else}
-    <p class="muted">No zone sets yet.</p>
-  {/each}
+        {/each}
+      </div>
+    {:else}
+      <p class="muted empty-msg">No zone sets yet.</p>
+    {/each}
+  </div>
 </section>
 
 {#if picking}
@@ -228,6 +230,30 @@
 {/if}
 
 <style>
+  .tile-section {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+  .section-header {
+    flex: none;
+    padding: 8px 12px 6px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .section-header h3 {
+    margin: 0;
+  }
+  .section-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 0 12px 10px;
+  }
+  .empty-msg {
+    margin: 10px 0;
+  }
   .header {
     gap: 10px;
     flex-wrap: wrap;
@@ -250,24 +276,32 @@
     display: inline-block;
   }
   .kind-section {
-    margin: 16px 0;
+    margin: 0 0 14px;
   }
   .kind-head {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    height: 28px;
     align-items: center;
-    padding-bottom: 4px;
+    padding-top: 4px;
     border-bottom: 1px solid var(--border);
-    margin-bottom: 8px;
+    background: var(--panel);
   }
   .kind-head h4 {
     margin: 0;
-    font-size: calc(14px * var(--font-scale, 1));
+    font-size: calc(13.5px * var(--font-scale, 1));
   }
   .sport-block {
-    margin: 10px 0 14px;
+    margin: 0 0 12px;
   }
   .sport-head {
+    position: sticky;
+    top: 28px;
+    z-index: 3;
+    height: 24px;
     align-items: center;
-    margin-bottom: 4px;
+    background: var(--panel);
   }
   .sport-head h5 {
     margin: 0;
@@ -275,14 +309,12 @@
     color: var(--muted);
     font-weight: 600;
   }
-  .table-wrap {
-    overflow-x: auto;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-  }
   .zone-table {
     width: 100%;
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
     font-variant-numeric: tabular-nums;
   }
   .zone-table th,
@@ -296,10 +328,19 @@
     border-bottom: none;
   }
   .zone-table thead th {
+    position: sticky;
+    top: 52px;
+    z-index: 2;
     font-size: calc(11px * var(--font-scale, 1));
     color: var(--muted);
     text-align: left;
-    background: var(--bg-soft, rgba(128, 128, 128, 0.06));
+    background: var(--panel-2, var(--panel));
+  }
+  .zone-table thead th:first-child {
+    border-top-left-radius: 5px;
+  }
+  .zone-table thead th:last-child {
+    border-top-right-radius: 5px;
   }
   .col-date {
     width: 104px;

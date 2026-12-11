@@ -99,36 +99,38 @@
   }
 </script>
 
-<section>
-  <div class="row header">
-    <h3 class="grow">Thresholds</h3>
-    <div class="legend row" aria-label="Source colour key">
-      {#each (["fit", "gc", "manual"] as SourceKind[]) as sk (sk)}
-        <span class="legend-item">
-          <span class="swatch" style:background={SOURCE_COLOURS[sk]}></span>
-          {SOURCE_LABELS[sk]}
-        </span>
-      {/each}
-    </div>
-    <button type="button" onclick={() => openOverlay({ kind: "cp-timeline" })}>CP timeline…</button>
-    <button type="button" onclick={() => add()}>Add threshold</button>
-  </div>
-  <p class="muted">
-    Each value applies from its date until superseded. Same-date values from different sources are split onto separate rows for comparison; click any cell to edit, × to remove one value, or Delete row to remove the entire row.
-  </p>
-  {#if error}<p class="error">{error}</p>{/if}
-
-  {#each tables as table (table.key)}
-    <div class="sport-block">
-      <div class="row sport-head">
-        <h4 class="grow">{sportHeading(table.sport, table.sub_sport)}</h4>
-        <button
-          type="button"
-          class="mini"
-          onclick={() => add(table.sport, table.sub_sport, table.columns[0] ?? "ftp")}
-        >+ Add</button>
+<section class="tile-section">
+  <div class="section-header">
+    <div class="row header">
+      <h3 class="grow">Thresholds</h3>
+      <div class="legend row" aria-label="Source colour key">
+        {#each (["fit", "gc", "manual"] as SourceKind[]) as sk (sk)}
+          <span class="legend-item">
+            <span class="swatch" style:background={SOURCE_COLOURS[sk]}></span>
+            {SOURCE_LABELS[sk]}
+          </span>
+        {/each}
       </div>
-      <div class="table-wrap">
+      <button type="button" onclick={() => openOverlay({ kind: "cp-timeline" })}>CP timeline…</button>
+      <button type="button" onclick={() => add()}>Add threshold</button>
+    </div>
+    <p class="muted intro">
+      Each value applies from its date until superseded. Same-date values from different sources are split onto separate rows for comparison; click any cell to edit, × to remove one value, or ✕ to remove the entire row.
+    </p>
+    {#if error}<p class="error">{error}</p>{/if}
+  </div>
+
+  <div class="section-body">
+    {#each tables as table (table.key)}
+      <div class="sport-block">
+        <div class="row sport-head">
+          <h4 class="grow">{sportHeading(table.sport, table.sub_sport)}</h4>
+          <button
+            type="button"
+            class="mini"
+            onclick={() => add(table.sport, table.sub_sport, table.columns[0] ?? "ftp")}
+          >+ Add</button>
+        </div>
         <table class="th-table">
           <thead>
             <tr>
@@ -198,10 +200,10 @@
           </tbody>
         </table>
       </div>
-    </div>
-  {:else}
-    <p class="muted">No thresholds yet. Add FTP or CP for power metrics, LTHR with max and resting HR for hrTSS.</p>
-  {/each}
+    {:else}
+      <p class="muted empty-msg">No thresholds yet. Add FTP or CP for power metrics, LTHR with max and resting HR for hrTSS.</p>
+    {/each}
+  </div>
 </section>
 
 {#if editing}
@@ -228,6 +230,34 @@
 {/if}
 
 <style>
+  .tile-section {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+  .section-header {
+    flex: none;
+    padding: 8px 12px 6px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .section-header h3 {
+    margin: 0;
+  }
+  .intro {
+    margin: 4px 0 0;
+    font-size: calc(11.5px * var(--font-scale, 1));
+  }
+  .section-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 0 12px 10px;
+  }
+  .empty-msg {
+    margin: 10px 0;
+  }
   .header {
     gap: 10px;
     flex-wrap: wrap;
@@ -250,24 +280,27 @@
     display: inline-block;
   }
   .sport-block {
-    margin: 14px 0;
+    margin: 0 0 14px;
   }
   .sport-head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    height: 28px;
     align-items: center;
-    margin-bottom: 4px;
+    background: var(--panel);
+    padding-top: 4px;
   }
   .sport-head h4 {
     margin: 0;
     font-size: calc(13px * var(--font-scale, 1));
   }
-  .table-wrap {
-    overflow-x: auto;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-  }
   .th-table {
     width: 100%;
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
     font-variant-numeric: tabular-nums;
   }
   .th-table th,
@@ -280,10 +313,19 @@
     border-bottom: none;
   }
   .th-table thead th {
+    position: sticky;
+    top: 28px;
+    z-index: 2;
     font-size: calc(11px * var(--font-scale, 1));
     color: var(--muted);
     text-align: left;
-    background: var(--bg-soft, rgba(128, 128, 128, 0.06));
+    background: var(--panel-2, var(--panel));
+  }
+  .th-table thead th:first-child {
+    border-top-left-radius: 5px;
+  }
+  .th-table thead th:last-child {
+    border-top-right-radius: 5px;
   }
   .th-table thead th.num {
     text-align: right;

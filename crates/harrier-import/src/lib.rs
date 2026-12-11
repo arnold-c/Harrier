@@ -4,6 +4,7 @@
 pub mod body_csv;
 pub mod detect;
 pub mod fit;
+pub mod gc_athlete;
 pub mod goldencheetah;
 pub mod gpx;
 pub mod liftosaur;

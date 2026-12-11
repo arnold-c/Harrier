@@ -1,6 +1,7 @@
 //! GoldenCheetah activity `.json` files, as kept under an athlete's
-//! `activities/` folder. Brings over samples, intervals (as laps), notes,
-//! RPE, workout code, sport and title.
+//! `activities/` folder. Brings over samples, intervals (as laps and `PTEST`
+//! test intervals), notes, weight, RPE, validated Objective→zone, workout
+//! code, keywords, sport and title.
 //!
 //! Layout: `{"RIDE": {"STARTTIME": "2019/01/01 10:00:00 UTC ", "RECINTSECS": 1,
 //! "DEVICETYPE": "...", "TAGS": {"Sport": "Bike", "Notes": "...", "RPE": "6"},
@@ -35,10 +36,71 @@ fn num(m: &Map<String, Value>, key: &str) -> Option<f64> {
     }
 }
 
-fn sport(label: &str) -> Sport {
-    match label.to_ascii_lowercase().as_str() {
-        "gym" | "weights" => Sport::Strength,
-        other => Sport::from_label(other),
+fn sport_and_default_sub(label: &str) -> (Sport, Option<&'static str>) {
+    match label.to_ascii_lowercase().trim() {
+        "gym" | "weights" => (Sport::Strength, None),
+        "xc skiing" | "xc_skiing" => (Sport::Ski, Some("xc_skiing")),
+        "alpine skiing" | "alpine_skiing" => (Sport::Ski, Some("resort")),
+        "erg" => (Sport::Row, Some("indoor_rowing")),
+        other => (Sport::from_label(other), None),
+    }
+}
+
+/// Validates a GoldenCheetah `Objective` tag as a training zone (1..=7).
+/// Accepts bare `"1"`..`"7"` or `"Z1"`..`"Z7"` / `"Zone 1"`..`"Zone 7"`
+/// (case-insensitive, optionally followed by a separator and zone name such as
+/// `"Z2 Endurance"` or `"Zone 4 - Threshold"`). Rejects arbitrary prose or
+/// out-of-range numbers.
+pub fn parse_objective_zone(raw: &str) -> Option<u8> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if let Ok(n) = s.parse::<u8>() {
+        return (1..=7).contains(&n).then_some(n);
+    }
+    let lower = s.to_ascii_lowercase();
+    let rest = if let Some(r) = lower.strip_prefix("zone") {
+        r.trim_start_matches([' ', '-', ':', '_'])
+    } else if let Some(r) = lower.strip_prefix('z') {
+        r
+    } else {
+        return None;
+    };
+    let mut chars = rest.chars();
+    let digit = chars.next()?;
+    if !('1'..='7').contains(&digit) {
+        return None;
+    }
+    match chars.next() {
+        None => Some((digit as u8) - b'0'),
+        Some(c) if matches!(c, ' ' | '\t' | ':' | '-' | '/' | '(' | ',' | '.') => {
+            Some((digit as u8) - b'0')
+        }
+        Some(_) => None,
+    }
+}
+
+/// Splits a GoldenCheetah `Keywords` tag (comma, semicolon or newline
+/// separated) into trimmed, deduplicated keywords.
+pub fn parse_keywords(raw: &str) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for part in raw.split([',', ';', '\n', '\r']) {
+        let tidy = part.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !tidy.is_empty() && seen.insert(tidy.to_ascii_lowercase()) {
+            out.push(tidy);
+        }
+    }
+    out
+}
+
+fn is_truthy(m: &Map<String, Value>, key: &str) -> bool {
+    match m.get(key) {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => matches!(s.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"),
+        Some(Value::Number(n)) => n.as_i64().is_some_and(|v| v != 0),
+        _ => false,
     }
 }
 
@@ -64,19 +126,25 @@ pub fn parse(bytes: &[u8]) -> Result<RawActivity> {
         .get("TAGS")
         .and_then(Value::as_object)
         .unwrap_or(&empty);
-    let mut raw = RawActivity::new(
-        SourceFormat::GoldenCheetah,
-        start,
-        text(tags, "Sport").map_or(Sport::Other, sport),
-    );
-    raw.sub_sport = text(tags, "SubSport").map(str::to_string);
+    let (sp, default_sub) = text(tags, "Sport")
+        .map(sport_and_default_sub)
+        .unwrap_or((Sport::Other, None));
+    let mut raw = RawActivity::new(SourceFormat::GoldenCheetah, start, sp);
+    raw.sub_sport = text(tags, "SubSport")
+        .map(str::to_string)
+        .or_else(|| default_sub.map(str::to_string));
     raw.name = ["Title", "Workout Title", "Name"]
         .iter()
         .find_map(|k| text(tags, k))
         .map(str::to_string);
     raw.notes = text(tags, "Notes").map(str::to_string);
     raw.rpe = num(tags, "RPE").filter(|r| *r > 0.0);
+    raw.weight_kg = num(tags, "Weight").filter(|w| w.is_finite() && *w > 0.0);
+    raw.workout_zone = text(tags, "Objective").and_then(parse_objective_zone);
     raw.workout_code = text(tags, "Workout Code").map(str::to_string);
+    raw.keywords = text(tags, "Keywords")
+        .map(parse_keywords)
+        .unwrap_or_default();
     raw.device = text(ride, "DEVICETYPE")
         .or_else(|| text(tags, "Device"))
         .map(str::to_string);
@@ -110,17 +178,20 @@ pub fn parse(bytes: &[u8]) -> Result<RawActivity> {
         .and_then(Value::as_array)
         .map(Vec::as_slice)
         .unwrap_or_default();
-    raw.laps = intervals
-        .iter()
-        .filter_map(Value::as_object)
-        .filter_map(|i| {
-            Some(RawLap {
-                start_s: num(i, "START")?,
-                end_s: num(i, "STOP")?,
-                trigger: text(i, "NAME").map(str::to_string),
-            })
-        })
-        .collect();
+    for i in intervals.iter().filter_map(Value::as_object) {
+        let (Some(start_s), Some(end_s)) = (num(i, "START"), num(i, "STOP")) else {
+            continue;
+        };
+        raw.laps.push(RawLap {
+            start_s,
+            end_s,
+            trigger: text(i, "NAME").map(str::to_string),
+        });
+        if is_truthy(i, "PTEST") && end_s > start_s {
+            raw.is_test = true;
+            raw.test_intervals.push((start_s, end_s));
+        }
+    }
     if raw.samples.is_empty() {
         raw.totals.elapsed_s = num(tags, "Duration").or_else(|| num(tags, "Time Moving"));
     }
@@ -177,5 +248,45 @@ mod tests {
     #[test]
     fn ignores_other_json() {
         assert!(!looks_like(b"{\"type\": \"FeatureCollection\"}"));
+    }
+
+    #[test]
+    fn parses_weight_keywords_validated_objective_and_ptest() {
+        let doc = r#"{
+            "RIDE": {
+                "STARTTIME": "2024/05/10 08:00:00 UTC ",
+                "TAGS": {
+                    "Sport": "XC skiing ",
+                    "SubSport": "skate ",
+                    "Weight": "79.9 ",
+                    "Objective": "Z4 Threshold ",
+                    "Keywords": "Hills, Race; FTP, hills "
+                },
+                "INTERVALS": [
+                    { "NAME": "Warmup", "START": 0, "STOP": 600, "PTEST": "false" },
+                    { "NAME": "20m CP test", "START": 600, "STOP": 1800, "PTEST": "true" }
+                ],
+                "SAMPLES": [
+                    { "SECS": 0, "WATTS": 150 },
+                    { "SECS": 1800, "WATTS": 320 }
+                ]
+            }
+        }"#;
+        let raw = parse(doc.as_bytes()).unwrap();
+        assert_eq!(raw.sport, Sport::Ski);
+        assert_eq!(raw.sub_sport.as_deref(), Some("skate"));
+        assert_eq!(raw.weight_kg, Some(79.9));
+        assert_eq!(raw.workout_zone, Some(4));
+        assert_eq!(raw.keywords, vec!["Hills", "Race", "FTP"]);
+        assert!(raw.is_test);
+        assert_eq!(raw.test_intervals, vec![(600.0, 1800.0)]);
+
+        assert_eq!(parse_objective_zone("2"), Some(2));
+        assert_eq!(parse_objective_zone("Zone 3 - Tempo"), Some(3));
+        assert_eq!(parse_objective_zone("z7"), Some(7));
+        assert_eq!(parse_objective_zone("0"), None);
+        assert_eq!(parse_objective_zone("8"), None);
+        assert_eq!(parse_objective_zone("5k race prep"), None);
+        assert_eq!(parse_objective_zone("Build endurance"), None);
     }
 }

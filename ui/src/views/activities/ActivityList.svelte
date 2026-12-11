@@ -9,6 +9,7 @@
   import type { Activity, ActivitySearchEntry, Season, SegmentInfo, Sport } from "../../api/client";
   import { onActions, runAction } from "../../app/actions";
   import { openReview, pendingMergesByActivity } from "../../app/review";
+  import { escapeClose } from "../../lib/escape";
   import {
     QUERY_COLLECTION_DOCS,
     QUERY_FIELD_DOCS,
@@ -96,6 +97,10 @@
 
   let filtersOpen = $state(false);
   let helpOpen = $state(false);
+  let expandedSearchOpen = $state(false);
+  let expandedSearchEl: HTMLTextAreaElement | undefined = $state();
+  let floatPos = $state<{ x: number; y: number } | null>(null);
+  let floatDrag: { startX: number; startY: number; origX: number; origY: number } | null = null;
   let exprToggle = $state(false);
   let text = $state("");
   // "" for all, "bike" for a sport, "bike/road" for one of its sub-sports.
@@ -156,7 +161,7 @@
 
   function handleSearchInput(e: Event) {
     cancelLocate();
-    const input = e.currentTarget as HTMLInputElement;
+    const input = e.currentTarget as HTMLInputElement | HTMLTextAreaElement;
     if (!exprToggle && isExpressionQuery(input.value)) {
       exprToggle = true;
       text = stripQueryPrefix(input.value);
@@ -167,6 +172,48 @@
   function handleSearchKeydown(e: KeyboardEvent) {
     if (e.key === "Backspace" && exprToggle && text === "") {
       exprToggle = false;
+    } else if (expandedSearchOpen && e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      expandedSearchOpen = false;
+    }
+  }
+
+  function focusActiveSearch() {
+    if (expandedSearchOpen) expandedSearchEl?.focus();
+    else searchEl?.focus();
+  }
+
+  async function openExpandedSearch() {
+    expandedSearchOpen = !expandedSearchOpen;
+    if (expandedSearchOpen) {
+      await tick();
+      expandedSearchEl?.focus();
+      const len = expandedSearchEl?.value.length ?? 0;
+      expandedSearchEl?.setSelectionRange(len, len);
+    }
+  }
+
+  function onFloatHeaderDown(e: PointerEvent) {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    const panel = (e.currentTarget as HTMLElement).closest<HTMLElement>(".floating-search");
+    if (!panel) return;
+    const rect = panel.getBoundingClientRect();
+    floatDrag = { startX: e.clientX, startY: e.clientY, origX: rect.left, origY: rect.top };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  }
+
+  function onFloatHeaderMove(e: PointerEvent) {
+    if (!floatDrag) return;
+    const nx = Math.max(8, Math.min(window.innerWidth - 120, floatDrag.origX + (e.clientX - floatDrag.startX)));
+    const ny = Math.max(8, Math.min(window.innerHeight - 80, floatDrag.origY + (e.clientY - floatDrag.startY)));
+    floatPos = { x: nx, y: ny };
+  }
+
+  function onFloatHeaderUp(e: PointerEvent) {
+    if (!floatDrag) return;
+    floatDrag = null;
+    if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
     }
   }
 
@@ -180,7 +227,7 @@
     } else {
       exprToggle = true;
     }
-    searchEl?.focus();
+    focusActiveSearch();
   }
 
   function insertExprSnippet(snippet: string) {
@@ -188,7 +235,7 @@
     exprToggle = true;
     const cur = stripQueryPrefix(text).trim();
     text = cur ? `${cur} && ${snippet}` : snippet;
-    searchEl?.focus();
+    focusActiveSearch();
   }
 
   /** Extracts a short snippet around the first matching search term inside `notes_md`. */
@@ -979,6 +1026,15 @@
           onkeydown={handleSearchKeydown}
           bind:this={searchEl}
         />
+        <button
+          type="button"
+          class="expand-btn"
+          class:active={expandedSearchOpen}
+          onclick={openExpandedSearch}
+          title="Open floating expandable search & expression editor"
+          aria-label="Expand search bar"
+          aria-expanded={expandedSearchOpen}
+        >⤢</button>
       </div>
       <button
         type="button"
@@ -1330,6 +1386,103 @@
   {/if}
 </div>
 
+{#if expandedSearchOpen}
+  <div
+    class="floating-search panel"
+    role="dialog"
+    aria-label="Expanded activity search"
+    style:left={floatPos ? `${floatPos.x}px` : undefined}
+    style:top={floatPos ? `${floatPos.y}px` : undefined}
+    use:escapeClose={() => (expandedSearchOpen = false)}
+  >
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="row float-head"
+      onpointerdown={onFloatHeaderDown}
+      onpointermove={onFloatHeaderMove}
+      onpointerup={onFloatHeaderUp}
+      onpointercancel={onFloatHeaderUp}
+      title="Drag to move · Resize from bottom-right corner"
+    >
+      <button
+        type="button"
+        class="expr-toggle"
+        class:active={exprMode}
+        onclick={toggleExprMode}
+        aria-pressed={exprMode}
+        title={exprMode
+          ? "Expression filter mode active (click to return to plain text search)"
+          : "Switch to expression filter mode (or type >)"}
+      >&gt;</button>
+      <strong class="grow">{exprMode ? "Expression query" : "Search activities"}</strong>
+      <span class="muted match-count">{activities.length} shown</span>
+      {#if text.trim() || exprMode}
+        <button type="button" class="mini" onclick={() => { cancelLocate(); text = ""; exprToggle = false; expandedSearchEl?.focus(); }}>Clear</button>
+      {/if}
+      <button type="button" class="mini" onclick={() => (expandedSearchOpen = false)} title="Close (Esc)">✕</button>
+    </div>
+
+    <textarea
+      class="float-input"
+      class:expr-active={exprMode}
+      class:expr-err={Boolean(exprError)}
+      rows="4"
+      spellcheck="false"
+      placeholder={exprMode
+        ? 'e.g. data(["power", "hr"]) && exists(["rpe", "workout_code"]) && !data("cadence")'
+        : "Search name, notes, workout code, keywords & places… (or type > for expression mode)"}
+      bind:value={text}
+      oninput={handleSearchInput}
+      onkeydown={handleSearchKeydown}
+      bind:this={expandedSearchEl}
+    ></textarea>
+
+    {#if exprError}
+      <p class="error expr-error">{exprError}</p>
+    {/if}
+
+    <div class="float-ref">
+      <div class="ref-group">
+        <div class="ref-title">Streams — <code>data(...)</code></div>
+        <div class="ref-chips">
+          {#each QUERY_STREAM_DOCS as item (item.name)}
+            <button type="button" class="ref-chip" onclick={() => insertExprSnippet(item.insert)} title={item.detail}>
+              <code>{item.name}</code>
+            </button>
+          {/each}
+          {#each extraStreamKeys as extra (extra)}
+            <button type="button" class="ref-chip extra" onclick={() => insertExprSnippet(`data(${JSON.stringify(extra)})`)} title="Custom stream in library">
+              <code>{extra}</code>
+            </button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="ref-group">
+        <div class="ref-title">Fields — values &amp; <code>exists(...)</code> / <code>.exists</code></div>
+        <div class="ref-chips">
+          {#each QUERY_FIELD_DOCS as item (item.name)}
+            <button type="button" class="ref-chip" onclick={() => insertExprSnippet(item.insert)} title={`${item.detail} — insert ${item.insert}`}>
+              <code>{item.name}</code><span class="ref-kind">{item.kind}</span>
+            </button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="ref-group">
+        <div class="ref-title">Collections</div>
+        <div class="ref-chips">
+          {#each QUERY_COLLECTION_DOCS as item (item.name)}
+            <button type="button" class="ref-chip" onclick={() => insertExprSnippet(item.insert)} title={item.detail}>
+              <code>{item.name}</code>
+            </button>
+          {/each}
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
+
 <style>
   .list {
     display: flex;
@@ -1393,6 +1546,76 @@
     border-color: #2563eb;
     background: rgba(37, 99, 235, 0.18);
     color: #1d4ed8;
+  }
+  .expand-btn {
+    background: transparent;
+    border: none;
+    padding: 0 3px;
+    font-size: calc(12px * var(--font-scale, 1));
+    line-height: 1;
+    color: var(--muted);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .expand-btn:hover,
+  .expand-btn.active {
+    color: var(--accent);
+  }
+  .floating-search {
+    position: fixed;
+    top: 48px;
+    left: 320px;
+    width: min(640px, 68vw);
+    min-width: 340px;
+    max-width: 94vw;
+    min-height: 180px;
+    max-height: 82vh;
+    z-index: 90;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    resize: both;
+    overflow: auto;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.32);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+  }
+  .float-head {
+    gap: 6px;
+    align-items: center;
+    cursor: move;
+    user-select: none;
+  }
+  .match-count {
+    font-size: calc(11px * var(--font-scale, 1));
+    font-variant-numeric: tabular-nums;
+  }
+  .float-input {
+    width: 100%;
+    min-height: 76px;
+    resize: vertical;
+    padding: 6px 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: calc(12.5px * var(--font-scale, 1));
+    line-height: 1.45;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--bg);
+    color: var(--fg);
+  }
+  .float-input.expr-active {
+    border-color: #2563eb;
+  }
+  .float-input.expr-err {
+    border-color: #dc2626;
+  }
+  .float-ref {
+    display: grid;
+    gap: 6px;
+    border-top: 1px solid var(--border);
+    padding-top: 6px;
   }
   .expr-error {
     margin: 0;

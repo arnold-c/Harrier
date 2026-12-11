@@ -667,5 +667,24 @@ describe("ActivityList", () => {
     await flush();
     expect(exprBtn.classList.contains("active")).toBe(true);
     expect(search.value).toBe('data("power") ^ segment("Box Hill")');
+
+    // Expand button opens the floating resizable search editor synced with the live query.
+    const expandBtn = target.querySelector<HTMLButtonElement>('button[aria-label="Expand search bar"]')!;
+    expandBtn.click();
+    await tick();
+    const floatInput = target.querySelector<HTMLTextAreaElement>(".floating-search textarea.float-input")!;
+    expect(floatInput).not.toBeNull();
+    expect(floatInput.value).toBe('data("power") ^ segment("Box Hill")');
+
+    floatInput.value = 'data("power") && !data("cadence")';
+    floatInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+    expect(renderedIds()).toEqual([1]);
+
+    // Closing the floating editor keeps the query active.
+    target.querySelector<HTMLButtonElement>('.floating-search button[title="Close (Esc)"]')!.click();
+    await tick();
+    expect(target.querySelector(".floating-search")).toBeNull();
+    expect(renderedIds()).toEqual([1]);
   });
 });

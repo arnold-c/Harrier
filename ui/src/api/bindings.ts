@@ -140,7 +140,7 @@ export const commands = {
 	resolveRequests: (requests: RequestEnvelope[], options?: InvokeOptions) => __TAURI_INVOKE<ResultEnvelope[]>("resolve_requests", { requests }, options),
 	getRoute: (id: number, toleranceM: number, options?: InvokeOptions) => __TAURI_INVOKE<Route>("get_route", { id, toleranceM }, options),
 	segmentsList: (options?: InvokeOptions) => __TAURI_INVOKE<SegmentInfo[]>("segments_list", undefined, options),
-	segmentsCreate: (activity: number, startS: number, endS: number, name: string, subSport?: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CreatedSegment>("segments_create", { activity, startS, endS, name, subSport: subSport ?? null }, options),
+	segmentsCreate: (activity: number, startS: number, endS: number, name: string, subSport: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CreatedSegment>("segments_create", { activity, startS, endS, name, subSport }, options),
 	/**  Creates a full-route segment spanning an activity's entire GPS track. */
 	segmentsCreateRoute: (activity: number, name: string, subSport: string | null, options?: InvokeOptions) => __TAURI_INVOKE<CreatedSegment>("segments_create_route", { activity, name, subSport }, options),
 	segmentsRename: (id: number, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("segments_rename", { id, name }, options),
@@ -154,7 +154,7 @@ export const commands = {
 	segmentsConfirm: (id: number, sport: Sport | null, options?: InvokeOptions) => __TAURI_INVOKE<SegmentInfo>("segments_confirm", { id, sport }, options),
 	/**  Changes a segment's sport and rematches its efforts. */
 	segmentsSetSport: (id: number, sport: Sport, options?: InvokeOptions) => __TAURI_INVOKE<SegmentInfo>("segments_set_sport", { id, sport }, options),
-	/**  Updates a segment's explicit sub-sport link (`null` clears it). */
+	/**  Updates a segment's explicit sub-sport link (`None` clears it). */
 	segmentsSetSubSport: (id: number, subSport: string | null, options?: InvokeOptions) => __TAURI_INVOKE<SegmentInfo>("segments_set_sub_sport", { id, subSport }, options),
 	/**  Permanently skips (or un-skips) full-route segment proposals for an activity. */
 	segmentsSkipRouteProposal: (activity: number, skipped: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("segments_skip_route_proposal", { activity, skipped }, options),
@@ -260,13 +260,6 @@ export type ActivityDetail = {
 	route_proposal_skipped?: boolean,
 };
 
-/**  Lightweight per-activity stream & segment/route metadata for expression search. */
-export type ActivitySearchEntry = {
-	activity_id: number,
-	streams: string[],
-	segment_ids: number[],
-};
-
 /**  Narrows an activity listing. Empty fields do not filter. */
 export type ActivityFilter = {
 	/**  Every word must appear in the name, notes, workout code or a place. */
@@ -320,6 +313,18 @@ export type ActivityPatch = {
 export type ActivityRow = {
 	activity: Activity,
 	metrics: { [key in string]: number },
+};
+
+/**
+ *  Lightweight per-activity stream & segment/route metadata for client-side
+ *  expression search and multi-criterion filtering.
+ */
+export type ActivitySearchEntry = {
+	activity_id: number,
+	/**  Available stream names (e.g. "power", "hr", "cadence", "speed", "alt", "gps"). */
+	streams: string[],
+	/**  Matched segment and route IDs on this activity. */
+	segment_ids: number[],
 };
 
 /**
@@ -1567,6 +1572,20 @@ export type Route = {
 	bounds: Bounds | null,
 };
 
+/**  A proposed full-route segment discovered from unrouted GPS activities. */
+export type RouteCandidate = {
+	activity_id: number,
+	name: string,
+	sport: Sport,
+	sub_sport: string | null,
+	date: string,
+	length_m: number,
+	gain_m: number,
+	/**  Number of unrouted same-sport GPS activities following this route (including `activity_id`). */
+	match_count: number,
+	matched_activity_ids: number[],
+};
+
 /**  A row that could not be read. */
 export type RowError = {
 	row: number,
@@ -1652,25 +1671,14 @@ export type SegmentEffort = {
 	vam: number | null,
 };
 
-/**  A proposed full-route segment discovered from unrouted GPS activities. */
-export type RouteCandidate = {
-	activity_id: number,
-	name: string,
-	sport: Sport,
-	sub_sport: string | null,
-	date: string,
-	length_m: number,
-	gain_m: number,
-	match_count: number,
-	matched_activity_ids: number[],
-};
-
 /**  A segment (or full-activity route) with its geometry and effort summary. */
 export type SegmentInfo = {
 	id: number,
 	name: string,
 	sport: Sport,
+	/**  Optional explicitly linked sub-sport (e.g. "road", "trail_running"). */
 	sub_sport?: string | null,
+	/**  Most frequent sub-sport across activities matched to this segment. */
 	common_sub_sport?: string | null,
 	length_m: number,
 	gain_m: number,
@@ -1678,12 +1686,14 @@ export type SegmentInfo = {
 	geometry: Segment,
 	effort_count: number,
 	best_s: number | null,
+	/**  Mean effort duration in seconds across matched efforts. */
 	mean_s?: number | null,
 	/**
 	 *  `false` when the segment was imported with an inferred sport and awaits
 	 *  user confirmation.
 	 */
 	confirmed?: boolean,
+	/**  `true` when this segment covers an entire activity GPS route. */
 	is_route?: boolean,
 };
 

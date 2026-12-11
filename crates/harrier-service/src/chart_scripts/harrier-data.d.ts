@@ -503,22 +503,30 @@ export type SegmentEffort = {
 	vam: number | null,
 };
 
-/**  A segment with its geometry and effort summary. */
+/**  A segment (or full-activity route) with its geometry and effort summary. */
 export type SegmentInfo = {
 	id: number,
 	name: string,
 	sport: Sport,
+	/**  Optional explicitly linked sub-sport (e.g. "road", "trail_running"). */
+	sub_sport?: string | null,
+	/**  Most frequent sub-sport across activities matched to this segment. */
+	common_sub_sport?: string | null,
 	length_m: number,
 	gain_m: number,
 	avg_grade: number,
 	geometry: Segment,
 	effort_count: number,
 	best_s: number | null,
+	/**  Mean effort duration in seconds across matched efforts. */
+	mean_s?: number | null,
 	/**
 	 *  `false` when the segment was imported with an inferred sport and awaits
 	 *  user confirmation.
 	 */
 	confirmed?: boolean,
+	/**  `true` when this segment covers an entire activity GPS route. */
+	is_route?: boolean,
 };
 
 /**

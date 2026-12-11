@@ -3,6 +3,8 @@
 //! Segment geometry is stored as JSON produced by the geo crate, so the
 //! store does not depend on it.
 
+use std::collections::BTreeMap;
+
 use chrono::NaiveDate;
 use harrier_core::{ActivityId, AthleteId, Sport};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -47,27 +49,32 @@ pub struct SegmentRow {
     pub id: Option<i64>,
     pub name: String,
     pub sport: Sport,
+    pub sub_sport: Option<String>,
     pub geometry_json: String,
     pub length_m: f64,
     pub gain_m: f64,
     pub created_at: i64,
     /// `false` for imported segments whose sport was inferred and awaits user confirmation.
     pub confirmed: bool,
+    /// `true` when this segment represents a full activity GPS route rather than a partial stretch.
+    pub is_route: bool,
 }
 
 pub fn insert_segment(conn: &Connection, athlete: AthleteId, s: &SegmentRow) -> Result<i64> {
     conn.execute(
-        "INSERT INTO segment (athlete_id, name, sport, geometry_json, length_m, gain_m, created_at, confirmed)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO segment (athlete_id, name, sport, sub_sport, geometry_json, length_m, gain_m, created_at, confirmed, is_route)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             athlete,
             s.name,
             s.sport.as_str(),
+            s.sub_sport.as_deref(),
             s.geometry_json,
             s.length_m,
             s.gain_m,
             s.created_at,
             i32::from(s.confirmed),
+            i32::from(s.is_route),
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -85,6 +92,19 @@ pub fn update_segment_sport(conn: &Connection, id: i64, sport: Sport, confirmed:
     conn.execute(
         "UPDATE segment SET sport = ?2, confirmed = ?3 WHERE id = ?1",
         params![id, sport.as_str(), i32::from(confirmed)],
+    )?;
+    Ok(())
+}
+
+pub fn update_segment_sub_sport(
+    conn: &Connection,
+    id: i64,
+    sub_sport: Option<&str>,
+) -> Result<()> {
+    let cleaned = sub_sport.map(str::trim).filter(|s| !s.is_empty());
+    conn.execute(
+        "UPDATE segment SET sub_sport = ?2 WHERE id = ?1",
+        params![id, cleaned],
     )?;
     Ok(())
 }
@@ -136,31 +156,46 @@ fn segment_rows(
             r.get::<_, i64>(0)?,
             r.get::<_, String>(1)?,
             r.get::<_, String>(2)?,
-            r.get::<_, String>(3)?,
-            r.get::<_, f64>(4)?,
+            r.get::<_, Option<String>>(3)?,
+            r.get::<_, String>(4)?,
             r.get::<_, f64>(5)?,
-            r.get::<_, i64>(6)?,
-            r.get::<_, i32>(7)? != 0,
+            r.get::<_, f64>(6)?,
+            r.get::<_, i64>(7)?,
+            r.get::<_, i32>(8)? != 0,
+            r.get::<_, i32>(9)? != 0,
         ))
     })?;
     rows.map(|row| {
-        let (id, name, sport, geometry_json, length_m, gain_m, created_at, confirmed) = row?;
-        Ok(SegmentRow {
-            id: Some(id),
+        let (
+            id,
             name,
-            sport: sport.parse()?,
+            sport,
+            sub_sport,
             geometry_json,
             length_m,
             gain_m,
             created_at,
             confirmed,
+            is_route,
+        ) = row?;
+        Ok(SegmentRow {
+            id: Some(id),
+            name,
+            sport: sport.parse()?,
+            sub_sport,
+            geometry_json,
+            length_m,
+            gain_m,
+            created_at,
+            confirmed,
+            is_route,
         })
     })
     .collect()
 }
 
 const SEGMENT_COLUMNS: &str =
-    "id, name, sport, geometry_json, length_m, gain_m, created_at, confirmed";
+    "id, name, sport, sub_sport, geometry_json, length_m, gain_m, created_at, confirmed, is_route";
 
 pub fn segments(conn: &Connection, athlete: AthleteId) -> Result<Vec<SegmentRow>> {
     segment_rows(
@@ -295,16 +330,173 @@ pub fn effort(conn: &Connection, id: i64) -> Result<Option<SegmentEffort>> {
     Ok(effort_rows(conn, &format!("{EFFORT_SQL} WHERE e.id = ?1"), [id])?.pop())
 }
 
-/// Number of efforts and best time per segment.
-pub fn effort_summary(conn: &Connection, segment: i64) -> Result<(u32, Option<f64>)> {
+/// Number of efforts, best time, and mean time per segment.
+pub fn effort_summary(conn: &Connection, segment: i64) -> Result<(u32, Option<f64>, Option<f64>)> {
     Ok(conn
         .query_row(
-            "SELECT COUNT(*), MIN(elapsed_s) FROM segment_effort WHERE segment_id = ?1",
+            "SELECT COUNT(*), MIN(elapsed_s), AVG(elapsed_s) FROM segment_effort WHERE segment_id = ?1",
             [segment],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()?
-        .unwrap_or((0, None)))
+        .unwrap_or((0, None, None)))
+}
+
+/// Most common non-empty sub-sport across activities matched to this segment.
+pub fn common_sub_sport(conn: &Connection, segment: i64) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT a.sub_sport FROM segment_effort e
+             JOIN activity a ON a.id = e.activity_id
+             WHERE e.segment_id = ?1 AND a.staged = 0 AND a.sub_sport IS NOT NULL AND a.sub_sport != ''
+             GROUP BY a.sub_sport
+             ORDER BY COUNT(*) DESC, a.sub_sport ASC
+             LIMIT 1",
+            [segment],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Whether `activity` matches at least one full-route segment (`is_route = 1`).
+pub fn activity_has_route_segment(conn: &Connection, activity: ActivityId) -> Result<bool> {
+    let found: i32 = conn.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM segment_effort e
+            JOIN segment s ON s.id = e.segment_id
+            WHERE e.activity_id = ?1 AND s.is_route = 1
+        )",
+        [activity],
+        |r| r.get(0),
+    )?;
+    Ok(found != 0)
+}
+
+pub fn set_route_proposal_skipped(
+    conn: &Connection,
+    activity: ActivityId,
+    skipped: bool,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE activity SET route_proposal_skipped = ?2 WHERE id = ?1",
+        params![activity, i32::from(skipped)],
+    )?;
+    Ok(())
+}
+
+pub fn is_route_proposal_skipped(conn: &Connection, activity: ActivityId) -> Result<bool> {
+    let flag: i32 = conn
+        .query_row(
+            "SELECT route_proposal_skipped FROM activity WHERE id = ?1",
+            [activity],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(0);
+    Ok(flag != 0)
+}
+
+/// Library GPS activities not yet covered by any route segment and not permanently skipped,
+/// newest first, paired with their bounding box and sport.
+pub fn unrouted_gps_activities(
+    conn: &Connection,
+    athlete: AthleteId,
+) -> Result<Vec<(ActivityId, Sport, Box4)>> {
+    let mut stmt = conn.prepare(
+        "SELECT a.id, a.sport, b.min_lat, b.min_lon, b.max_lat, b.max_lon
+         FROM activity a
+         JOIN activity_bounds b ON b.activity_id = a.id
+         WHERE a.athlete_id = ?1
+           AND a.staged = 0
+           AND a.route_proposal_skipped = 0
+           AND NOT EXISTS (
+             SELECT 1 FROM segment_effort e
+             JOIN segment s ON s.id = e.segment_id
+             WHERE e.activity_id = a.id AND s.is_route = 1
+           )
+         ORDER BY a.start_utc DESC",
+    )?;
+    let rows = stmt.query_map([athlete], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            [r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?],
+        ))
+    })?;
+    rows.map(|row| {
+        let (id, sport, bounds) = row?;
+        Ok((id, sport.parse()?, bounds))
+    })
+    .collect()
+}
+
+/// Lightweight per-activity stream & segment/route metadata for client-side
+/// expression search and multi-criterion filtering.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ActivitySearchEntry {
+    pub activity_id: ActivityId,
+    /// Available stream names (e.g. "power", "hr", "cadence", "speed", "alt", "gps").
+    pub streams: Vec<String>,
+    /// Matched segment and route IDs on this activity.
+    pub segment_ids: Vec<i64>,
+}
+
+/// Returns stream availability and matched segment/route IDs for every library
+/// activity of `athlete` in two fast SQL queries.
+pub fn activity_search_index(
+    conn: &Connection,
+    athlete: AthleteId,
+) -> Result<Vec<ActivitySearchEntry>> {
+    let mut by_id: BTreeMap<ActivityId, (Vec<String>, Vec<i64>)> = BTreeMap::new();
+
+    {
+        let mut stmt = conn.prepare(
+            "SELECT s.activity_id, s.channel FROM stream s
+             JOIN activity a ON a.id = s.activity_id
+             WHERE a.athlete_id = ?1 AND a.staged = 0",
+        )?;
+        let rows = stmt.query_map([athlete], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        for row in rows {
+            let (aid, raw) = row?;
+            let key = raw.strip_prefix("field:").unwrap_or(&raw).to_string();
+            let entry = by_id.entry(aid).or_default();
+            if !entry.0.contains(&key) {
+                entry.0.push(key.clone());
+            }
+            if (key == "lat" || key == "lon") && !entry.0.iter().any(|s| s == "gps") {
+                entry.0.push("gps".into());
+            }
+        }
+    }
+
+    {
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT e.activity_id, e.segment_id FROM segment_effort e
+             JOIN activity a ON a.id = e.activity_id
+             WHERE a.athlete_id = ?1 AND a.staged = 0
+             ORDER BY e.segment_id",
+        )?;
+        let rows = stmt.query_map([athlete], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
+        for row in rows {
+            let (aid, sid) = row?;
+            let entry = by_id.entry(aid).or_default();
+            if !entry.1.contains(&sid) {
+                entry.1.push(sid);
+            }
+        }
+    }
+
+    Ok(by_id
+        .into_iter()
+        .map(|(activity_id, (mut streams, segment_ids))| {
+            streams.sort();
+            ActivitySearchEntry {
+                activity_id,
+                streams,
+                segment_ids,
+            }
+        })
+        .collect())
 }
 
 #[cfg(test)]
@@ -326,11 +518,13 @@ mod tests {
             id: None,
             name: "Climb".into(),
             sport: Sport::Bike,
+            sub_sport: Some("road".into()),
             geometry_json: "{}".into(),
             length_m: 2000.0,
             gain_m: 120.0,
             created_at: 0,
             confirmed: true,
+            is_route: false,
         };
         let s = insert_segment(&conn, 1, &row).unwrap();
         let effort = |elapsed| SegmentEffort {
@@ -356,8 +550,12 @@ mod tests {
         assert_eq!(e[0].date, NaiveDate::from_ymd_opt(2025, 5, 1));
         assert_eq!(e[0].segment_name.as_deref(), Some("Climb"));
         assert!(e[0].activity_name.is_some());
-        assert_eq!(effort_summary(&conn, s).unwrap(), (2, Some(380.0)));
+        assert_eq!(effort_summary(&conn, s).unwrap(), (2, Some(380.0), Some(390.0)));
         assert_eq!(activity_efforts(&conn, a).unwrap().len(), 2);
+        update_segment_sub_sport(&conn, s, Some("gravel")).unwrap();
+        assert_eq!(segment(&conn, s).unwrap().sub_sport.as_deref(), Some("gravel"));
+        set_route_proposal_skipped(&conn, a, true).unwrap();
+        assert!(is_route_proposal_skipped(&conn, a).unwrap());
         rename_segment(&conn, s, "Big climb").unwrap();
         assert_eq!(segment(&conn, s).unwrap().name, "Big climb");
         delete_segment(&conn, s).unwrap();

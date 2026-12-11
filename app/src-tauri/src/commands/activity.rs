@@ -10,7 +10,7 @@ use harrier_service::calendar::ManualActivity;
 use harrier_store::activities::{ActivityFilter, ActivityPatch};
 use harrier_store::calendar::SearchHit;
 use harrier_store::cp::TestInterval;
-use harrier_store::segments::SegmentEffort;
+use harrier_store::segments::{ActivitySearchEntry, SegmentEffort};
 use serde::Serialize;
 use specta::Type;
 use tauri::State;
@@ -29,6 +29,10 @@ pub struct ActivityDetail {
     pub test_intervals: Vec<TestInterval>,
     pub efforts: Vec<SegmentEffort>,
     pub channels: Vec<Channel>,
+    #[serde(default)]
+    pub has_route_segment: bool,
+    #[serde(default)]
+    pub route_proposal_skipped: bool,
 }
 
 #[tauri::command(async)]
@@ -52,6 +56,8 @@ pub fn get_activity(state: State<'_, AppState>, id: ActivityId) -> AppResult<Act
         test_intervals: lib.test_intervals(id)?,
         efforts: lib.activity_segment_efforts(id)?,
         channels: lib.available_channels(id)?,
+        has_route_segment: lib.activity_has_route_segment(id)?,
+        route_proposal_skipped: lib.is_route_proposal_skipped(id)?,
     })
 }
 
@@ -139,6 +145,13 @@ pub fn workout_codes(state: State<'_, AppState>) -> AppResult<Vec<String>> {
 #[specta::specta]
 pub fn search(state: State<'_, AppState>, text: String) -> AppResult<Vec<SearchHit>> {
     Ok(state.lib.search(&text, 50)?)
+}
+
+/// Stream availability and matched segment/route IDs for every library activity.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn activity_search_index(state: State<'_, AppState>) -> AppResult<Vec<ActivitySearchEntry>> {
+    Ok(state.lib.activity_search_index()?)
 }
 
 /// Full-resolution channels as raw bytes: `u32` sample count, `u32` channel

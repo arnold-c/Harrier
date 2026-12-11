@@ -1,6 +1,6 @@
 //! Routes for the map, segments and effort matching.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use chrono::Utc;
 use harrier_core::geo::ascent_with_hysteresis;
@@ -10,7 +10,7 @@ use harrier_geo::{
     route,
 };
 use harrier_metrics::series;
-use harrier_store::segments::{self as repo, SegmentEffort, SegmentRow};
+use harrier_store::segments::{self as repo, ActivitySearchEntry, SegmentEffort, SegmentRow};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -20,22 +20,49 @@ fn default_true() -> bool {
     true
 }
 
-/// A segment with its geometry and effort summary.
+/// A segment (or full-activity route) with its geometry and effort summary.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct SegmentInfo {
     pub id: i64,
     pub name: String,
     pub sport: Sport,
+    /// Optional explicitly linked sub-sport (e.g. "road", "trail_running").
+    #[serde(default)]
+    pub sub_sport: Option<String>,
+    /// Most frequent sub-sport across activities matched to this segment.
+    #[serde(default)]
+    pub common_sub_sport: Option<String>,
     pub length_m: f64,
     pub gain_m: f64,
     pub avg_grade: f64,
     pub geometry: Segment,
     pub effort_count: u32,
     pub best_s: Option<f64>,
+    /// Mean effort duration in seconds across matched efforts.
+    #[serde(default)]
+    pub mean_s: Option<f64>,
     /// `false` when the segment was imported with an inferred sport and awaits
     /// user confirmation.
     #[serde(default = "default_true")]
     pub confirmed: bool,
+    /// `true` when this segment covers an entire activity GPS route.
+    #[serde(default)]
+    pub is_route: bool,
+}
+
+/// A proposed full-route segment discovered from unrouted GPS activities.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct RouteCandidate {
+    pub activity_id: ActivityId,
+    pub name: String,
+    pub sport: Sport,
+    pub sub_sport: Option<String>,
+    pub date: String,
+    pub length_m: f64,
+    pub gain_m: f64,
+    /// Number of unrouted same-sport GPS activities following this route (including `activity_id`).
+    pub match_count: u32,
+    pub matched_activity_ids: Vec<ActivityId>,
 }
 
 fn to_box(b: Bounds) -> repo::Box4 {
@@ -118,18 +145,24 @@ impl Library {
         let geometry: Segment = serde_json::from_str(&row.geometry_json)
             .map_err(|e| ServiceError::Invalid(e.to_string()))?;
         let id = row.id.unwrap_or_default();
-        let (effort_count, best_s) = repo::effort_summary(&self.conn(), id)?;
+        let conn = self.conn();
+        let (effort_count, best_s, mean_s) = repo::effort_summary(&conn, id)?;
+        let common_sub_sport = repo::common_sub_sport(&conn, id)?;
         Ok(SegmentInfo {
             id,
             name: row.name,
             sport: row.sport,
+            sub_sport: row.sub_sport,
+            common_sub_sport,
             length_m: row.length_m,
             gain_m: row.gain_m,
             avg_grade: geometry.avg_grade(),
             geometry,
             effort_count,
             best_s,
+            mean_s,
             confirmed: row.confirmed,
+            is_route: row.is_route,
         })
     }
 
@@ -152,6 +185,20 @@ impl Library {
         end_s: f64,
         name: &str,
     ) -> Result<SegmentInfo> {
+        self.create_segment_with_options(activity, start_s, end_s, name, None, false)
+    }
+
+    /// Creates a segment or full-route segment with optional explicit `sub_sport`
+    /// and `is_route` flag.
+    pub fn create_segment_with_options(
+        &self,
+        activity: ActivityId,
+        start_s: f64,
+        end_s: f64,
+        name: &str,
+        sub_sport: Option<String>,
+        is_route: bool,
+    ) -> Result<SegmentInfo> {
         let a = self.activity(activity)?;
         let s = self.streams(activity, &[Channel::Lat, Channel::Lon, Channel::Alt])?;
         let (Some(lat), Some(lon)) = (s.get(Channel::Lat), s.get(Channel::Lon)) else {
@@ -165,23 +212,61 @@ impl Library {
             end_s as usize,
         )
         .ok_or_else(|| ServiceError::Invalid("selection has too few GPS points".into()))?;
+        let cleaned_sub = sub_sport
+            .map(|x| x.trim().to_string())
+            .filter(|x| !x.is_empty());
         let row = SegmentRow {
             id: None,
             name: if name.trim().is_empty() {
-                format!("Segment from {}", a.fields.name)
+                if is_route {
+                    a.fields.name.clone()
+                } else {
+                    format!("Segment from {}", a.fields.name)
+                }
             } else {
                 name.trim().into()
             },
             sport: a.fields.sport,
+            sub_sport: cleaned_sub,
             geometry_json: serde_json::to_string(&seg)
                 .map_err(|e| ServiceError::Invalid(e.to_string()))?,
             length_m: seg.length_m,
             gain_m: seg.gain_m,
             created_at: Utc::now().timestamp(),
             confirmed: true,
+            is_route,
         };
         let id = repo::insert_segment(&self.conn(), self.athlete(), &row)?;
+        if is_route {
+            // Match the source activity immediately so it is marked as covered right away.
+            let _ = self.match_one(id, a.fields.sport, true, &seg, activity);
+        }
         self.segment(id)
+    }
+
+    /// Creates a full-route segment spanning the entire GPS track of `activity`.
+    pub fn create_route_segment(
+        &self,
+        activity: ActivityId,
+        name: &str,
+        sub_sport: Option<String>,
+    ) -> Result<SegmentInfo> {
+        let s = self.streams(activity, &[Channel::Lat, Channel::Lon])?;
+        let len = s
+            .get(Channel::Lat)
+            .map(|v| v.len())
+            .unwrap_or(0);
+        if len < 2 {
+            return Err(ServiceError::Invalid("activity has no GPS track".into()));
+        }
+        self.create_segment_with_options(
+            activity,
+            0.0,
+            (len - 1) as f64,
+            name,
+            sub_sport,
+            true,
+        )
     }
 
     /// Imports a segment from raw `(lat, lon)` coordinates (e.g. GoldenCheetah
@@ -267,12 +352,14 @@ impl Library {
                 name.trim().into()
             },
             sport: inferred_sport,
+            sub_sport: None,
             geometry_json: serde_json::to_string(&seg)
                 .map_err(|e| ServiceError::Invalid(e.to_string()))?,
             length_m: seg.length_m,
             gain_m: seg.gain_m,
             created_at: Utc::now().timestamp(),
             confirmed: false,
+            is_route: false,
         };
         let id = repo::insert_segment(&self.conn(), self.athlete(), &row)?;
 
@@ -318,6 +405,137 @@ impl Library {
             self.rematch_segment(id, &mut |_, _| {})?;
         }
         self.segment(id)
+    }
+
+    /// Updates a segment's explicit sub-sport link (`None` clears it).
+    pub fn set_segment_sub_sport(
+        &self,
+        id: i64,
+        sub_sport: Option<String>,
+    ) -> Result<SegmentInfo> {
+        repo::update_segment_sub_sport(&self.conn(), id, sub_sport.as_deref())?;
+        self.segment(id)
+    }
+
+    pub fn activity_has_route_segment(&self, activity: ActivityId) -> Result<bool> {
+        Ok(repo::activity_has_route_segment(&self.conn(), activity)?)
+    }
+
+    pub fn set_route_proposal_skipped(&self, activity: ActivityId, skipped: bool) -> Result<()> {
+        Ok(repo::set_route_proposal_skipped(
+            &self.conn(),
+            activity,
+            skipped,
+        )?)
+    }
+
+    pub fn is_route_proposal_skipped(&self, activity: ActivityId) -> Result<bool> {
+        Ok(repo::is_route_proposal_skipped(&self.conn(), activity)?)
+    }
+
+    /// Scans unrouted GPS activities (not covered by an existing route segment
+    /// and not permanently skipped) and clusters matching routes so the user can
+    /// accept or skip proposed full-route segments in bulk.
+    pub fn discover_route_candidates(&self, max_candidates: usize) -> Result<Vec<RouteCandidate>> {
+        let cap = max_candidates.clamp(1, 200);
+        let unrouted = repo::unrouted_gps_activities(&self.conn(), self.athlete())?;
+        if unrouted.is_empty() {
+            return Ok(vec![]);
+        }
+
+        // Index unrouted GPS activities per sport for fast spatial overlap lookup.
+        let mut by_sport: BTreeMap<Sport, Vec<(ActivityId, Bounds)>> = BTreeMap::new();
+        for &(aid, sport, b) in &unrouted {
+            by_sport.entry(sport).or_default().push((aid, from_box(b)));
+        }
+        let indexes: BTreeMap<Sport, BoundsIndex> = by_sport
+            .into_iter()
+            .map(|(s, items)| (s, BoundsIndex::new(items)))
+            .collect();
+
+        let mut covered: HashSet<ActivityId> = HashSet::new();
+        let mut out: Vec<RouteCandidate> = Vec::new();
+
+        for &(aid, sport, _) in &unrouted {
+            if covered.contains(&aid) {
+                continue;
+            }
+            let Ok(act) = self.activity(aid) else {
+                continue;
+            };
+            let Ok(streams) = self.streams(aid, &[Channel::Lat, Channel::Lon, Channel::Alt]) else {
+                continue;
+            };
+            let (Some(lat), Some(lon)) = (streams.get(Channel::Lat), streams.get(Channel::Lon))
+            else {
+                continue;
+            };
+            if lat.len() < 2 {
+                continue;
+            }
+            let Some(seg) = create_segment(lat, lon, streams.get(Channel::Alt), 0, lat.len() - 1)
+            else {
+                continue;
+            };
+            if seg.length_m < 200.0 {
+                continue;
+            }
+
+            let mut matched_ids = vec![aid];
+            covered.insert(aid);
+
+            if let Some(idx) = indexes.get(&sport) {
+                let query_box = seg.bounds.expanded(seg.start_gate.radius_m);
+                for other_id in idx.intersecting(&query_box) {
+                    if other_id == aid || covered.contains(&other_id) {
+                        continue;
+                    }
+                    let Ok(other_streams) = self.streams(other_id, &[Channel::Lat, Channel::Lon])
+                    else {
+                        continue;
+                    };
+                    let (Some(olat), Some(olon)) = (
+                        other_streams.get(Channel::Lat),
+                        other_streams.get(Channel::Lon),
+                    ) else {
+                        continue;
+                    };
+                    let hits = match_segment(&seg, olat, olon);
+                    if !hits.is_empty() {
+                        matched_ids.push(other_id);
+                        covered.insert(other_id);
+                    }
+                }
+            }
+
+            out.push(RouteCandidate {
+                activity_id: aid,
+                name: act.fields.name.clone(),
+                sport,
+                sub_sport: act.fields.sub_sport.clone(),
+                date: act.local_date().to_string(),
+                length_m: seg.length_m,
+                gain_m: seg.gain_m,
+                match_count: matched_ids.len() as u32,
+                matched_activity_ids: matched_ids,
+            });
+            if out.len() >= cap {
+                break;
+            }
+        }
+
+        // Show repeated routes first (highest match count), then newest date first.
+        out.sort_by(|a, b| {
+            b.match_count
+                .cmp(&a.match_count)
+                .then_with(|| b.date.cmp(&a.date))
+        });
+        Ok(out)
+    }
+
+    /// Lightweight per-activity stream and segment/route index for expression search.
+    pub fn activity_search_index(&self) -> Result<Vec<ActivitySearchEntry>> {
+        Ok(repo::activity_search_index(&self.conn(), self.athlete())?)
     }
 
     /// Activity IDs that match at least one unconfirmed segment.
@@ -454,6 +672,33 @@ mod tests {
         assert!((e.start_s - 3600.0).abs() < 30.0, "{e:?}");
         assert!(e.avg_hr.is_some());
         assert_eq!(lib.segments().unwrap()[0].effort_count, 1);
+        assert_eq!(lib.segments().unwrap()[0].mean_s, Some(e.elapsed_s));
         assert_eq!(lib.match_activity_segments(id).unwrap(), 1);
+
+        // Explicit sub-sport link, route discovery, route creation, permanent skip, and search index.
+        let updated = lib
+            .set_segment_sub_sport(seg.id, Some("road".into()))
+            .unwrap();
+        assert_eq!(updated.sub_sport.as_deref(), Some("road"));
+
+        let discovered = lib.discover_route_candidates(20).unwrap();
+        assert_eq!(discovered.len(), 1);
+        assert_eq!(discovered[0].activity_id, id);
+
+        let route_seg = lib
+            .create_route_segment(id, "Full Ride Route", Some("road".into()))
+            .unwrap();
+        assert!(route_seg.is_route);
+        assert_eq!(route_seg.sub_sport.as_deref(), Some("road"));
+        assert!(lib.activity_has_route_segment(id).unwrap());
+        // Once covered by a route segment, it is no longer proposed again.
+        assert!(lib.discover_route_candidates(20).unwrap().is_empty());
+
+        let idx = lib.activity_search_index().unwrap();
+        assert_eq!(idx.len(), 1);
+        assert_eq!(idx[0].activity_id, id);
+        assert!(idx[0].streams.iter().any(|s| s == "gps"));
+        assert!(idx[0].segment_ids.contains(&seg.id));
+        assert!(idx[0].segment_ids.contains(&route_seg.id));
     }
 }

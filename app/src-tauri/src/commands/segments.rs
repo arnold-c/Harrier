@@ -3,7 +3,7 @@
 use harrier_core::{ActivityId, Sport};
 use harrier_geo::Route;
 use harrier_service::jobs::Job;
-use harrier_service::segments::SegmentInfo;
+use harrier_service::segments::{RouteCandidate, SegmentInfo};
 use harrier_store::segments::SegmentEffort;
 use serde::Serialize;
 use specta::Type;
@@ -39,8 +39,28 @@ pub fn segments_create(
     start_s: f64,
     end_s: f64,
     name: String,
+    sub_sport: Option<String>,
 ) -> AppResult<CreatedSegment> {
-    let segment = state.lib.create_segment(activity, start_s, end_s, &name)?;
+    let segment =
+        state
+            .lib
+            .create_segment_with_options(activity, start_s, end_s, &name, sub_sport, false)?;
+    let job = state.jobs.submit(Job::RematchSegment {
+        segment: segment.id,
+    }) as u32;
+    Ok(CreatedSegment { segment, job })
+}
+
+/// Creates a full-route segment spanning an activity's entire GPS track.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn segments_create_route(
+    state: State<'_, AppState>,
+    activity: ActivityId,
+    name: String,
+    sub_sport: Option<String>,
+) -> AppResult<CreatedSegment> {
+    let segment = state.lib.create_route_segment(activity, &name, sub_sport)?;
     let job = state.jobs.submit(Job::RematchSegment {
         segment: segment.id,
     }) as u32;
@@ -92,6 +112,40 @@ pub fn segments_set_sport(
     sport: Sport,
 ) -> AppResult<SegmentInfo> {
     Ok(state.lib.set_segment_sport(id, sport)?)
+}
+
+/// Updates a segment's explicit sub-sport link (`None` clears it).
+#[tauri::command(async)]
+#[specta::specta]
+pub fn segments_set_sub_sport(
+    state: State<'_, AppState>,
+    id: i64,
+    sub_sport: Option<String>,
+) -> AppResult<SegmentInfo> {
+    Ok(state.lib.set_segment_sub_sport(id, sub_sport)?)
+}
+
+/// Permanently skips (or un-skips) full-route segment proposals for an activity.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn segments_skip_route_proposal(
+    state: State<'_, AppState>,
+    activity: ActivityId,
+    skipped: bool,
+) -> AppResult<()> {
+    Ok(state.lib.set_route_proposal_skipped(activity, skipped)?)
+}
+
+/// Scans unrouted GPS activities and proposes clustered full-route candidates.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn segments_discover_routes(
+    state: State<'_, AppState>,
+    max_candidates: u32,
+) -> AppResult<Vec<RouteCandidate>> {
+    Ok(state
+        .lib
+        .discover_route_candidates(max_candidates as usize)?)
 }
 
 /// Activity IDs that match at least one unconfirmed segment.

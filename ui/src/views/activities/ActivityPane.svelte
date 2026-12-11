@@ -8,7 +8,7 @@
   import { api, errorMessage } from "../../api/client";
   import type { Sport } from "../../api/client";
   import { onActions } from "../../app/actions";
-  import { mergeFieldHighlights } from "../../app/review";
+  import { MERGE_CTA_LABEL, mergeFieldHighlights, openDuplicateMerge, pendingMergesByActivity } from "../../app/review";
   import { SPORT_COLOURS, SPORT_LABELS, SUB_SPORTS, activityDate, activityTime, subSportKey, subSportLabel } from "../../lib/format";
   import { makeContext } from "../../layout/context";
   import { askConfirm, askText } from "../../lib/ask";
@@ -48,6 +48,7 @@
   onMount(() => () => activityDetail.set(null));
 
   const activity = $derived($activityDetail?.activity ?? null);
+  const pendingMerge = $derived(activity && deletable ? ($pendingMergesByActivity.get(activity.id) ?? null) : null);
   const activeHighlights = $derived(
     activity && $mergeFieldHighlights?.previewId === activity.id ? $mergeFieldHighlights.fields : null,
   );
@@ -239,6 +240,14 @@
         </select>
       </label>
       {@render actions?.()}
+      {#if pendingMerge}
+        <button
+          type="button"
+          class="pending-merge-cta"
+          onclick={() => openDuplicateMerge(pendingMerge, "library")}
+          title={`Pending import waiting for review (“${pendingMerge.activity.name}”) — open side-by-side merge comparison`}
+        >{MERGE_CTA_LABEL}</button>
+      {/if}
       {#if deletable}<button class="danger" onclick={remove}>Delete</button>{/if}
     </header>
     <SelectionStrip />
@@ -403,5 +412,19 @@
     border: 1px solid #dc2626;
     background: rgba(220, 38, 38, 0.18);
     color: #b91c1c;
+  }
+  .pending-merge-cta {
+    background: #ea580c;
+    border-color: #c2410c;
+    color: #fff;
+    font-weight: 600;
+    padding: 4px 12px;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+  .pending-merge-cta:hover {
+    background: #c2410c;
+    border-color: #9a3412;
+    color: #fff;
   }
 </style>

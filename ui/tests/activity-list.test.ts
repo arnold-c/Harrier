@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../src/api/client";
 import type { Activity, ActivityDetail, ActivityFilter, Season, Sport } from "../src/api/client";
 import { activityDate } from "../src/lib/format";
+import { staged } from "../src/app/review";
 import { activityListLimit, dataVersion, selectedActivity } from "../src/state/context";
 import ActivityList from "../src/views/activities/ActivityList.svelte";
 
@@ -104,6 +105,7 @@ describe("ActivityList", () => {
     selectedActivity.set(null);
     activityListLimit.set(3);
     dataVersion.set(0);
+    staged.set([]);
 
     dataset = [
       makeActivity(1, "2026-06-10", "bike", "Summer Ride 2026"),
@@ -465,6 +467,36 @@ describe("ActivityList", () => {
     btn!.click();
     await flush();
     expect(renderedIds()).toEqual([2, 5]);
+
+    btn!.click();
+    await flush();
+    expect(renderedIds()).toEqual([1, 2, 3]);
+  });
+
+  it("highlights activities with pending import merges and filters to them across all pages", async () => {
+    staged.set([
+      {
+        activity: { ...makeActivity(101, "2026-05-01", "run", "GC Spring Run"), format: "goldencheetah" },
+        likely_duplicate: dataset.find((a) => a.id === 2)!,
+      },
+      {
+        activity: { ...makeActivity(102, "2018-01-20", "bike", "GC Winter Base"), format: "goldencheetah" },
+        likely_duplicate: dataset.find((a) => a.id === 7)!,
+      },
+    ]);
+    mountList();
+    await flush();
+
+    const btn = target.querySelector<HTMLButtonElement>("button.pending-merge-filter");
+    expect(btn?.textContent?.trim()).toBe("Pending merges (2)");
+    expect(target.querySelector('li[data-activity-id="2"]')?.classList.contains("has-pending-merge")).toBe(true);
+    expect(target.querySelector('li[data-activity-id="1"]')?.classList.contains("has-pending-merge")).toBe(false);
+
+    // Clicking the filter includes activity 7 even though activityListLimit is 3.
+    btn!.click();
+    await flush();
+    expect(renderedIds()).toEqual([2, 7]);
+    expect(btn?.textContent?.trim()).toBe("Showing merge reviews (2)");
 
     btn!.click();
     await flush();

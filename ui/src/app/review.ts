@@ -3,7 +3,7 @@
 // merge) that replaces the tabs while open. Only one activity pane is
 // mounted at a time, so the tabs are hidden while a full-screen view shows.
 
-import { get, writable } from "svelte/store";
+import { derived, get, writable } from "svelte/store";
 import { api, inTauri } from "../api/client";
 import type { MergeField, MergeMode, StagedActivity } from "../api/client";
 import type { FieldDiffKind } from "../lib/merge";
@@ -37,6 +37,16 @@ export const fullScreen = writable<FullScreen | null>(null);
 export const reviewOpen = writable(false);
 /** Activities waiting for review, oldest first. */
 export const staged = writable<StagedActivity[]>([]);
+/** Pending duplicate merges indexed by the existing library activity id. */
+export const pendingMergesByActivity = derived(staged, ($staged) => {
+  const map = new Map<number, StagedActivity>();
+  for (const s of $staged) {
+    if (s.likely_duplicate && !map.has(s.likely_duplicate.id)) {
+      map.set(s.likely_duplicate.id, s);
+    }
+  }
+  return map;
+});
 /** True while fetching staged activities / duplicate matches for the review dialog. */
 export const reviewLoading = writable(false);
 /** The dialog that scans the watched folders now. */

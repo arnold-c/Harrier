@@ -8,6 +8,7 @@
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { Activity, Season, Sport } from "../../api/client";
   import { onActions, runAction } from "../../app/actions";
+  import { openReview, pendingMergesByActivity } from "../../app/review";
   import { autocomplete } from "../../lib/autocomplete";
   import {
     SPORT_COLOURS,
@@ -46,9 +47,22 @@
   let code = $state("");
   let testsOnly = $state(false);
   let unconfirmedOnly = $state(false);
+  let pendingMergesOnly = $state(false);
   let unconfirmedActivityIds = $state<Set<number>>(new Set());
+  const pendingMergeCount = $derived($pendingMergesByActivity.size);
   const filtered = $derived(
-    !!(text.trim() || kind || period.kind !== "all" || jumpDate || rpe || zone || code.trim() || testsOnly || unconfirmedOnly),
+    !!(
+      text.trim() ||
+      kind ||
+      period.kind !== "all" ||
+      jumpDate ||
+      rpe ||
+      zone ||
+      code.trim() ||
+      testsOnly ||
+      unconfirmedOnly ||
+      pendingMergesOnly
+    ),
   );
   let activities = $state<Activity[]>([]);
   let error = $state<string | null>(null);
@@ -177,8 +191,8 @@
       // Clear any narrowing filters that could hide an externally selected activity,
       // and shift the year filter to that activity's year (unless showing all activities).
       let changed = false;
-      if (!pendingLocateKeepFilters && (text || kind || rpe || zone || code || testsOnly || unconfirmedOnly)) {
-        [text, kind, rpe, zone, code, testsOnly, unconfirmedOnly] = ["", "", "", "", "", false, false];
+      if (!pendingLocateKeepFilters && (text || kind || rpe || zone || code || testsOnly || unconfirmedOnly || pendingMergesOnly)) {
+        [text, kind, rpe, zone, code, testsOnly, unconfirmedOnly, pendingMergesOnly] = ["", "", "", "", "", false, false, false];
         changed = true;
       }
       const alreadyOnTargetYear = period.kind === "year" && period.year === targetYear;
@@ -231,7 +245,17 @@
         unconfirmed_segments_only: unconfirmedOnly,
       };
       let rows: Activity[];
-      if (period.kind === "all" && jumpAnchorDate && effectiveLimit !== null) {
+      if (pendingMergesOnly) {
+        const pendingMap = $pendingMergesByActivity;
+        const all = await api.listActivities({
+          ...base,
+          from: periodBounds.from,
+          to: periodBounds.to,
+          limit: null,
+        });
+        if (seq !== loadSeq) return;
+        rows = all.filter((a) => pendingMap.has(a.id));
+      } else if (period.kind === "all" && jumpAnchorDate && effectiveLimit !== null) {
         // Center the page window around the jumped-to date while period stays "All years".
         const afterCap = Math.floor(effectiveLimit / 2);
         const afterAll =
@@ -373,6 +397,12 @@
   });
 
   $effect(() => {
+    if ($pendingMergesByActivity.size === 0 && pendingMergesOnly) {
+      pendingMergesOnly = false;
+    }
+  });
+
+  $effect(() => {
     // Reload when filters, period, jump window, page size or data change.
     void [
       text,
@@ -386,6 +416,8 @@
       code,
       testsOnly,
       unconfirmedOnly,
+      pendingMergesOnly,
+      $pendingMergesByActivity,
       effectiveLimit,
       $dataVersion,
     ];
@@ -417,7 +449,7 @@
 
   function clearFilters() {
     cancelLocate();
-    [text, kind, rpe, zone, code, testsOnly, unconfirmedOnly] = ["", "", "", "", "", false, false];
+    [text, kind, rpe, zone, code, testsOnly, unconfirmedOnly, pendingMergesOnly] = ["", "", "", "", "", false, false, false];
     period = { kind: "all" };
     jumpDate = "";
     jumpAnchorDate = "";
@@ -528,6 +560,23 @@
       />
       {#if filtered}<button onclick={clearFilters} title="Clear the search and filters">Clear</button>{/if}
     </div>
+    {#if pendingMergeCount > 0 || pendingMergesOnly}
+      <div class="row pending-merge-bar">
+        <button
+          type="button"
+          class="grow pending-merge-filter"
+          class:active={pendingMergesOnly}
+          onclick={() => {
+            cancelLocate();
+            pendingMergesOnly = !pendingMergesOnly;
+          }}
+          title="Filter activities to those with an import merge waiting for review"
+        >
+          {pendingMergesOnly ? `Showing merge reviews (${pendingMergeCount})` : `Pending merges (${pendingMergeCount})`}
+        </button>
+        <button type="button" onclick={openReview} title="Open the import review popup">Review…</button>
+      </div>
+    {/if}
     {#if unconfirmedActivityIds.size > 0 || unconfirmedOnly}
       <div class="row unconfirmed-bar">
         <button
@@ -549,11 +598,13 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <ul tabindex="0" onkeydown={keydown} bind:this={listEl}>
     {#each activities as a (a.id)}
+      {@const pendingMerge = $pendingMergesByActivity.get(a.id)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
       <li
         data-activity-id={a.id}
         class:selected={a.id === $selectedActivity}
         class:has-unconfirmed={unconfirmedActivityIds.has(a.id)}
+        class:has-pending-merge={!!pendingMerge}
         onclick={() => {
           trackedSelectedId = a.id;
           pendingLocateId = null;
@@ -567,6 +618,7 @@
           <div class="row">
             <strong class="grow name">{a.name}</strong>
             {#if a.sub_sport}<span class="muted sub">{subSportLabel(a.sub_sport)}</span>{/if}
+            {#if pendingMerge}<span class="chip pending-merge-chip" title={`Pending import merge waiting for review: “${pendingMerge.activity.name}”`}>merge</span>{/if}
             {#if unconfirmedActivityIds.has(a.id)}<span class="chip unconfirmed-chip" title="Contains an unconfirmed suggested segment">segment?</span>{/if}
             {#if a.is_test}<span class="chip" style:background="var(--accent)">test</span>{/if}
           </div>
@@ -676,8 +728,32 @@
     padding: 6px 8px;
     border-top: 1px solid var(--border);
   }
-  .unconfirmed-bar {
+  .unconfirmed-bar,
+  .pending-merge-bar {
     gap: 6px;
+  }
+  .pending-merge-filter {
+    border-color: #ea580c;
+    background: rgba(234, 88, 12, 0.14);
+    color: #c2410c;
+    font-weight: 600;
+  }
+  .pending-merge-filter.active {
+    background: #ea580c;
+    color: #fff;
+  }
+  li.has-pending-merge {
+    box-shadow: inset 4px 0 0 #ea580c;
+    background: rgba(234, 88, 12, 0.09);
+  }
+  li.has-pending-merge.selected {
+    background: color-mix(in srgb, var(--selection) 72%, rgba(234, 88, 12, 0.28));
+  }
+  .pending-merge-chip {
+    background: #ea580c;
+    color: #fff;
+    border: 1px solid #c2410c;
+    font-weight: 600;
   }
   .unconfirmed-filter {
     border-color: #d97706;

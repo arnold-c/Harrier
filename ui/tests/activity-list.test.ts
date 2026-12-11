@@ -73,6 +73,7 @@ function filterActivities(all: Activity[], filter: ActivityFilter): Activity[] {
       return false;
     if (filter.workout_code && !(a.workout_code ?? "").includes(filter.workout_code)) return false;
     if (filter.tests_only && !a.is_test) return false;
+    if (filter.unconfirmed_segments_only && !unconfirmedIds.includes(a.id)) return false;
     if (filter.from && d < filter.from) return false;
     if (filter.to && d > filter.to) return false;
     return true;
@@ -86,6 +87,8 @@ async function flush(): Promise<void> {
     await Promise.resolve();
   }
 }
+
+let unconfirmedIds: number[] = [];
 
 describe("ActivityList", () => {
   let target: HTMLDivElement;
@@ -122,6 +125,8 @@ describe("ActivityList", () => {
       makeSeason({ id: 202, name: "Spring Block", kind: "block", parent_id: 201, start_date: "2025-03-01", end_date: "2025-05-31", colour: "#59a14f", sort_order: 10 }),
     ];
 
+    unconfirmedIds = [];
+    vi.spyOn(api, "segmentsUnconfirmedActivities").mockImplementation(async () => unconfirmedIds);
     vi.spyOn(api, "listActivities").mockImplementation(async (filter) => filterActivities(dataset, filter));
     vi.spyOn(api, "getActivity").mockImplementation(async (id) => {
       const found = dataset.find((a) => a.id === id);
@@ -445,5 +450,24 @@ describe("ActivityList", () => {
 
     expect(periodLabel()).toBe("2025");
     expect(renderedIds()).toEqual([3, 4]);
+  });
+
+  it("shows and toggles the unconfirmed segments filter button and highlights rows", async () => {
+    unconfirmedIds = [2, 5];
+    mountList();
+    await flush();
+
+    const btn = target.querySelector<HTMLButtonElement>("button.unconfirmed-filter");
+    expect(btn?.textContent?.trim()).toBe("Confirm segments (2)");
+    expect(target.querySelector('li[data-activity-id="2"]')?.classList.contains("has-unconfirmed")).toBe(true);
+    expect(target.querySelector('li[data-activity-id="1"]')?.classList.contains("has-unconfirmed")).toBe(false);
+
+    btn!.click();
+    await flush();
+    expect(renderedIds()).toEqual([2, 5]);
+
+    btn!.click();
+    await flush();
+    expect(renderedIds()).toEqual([1, 2, 3]);
   });
 });

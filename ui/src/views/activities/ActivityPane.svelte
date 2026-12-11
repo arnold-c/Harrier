@@ -12,7 +12,7 @@
   import { makeContext } from "../../layout/context";
   import { askConfirm, askText } from "../../lib/ask";
   import PageView from "../../layout/PageView.svelte";
-  import { activityDetail, bumpData, clearActivitySelection, dataVersion, units, xAxis } from "../../state/context";
+  import { activityDetail, bumpData, clearActivitySelection, dataVersion, selectedSegment, tab, units, xAxis } from "../../state/context";
   import SelectionStrip from "./SelectionStrip.svelte";
 
   let {
@@ -47,6 +47,46 @@
   onMount(() => () => activityDetail.set(null));
 
   const activity = $derived($activityDetail?.activity ?? null);
+  // Deduplicated unconfirmed segments matched on this activity.
+  const unconfirmedEfforts = $derived.by(() => {
+    const efforts = $activityDetail?.efforts ?? [];
+    const seen = new Set<number>();
+    const out: typeof efforts = [];
+    for (const e of efforts) {
+      if (e.segment_confirmed === false && !seen.has(e.segment_id)) {
+        seen.add(e.segment_id);
+        out.push(e);
+      }
+    }
+    return out;
+  });
+  let segmentSports = $state<Record<number, Sport>>({});
+  let confirmingSegmentId = $state<number | null>(null);
+
+  async function confirmSegmentOnActivity(segmentId: number, fallbackSport: Sport) {
+    confirmingSegmentId = segmentId;
+    try {
+      await api.segmentsConfirm(segmentId, segmentSports[segmentId] ?? fallbackSport);
+      bumpData();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      confirmingSegmentId = null;
+    }
+  }
+
+  async function deleteSegmentOnActivity(segmentId: number, name: string) {
+    if (!(await askConfirm(`Delete the suggested segment “${name}” and its efforts?`, { action: "Delete", danger: true }))) return;
+    confirmingSegmentId = segmentId;
+    try {
+      await api.segmentsDelete(segmentId);
+      bumpData();
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      confirmingSegmentId = null;
+    }
+  }
   // Rebuild the chart context only when what charts see changes, not on
   // every reload of the activity (editing notes would remount the tiles).
   const info = $derived(
@@ -158,6 +198,51 @@
       {#if deletable}<button class="danger" onclick={remove}>Delete</button>{/if}
     </header>
     <SelectionStrip />
+    {#if unconfirmedEfforts.length > 0}
+      <div class="unconfirmed-box" role="region" aria-label="Unconfirmed segments">
+        <div class="unconfirmed-head">
+          <strong>Suggested segments needing confirmation</strong>
+          <span class="muted">Verify the inferred sport or remove the suggestion.</span>
+        </div>
+        <div class="unconfirmed-list">
+          {#each unconfirmedEfforts as e (e.segment_id)}
+            {@const fallback = e.segment_sport ?? activity.sport}
+            {@const name = e.segment_name ?? `Segment ${e.segment_id}`}
+            <div class="unconfirmed-item">
+              <a
+                href="#top"
+                class="seg-name"
+                onclick={(ev) => {
+                  ev.preventDefault();
+                  selectedSegment.set(e.segment_id);
+                  tab.set("segments");
+                }}
+              >{name}</a>
+              <select
+                aria-label={`Sport for ${name}`}
+                value={segmentSports[e.segment_id] ?? fallback}
+                disabled={confirmingSegmentId === e.segment_id}
+                onchange={(ev) => (segmentSports = { ...segmentSports, [e.segment_id]: (ev.target as HTMLSelectElement).value as Sport })}
+              >
+                {#each Object.entries(SPORT_LABELS) as [key, label] (key)}
+                  <option value={key}>{label}</option>
+                {/each}
+              </select>
+              <button
+                class="primary"
+                disabled={confirmingSegmentId === e.segment_id}
+                onclick={() => confirmSegmentOnActivity(e.segment_id, fallback)}
+              >Confirm</button>
+              <button
+                class="danger"
+                disabled={confirmingSegmentId === e.segment_id}
+                onclick={() => deleteSegmentOnActivity(e.segment_id, name)}
+              >Delete</button>
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
     <PageView tab="activities" {ctx} {version} />
   {/if}
 </section>
@@ -184,5 +269,41 @@
   .sport {
     color: #fff;
     border: none;
+  }
+  .unconfirmed-box {
+    margin: 0 4px;
+    padding: 8px 10px;
+    border: 1.5px solid #d97706;
+    border-radius: 6px;
+    background: rgba(245, 158, 11, 0.12);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .unconfirmed-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .unconfirmed-head strong {
+    color: #b45309;
+  }
+  .unconfirmed-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .unconfirmed-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border: 1px solid rgba(217, 119, 6, 0.45);
+    border-radius: 5px;
+    background: var(--panel);
+  }
+  .seg-name {
+    font-weight: 600;
   }
 </style>

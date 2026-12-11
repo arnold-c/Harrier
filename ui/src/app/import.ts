@@ -22,8 +22,18 @@ export async function importFilesDialog(): Promise<void> {
 }
 
 export async function importFolderDialog(): Promise<void> {
-  const folder = await pickFolder("Import a folder (for example a GoldenCheetah activities folder)");
+  const folder = await pickFolder("Import a folder (activity files, or a GoldenCheetah athlete folder)");
   if (folder) await importPaths([folder]);
+}
+
+export async function importGcAthleteDialog(): Promise<void> {
+  const folder = await pickFolder("Select a GoldenCheetah athlete folder (containing config/ and activities/)");
+  if (!folder) return;
+  try {
+    await api.importGcAthlete(folder, "ask");
+  } catch (e) {
+    importError.set(errorMessage(e));
+  }
 }
 
 /** Reports that need a decision: likely duplicates. */

@@ -85,11 +85,14 @@ export const lapsTable: ChartType<Record<string, never>> = {
         ...rangeCells(series, l.start_s, l.end_s, ctx),
         ...(isTest ? [`<button data-lap="${l.idx}" title="Use this lap as a test interval for CP fitting">Test interval</button>`] : []),
       ]);
-      const effortRows = efforts.map((e) => [
-        esc(e.segment_name ?? `Segment ${e.segment_id}`),
-        ...rangeCells(series, e.start_s, e.end_s, ctx),
-        e.vam === null ? "–" : `${Math.round(e.vam)} m/h`,
-      ]);
+      const effortRows = efforts.map((e) => {
+        const name = esc(e.segment_name ?? `Segment ${e.segment_id}`);
+        const label =
+          e.segment_confirmed === false
+            ? `<span style="display:inline-flex;align-items:center;gap:6px;padding:1px 6px;border:1px solid #d97706;border-radius:4px;background:rgba(245,158,11,0.14)">${name}<span style="color:#b45309;font-size:0.85em;font-weight:600">unconfirmed</span></span>`
+            : name;
+        return [label, ...rangeCells(series, e.start_s, e.end_s, ctx), e.vam === null ? "–" : `${Math.round(e.vam)} m/h`];
+      });
       el.innerHTML = `<div style="overflow:auto;height:100%">${[
         laps.length ? tableHtml(["Lap", ...RANGE_HEAD, ...(isTest ? [""] : [])], lapRows, [...numeric, false]) : "",
         efforts.length ? `<h4 style="margin:10px 8px 4px">Segments</h4>${tableHtml(["Segment", ...RANGE_HEAD, "VAM"], effortRows, [...numeric, true])}` : "",

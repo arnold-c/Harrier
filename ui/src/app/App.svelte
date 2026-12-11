@@ -6,7 +6,8 @@
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { api, errorMessage, inTauri, onMenu } from "../api/client";
   import { exportLibraryDialog } from "./library";
-  import { importFilesDialog, importFolderDialog, importPaths } from "./import";
+  import { importFilesDialog, importFolderDialog, importGcAthleteDialog, importPaths } from "./import";
+  import type { SegmentInfo } from "../api/client";
   import { bindings, handleKey, loadBindings, onActions, runAction, shortcutHint } from "./actions";
   import type { ActionId } from "./actions";
   import { dataVersion, selectedActivity, tab, units } from "../state/context";
@@ -36,6 +37,7 @@
   import ReviewDialog from "./ReviewDialog.svelte";
   import ReviewView from "./ReviewView.svelte";
   import ScanDialog from "./ScanDialog.svelte";
+  import SegmentReviewDialog from "./SegmentReviewDialog.svelte";
   import { fullScreen, openReview, scanOpen, staged } from "./review";
   import { closeSettings, openSettings, settingsTab } from "./settings";
   import { athleteSettingsOpen, bodyImportOpen, showOnAthleteTab, thresholdProposal } from "./athlete";
@@ -66,6 +68,9 @@
   let searching = $state(false);
   let dropping = $state(false);
   let calendarDate = $state<string | null>(null);
+  let allSegments = $state<SegmentInfo[]>([]);
+  let segmentReviewOpen = $state(false);
+  const unconfirmedSegments = $derived(allSegments.filter((s) => s.confirmed === false));
 
   function openActivity(id: number) {
     selectedActivity.set(id);
@@ -94,8 +99,10 @@
       search: () => (searching = true),
       "import-files": importFilesDialog,
       "import-folder": importFolderDialog,
+      "import-gc-athlete": importGcAthleteDialog,
       "import-review": openReview,
       "import-scan": () => scanOpen.set(true),
+      "segments-review": () => (segmentReviewOpen = true),
       "export-library": exportLibraryDialog,
       "recompute-metrics": () =>
         api
@@ -125,7 +132,10 @@
 
   $effect(() => {
     void $dataVersion;
-    if (inTauri()) api.metricInfos().then((m) => metricInfos.set(m));
+    if (inTauri()) {
+      api.metricInfos().then((m) => metricInfos.set(m));
+      api.segmentsList().then((s) => (allSegments = s)).catch(() => {});
+    }
   });
 
   onMount(() => {
@@ -187,6 +197,15 @@
       <span class="grow"></span>
       {#if $staged.length > 0}
         <button onclick={openReview} title="New activities from the watched folders wait for review">Review ({$staged.length})</button>
+      {/if}
+      {#if unconfirmedSegments.length > 0}
+        <button
+          class="seg-review-btn"
+          onclick={() => (segmentReviewOpen = true)}
+          title="Imported segments with suggested sports waiting for confirmation"
+        >
+          Review segments ({unconfirmedSegments.length})
+        </button>
       {/if}
       <button onclick={() => (searching = true)} title={shortcutHint($bindings, "search").trim()}>Search</button>
       <button class="primary" onclick={importFilesDialog}>Import…</button>
@@ -263,6 +282,10 @@
   />
 {/if}
 
+{#if segmentReviewOpen}
+  <SegmentReviewDialog segments={allSegments} onclose={() => (segmentReviewOpen = false)} />
+{/if}
+
 <ReviewDialog />
 <ScanDialog />
 <Jobs />
@@ -309,6 +332,12 @@
   nav button.primary {
     background: var(--accent);
     color: var(--accent-fg);
+  }
+  nav button.seg-review-btn {
+    border-color: #d97706;
+    background: rgba(245, 158, 11, 0.16);
+    color: #b45309;
+    font-weight: 600;
   }
   main {
     flex: 1;

@@ -23,6 +23,11 @@ export const commands = {
 	 *  `jobsProgress` events. Returns the job id.
 	 */
 	importFiles: (paths: string[], policy: DuplicatePolicy, options?: InvokeOptions) => __TAURI_INVOKE<number>("import_files", { paths, policy }, options),
+	/**
+	 *  Queues a full GoldenCheetah athlete-folder import (profile, measurements,
+	 *  dated thresholds/zones, seasons, activities and unconfirmed segments).
+	 */
+	importGcAthlete: (folder: string, policy: DuplicatePolicy, options?: InvokeOptions) => __TAURI_INVOKE<number>("import_gc_athlete", { folder, policy }, options),
 	recomputeMetrics: (options?: InvokeOptions) => __TAURI_INVOKE<number>("recompute_metrics", undefined, options),
 	staleCount: (options?: InvokeOptions) => __TAURI_INVOKE<number>("stale_count", undefined, options),
 	settingsGet: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<Value | null>("settings_get", { key }, options),
@@ -138,6 +143,15 @@ export const commands = {
 	segmentsDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("segments_delete", { id }, options),
 	segmentsEfforts: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<SegmentEffort[]>("segments_efforts", { id }, options),
 	segmentsRematch: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<number>("segments_rematch", { id }, options),
+	/**
+	 *  Confirms an imported segment (optionally changing its sport, which rematches
+	 *  its efforts against activities of the chosen sport).
+	 */
+	segmentsConfirm: (id: number, sport: Sport | null, options?: InvokeOptions) => __TAURI_INVOKE<SegmentInfo>("segments_confirm", { id, sport }, options),
+	/**  Changes a segment's sport and rematches its efforts. */
+	segmentsSetSport: (id: number, sport: Sport, options?: InvokeOptions) => __TAURI_INVOKE<SegmentInfo>("segments_set_sport", { id, sport }, options),
+	/**  Activity IDs that match at least one unconfirmed segment. */
+	segmentsUnconfirmedActivities: (options?: InvokeOptions) => __TAURI_INVOKE<number[]>("segments_unconfirmed_activities", undefined, options),
 	pagesList: (tab: string, options?: InvokeOptions) => __TAURI_INVOKE<Page[]>("pages_list", { tab }, options),
 	pagesSave: (id: string | null, ord: number | null, spec: Value, options?: InvokeOptions) => __TAURI_INVOKE<Page>("pages_save", { id, ord, spec }, options),
 	/**  Deletes a user page, or resets a customised built-in page. */
@@ -254,6 +268,8 @@ export type ActivityFilter = {
 	offset?: number | null,
 	/**  Only activities marked as tests. */
 	tests_only?: boolean,
+	/**  Only activities that match at least one unconfirmed segment. */
+	unconfirmed_segments_only?: boolean,
 };
 
 /**
@@ -276,6 +292,8 @@ export type ActivityPatch = {
 	workout_zone?: number | null,
 	/**  `null` or blank text clears the code; leaving it out keeps it. */
 	workout_code?: string | null,
+	/**  Replaces the activity's keywords when present. */
+	keywords?: string[] | null,
 	notes_md?: string | null,
 	is_test?: boolean | null,
 };
@@ -1109,6 +1127,36 @@ export type MenuShortcut = {
 	accelerator: string | null,
 };
 
+/**  A metadata section that can be resolved independently during a merge. */
+export type MergeField = "name" | "sport" | "rpe" | "weight" | "workout_zone" | "workout_code" | "keywords" | "notes" | "is_test";
+
+/**  Where one metadata section of the merged activity comes from. */
+export type MergeFieldChoice =
+	| { kind: "part"; activity: number }
+	| { kind: "combine" };
+
+/**  One part's value for a metadata section. */
+export type MergeFieldValue = {
+	activity: number,
+	/**  Human-readable display of the part's value (empty string when unset). */
+	display: string,
+	/**  True when the part has no meaningful value (or only an auto-generated default name). */
+	empty: boolean,
+	/**  True when the user explicitly edited this section on this activity. */
+	edited: boolean,
+};
+
+/**  Harrier's automatic proposal for one metadata section, flagging conflicts. */
+export type MergeFieldProposal = {
+	field: MergeField,
+	values: MergeFieldValue[],
+	/**  True when two or more parts hold differing non-empty values. */
+	conflict: boolean,
+	recommended: MergeFieldChoice,
+	/**  Short explanation for the recommendation. */
+	reason: string,
+};
+
 export type MergeMode = 
 /**
  *  Recordings of the same session side by side: one activity with
@@ -1143,6 +1191,8 @@ export type MergePlan = {
 	 */
 	sources: { [key in string]: number },
 	laps: LapSource,
+	/**  Per-section metadata choices; omitted sections fall back to the base part. */
+	field_choices?: Partial<{ [key in MergeField]: MergeFieldChoice }>,
 };
 
 /**  A suggested plan, with what the UI shows beside it. */
@@ -1158,6 +1208,8 @@ export type MergeSetup = {
 	laps: PartLaps[],
 	/**  Every stream of the parts, channels first; not the moving mask. */
 	streams: MergeStream[],
+	/**  Per-section metadata comparison, conflict flags and recommendations. */
+	fields?: MergeFieldProposal[],
 };
 
 /**  A stream some of the parts have. */
@@ -1261,6 +1313,8 @@ export type NewActivity = {
 	workout_zone: number | null,
 	/**  The session plan in one line, such as "5x10min Z4 efforts". */
 	workout_code: string | null,
+	/**  User keywords / tags attached to the activity (e.g. "Hills", "Race"). */
+	keywords?: string[],
 	/**
 	 *  Places the route passes, where it starts first, such as
 	 *  "Toronto, Ontario, CA". Empty without GPS.
@@ -1271,6 +1325,11 @@ export type NewActivity = {
 	manual: boolean,
 	/**  Marked as a test effort for CP fitting. */
 	is_test: boolean,
+	/**
+	 *  Names of fields explicitly edited by the user in Harrier (e.g. "name",
+	 *  "notes_md", "rpe"), used so existing edits take precedence on merge.
+	 */
+	edited_fields?: string[],
 };
 
 /**  Kind of observation used by response models, likelihood, and backtests. */
@@ -1556,6 +1615,10 @@ export type SegmentEffort = {
 	date: string | null,
 	/**  Filled when read back. */
 	segment_name: string | null,
+	/**  Filled when read back: whether the segment has been confirmed by the user. */
+	segment_confirmed?: boolean,
+	/**  Filled when read back: the segment's sport. */
+	segment_sport?: Sport | null,
 	/**  Filled when read back. */
 	activity_name: string | null,
 	start_s: number,
@@ -1579,6 +1642,11 @@ export type SegmentInfo = {
 	geometry: Segment,
 	effort_count: number,
 	best_s: number | null,
+	/**
+	 *  `false` when the segment was imported with an inferred sport and awaits
+	 *  user confirmation.
+	 */
+	confirmed?: boolean,
 };
 
 /**

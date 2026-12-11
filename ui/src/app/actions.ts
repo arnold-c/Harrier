@@ -33,6 +33,7 @@ export const ACTIONS = [
 
   action("import-files", "Import files…", "File", ["Cmd+O"], true),
   action("import-folder", "Import folder…", "File", ["Shift+Cmd+O"], true),
+  action("import-gc-athlete", "Import GoldenCheetah athlete…", "File", [], true),
   action("import-scan", "Scan watched folders…", "File", [], true),
   action("export-library", "Export library…", "File", [], true),
   action("recompute-metrics", "Recompute stale metrics", "File"),
@@ -96,6 +97,7 @@ export const ACTIONS = [
   action("segment-rename", "Rename segment…", "Segments"),
   action("segment-rematch", "Rematch segment", "Segments"),
   action("segment-delete", "Delete segment…", "Segments"),
+  action("segments-review", "Review unconfirmed segments…", "Segments"),
 ];
 
 export type ActionId = (typeof ACTIONS)[number]["id"];

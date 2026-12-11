@@ -7,7 +7,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { Activity, Season, Sport } from "../../api/client";
-  import { onActions } from "../../app/actions";
+  import { onActions, runAction } from "../../app/actions";
   import { autocomplete } from "../../lib/autocomplete";
   import {
     SPORT_COLOURS,
@@ -45,8 +45,10 @@
   let zone = $state("");
   let code = $state("");
   let testsOnly = $state(false);
+  let unconfirmedOnly = $state(false);
+  let unconfirmedActivityIds = $state<Set<number>>(new Set());
   const filtered = $derived(
-    !!(text.trim() || kind || period.kind !== "all" || jumpDate || rpe || zone || code.trim() || testsOnly),
+    !!(text.trim() || kind || period.kind !== "all" || jumpDate || rpe || zone || code.trim() || testsOnly || unconfirmedOnly),
   );
   let activities = $state<Activity[]>([]);
   let error = $state<string | null>(null);
@@ -129,6 +131,16 @@
     }
   }
 
+  async function refreshUnconfirmed() {
+    try {
+      const ids = await api.segmentsUnconfirmedActivities();
+      unconfirmedActivityIds = new Set(ids);
+      if (ids.length === 0 && unconfirmedOnly) unconfirmedOnly = false;
+    } catch {
+      unconfirmedActivityIds = new Set();
+    }
+  }
+
   function selectPeriod(next: PeriodValue) {
     cancelLocate();
     period = next;
@@ -165,8 +177,8 @@
       // Clear any narrowing filters that could hide an externally selected activity,
       // and shift the year filter to that activity's year (unless showing all activities).
       let changed = false;
-      if (!pendingLocateKeepFilters && (text || kind || rpe || zone || code || testsOnly)) {
-        [text, kind, rpe, zone, code, testsOnly] = ["", "", "", "", "", false];
+      if (!pendingLocateKeepFilters && (text || kind || rpe || zone || code || testsOnly || unconfirmedOnly)) {
+        [text, kind, rpe, zone, code, testsOnly, unconfirmedOnly] = ["", "", "", "", "", false, false];
         changed = true;
       }
       const alreadyOnTargetYear = period.kind === "year" && period.year === targetYear;
@@ -216,6 +228,7 @@
         workout_code: code.trim() || null,
         offset: null,
         tests_only: testsOnly,
+        unconfirmed_segments_only: unconfirmedOnly,
       };
       let rows: Activity[];
       if (period.kind === "all" && jumpAnchorDate && effectiveLimit !== null) {
@@ -300,6 +313,7 @@
         limit: 1,
         offset: null,
         tests_only: testsOnly,
+        unconfirmed_segments_only: unconfirmedOnly,
       });
       if (seq !== jumpSeq) return;
       let target = before[0];
@@ -316,6 +330,7 @@
           limit: null,
           offset: null,
           tests_only: testsOnly,
+          unconfirmed_segments_only: unconfirmedOnly,
         });
         if (seq !== jumpSeq) return;
         target = after[after.length - 1];
@@ -354,6 +369,7 @@
     void $dataVersion;
     void refreshYears();
     void refreshSeasons();
+    void refreshUnconfirmed();
   });
 
   $effect(() => {
@@ -369,6 +385,7 @@
       zone,
       code,
       testsOnly,
+      unconfirmedOnly,
       effectiveLimit,
       $dataVersion,
     ];
@@ -400,7 +417,7 @@
 
   function clearFilters() {
     cancelLocate();
-    [text, kind, rpe, zone, code, testsOnly] = ["", "", "", "", "", false];
+    [text, kind, rpe, zone, code, testsOnly, unconfirmedOnly] = ["", "", "", "", "", false, false];
     period = { kind: "all" };
     jumpDate = "";
     jumpAnchorDate = "";
@@ -511,6 +528,22 @@
       />
       {#if filtered}<button onclick={clearFilters} title="Clear the search and filters">Clear</button>{/if}
     </div>
+    {#if unconfirmedActivityIds.size > 0 || unconfirmedOnly}
+      <div class="row unconfirmed-bar">
+        <button
+          class="grow unconfirmed-filter"
+          class:active={unconfirmedOnly}
+          onclick={() => {
+            cancelLocate();
+            unconfirmedOnly = !unconfirmedOnly;
+          }}
+          title="Filter activities to those containing unconfirmed segments"
+        >
+          {unconfirmedOnly ? "Showing unconfirmed segments" : `Confirm segments (${unconfirmedActivityIds.size})`}
+        </button>
+        <button onclick={() => runAction("segments-review")} title="Open the segment review popup">Review…</button>
+      </div>
+    {/if}
   </div>
   {#if error}<p class="error">{error}</p>{/if}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -520,6 +553,7 @@
       <li
         data-activity-id={a.id}
         class:selected={a.id === $selectedActivity}
+        class:has-unconfirmed={unconfirmedActivityIds.has(a.id)}
         onclick={() => {
           trackedSelectedId = a.id;
           pendingLocateId = null;
@@ -533,6 +567,7 @@
           <div class="row">
             <strong class="grow name">{a.name}</strong>
             {#if a.sub_sport}<span class="muted sub">{subSportLabel(a.sub_sport)}</span>{/if}
+            {#if unconfirmedActivityIds.has(a.id)}<span class="chip unconfirmed-chip" title="Contains an unconfirmed suggested segment">segment?</span>{/if}
             {#if a.is_test}<span class="chip" style:background="var(--accent)">test</span>{/if}
           </div>
           <div class="muted row">
@@ -540,10 +575,11 @@
             <span>{duration(a.duration_s)}</span>
             {#if a.distance_m}<span>{distance(a.distance_m, $units)}</span>{/if}
           </div>
-          {#if a.workout_zone || a.workout_code || a.places.length}
+          {#if a.workout_zone || a.workout_code || a.places.length || (a.keywords?.length ?? 0) > 0}
             <div class="muted row">
               {#if a.workout_zone}<span class="zone">Z{a.workout_zone}</span>{/if}
               <span class="grow clip" title={a.workout_code ?? ""}>{a.workout_code ?? ""}</span>
+              {#if (a.keywords?.length ?? 0) > 0}<span class="clip kw" title={a.keywords?.join(", ")}>{a.keywords?.join(", ")}</span>{/if}
               {#if a.places.length}<span class="clip place" title={a.places.join(" → ")}>{placeName(a.places[0])}</span>{/if}
             </div>
           {/if}
@@ -639,5 +675,30 @@
     gap: 6px;
     padding: 6px 8px;
     border-top: 1px solid var(--border);
+  }
+  .unconfirmed-bar {
+    gap: 6px;
+  }
+  .unconfirmed-filter {
+    border-color: #d97706;
+    background: rgba(245, 158, 11, 0.14);
+    color: #b45309;
+    font-weight: 600;
+  }
+  .unconfirmed-filter.active {
+    background: #d97706;
+    color: #fff;
+  }
+  li.has-unconfirmed {
+    box-shadow: inset 3px 0 0 #d97706;
+  }
+  .unconfirmed-chip {
+    background: rgba(245, 158, 11, 0.2);
+    color: #b45309;
+    border: 1px solid #d97706;
+  }
+  .kw {
+    max-width: 35%;
+    font-style: italic;
   }
 </style>

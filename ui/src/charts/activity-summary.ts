@@ -143,10 +143,25 @@ export const activitySummary: ChartType<Config> = {
       if (detail && code !== detail.activity.workout_code) actions.updateActivity({ workout_code: code });
     }
 
-    /** True while the notes or the workout code are being edited. */
+    function saveKeywords(text: string) {
+      if (!detail) return;
+      const parsed = text
+        .split(/[,;\n]+/)
+        .map((k) => k.trim())
+        .filter(Boolean);
+      const prev = detail.activity.keywords ?? [];
+      if (parsed.length !== prev.length || parsed.some((k, i) => k !== prev[i])) {
+        actions.updateActivity({ keywords: parsed });
+      }
+    }
+
+    /** True while the notes, workout code or keywords are being edited. */
     function editing(): boolean {
       const active = document.activeElement;
-      return el.querySelector<HTMLTextAreaElement>(".editor")?.style.display === "block" || (!!active && el.contains(active) && active.matches(".workout-code"));
+      return (
+        el.querySelector<HTMLTextAreaElement>(".editor")?.style.display === "block" ||
+        (!!active && el.contains(active) && active.matches(".workout-code, .keywords"))
+      );
     }
 
     function render() {
@@ -191,6 +206,9 @@ export const activitySummary: ChartType<Config> = {
             <span>Workout</span>
             <input class="workout-code" type="text" aria-label="Workout code" value="${esc(a.workout_code ?? "")}"
               placeholder="The session in one line, e.g. 5x10min Z4 efforts">
+            <span>Keywords</span>
+            <input class="keywords" type="text" aria-label="Keywords" value="${esc((a.keywords ?? []).join(", "))}"
+              placeholder="Comma-separated tags, e.g. Hills, Race, FTP">
             ${
               a.places.length
                 ? `<span>Route</span><span class="muted places" title="${esc(a.places.join(" → "))}">${esc(a.places.map(placeName).join(" · "))}</span>`
@@ -274,6 +292,8 @@ export const activitySummary: ChartType<Config> = {
       const code = q<HTMLInputElement>(".workout-code");
       code.onchange = () => saveCode(code.value);
       suggest = autocomplete(code, { source: () => actions.workoutCodes(), onpick: saveCode });
+      const keywordsEl = q<HTMLInputElement>(".keywords");
+      keywordsEl.onchange = () => saveKeywords(keywordsEl.value);
       q<HTMLInputElement>(".is-test").onchange = (e) => actions.updateActivity({ is_test: (e.target as HTMLInputElement).checked });
       el.querySelectorAll<HTMLButtonElement>("button[data-delete]").forEach((b) => {
         b.onclick = () => actions.deleteTestInterval(Number(b.dataset.delete));
@@ -302,7 +322,7 @@ export const activitySummary: ChartType<Config> = {
       .summary .stats b { font-size: calc(15px * var(--font-scale, 1)); font-variant-numeric: tabular-nums; }
       .summary .session { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; align-items: center; margin: 10px 0; }
       .summary .session > span { color: var(--muted); }
-      .summary .workout-code { width: 100%; }
+      .summary .workout-code, .summary .keywords { width: 100%; }
       .summary .weight { white-space: nowrap; }
       .summary .aet { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin: 8px 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; }
       .summary .aet.found { border-color: var(--accent); background: var(--selection); }

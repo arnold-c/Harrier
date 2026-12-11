@@ -12,6 +12,9 @@
     CP_MODEL_COLOURS,
     CP_MODEL_LABELS,
     buildCpTimeline,
+    cpGroupFoldKey,
+    formatActiveSpansRange,
+    visibleGroupNumbers,
     type CpOverlapGroup,
     type CpTimelineEntry,
     type SpannedGroupRef,
@@ -40,6 +43,7 @@
   let error = $state<string | null>(null);
   let statusMsg = $state<string | null>(null);
   let activationDates = $state<Record<string, string>>({});
+  let foldedGroups = $state<Record<string, boolean>>({});
 
   async function load() {
     try {
@@ -62,6 +66,29 @@
   const activeSchedule = $derived(timeline.activeSchedule);
   const entries = $derived(timeline.entries);
   const groups = $derived(timeline.groups);
+  const groupNumbers = $derived(visibleGroupNumbers(groups));
+  const multiGroups = $derived(groups.filter((g) => g.entries.length > 1));
+  const allFolded = $derived(
+    multiGroups.length > 0 && multiGroups.every((g) => Boolean(foldedGroups[cpGroupFoldKey(sport, g)])),
+  );
+
+  function isGroupFolded(group: CpOverlapGroup): boolean {
+    return group.entries.length > 1 && Boolean(foldedGroups[cpGroupFoldKey(sport, group)]);
+  }
+
+  function toggleGroupFold(group: CpOverlapGroup) {
+    if (group.entries.length <= 1) return;
+    const key = cpGroupFoldKey(sport, group);
+    foldedGroups = { ...foldedGroups, [key]: !foldedGroups[key] };
+  }
+
+  function setAllFolded(folded: boolean) {
+    const next = { ...foldedGroups };
+    for (const g of multiGroups) {
+      next[cpGroupFoldKey(sport, g)] = folded;
+    }
+    foldedGroups = next;
+  }
 
   function defaultDateFor(entry: CpTimelineEntry): string {
     return $cpDefaultAnchor === "end" ? entry.dataTo : entry.dataFrom;
@@ -191,7 +218,10 @@
         await api.thresholdsDelete(id);
       }
       await saveThresholdFor(entry, validFrom);
-      statusMsg = `Applied ${CP_MODEL_LABELS[entry.model]} CP ${Math.round(entry.cp)} W to Group ${targetRef.groupIndex} starting ${validFrom}.`;
+      const targetNum = groupNumbers.get(targetRef.groupIndex);
+      statusMsg = targetNum
+        ? `Applied ${CP_MODEL_LABELS[entry.model]} CP ${Math.round(entry.cp)} W to Group ${targetNum} starting ${validFrom}.`
+        : `Applied ${CP_MODEL_LABELS[entry.model]} CP ${Math.round(entry.cp)} W starting ${validFrom}.`;
       bumpData();
       await load();
     } catch (e) {
@@ -354,7 +384,19 @@
     {:else}
       <div class="gantt-scroll">
         <div class="gantt-grid">
-          <div class="col-label head-cell">CP fits &amp; manual thresholds</div>
+          <div class="col-label head-cell head-label">
+            <span>CP fits &amp; manual thresholds</span>
+            {#if multiGroups.length > 0}
+              <button
+                type="button"
+                class="mini"
+                onclick={() => setAllFolded(!allFolded)}
+                title={allFolded ? "Expand all overlap groups" : "Fold all overlap groups"}
+              >
+                {allFolded ? "Expand all" : "Fold all"}
+              </button>
+            {/if}
+          </div>
           <div class="col-timeline head-cell">
             <svg width={timelineWidth} height="28" class="axis-svg">
               {#each ticks as t (t.getTime())}
@@ -414,227 +456,293 @@
             </svg>
           </div>
 
-          <!-- Overlap groups -->
+          <!-- Overlap groups (singletons render standalone without a group header or radio) -->
           {#each groups as group (group.index)}
-            {@const groupRect = barRect(group.from, group.to)}
-            <div class="col-label group-header">
-              <strong>Group {group.index}: {group.from} – {group.to}</strong>
-              <span class="muted">({group.entries.length} option{group.entries.length === 1 ? "" : "s"})</span>
-            </div>
-            <div class="col-timeline group-header">
-              <svg width={timelineWidth} height="24" class="bar-svg">
-                <rect
-                  x={groupRect.x}
-                  y="8"
-                  width={groupRect.w}
-                  height="8"
-                  rx="3"
-                  fill="var(--border)"
-                  fill-opacity="0.55"
-                />
-              </svg>
-            </div>
-
-            {#each group.entries as entry (entry.key)}
-              {@const dataRect = barRect(entry.dataFrom, entry.dataTo)}
-              {@const isGroupActive = group.activeEntryKey === entry.key}
-              {@const isRecommended = group.entries.length > 1 && group.recommendedKey === entry.key}
-              <div class="col-label row-cell entry-cell" class:selected-entry={isGroupActive}>
-                <div class="entry-top row">
-                  <input
-                    type="radio"
-                    name={`cp-group-${group.index}`}
-                    checked={isGroupActive}
-                    onchange={() => void activateInGroup(group, entry)}
-                    title={`Select ${CP_MODEL_LABELS[entry.model]} (${Math.round(entry.cp)} W) as active for Group ${group.index}`}
-                  />
-                  <span class="swatch" style:background={CP_MODEL_COLOURS[entry.model]}></span>
-                  <b>{Math.round(entry.cp)} W</b>
-                  {#if entry.wPrime}
-                    <span class="muted">· {(entry.wPrime / 1000).toFixed(1)} kJ</span>
-                  {/if}
-                  {#if entry.fitId !== null && onopenfit}
-                    <button
-                      type="button"
-                      class="pill pill-btn"
-                      style:border-color={CP_MODEL_COLOURS[entry.model]}
-                      style:color={CP_MODEL_COLOURS[entry.model]}
-                      onclick={() => inspectFitById(entry.fitId)}
-                      title="Click to open this CP fit's curve and effort data"
-                    >
-                      {CP_MODEL_LABELS[entry.model]} ↗
-                    </button>
-                  {:else}
-                    <span
-                      class="pill pill-manual"
-                      style:border-color={CP_MODEL_COLOURS[entry.model]}
-                      title="Manually entered static CP threshold (no fitted curve)"
-                    >
-                      {CP_MODEL_LABELS[entry.model]} (static)
+            {@const isMultiGroup = group.entries.length > 1}
+            {@const groupNum = groupNumbers.get(group.index) ?? group.index}
+            {@const folded = isGroupFolded(group)}
+            {@const activeEntry = group.activeEntryKey ? group.entries.find((e) => e.key === group.activeEntryKey) ?? null : null}
+            {#if isMultiGroup}
+              {@const groupRect = barRect(group.from, group.to)}
+              <div class="col-label group-header">
+                <button
+                  type="button"
+                  class="group-toggle"
+                  aria-expanded={!folded}
+                  onclick={() => toggleGroupFold(group)}
+                  title={folded ? `Expand Group ${groupNum}` : `Fold Group ${groupNum}`}
+                >
+                  <span class="chevron" aria-hidden="true">{folded ? "▸" : "▾"}</span>
+                  <strong>Group {groupNum}: {group.from} – {group.to}</strong>
+                  <span class="muted">({group.entries.length} options)</span>
+                  {#if folded && activeEntry}
+                    <span class="folded-summary">
+                      <span class="swatch" style:background={CP_MODEL_COLOURS[activeEntry.model]}></span>
+                      <span>{Math.round(activeEntry.cp)} W</span>
                     </span>
                   {/if}
-                  {#if entry.activeSpans.length > 0}
-                    <span class="active-badge">
-                      Active{entry.activeSpans.length > 1 ? ` ×${entry.activeSpans.length}` : ""}
-                    </span>
-                  {:else}
-                    <span class="muted">Exploratory</span>
-                  {/if}
-                  {#if isRecommended && !isGroupActive}
-                    <span class="rec-badge" title="Preferred model order: eCP > 3P > 2P > Manual">Suggested</span>
-                  {/if}
-                </div>
-                <div class="entry-controls row">
-                  <input
-                    type="date"
-                    value={dateFor(entry)}
-                    onchange={(e) => setDateFor(entry.key, (e.target as HTMLInputElement).value)}
-                    title="Date from which this CP becomes active (for TSS/PMC, zones, and Mean-Max)"
-                  />
-                  {#if entry.fitId !== null}
-                    <button
-                      class="mini"
-                      onclick={() =>
-                        entry.activeFrom
-                          ? void activateInGroup(group, entry, entry.dataFrom)
-                          : setDateFor(entry.key, entry.dataFrom)}
-                      title={`Anchor to fit start (${entry.dataFrom})`}
-                    >
-                      Start
-                    </button>
-                    <button
-                      class="mini"
-                      onclick={() =>
-                        entry.activeFrom
-                          ? void activateInGroup(group, entry, entry.dataTo)
-                          : setDateFor(entry.key, entry.dataTo)}
-                      title={`Anchor to fit end (${entry.dataTo})`}
-                    >
-                      End
-                    </button>
-                  {/if}
-                  {#if !entry.activeFrom}
-                    <button
-                      class="mini primary"
-                      onclick={() => void activateInGroup(group, entry)}
-                      title={`Set this CP & W′ as active for Group ${group.index} from this date`}
-                    >
-                      Set active
-                    </button>
-                  {:else if dateFor(entry) !== entry.activeFrom}
-                    <button
-                      class="mini primary"
-                      onclick={() => void activateInGroup(group, entry)}
-                      title="Move this active CP's effective start date to the selected date"
-                    >
-                      Update start
-                    </button>
-                  {/if}
-                  {#if entry.activeSpans.length > 0}
-                    <button class="mini danger" onclick={() => void deactivateEntry(entry)}>
-                      {entry.fitId !== null ? "Deactivate" : "Delete"}
-                    </button>
-                  {:else if entry.fitId !== null}
-                    <button
-                      class="mini danger"
-                      onclick={() => void deleteExploratoryFit(entry)}
-                      title="Permanently delete this exploratory fit"
-                    >
-                      Delete
-                    </button>
-                  {/if}
-                  {#if entry.fitId !== null && onopenfit}
-                    <button class="mini" onclick={() => inspectFitById(entry.fitId)}>
-                      Open
-                    </button>
-                  {/if}
-                </div>
-                {#if entry.spannedLaterGroups.length > 0}
-                  <div class="split-row row">
-                    <span class="muted">Spans later group:</span>
-                    {#each entry.spannedLaterGroups as ref (ref.groupIndex)}
-                      <button
-                        class="mini"
-                        onclick={() => void splitApplyToGroup(entry, ref)}
-                        title={`Split and apply this fit starting at Group ${ref.groupIndex} (${ref.startDate}) without changing earlier groups`}
-                      >
-                        Apply from {ref.startDate} (G{ref.groupIndex})
-                      </button>
-                    {/each}
-                  </div>
-                {/if}
+                </button>
               </div>
-
-              <div class="col-timeline row-cell" class:selected-entry={isGroupActive}>
-                <svg width={timelineWidth} height={entry.spannedLaterGroups.length > 0 ? 58 : 48} class="bar-svg">
-                  <defs>
-                    <pattern id={`cp-manual-hatch-${entry.key}`} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                      <rect width="6" height="6" fill={CP_MODEL_COLOURS.manual} fill-opacity="0.72" />
-                      <line x1="0" y1="0" x2="0" y2="6" stroke="#fff" stroke-width="1.5" stroke-opacity="0.45" />
-                    </pattern>
-                  </defs>
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <div
+                class="col-timeline group-header group-header-timeline"
+                onclick={() => toggleGroupFold(group)}
+                title={folded ? `Click to expand Group ${groupNum}` : `Click to fold Group ${groupNum}`}
+              >
+                <svg width={timelineWidth} height="24" class="bar-svg">
                   {#each ticks as t (t.getTime())}
                     {@const tx = xScale(t)}
-                    <line x1={tx} x2={tx} y1="0" y2="58" stroke="var(--grid, rgba(128,128,128,0.18))" />
+                    <line x1={tx} x2={tx} y1="0" y2="24" stroke="var(--grid, rgba(128,128,128,0.18))" />
                   {/each}
                   {#if todayX >= 0 && todayX <= timelineWidth}
-                    <line x1={todayX} x2={todayX} y1="0" y2="58" stroke="var(--accent)" stroke-dasharray="3 2" />
+                    <line x1={todayX} x2={todayX} y1="0" y2="24" stroke="var(--accent)" stroke-dasharray="3 2" />
                   {/if}
+                  <rect
+                    x={groupRect.x}
+                    y="8"
+                    width={groupRect.w}
+                    height="8"
+                    rx="3"
+                    fill="var(--border)"
+                    fill-opacity="0.55"
+                  />
+                  {#if folded && activeEntry}
+                    {#each activeEntry.activeSpans as sp (sp.from + (sp.thresholdId ?? 0))}
+                      {@const activeRect = barRect(sp.from, sp.to)}
+                      <rect
+                        x={activeRect.x}
+                        y="6"
+                        width={activeRect.w}
+                        height="12"
+                        rx="3"
+                        fill={CP_MODEL_COLOURS[activeEntry.model]}
+                        fill-opacity="0.82"
+                      >
+                        <title>
+                          Active {CP_MODEL_LABELS[activeEntry.model]}: {Math.round(activeEntry.cp)} W ({sp.from} – {sp.isCurrent ? "present" : sp.to})
+                        </title>
+                      </rect>
+                    {/each}
+                  {/if}
+                </svg>
+              </div>
+            {/if}
 
-                  <!-- Data span (translucent; clickable when backed by a CP fit) -->
-                  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-                  <g
-                    class:bar-clickable={entry.fitId !== null && !!onopenfit}
-                    onclick={() => inspectFitById(entry.fitId)}
-                  >
-                    <rect
-                      x={dataRect.x}
-                      y="14"
-                      width={dataRect.w}
-                      height="20"
-                      rx="4"
-                      fill={CP_MODEL_COLOURS[entry.model]}
-                      fill-opacity="0.22"
-                      stroke={CP_MODEL_COLOURS[entry.model]}
-                      stroke-dasharray={entry.activeSpans.length > 0 ? null : "4 2"}
-                    >
-                      <title>
-                        Data range: {entry.dataFrom} – {entry.dataTo}{entry.fitId !== null ? " — click to inspect CP fit" : " (manual static value)"}
-                      </title>
-                    </rect>
-                  </g>
+            {#if !folded}
+              {#each group.entries as entry (entry.key)}
+                {@const dataRect = barRect(entry.dataFrom, entry.dataTo)}
+                {@const isGroupActive = group.activeEntryKey === entry.key}
+                {@const isRecommended = isMultiGroup && group.recommendedKey === entry.key}
+                <div class="col-label row-cell entry-cell" class:selected-entry={isGroupActive}>
+                  <div class="entry-top row">
+                    {#if isMultiGroup}
+                      <input
+                        type="radio"
+                        name={`cp-group-${group.index}`}
+                        checked={isGroupActive}
+                        onchange={() => void activateInGroup(group, entry)}
+                        title={`Select ${CP_MODEL_LABELS[entry.model]} (${Math.round(entry.cp)} W) as active for Group ${groupNum}`}
+                      />
+                    {/if}
+                    <span class="swatch" style:background={CP_MODEL_COLOURS[entry.model]}></span>
+                    <b>{Math.round(entry.cp)} W</b>
+                    {#if entry.wPrime}
+                      <span class="muted">· {(entry.wPrime / 1000).toFixed(1)} kJ</span>
+                    {/if}
+                    {#if entry.fitId !== null && onopenfit}
+                      <button
+                        type="button"
+                        class="pill pill-btn"
+                        style:border-color={CP_MODEL_COLOURS[entry.model]}
+                        style:color={CP_MODEL_COLOURS[entry.model]}
+                        onclick={() => inspectFitById(entry.fitId)}
+                        title="Click to open this CP fit's curve and effort data"
+                      >
+                        {CP_MODEL_LABELS[entry.model]} ↗
+                      </button>
+                    {:else}
+                      <span
+                        class="pill pill-manual"
+                        style:border-color={CP_MODEL_COLOURS[entry.model]}
+                        title="Manually entered static CP threshold (no fitted curve)"
+                      >
+                        {CP_MODEL_LABELS[entry.model]} (static)
+                      </span>
+                    {/if}
+                    {#if entry.activeSpans.length > 0}
+                      <span class="active-badge">
+                        Active{entry.activeSpans.length > 1 ? ` ×${entry.activeSpans.length}` : ""}
+                      </span>
+                      {#if !isMultiGroup}
+                        <span class="muted active-range">{formatActiveSpansRange(entry)}</span>
+                      {/if}
+                    {:else}
+                      <span class="muted">Exploratory</span>
+                      {#if !isMultiGroup}
+                        <span class="muted active-range">{entry.dataFrom} – {entry.dataTo}</span>
+                      {/if}
+                    {/if}
+                    {#if isRecommended && !isGroupActive}
+                      <span class="rec-badge" title="Preferred model order: eCP > 3P > 2P > Manual">Suggested</span>
+                    {/if}
+                  </div>
+                  <div class="entry-controls row">
+                    <input
+                      type="date"
+                      value={dateFor(entry)}
+                      onchange={(e) => setDateFor(entry.key, (e.target as HTMLInputElement).value)}
+                      title="Date from which this CP becomes active (for TSS/PMC, zones, and Mean-Max)"
+                    />
+                    {#if entry.fitId !== null}
+                      <button
+                        class="mini"
+                        onclick={() =>
+                          entry.activeFrom
+                            ? void activateInGroup(group, entry, entry.dataFrom)
+                            : setDateFor(entry.key, entry.dataFrom)}
+                        title={`Anchor to fit start (${entry.dataFrom})`}
+                      >
+                        Start
+                      </button>
+                      <button
+                        class="mini"
+                        onclick={() =>
+                          entry.activeFrom
+                            ? void activateInGroup(group, entry, entry.dataTo)
+                            : setDateFor(entry.key, entry.dataTo)}
+                        title={`Anchor to fit end (${entry.dataTo})`}
+                      >
+                        End
+                      </button>
+                    {/if}
+                    {#if !entry.activeFrom}
+                      <button
+                        class="mini primary"
+                        onclick={() => void activateInGroup(group, entry)}
+                        title={isMultiGroup
+                          ? `Set this CP & W′ as active for Group ${groupNum} from this date`
+                          : "Set this CP & W′ as active from this date"}
+                      >
+                        Set active
+                      </button>
+                    {:else if dateFor(entry) !== entry.activeFrom}
+                      <button
+                        class="mini primary"
+                        onclick={() => void activateInGroup(group, entry)}
+                        title="Move this active CP's effective start date to the selected date"
+                      >
+                        Update start
+                      </button>
+                    {/if}
+                    {#if entry.activeSpans.length > 0}
+                      <button class="mini danger" onclick={() => void deactivateEntry(entry)}>
+                        {entry.fitId !== null ? "Deactivate" : "Delete"}
+                      </button>
+                    {:else if entry.fitId !== null}
+                      <button
+                        class="mini danger"
+                        onclick={() => void deleteExploratoryFit(entry)}
+                        title="Permanently delete this exploratory fit"
+                      >
+                        Delete
+                      </button>
+                    {/if}
+                    {#if entry.fitId !== null && onopenfit}
+                      <button class="mini" onclick={() => inspectFitById(entry.fitId)}>
+                        Open
+                      </button>
+                    {/if}
+                  </div>
+                  {#if entry.spannedLaterGroups.length > 0}
+                    <div class="split-row row">
+                      <span class="muted">Spans later:</span>
+                      {#each entry.spannedLaterGroups as ref (ref.groupIndex)}
+                        {@const targetNum = groupNumbers.get(ref.groupIndex)}
+                        <button
+                          class="mini"
+                          onclick={() => void splitApplyToGroup(entry, ref)}
+                          title={targetNum
+                            ? `Split and apply this fit starting at Group ${targetNum} (${ref.startDate}) without changing earlier groups`
+                            : `Split and apply this fit starting at ${ref.startDate} without changing earlier entries`}
+                        >
+                          Apply from {ref.startDate}{targetNum ? ` (G${targetNum})` : ""}
+                        </button>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
 
-                  <!-- Active spans (solid; supports multiple spans when split across groups) -->
-                  {#each entry.activeSpans as sp (sp.from + (sp.thresholdId ?? 0))}
-                    {@const activeRect = barRect(sp.from, sp.to)}
+                <div class="col-timeline row-cell" class:selected-entry={isGroupActive}>
+                  <svg width={timelineWidth} height={entry.spannedLaterGroups.length > 0 ? 58 : 48} class="bar-svg">
+                    <defs>
+                      <pattern id={`cp-manual-hatch-${entry.key}`} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                        <rect width="6" height="6" fill={CP_MODEL_COLOURS.manual} fill-opacity="0.72" />
+                        <line x1="0" y1="0" x2="0" y2="6" stroke="#fff" stroke-width="1.5" stroke-opacity="0.45" />
+                      </pattern>
+                    </defs>
+                    {#each ticks as t (t.getTime())}
+                      {@const tx = xScale(t)}
+                      <line x1={tx} x2={tx} y1="0" y2="58" stroke="var(--grid, rgba(128,128,128,0.18))" />
+                    {/each}
+                    {#if todayX >= 0 && todayX <= timelineWidth}
+                      <line x1={todayX} x2={todayX} y1="0" y2="58" stroke="var(--accent)" stroke-dasharray="3 2" />
+                    {/if}
+
+                    <!-- Data span (translucent; clickable when backed by a CP fit) -->
                     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
                     <g
                       class:bar-clickable={entry.fitId !== null && !!onopenfit}
                       onclick={() => inspectFitById(entry.fitId)}
                     >
                       <rect
-                        x={activeRect.x}
-                        y="10"
-                        width={activeRect.w}
-                        height="28"
+                        x={dataRect.x}
+                        y="14"
+                        width={dataRect.w}
+                        height="20"
                         rx="4"
-                        fill={entry.model === "manual" ? `url(#cp-manual-hatch-${entry.key})` : CP_MODEL_COLOURS[entry.model]}
-                        fill-opacity={entry.model === "manual" ? 1 : 0.82}
+                        fill={CP_MODEL_COLOURS[entry.model]}
+                        fill-opacity="0.22"
+                        stroke={CP_MODEL_COLOURS[entry.model]}
+                        stroke-dasharray={entry.activeSpans.length > 0 ? null : "4 2"}
                       >
                         <title>
-                          Active for load/zones: {sp.from} – {sp.to}{entry.fitId !== null ? " — click to inspect CP fit" : " (manual static value)"}
+                          Data range: {entry.dataFrom} – {entry.dataTo}{entry.fitId !== null ? " — click to inspect CP fit" : " (manual static value)"}
                         </title>
                       </rect>
-                      {#if activeRect.w >= 48}
-                        <text x={activeRect.x + 6} y="28" font-size="11" font-weight="600" fill="#fff">
-                          {Math.round(entry.cp)} W
-                        </text>
-                      {/if}
                     </g>
-                  {/each}
-                </svg>
-              </div>
-            {/each}
+
+                    <!-- Active spans (solid; supports multiple spans when split across groups) -->
+                    {#each entry.activeSpans as sp (sp.from + (sp.thresholdId ?? 0))}
+                      {@const activeRect = barRect(sp.from, sp.to)}
+                      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                      <g
+                        class:bar-clickable={entry.fitId !== null && !!onopenfit}
+                        onclick={() => inspectFitById(entry.fitId)}
+                      >
+                        <rect
+                          x={activeRect.x}
+                          y="10"
+                          width={activeRect.w}
+                          height="28"
+                          rx="4"
+                          fill={entry.model === "manual" ? `url(#cp-manual-hatch-${entry.key})` : CP_MODEL_COLOURS[entry.model]}
+                          fill-opacity={entry.model === "manual" ? 1 : 0.82}
+                        >
+                          <title>
+                            Active for load/zones: {sp.from} – {sp.to}{entry.fitId !== null ? " — click to inspect CP fit" : " (manual static value)"}
+                          </title>
+                        </rect>
+                        {#if activeRect.w >= 48}
+                          <text x={activeRect.x + 6} y="28" font-size="11" font-weight="600" fill="#fff">
+                            {Math.round(entry.cp)} W
+                          </text>
+                        {/if}
+                      </g>
+                    {/each}
+                  </svg>
+                </div>
+              {/each}
+            {/if}
           {/each}
         </div>
       </div>
@@ -711,17 +819,61 @@
     top: 0;
     z-index: 2;
   }
+  .head-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
   .group-header {
     background: rgba(128, 128, 128, 0.08);
     border-bottom: 1px solid var(--border);
-    padding: 4px 8px;
+    padding: 0;
     font-size: 12px;
+    display: flex;
+    align-items: stretch;
+  }
+  .group-toggle {
     display: flex;
     align-items: center;
     gap: 6px;
+    width: 100%;
+    padding: 4px 8px;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    text-align: left;
+    font-size: inherit;
   }
-  .col-timeline.group-header {
-    padding: 0;
+  .group-toggle:hover {
+    background: var(--selection);
+    border-color: transparent;
+  }
+  .group-header-timeline {
+    cursor: pointer;
+  }
+  .group-header-timeline:hover {
+    background: var(--selection);
+  }
+  .chevron {
+    display: inline-block;
+    width: 10px;
+    text-align: center;
+    color: var(--muted);
+    flex: none;
+  }
+  .folded-summary {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .active-range {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
   }
   .row-cell {
     border-bottom: 1px solid var(--border);

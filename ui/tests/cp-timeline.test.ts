@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { SavedCpFit, Threshold } from "../src/api/bindings";
-import { buildCpTimeline, cpModelRank } from "../src/lib/cp-timeline";
+import {
+  buildCpTimeline,
+  cpGroupFoldKey,
+  cpModelRank,
+  formatActiveSpansRange,
+  visibleGroupNumbers,
+} from "../src/lib/cp-timeline";
 
 const mkFit = (id: number, model: "extended" | "three_param" | "two_param", cp: number, from: string, to: string): SavedCpFit => ({
   id,
@@ -119,5 +125,40 @@ describe("CP timeline unification", () => {
     // Recommended option in each group follows eCP > 3P > 2P.
     expect(groups[0].recommendedKey).toBe("fit:1");
     expect(groups[1].recommendedKey).toBe("fit:3");
+  });
+
+  it("numbers only multi-entry groups and formats active date ranges for standalone entries", () => {
+    const fits = [
+      mkFit(1, "extended", 260, "2022-01-01", "2022-12-31"),
+      mkFit(2, "extended", 275, "2023-01-01", "2023-12-31"),
+      mkFit(3, "three_param", 270, "2023-01-01", "2023-12-31"),
+      mkFit(4, "extended", 290, "2024-01-01", "2024-12-31"),
+      mkFit(5, "extended", 300, "2025-01-01", "2025-12-31"),
+      mkFit(6, "two_param", 295, "2025-01-01", "2025-12-31"),
+    ];
+    const thresholds = [
+      mkTh(10, "2022-01-01", 260, "cp_fit:1"),
+      mkTh(11, "2023-01-01", 275, "cp_fit:2"),
+      mkTh(12, "2024-01-01", 290, "cp_fit:4"),
+    ];
+
+    const { groups } = buildCpTimeline(fits, thresholds, "bike", "2026-01-01");
+    expect(groups).toHaveLength(4);
+
+    // Only multi-entry groups (indices 2 and 4) receive visible group numbers 1 and 2.
+    const numbers = visibleGroupNumbers(groups);
+    expect(numbers.has(1)).toBe(false);
+    expect(numbers.get(2)).toBe(1);
+    expect(numbers.has(3)).toBe(false);
+    expect(numbers.get(4)).toBe(2);
+
+    // Active range formatting uses explicit end date when superseded, "present" when current, and empty when exploratory.
+    expect(formatActiveSpansRange(groups[0].entries[0])).toBe("2022-01-01 – 2023-01-01");
+    expect(formatActiveSpansRange(groups[2].entries[0])).toBe("2024-01-01 – present");
+    expect(formatActiveSpansRange(groups[3].entries[0])).toBe("");
+
+    // Fold keys are sport-scoped and uniquely identify disjoint groups.
+    expect(cpGroupFoldKey("bike", groups[1])).toBe("bike:2023-01-01:2023-12-31");
+    expect(cpGroupFoldKey("run", groups[1])).toBe("run:2023-01-01:2023-12-31");
   });
 });

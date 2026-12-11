@@ -92,6 +92,33 @@ export interface CpOverlapGroup {
   activeEntryKey: string | null;
 }
 
+/** Formats an entry's active span(s) as `YYYY-MM-DD – YYYY-MM-DD` (or `present` for the current span). */
+export function formatActiveSpansRange(entry: CpTimelineEntry): string {
+  return entry.activeSpans
+    .map((sp) => `${sp.from} – ${sp.isCurrent ? "present" : sp.to}`)
+    .join(", ");
+}
+
+/**
+ * Assigns sequential 1-based display numbers only to groups with 2+ entries.
+ * Singleton groups are rendered standalone without a group header.
+ */
+export function visibleGroupNumbers(groups: CpOverlapGroup[]): Map<number, number> {
+  const map = new Map<number, number>();
+  let next = 1;
+  for (const g of groups) {
+    if (g.entries.length > 1) {
+      map.set(g.index, next++);
+    }
+  }
+  return map;
+}
+
+/** Stable fold-state key for a group within a sport. */
+export function cpGroupFoldKey(sport: Sport, group: CpOverlapGroup): string {
+  return `${sport}:${group.from}:${group.to}`;
+}
+
 function spanDays(from: string, to: string): number {
   return Math.max(0, Math.round((parseDate(to).getTime() - parseDate(from).getTime()) / 86_400_000));
 }

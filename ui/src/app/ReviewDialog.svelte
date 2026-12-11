@@ -8,7 +8,16 @@
   import { SPORT_COLOURS, activityTime, distance, duration } from "../lib/format";
   import { byStart, guessMode, labelAsGroup, labelProblems, mergeGroups, suggestGroups, tidyLabel } from "../lib/merge";
   import { units } from "../state/context";
-  import { acceptStaged, mergeLabels, reviewOpen, showFullScreen, skipStaged, staged } from "./review";
+  import {
+    MERGE_CTA_LABEL,
+    acceptStaged,
+    mergeLabels,
+    openDuplicateMerge,
+    reviewOpen,
+    showFullScreen,
+    skipStaged,
+    staged,
+  } from "./review";
   import type { MergeRequest } from "./review";
 
   let selected = $state<Record<number, boolean>>({});
@@ -69,12 +78,7 @@
   }
 
   function mergeWithDuplicate(s: StagedActivity) {
-    if (!s.likely_duplicate) return;
-    showFullScreen({
-      kind: "merge",
-      queue: [{ ids: [s.likely_duplicate.id, s.activity.id], mode: "combine", label: s.activity.name, deleteSources: true }],
-      from: "review",
-    });
+    openDuplicateMerge(s, "review");
   }
 
   function resolveAllDuplicates() {
@@ -106,9 +110,8 @@
           <button type="button" onclick={close} title="Keep them waiting; the Review button brings this back">Later</button>
         </div>
         <p class="muted intro">
-          Accept them into the library, view and edit them full screen first, or skip them: once (offered again next time
-          Harrier sees the file) or for good. To merge, label the activities of each merge with a letter and their order,
-          such as A1 and A2 (for a Combine, 1 is the base whose name and laps are kept), then choose Merge.
+          For activities matched to an existing recording, choose <strong>{MERGE_CTA_LABEL}</strong> to compare existing and imported fields side by side before merging.
+          For standalone new recordings, choose <strong>Accept</strong>, <strong>View and edit…</strong>, or <strong>Skip</strong>.
         </p>
         {#if error}<p class="error">{error}</p>{/if}
       </div>
@@ -144,9 +147,16 @@
                   {a.name}
                   {#if s.likely_duplicate}
                     {@const d = s.likely_duplicate}
-                    <div class="dup muted">
-                      Looks like “{d.name}” ({activityTime(d.start_utc, d.tz_offset_s)}, {duration(d.duration_s)}) in the library
-                      <button onclick={() => mergeWithDuplicate(s)} title="Review differences and merge with the existing activity">Merge with it…</button>
+                    <div class="dup">
+                      <span class="muted">
+                        Matches “{d.name}” ({activityTime(d.start_utc, d.tz_offset_s)}, {duration(d.duration_s)}) in library
+                      </span>
+                      <button
+                        type="button"
+                        class="merge-cta"
+                        onclick={() => mergeWithDuplicate(s)}
+                        title="Compare existing and imported fields side by side, choose what to keep, and merge"
+                      >{MERGE_CTA_LABEL}</button>
                     </div>
                   {/if}
                 </td>
@@ -164,7 +174,11 @@
         <div class="row actions">
           <span class="muted">{chosen.length} selected:</span>
           <button class="primary" disabled={busy || !chosen.length} onclick={() => run(() => acceptStaged(chosen))}>Accept</button>
-          <button disabled={!chosen.length} onclick={() => showFullScreen({ kind: "review", ids: chosen })} title="Show them full screen, like the Activities tab, to check and edit before accepting">
+          <button
+            disabled={!chosen.length}
+            onclick={() => showFullScreen({ kind: "review", ids: chosen })}
+            title="Inspect standalone new recordings full screen (use Compare & merge… to compare against an existing activity)"
+          >
             View and edit…
           </button>
           <button disabled={chosen.length < 2} onclick={labelChosen} title="Label the selected activities as the next merge group, in time order">Label as a group</button>
@@ -177,11 +191,12 @@
           <span class="grow"></span>
           {#if duplicatePairs.length > 0}
             <button
-              class="primary"
+              type="button"
+              class="merge-cta"
               onclick={resolveAllDuplicates}
-              title="Walk through each duplicate pair in the merge view to resolve conflicts and discard the duplicate"
+              title="Walk through each matched duplicate in the side-by-side merge view to pick fields and discard the duplicate"
             >
-              Resolve duplicates ({duplicatePairs.length})…
+              Compare &amp; merge all ({duplicatePairs.length})…
             </button>
           {/if}
           <button
@@ -287,7 +302,27 @@
     margin-right: 4px;
   }
   .dup {
-    margin-top: 2px;
+    margin-top: 4px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+  .merge-cta {
+    background: #ea580c;
+    border-color: #c2410c;
+    color: #fff;
+    font-weight: 600;
+    padding: 3px 10px;
+    line-height: 1.25;
+    white-space: normal;
+    text-align: center;
+    flex-shrink: 0;
+  }
+  .merge-cta:hover {
+    background: #c2410c;
+    border-color: #9a3412;
+    color: #fff;
   }
   .file {
     max-width: 260px;

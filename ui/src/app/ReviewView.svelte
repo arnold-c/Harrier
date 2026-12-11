@@ -9,7 +9,7 @@
   import SplitView from "../layout/SplitView.svelte";
   import ActivityPane from "../views/activities/ActivityPane.svelte";
   import { onActions } from "./actions";
-  import { acceptStaged, closeFullScreen, mergeLabels, showFullScreen, skipStaged, staged } from "./review";
+  import { MERGE_CTA_LABEL, acceptStaged, closeFullScreen, mergeLabels, openDuplicateMerge, skipStaged, staged } from "./review";
 
   let { ids }: { ids: number[] } = $props();
 
@@ -20,19 +20,7 @@
   const currentStaged = $derived(waiting.find((s) => s.activity.id === current) ?? null);
 
   function mergeCurrentWithDuplicate() {
-    if (!currentStaged?.likely_duplicate) return;
-    showFullScreen({
-      kind: "merge",
-      queue: [
-        {
-          ids: [currentStaged.likely_duplicate.id, currentStaged.activity.id],
-          mode: "combine",
-          label: currentStaged.activity.name,
-          deleteSources: true,
-        },
-      ],
-      from: "review",
-    });
+    if (currentStaged) openDuplicateMerge(currentStaged, "review");
   }
 
   $effect(() => {
@@ -114,10 +102,11 @@
           {#snippet actions()}
             {#if currentStaged?.likely_duplicate}
               <button
-                class="primary"
+                type="button"
+                class="merge-cta"
                 onclick={mergeCurrentWithDuplicate}
-                title={`Compare differences and merge with “${currentStaged.likely_duplicate.name}”`}
-              >Merge with duplicate…</button>
+                title={`Compare existing and imported fields with “${currentStaged.likely_duplicate.name}” and merge`}
+              >{MERGE_CTA_LABEL}</button>
             {/if}
             <button class={currentStaged?.likely_duplicate ? "" : "primary"} onclick={() => decide(acceptStaged)}>Accept</button>
             <button onclick={() => decide((ids) => skipStaged(ids, false))} title="Offered again next time Harrier sees the file">Skip once</button>
@@ -173,5 +162,18 @@
   .label {
     width: 3.5em;
     text-transform: uppercase;
+  }
+  .merge-cta {
+    background: #ea580c;
+    border-color: #c2410c;
+    color: #fff;
+    font-weight: 600;
+    padding: 3px 10px;
+    line-height: 1.25;
+  }
+  .merge-cta:hover {
+    background: #c2410c;
+    border-color: #9a3412;
+    color: #fff;
   }
 </style>

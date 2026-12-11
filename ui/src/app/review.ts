@@ -85,6 +85,26 @@ export function showFullScreen(view: FullScreen): void {
   fullScreen.set(view);
 }
 
+/** Shared label for the merge comparison action across ReviewDialog, ReviewView, and ActivityPane. */
+export const MERGE_CTA_LABEL = "Compare & merge…";
+
+/** Opens the colour-coded side-by-side merge view for a staged duplicate pair. */
+export function openDuplicateMerge(s: StagedActivity, from: "review" | "library"): void {
+  if (!s.likely_duplicate) return;
+  showFullScreen({
+    kind: "merge",
+    queue: [
+      {
+        ids: [s.likely_duplicate.id, s.activity.id],
+        mode: "combine",
+        label: s.activity.name,
+        deleteSources: true,
+      },
+    ],
+    from,
+  });
+}
+
 /** Closes the full-screen view, back to the review list if it came from there. */
 export function closeFullScreen(): void {
   const was = get(fullScreen);

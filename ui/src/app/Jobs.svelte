@@ -31,7 +31,11 @@
       if (p.error) note(`${p.label} failed: ${p.error}`, true);
       else if (p.label === "Folder scan" && !autoImportNews(p.reports)) {
         tell("No new files to import", nothingNewDetail(p.reports));
-      } else if (p.label === "Import" || ((p.label === "Auto-import" || p.label === "Folder scan") && autoImportNews(p.reports))) {
+      } else if (
+        p.label === "Import" ||
+        p.label === "GoldenCheetah import" ||
+        ((p.label === "Auto-import" || p.label === "Folder scan") && autoImportNews(p.reports))
+      ) {
         note(summarise(p.reports));
         for (const r of p.reports.filter((r) => r.outcome.status === "failed")) {
           note(`${r.path}: ${r.outcome.status === "failed" ? r.outcome.error : ""}`, true);

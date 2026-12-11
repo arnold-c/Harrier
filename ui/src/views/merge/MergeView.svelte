@@ -4,7 +4,7 @@
   // session side by side; Join puts them one after another.
   import { onDestroy, onMount, untrack } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
-  import type { MergeMode, MergePlan, MergeSetup, StreamChannel } from "../../api/client";
+  import type { MergeField, MergeFieldChoice, MergeMode, MergePlan, MergeSetup, StreamChannel } from "../../api/client";
   import { loadStaged, staged } from "../../app/review";
   import type { MergeRequest } from "../../app/review";
   import { notify } from "../../lib/ask";
@@ -26,6 +26,18 @@
   const CHART_CHANNELS: StreamChannel[] = ["power", "hr", "cadence", "speed", "alt"];
   const NUDGES = [-60, -10, -1, 1, 10, 60];
 
+  const FIELD_LABELS: Record<MergeField, string> = {
+    name: "Title",
+    sport: "Sport",
+    rpe: "RPE",
+    weight: "Weight",
+    workout_zone: "Workout zone",
+    workout_code: "Workout code",
+    keywords: "Keywords",
+    notes: "Notes",
+    is_test: "Test effort",
+  };
+
   let mode = $state<MergeMode>(untrack(() => request.mode));
   let order = $state<number[]>(untrack(() => [...request.ids]));
   let setup = $state<MergeSetup | null>(null);
@@ -35,7 +47,7 @@
   let preview = $state<number | null>(null);
   /** The plan the preview was built from. */
   let built = $state<string | null>(null);
-  let deleteSources = $state(false);
+  let deleteSources = $state(untrack(() => request.deleteSources ?? false));
   let busy = $state(false);
   let error = $state<string | null>(null);
   let finished = false;
@@ -45,6 +57,21 @@
   const offsets = $derived(plan ? relativeOffsets(plan) : []);
   const gaps = $derived(plan && setup ? joinGaps(plan, setup.lengths) : []);
   const names = $derived(new Map(setup?.activities.map((a, i) => [a.id, `${i + 1}. ${a.name}`]) ?? []));
+  const partShortLabels = $derived(
+    new Map(
+      setup?.activities.map((a, i) => [
+        a.id,
+        inLibrary.includes(a.id)
+          ? `Existing (${a.format.toUpperCase()})`
+          : a.format === "goldencheetah"
+            ? "GoldenCheetah"
+            : `Incoming #${i + 1} (${a.format.toUpperCase()})`,
+      ]) ?? [],
+    ),
+  );
+  const fields = $derived(setup?.fields ?? []);
+  const activeFields = $derived(fields.filter((f) => f.conflict || f.values.some((v) => !v.empty)));
+  const conflictCount = $derived(fields.filter((f) => f.conflict).length);
   const laps = $derived(setup ? lapOptions(mode, setup.activities, setup.laps) : []);
   const chartChannel = $derived(
     CHART_CHANNELS.find((c) => setup?.streams.some((s) => s.key === c && s.parts.includes(order[0]) && s.parts.includes(order[focus]))) ?? null,
@@ -81,7 +108,9 @@
 
   onMount(() => {
     if (!inTauri()) return;
-    api.settingsGet("merge_delete_sources").then((v) => (deleteSources = v === true));
+    if (request.deleteSources === undefined) {
+      api.settingsGet("merge_delete_sources").then((v) => (deleteSources = v === true));
+    }
     suggest();
   });
 
@@ -111,6 +140,54 @@
 
   function setSource(key: string, id: number) {
     if (plan) plan = { ...plan, sources: { ...plan.sources, [key]: id } };
+  }
+
+  function choiceKey(c: MergeFieldChoice | undefined, fallbackId: number): string {
+    if (!c) return `part:${fallbackId}`;
+    return c.kind === "combine" ? "combine" : `part:${c.activity}`;
+  }
+
+  function setFieldChoice(field: MergeField, encoded: string) {
+    if (!plan) return;
+    const next: MergeFieldChoice = encoded === "combine" ? { kind: "combine" } : { kind: "part", activity: Number(encoded.slice(5)) };
+    plan = { ...plan, field_choices: { ...(plan.field_choices ?? {}), [field]: next } };
+  }
+
+  /** Prefer a single version (`partId`) across every metadata section, shared stream and laps. */
+  function preferWholePart(partId: number) {
+    if (!plan || !setup) return;
+    const field_choices: Partial<{ [key in MergeField]: MergeFieldChoice }> = {};
+    for (const f of setup.fields ?? []) {
+      field_choices[f.field] = { kind: "part", activity: partId };
+    }
+    const sources = { ...plan.sources };
+    if (mode === "combine") {
+      for (const s of setup.streams) {
+        if (s.parts.includes(partId)) sources[String(s.key)] = partId;
+      }
+    }
+    const lapOpt = laps.find((o) => o.source.kind === "part" && o.source.activity === partId);
+    plan = {
+      ...plan,
+      field_choices,
+      sources,
+      laps: lapOpt ? lapOpt.source : plan.laps,
+    };
+  }
+
+  /** Restores Harrier's automatic per-section recommendation (existing edits win). */
+  function resetRecommended() {
+    if (!plan || !setup) return;
+    const field_choices: Partial<{ [key in MergeField]: MergeFieldChoice }> = {};
+    for (const f of setup.fields ?? []) {
+      field_choices[f.field] = f.recommended;
+    }
+    plan = {
+      ...plan,
+      field_choices,
+      sources: { ...setup.plan.sources },
+      laps: setup.plan.laps,
+    };
   }
 
   async function buildPreview() {
@@ -160,6 +237,11 @@
   <header class="row">
     <strong>Merge{request.label ? ` ${request.label}` : ""}</strong>
     {#if total > 1}<span class="muted">{position} of {total}</span>{/if}
+    {#if conflictCount > 0}
+      <span class="conflict-badge" title="Review highlighted sections below before merging">
+        {conflictCount} {conflictCount === 1 ? "conflict" : "conflicts"}
+      </span>
+    {/if}
     <label><input type="radio" name="mode" checked={mode === "combine"} onchange={() => setMode("combine")} /> Combine streams</label>
     <label><input type="radio" name="mode" checked={mode === "join"} onchange={() => setMode("join")} /> Join one after another</label>
     <span class="grow"></span>
@@ -226,6 +308,63 @@
             <div class="row">
               <button disabled={busy} onclick={suggest} title="Match the parts again, as at the start">Match again automatically</button>
             </div>
+            {#if activeFields.length > 0}
+              <div class="row section-head">
+                <h4 class="grow">Details &amp; conflicts</h4>
+                {#if conflictCount > 0}<span class="conflict-badge">{conflictCount} {conflictCount === 1 ? "conflict" : "conflicts"}</span>{/if}
+              </div>
+              <div class="row whole-file">
+                {#each setup.activities as a (a.id)}
+                  <button
+                    disabled={busy}
+                    onclick={() => preferWholePart(a.id)}
+                    title={`Prefer ${partShortLabels.get(a.id)} for every section, shared stream and laps`}
+                  >
+                    Prefer {partShortLabels.get(a.id)} (all)
+                  </button>
+                {/each}
+                <button disabled={busy} onclick={resetRecommended} title="Restore Harrier's per-section recommendation (keeping your edits)">
+                  Recommended
+                </button>
+              </div>
+              <div class="fields-list">
+                {#each activeFields as f (f.field)}
+                  {@const current = choiceKey(plan.field_choices?.[f.field] ?? f.recommended, order[0])}
+                  <div class="field-card" class:conflict={f.conflict}>
+                    <div class="row field-top">
+                      <strong>{FIELD_LABELS[f.field]}</strong>
+                      {#if f.conflict}<span class="conflict-pill">conflict</span>{/if}
+                      <span class="grow"></span>
+                      <select
+                        aria-label={`Source for ${FIELD_LABELS[f.field]}`}
+                        value={current}
+                        onchange={(e) => setFieldChoice(f.field, (e.target as HTMLSelectElement).value)}
+                      >
+                        {#each f.values as v (v.activity)}
+                          <option value={`part:${v.activity}`}>
+                            {partShortLabels.get(v.activity)}{v.edited ? " (edited)" : ""}{v.empty ? " (empty)" : ""}
+                          </option>
+                        {/each}
+                        {#if f.field === "notes" || f.field === "keywords"}
+                          <option value="combine">Combine both</option>
+                        {/if}
+                      </select>
+                    </div>
+                    {#if f.reason}<div class="muted field-reason">{f.reason}</div>{/if}
+                    <div class="field-values">
+                      {#each f.values as v (v.activity)}
+                        <div class="field-val" class:picked={current === `part:${v.activity}` || current === "combine"}>
+                          <span class="muted val-who">
+                            {partShortLabels.get(v.activity)}{#if v.edited}<span class="edited-tag">edited</span>{/if}
+                          </span>
+                          <span class="val-text" class:muted={v.empty}>{v.display || "–"}</span>
+                        </div>
+                      {/each}
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            {/if}
             {#if laps.length}
               <h4>Laps</h4>
               <select value={lapKey(plan.laps)} onchange={(e) => setLaps((e.target as HTMLSelectElement).value)}>
@@ -367,5 +506,78 @@
     gap: 8px;
     justify-items: start;
     padding: 16px;
+  }
+  .section-head {
+    align-items: center;
+    margin-top: 4px;
+  }
+  .whole-file {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .conflict-badge,
+  .conflict-pill {
+    font-size: 0.8em;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid #d97706;
+    background: rgba(245, 158, 11, 0.18);
+    color: #b45309;
+    white-space: nowrap;
+  }
+  .fields-list {
+    display: grid;
+    gap: 6px;
+  }
+  .field-card {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    display: grid;
+    gap: 4px;
+  }
+  .field-card.conflict {
+    border-color: #d97706;
+    background: rgba(245, 158, 11, 0.1);
+  }
+  .field-top {
+    gap: 6px;
+    align-items: center;
+  }
+  .field-reason {
+    font-size: 0.85em;
+  }
+  .field-values {
+    display: grid;
+    gap: 3px;
+  }
+  .field-val {
+    display: flex;
+    gap: 8px;
+    font-size: 0.9em;
+    padding: 2px 4px;
+    border-radius: 4px;
+  }
+  .field-val.picked {
+    background: var(--selection);
+  }
+  .val-who {
+    min-width: 115px;
+    flex-shrink: 0;
+  }
+  .val-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .edited-tag {
+    margin-left: 4px;
+    font-size: 0.8em;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: var(--accent);
+    color: var(--accent-fg);
   }
 </style>

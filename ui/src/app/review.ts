@@ -9,7 +9,7 @@ import type { MergeMode, StagedActivity } from "../api/client";
 import { bumpData } from "../state/context";
 
 /** One merge to set up: the activities in order (the first is the base for Combine). */
-export type MergeRequest = { ids: number[]; mode: MergeMode; label: string | null };
+export type MergeRequest = { ids: number[]; mode: MergeMode; label: string | null; deleteSources?: boolean };
 
 export type FullScreen =
   | { kind: "review"; ids: number[] }

@@ -20,6 +20,7 @@
   const allChosen = $derived(ids.length > 0 && chosen.length === ids.length);
   const groups = $derived(mergeGroups($mergeLabels, ids));
   const problems = $derived(labelProblems(Object.fromEntries(ids.map((id) => [id, $mergeLabels[id] ?? ""]))));
+  const duplicatePairs = $derived($staged.filter((s) => s.likely_duplicate !== null));
 
   // A new batch starts with everything ticked.
   $effect(() => {
@@ -66,7 +67,21 @@
     if (!s.likely_duplicate) return;
     showFullScreen({
       kind: "merge",
-      queue: [{ ids: [s.likely_duplicate.id, s.activity.id], mode: "combine", label: null }],
+      queue: [{ ids: [s.likely_duplicate.id, s.activity.id], mode: "combine", label: s.activity.name, deleteSources: true }],
+      from: "review",
+    });
+  }
+
+  function resolveAllDuplicates() {
+    if (duplicatePairs.length === 0) return;
+    showFullScreen({
+      kind: "merge",
+      queue: duplicatePairs.map((s) => ({
+        ids: [s.likely_duplicate!.id, s.activity.id],
+        mode: "combine",
+        label: s.activity.name,
+        deleteSources: true,
+      })),
       from: "review",
     });
   }
@@ -148,6 +163,15 @@
           Skip for good
         </button>
         <span class="grow"></span>
+        {#if duplicatePairs.length > 0}
+          <button
+            class="primary"
+            onclick={resolveAllDuplicates}
+            title="Walk through each duplicate pair in the merge view to resolve conflicts and discard the duplicate"
+          >
+            Resolve duplicates ({duplicatePairs.length})…
+          </button>
+        {/if}
         <button
           onclick={() => mergeLabels.set(suggestGroups($staged.map((s) => s.activity), $mergeLabels))}
           title="Label unlabelled activities of the same sport that overlap or follow within 15 minutes"

@@ -1,12 +1,25 @@
 <script lang="ts">
-  // Dated thresholds as a timeline per sport and kind. Saving one marks
-  // metrics from its valid-from date stale and recomputes them.
+  // Single-value thresholds arranged as per-sport tables, grouped by
+  // (valid_from, source) so values imported or saved together share a row
+  // while same-date values from different sources split across separate rows.
   import { api, errorMessage } from "../../api/client";
   import type { Sport, Threshold, ThresholdKind } from "../../api/client";
   import { askConfirm } from "../../lib/ask";
   import { escapeClose } from "../../lib/escape";
   import { SPORT_LABELS, isoDate } from "../../lib/format";
-  import { THRESHOLD_KINDS, fromInput, inputUnit, toInput } from "../../lib/thresholds";
+  import {
+    SOURCE_COLOURS,
+    SOURCE_LABELS,
+    THRESHOLD_KINDS,
+    THRESHOLD_SHORT_LABELS,
+    fromInput,
+    groupThresholdsBySport,
+    inputUnit,
+    toInput,
+    type SourceKind,
+    type ThresholdDateRow,
+    type ThresholdSportTable,
+  } from "../../lib/thresholds";
   import { bumpData, dataVersion, units } from "../../state/context";
   import { openOverlay } from "../../state/history";
 
@@ -19,20 +32,21 @@
     api.thresholdsList().then((t) => (thresholds = t)).catch((e) => (error = errorMessage(e)));
   });
 
-  const groups = $derived.by(() => {
-    const key = (t: Threshold) => `${t.sport ?? "all"}|${t.sub_sport ?? ""}|${t.kind}`;
-    const map = new Map<string, Threshold[]>();
-    for (const t of thresholds) map.set(key(t), [...(map.get(key(t)) ?? []), t]);
-    return [...map.values()].map((ts) => ts.sort((a, b) => b.valid_from.localeCompare(a.valid_from)));
-  });
+  const tables = $derived(groupThresholdsBySport(thresholds));
 
   const label = (k: ThresholdKind) => THRESHOLD_KINDS.find((x) => x.kind === k)?.label ?? k;
+  const sportHeading = (sport: Sport | null, sub: string | null) =>
+    `${sport ? SPORT_LABELS[sport] : "All sports"}${sub ? ` · ${sub}` : ""}`;
 
-  function add() {
+  function add(sport: Sport | null = "bike", sub_sport: string | null = null, kind: ThresholdKind = "ftp", valid_from = isoDate(new Date())) {
     editing = {
-      t: { id: null, sport: "bike", sub_sport: null, kind: "ftp", value: 0, valid_from: isoDate(new Date()), source: "manual" },
+      t: { id: null, sport, sub_sport, kind, value: 0, valid_from, source: "manual" },
       text: "",
     };
+  }
+
+  function editCell(t: Threshold) {
+    editing = { t: { ...t }, text: toInput(t.kind, t.value, $units) };
   }
 
   async function save() {
@@ -52,35 +66,138 @@
     }
   }
 
-  async function remove(t: Threshold) {
-    if (!t.id || !(await askConfirm(`Delete ${label(t.kind)} from ${t.valid_from}?`, { action: "Delete", danger: true }))) return;
-    await api.thresholdsDelete(t.id);
-    bumpData();
+  async function removeItem(t: Threshold) {
+    if (!t.id || !(await askConfirm(`Delete ${label(t.kind)} (${toInput(t.kind, t.value, $units)} ${inputUnit(t.kind, $units)}) from ${t.valid_from}?`, { action: "Delete", danger: true }))) {
+      return;
+    }
+    try {
+      await api.thresholdsDelete(t.id);
+      error = null;
+      bumpData();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  async function removeRow(table: ThresholdSportTable, row: ThresholdDateRow) {
+    const ids = row.items.map((t) => t.id).filter((id): id is number => id !== null);
+    if (ids.length === 0) return;
+    const msg =
+      ids.length === 1
+        ? `Delete ${SOURCE_LABELS[row.sourceKind]} ${label(row.items[0].kind)} from ${row.valid_from} (${sportHeading(table.sport, table.sub_sport)})?`
+        : `Delete all ${ids.length} ${SOURCE_LABELS[row.sourceKind]} thresholds on ${row.valid_from} for ${sportHeading(table.sport, table.sub_sport)}?`;
+    if (!(await askConfirm(msg, { action: "Delete row", danger: true }))) return;
+    try {
+      for (const id of ids) {
+        await api.thresholdsDelete(id);
+      }
+      error = null;
+      bumpData();
+    } catch (e) {
+      error = errorMessage(e);
+    }
   }
 </script>
 
 <section>
-  <div class="row">
+  <div class="row header">
     <h3 class="grow">Thresholds</h3>
-    <button onclick={() => openOverlay({ kind: "cp-timeline" })}>CP timeline…</button>
-    <button onclick={add}>Add threshold</button>
+    <div class="legend row" aria-label="Source colour key">
+      {#each (["fit", "gc", "manual"] as SourceKind[]) as sk (sk)}
+        <span class="legend-item">
+          <span class="swatch" style:background={SOURCE_COLOURS[sk]}></span>
+          {SOURCE_LABELS[sk]}
+        </span>
+      {/each}
+    </div>
+    <button type="button" onclick={() => openOverlay({ kind: "cp-timeline" })}>CP timeline…</button>
+    <button type="button" onclick={() => add()}>Add threshold</button>
   </div>
-  <p class="muted">Each value applies from its date until the next one. Sub-sport values beat sport values, which beat all-sport values.</p>
+  <p class="muted">
+    Each value applies from its date until superseded. Same-date values from different sources are split onto separate rows for comparison; click any cell to edit, × to remove one value, or Delete row to remove the entire row.
+  </p>
   {#if error}<p class="error">{error}</p>{/if}
-  {#each groups as g (g[0].id)}
-    {@const first = g[0]}
-    <div class="group">
-      <b>{first.sport ? SPORT_LABELS[first.sport] : "All sports"}{first.sub_sport ? ` · ${first.sub_sport}` : ""} · {label(first.kind)}</b>
-      <ol class="timeline">
-        {#each g as t, i (t.id)}
-          <li class:current={i === 0}>
-            <span class="value">{toInput(t.kind, t.value, $units)} {inputUnit(t.kind, $units)}</span>
-            <span class="muted">from {t.valid_from}{t.source.startsWith("cp_fit") ? " · from a CP fit" : ""}</span>
-            <button class="mini" onclick={() => (editing = { t: { ...t }, text: toInput(t.kind, t.value, $units) })}>✎</button>
-            <button class="mini danger" onclick={() => remove(t)}>✕</button>
-          </li>
-        {/each}
-      </ol>
+
+  {#each tables as table (table.key)}
+    <div class="sport-block">
+      <div class="row sport-head">
+        <h4 class="grow">{sportHeading(table.sport, table.sub_sport)}</h4>
+        <button
+          type="button"
+          class="mini"
+          onclick={() => add(table.sport, table.sub_sport, table.columns[0] ?? "ftp")}
+        >+ Add</button>
+      </div>
+      <div class="table-wrap">
+        <table class="th-table">
+          <thead>
+            <tr>
+              <th class="col-date">Date</th>
+              <th class="col-source">Source</th>
+              {#each table.columns as kind (kind)}
+                <th class="num" title={label(kind)}>
+                  {THRESHOLD_SHORT_LABELS[kind]}
+                  <span class="th-unit">{inputUnit(kind, $units)}</span>
+                </th>
+              {/each}
+              <th class="col-actions"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each table.rows as row (row.key)}
+              <tr class={`src-${row.sourceKind}`}>
+                <td class="col-date">{row.valid_from}</td>
+                <td class="col-source">
+                  <span
+                    class={`source-pill pill-${row.sourceKind}`}
+                    title={row.rawSources.join(", ")}
+                  >{SOURCE_LABELS[row.sourceKind]}</span>
+                </td>
+                {#each table.columns as kind (kind)}
+                  {@const item = row.cells[kind]}
+                  <td class="num value-cell">
+                    {#if item}
+                      <span class="cell-wrap">
+                        <button
+                          type="button"
+                          class="cell-edit"
+                          onclick={() => editCell(item)}
+                          title={`Edit ${label(kind)} (${toInput(kind, item.value, $units)} ${inputUnit(kind, $units)} · ${item.source})`}
+                        >
+                          {toInput(kind, item.value, $units)}
+                        </button>
+                        <button
+                          type="button"
+                          class="cell-del"
+                          onclick={() => removeItem(item)}
+                          title={`Delete ${label(kind)} on ${row.valid_from}`}
+                          aria-label={`Delete ${label(kind)} on ${row.valid_from}`}
+                        >×</button>
+                      </span>
+                    {:else}
+                      <button
+                        type="button"
+                        class="cell-empty"
+                        onclick={() => add(table.sport, table.sub_sport, kind, row.valid_from)}
+                        title={`Add ${label(kind)} on ${row.valid_from}`}
+                        aria-label={`Add ${label(kind)} on ${row.valid_from}`}
+                      >–</button>
+                    {/if}
+                  </td>
+                {/each}
+                <td class="col-actions">
+                  <button
+                    type="button"
+                    class="mini danger"
+                    onclick={() => removeRow(table, row)}
+                    title={`Delete all ${row.items.length} value${row.items.length === 1 ? "" : "s"} in this row`}
+                  >✕</button>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
     </div>
   {:else}
     <p class="muted">No thresholds yet. Add FTP or CP for power metrics, LTHR with max and resting HR for hrTSS.</p>
@@ -105,34 +222,181 @@
       </label>
       <label>Value ({inputUnit(editing.t.kind, $units)}) <input bind:value={editing.text} /></label>
       <label>Valid from <input type="date" bind:value={editing.t.valid_from} /></label>
-      <div class="row"><span class="grow"></span><button onclick={() => (editing = null)}>Cancel</button><button class="primary" onclick={save}>Save</button></div>
+      <div class="row"><span class="grow"></span><button type="button" onclick={() => (editing = null)}>Cancel</button><button type="button" class="primary" onclick={save}>Save</button></div>
     </div>
   </div>
 {/if}
 
 <style>
-  .group {
-    margin: 8px 0;
-  }
-  .timeline {
-    list-style: none;
-    padding-left: 12px;
-    margin: 4px 0;
-    border-left: 2px solid var(--border);
-  }
-  .timeline li {
-    display: flex;
-    gap: 8px;
+  .header {
+    gap: 10px;
+    flex-wrap: wrap;
     align-items: center;
   }
-  .timeline li.current .value {
-    font-weight: 700;
+  .legend {
+    gap: 10px;
+    font-size: calc(11px * var(--font-scale, 1));
   }
-  .value {
-    min-width: 100px;
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--muted);
+  }
+  .swatch {
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+  .sport-block {
+    margin: 14px 0;
+  }
+  .sport-head {
+    align-items: center;
+    margin-bottom: 4px;
+  }
+  .sport-head h4 {
+    margin: 0;
+    font-size: calc(13px * var(--font-scale, 1));
+  }
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .th-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+  }
+  .th-table th,
+  .th-table td {
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .th-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+  .th-table thead th {
+    font-size: calc(11px * var(--font-scale, 1));
+    color: var(--muted);
+    text-align: left;
+    background: var(--bg-soft, rgba(128, 128, 128, 0.06));
+  }
+  .th-table thead th.num {
+    text-align: right;
+  }
+  .th-unit {
+    display: block;
+    font-weight: 400;
+    font-size: calc(10px * var(--font-scale, 1));
+    opacity: 0.8;
+  }
+  .col-date {
+    width: 104px;
+  }
+  .col-source {
+    width: 72px;
+  }
+  .col-actions {
+    width: 34px;
+    text-align: right;
+  }
+  .src-fit {
+    background: rgba(89, 161, 79, 0.11);
+  }
+  .src-fit td:first-child {
+    box-shadow: inset 3px 0 0 #59a14f;
+  }
+  .src-gc {
+    background: rgba(78, 121, 167, 0.13);
+  }
+  .src-gc td:first-child {
+    box-shadow: inset 3px 0 0 #4e79a7;
+  }
+  .src-manual {
+    background: rgba(225, 87, 89, 0.1);
+  }
+  .src-manual td:first-child {
+    box-shadow: inset 3px 0 0 #e15759;
+  }
+  .source-pill {
+    display: inline-block;
+    font-size: calc(10px * var(--font-scale, 1));
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+  }
+  .pill-fit {
+    color: #59a14f;
+    border-color: rgba(89, 161, 79, 0.55);
+    background: rgba(89, 161, 79, 0.14);
+  }
+  .pill-gc {
+    color: #4e79a7;
+    border-color: rgba(78, 121, 167, 0.55);
+    background: rgba(78, 121, 167, 0.16);
+  }
+  .pill-manual {
+    color: #e15759;
+    border-color: rgba(225, 87, 89, 0.55);
+    background: rgba(225, 87, 89, 0.14);
+  }
+  .value-cell {
+    text-align: right;
+  }
+  .cell-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .cell-edit {
+    background: transparent;
+    border: 1px solid transparent;
+    padding: 1px 5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+  }
+  .cell-edit:hover {
+    border-color: var(--border);
+    background: var(--selection);
+  }
+  .cell-del {
+    background: transparent;
+    border: none;
+    padding: 0 3px;
+    font-size: calc(12px * var(--font-scale, 1));
+    line-height: 1;
+    color: var(--muted);
+    opacity: 0.45;
+    cursor: pointer;
+  }
+  .value-cell:hover .cell-del,
+  .cell-del:focus-visible {
+    opacity: 1;
+  }
+  .cell-del:hover {
+    color: var(--danger, #e15759);
+  }
+  .cell-empty {
+    background: transparent;
+    border: 1px solid transparent;
+    padding: 1px 6px;
+    color: var(--muted);
+    opacity: 0.45;
+    cursor: pointer;
+  }
+  .cell-empty:hover {
+    opacity: 1;
+    border-color: var(--border);
+    background: var(--selection);
   }
   .mini {
-    padding: 0 5px;
+    padding: 1px 6px;
     font-size: calc(11px * var(--font-scale, 1));
   }
   .form label {

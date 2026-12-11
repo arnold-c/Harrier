@@ -395,20 +395,25 @@ fn looks_like_tz_shift(delta_s: i64) -> bool {
     rem <= DUPLICATE_WINDOW_S || (1800 - rem) <= DUPLICATE_WINDOW_S
 }
 
-/// A library activity that looks like `a`: same sport, a start within
-/// [`DUPLICATE_WINDOW_S`] and a duration within
-/// [`DUPLICATE_DURATION_TOLERANCE`]. When either activity is a GoldenCheetah
-/// file, also checks compatible sport/sub-sport mappings (e.g. FIT `other/yoga`
-/// vs GC `strength/yoga`) and timezone-shifted start times (within ±14 h on an
-/// integer 30-minute boundary) with matching duration and sport or distance.
-pub(crate) fn likely_duplicate(conn: &Connection, a: &NewActivity) -> Result<Option<ActivityId>> {
-    // 1. Standard ±60 s window: prefer exact sport match first.
-    let near = activities::find_near(conn, a.athlete_id, a.start_utc, DUPLICATE_WINDOW_S)?;
+/// Matches `a` against a pre-sorted (by `start_utc` ascending) slice of library
+/// activities. Uses the same rules as [`likely_duplicate`] in O(log N) per lookup.
+pub(crate) fn find_duplicate_in<'a>(
+    sorted_asc: &'a [harrier_core::Activity],
+    a: &NewActivity,
+) -> Option<&'a harrier_core::Activity> {
+    let t = a.start_utc.timestamp();
+    let window = |half: i64| -> &'a [harrier_core::Activity] {
+        let lo = sorted_asc.partition_point(|b| b.fields.start_utc.timestamp() < t - half);
+        let hi = sorted_asc.partition_point(|b| b.fields.start_utc.timestamp() <= t + half);
+        &sorted_asc[lo..hi]
+    };
+
+    let near = window(DUPLICATE_WINDOW_S);
     if let Some(exact) = near
         .iter()
         .find(|b| b.fields.sport == a.sport && duration_close(a.duration_s, b.fields.duration_s))
     {
-        return Ok(Some(exact.id));
+        return Some(exact);
     }
 
     let is_gc = a.format == harrier_core::SourceFormat::GoldenCheetah;
@@ -417,24 +422,31 @@ pub(crate) fn likely_duplicate(conn: &Connection, a: &NewActivity) -> Result<Opt
             && duration_close(a.duration_s, b.fields.duration_s)
             && sports_compatible(a, &b.fields)
     }) {
-        return Ok(Some(compat.id));
+        return Some(compat);
     }
 
-    // 2. Wider ±14 h window for GoldenCheetah timezone-shifted activities.
+    let wide = window(GC_TZ_SHIFT_WINDOW_S);
+    wide.iter().find(|b| {
+        let gc_pair = is_gc || b.fields.format == harrier_core::SourceFormat::GoldenCheetah;
+        if !gc_pair {
+            return false;
+        }
+        let delta = (a.start_utc - b.fields.start_utc).num_seconds();
+        looks_like_tz_shift(delta)
+            && duration_close(a.duration_s, b.fields.duration_s)
+            && (a.sport == b.fields.sport || distance_close(a.distance_m, b.fields.distance_m))
+    })
+}
+
+/// A library activity that looks like `a`: same sport, a start within
+/// [`DUPLICATE_WINDOW_S`] and a duration within
+/// [`DUPLICATE_DURATION_TOLERANCE`]. When either activity is a GoldenCheetah
+/// file, also checks compatible sport/sub-sport mappings (e.g. FIT `other/yoga`
+/// vs GC `strength/yoga`) and timezone-shifted start times (within ±14 h on an
+/// integer 30-minute boundary) with matching duration and sport or distance.
+pub(crate) fn likely_duplicate(conn: &Connection, a: &NewActivity) -> Result<Option<ActivityId>> {
     let wide = activities::find_near(conn, a.athlete_id, a.start_utc, GC_TZ_SHIFT_WINDOW_S)?;
-    Ok(wide
-        .into_iter()
-        .find(|b| {
-            let gc_pair = is_gc || b.fields.format == harrier_core::SourceFormat::GoldenCheetah;
-            if !gc_pair {
-                return false;
-            }
-            let delta = (a.start_utc - b.fields.start_utc).num_seconds();
-            looks_like_tz_shift(delta)
-                && duration_close(a.duration_s, b.fields.duration_s)
-                && (a.sport == b.fields.sport || distance_close(a.distance_m, b.fields.distance_m))
-        })
-        .map(|b| b.id))
+    Ok(find_duplicate_in(&wide, a).map(|b| b.id))
 }
 
 /// Persists the activity, laps and streams at `stage` in one transaction.

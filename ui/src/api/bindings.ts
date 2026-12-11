@@ -1131,20 +1131,11 @@ export type MenuShortcut = {
 export type MergeField = "name" | "sport" | "rpe" | "weight" | "workout_zone" | "workout_code" | "keywords" | "notes" | "is_test";
 
 /**  Where one metadata section of the merged activity comes from. */
-export type MergeFieldChoice =
-	| { kind: "part"; activity: number }
-	| { kind: "combine" };
-
-/**  One part's value for a metadata section. */
-export type MergeFieldValue = {
-	activity: number,
-	/**  Human-readable display of the part's value (empty string when unset). */
-	display: string,
-	/**  True when the part has no meaningful value (or only an auto-generated default name). */
-	empty: boolean,
-	/**  True when the user explicitly edited this section on this activity. */
-	edited: boolean,
-};
+export type MergeFieldChoice = 
+/**  Take this section from the given part. */
+{ kind: "part"; activity: number } | 
+/**  Combine values across all parts (used for notes and keywords). */
+{ kind: "combine" };
 
 /**  Harrier's automatic proposal for one metadata section, flagging conflicts. */
 export type MergeFieldProposal = {
@@ -1155,6 +1146,17 @@ export type MergeFieldProposal = {
 	recommended: MergeFieldChoice,
 	/**  Short explanation for the recommendation. */
 	reason: string,
+};
+
+/**  One part's value for a metadata section. */
+export type MergeFieldValue = {
+	activity: number,
+	/**  Human-readable display of the part's value (empty string when unset). */
+	display: string,
+	/**  True when the part has no meaningful value (or only an auto-generated default name). */
+	empty: boolean,
+	/**  True when the user explicitly edited this section on this activity. */
+	edited: boolean,
 };
 
 export type MergeMode = 

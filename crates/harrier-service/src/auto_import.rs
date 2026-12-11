@@ -15,7 +15,7 @@ use harrier_store::imports::{self, IgnoreReason, IgnoredFile};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::import::{insert, likely_duplicate};
+use crate::import::{find_duplicate_in, insert, likely_duplicate};
 use crate::jobs::Job;
 use crate::{
     DuplicatePolicy, ImportOutcome, ImportReport, Library, Result, ServiceError, originals,
@@ -319,18 +319,25 @@ impl Library {
     /// Activities waiting for review, oldest first.
     pub fn staged(&self) -> Result<Vec<StagedActivity>> {
         let conn = self.conn();
-        activities::staged(&conn, self.athlete(), Stage::Review)?
+        let staged = activities::staged(&conn, self.athlete(), Stage::Review)?;
+        if staged.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Load library activities once and match in memory via binary search
+        // so opening the review dialog with hundreds of GC duplicates is instant.
+        let mut library =
+            activities::list(&conn, self.athlete(), &activities::ActivityFilter::default())?;
+        library.sort_by_key(|a| a.fields.start_utc);
+        Ok(staged
             .into_iter()
             .map(|activity| {
-                let likely_duplicate = likely_duplicate(&conn, &activity.fields)?
-                    .map(|id| activities::get(&conn, id))
-                    .transpose()?;
-                Ok(StagedActivity {
+                let likely_duplicate = find_duplicate_in(&library, &activity.fields).cloned();
+                StagedActivity {
                     activity,
                     likely_duplicate,
-                })
+                }
             })
-            .collect()
+            .collect())
     }
 
     /// Fails unless `id` is waiting at `stage`.

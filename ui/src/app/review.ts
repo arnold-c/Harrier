@@ -21,6 +21,8 @@ export const fullScreen = writable<FullScreen | null>(null);
 export const reviewOpen = writable(false);
 /** Activities waiting for review, oldest first. */
 export const staged = writable<StagedActivity[]>([]);
+/** True while fetching staged activities / duplicate matches for the review dialog. */
+export const reviewLoading = writable(false);
 /** The dialog that scans the watched folders now. */
 export const scanOpen = writable(false);
 /** Merge labels such as "A1" given in the review, by activity id. */
@@ -28,11 +30,16 @@ export const mergeLabels = writable<Record<number, string>>({});
 
 export async function loadStaged(): Promise<StagedActivity[]> {
   if (!inTauri()) return [];
-  const list = await api.stagedList();
-  staged.set(list);
-  const ids = new Set(list.map((s) => s.activity.id));
-  mergeLabels.update((labels) => Object.fromEntries(Object.entries(labels).filter(([id]) => ids.has(Number(id)))));
-  return list;
+  reviewLoading.set(true);
+  try {
+    const list = await api.stagedList();
+    staged.set(list);
+    const ids = new Set(list.map((s) => s.activity.id));
+    mergeLabels.update((labels) => Object.fromEntries(Object.entries(labels).filter(([id]) => ids.has(Number(id)))));
+    return list;
+  } finally {
+    reviewLoading.set(false);
+  }
 }
 
 /** Shows the review list when anything waits and no full-screen view is open. */

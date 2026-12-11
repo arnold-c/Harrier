@@ -143,6 +143,9 @@ impl Library {
 
         // 5. Activities
         let total_files = parsed.activity_files.len();
+        if total_files > 0 {
+            progress("Importing activities", 0, total_files);
+        }
         let mut reports = Vec::new();
         for (i, file) in parsed.activity_files.iter().enumerate() {
             let file_reports = self.import_gc_activity_file(file, policy);
@@ -161,11 +164,15 @@ impl Library {
         }
 
         // 6. Compute metrics & activity bounding boxes using imported thresholds/zones/weights
+        progress("Computing metrics", 0, 0);
         self.recompute_stale(&mut |d, t| progress("Computing metrics", d, t))?;
 
         // 7. Import segments from routes.xml as unconfirmed suggestions with inferred sport
         let existing_segments = self.segments()?;
         let total_routes = parsed.routes.len();
+        if total_routes > 0 {
+            progress("Importing segments", 0, total_routes);
+        }
         for (i, route) in parsed.routes.iter().enumerate() {
             let Some(&(first_lat, first_lon)) = route.points.first() else {
                 continue;
@@ -204,7 +211,9 @@ impl Library {
             progress("Importing segments", i + 1, total_routes);
         }
 
+        progress("Finalising import", 0, 0);
         self.write_stream_catalog()?;
+        progress("Finalising import", 1, 1);
         Ok((summary, reports))
     }
 

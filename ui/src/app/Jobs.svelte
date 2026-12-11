@@ -7,7 +7,7 @@
   import { escapeClose } from "../lib/escape";
   import { bumpData } from "../state/context";
   import { autoImportNews, importError, importPaths, needsDecision, nothingNewDetail, summarise } from "./import";
-  import { openReview } from "./review";
+  import { openReview, reviewLoading } from "./review";
 
   let running = $state<Record<number, JobProgress>>({});
   let messages = $state<{ id: number; text: string; error: boolean }[]>([]);
@@ -67,9 +67,19 @@
   {#each Object.values(running) as job (job.job_id)}
     <div class="toast">
       {job.label}… {job.total > 0 ? `${job.done}/${job.total}` : ""}
-      <progress max={job.total || 1} value={job.done}></progress>
+      {#if job.total > 0}
+        <progress max={job.total} value={job.done}></progress>
+      {:else}
+        <progress></progress>
+      {/if}
     </div>
   {/each}
+  {#if $reviewLoading}
+    <div class="toast">
+      Preparing merge review…
+      <progress></progress>
+    </div>
+  {/if}
   {#each messages as m (m.id)}
     <div class="toast" class:error={m.error}>{m.text}</div>
   {/each}

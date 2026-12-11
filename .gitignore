@@ -5,3 +5,4 @@ node_modules/
 .pi/papers/
 .pi/test-watch/
 .DS_Store
+test-files/

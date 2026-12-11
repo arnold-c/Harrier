@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { Activity, MergePlan } from "../src/api/bindings";
+import type { Activity, MergeFieldProposal, MergePlan } from "../src/api/bindings";
 import {
   alignmentText,
+  fieldDiffKind,
   guessMode,
   joinGaps,
   labelAsGroup,
@@ -11,6 +12,7 @@ import {
   lapRuleText,
   mergeGroups,
   moved,
+  nextFieldChoice,
   nextGroup,
   parseLabel,
   relativeOffsets,
@@ -168,5 +170,36 @@ describe("merge plans", () => {
   it("describes alignments", () => {
     expect(alignmentText({ by: "streams", keys: ["hr", "power"], score: 0.934 })).toBe("matched on heart rate, power (r = 0.93)");
     expect(alignmentText({ by: "clock" })).toBe("by start time");
+  });
+
+  it("classifies 4-state field diffs and cycles choices on click", () => {
+    const proposal = (
+      field: MergeFieldProposal["field"],
+      baseEmpty: boolean,
+      gcEmpty: boolean,
+      conflict: boolean,
+    ): MergeFieldProposal => ({
+      field,
+      conflict,
+      recommended: { kind: "part", activity: baseEmpty ? 2 : 1 },
+      reason: "",
+      values: [
+        { activity: 1, display: baseEmpty ? "" : "A", empty: baseEmpty, edited: false },
+        { activity: 2, display: gcEmpty ? "" : "B", empty: gcEmpty, edited: false },
+      ],
+    });
+
+    expect(fieldDiffKind(proposal("rpe", false, true, false))).toBe("existing_only");
+    expect(fieldDiffKind(proposal("weight", true, false, false))).toBe("incoming_only");
+    expect(fieldDiffKind(proposal("notes", false, false, true))).toBe("conflict");
+    expect(fieldDiffKind(proposal("sport", false, false, false))).toBe("agree");
+
+    const rpeConflict = proposal("rpe", false, false, true);
+    expect(nextFieldChoice(rpeConflict, { kind: "part", activity: 1 })).toEqual({ kind: "part", activity: 2 });
+    expect(nextFieldChoice(rpeConflict, { kind: "part", activity: 2 })).toEqual({ kind: "part", activity: 1 });
+
+    const notesConflict = proposal("notes", false, false, true);
+    expect(nextFieldChoice(notesConflict, { kind: "part", activity: 2 })).toEqual({ kind: "combine" });
+    expect(nextFieldChoice(notesConflict, { kind: "combine" })).toEqual({ kind: "part", activity: 1 });
   });
 });

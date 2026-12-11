@@ -3,7 +3,7 @@
 // several merges can be set up in one session. For Combine, position 1 is
 // the base (name, sport, laps); for Join, positions give the order.
 
-import type { Activity, Alignment, LapRule, LapSource, MergeMode, MergePlan, PartLaps } from "../api/bindings";
+import type { Activity, Alignment, LapRule, LapSource, MergeFieldChoice, MergeFieldProposal, MergeMode, MergePlan, PartLaps } from "../api/bindings";
 import { duration } from "./format";
 
 export type MergeLabel = { group: string; order: number | null };
@@ -261,4 +261,39 @@ export function moved<T>(items: T[], index: number, by: number): T[] {
   const [item] = out.splice(index, 1);
   out.splice(to, 0, item);
   return out;
+}
+
+/**
+ * 4-state visual classification for a metadata field in a merge:
+ * - `conflict` (red): both sides have differing non-empty values
+ * - `existing_only` (orange): present only on the existing/base activity
+ * - `incoming_only` (blue): new addition from an incoming (e.g. GC) activity
+ * - `agree` (uncoloured): both sides have the exact same value
+ */
+export type FieldDiffKind = "conflict" | "existing_only" | "incoming_only" | "agree";
+
+export function fieldDiffKind(p: MergeFieldProposal): FieldDiffKind {
+  if (p.conflict) return "conflict";
+  const base = p.values[0];
+  const others = p.values.slice(1);
+  const baseHas = base ? !base.empty : false;
+  const otherHas = others.some((v) => !v.empty);
+  if (baseHas && !otherHas) return "existing_only";
+  if (!baseHas && otherHas) return "incoming_only";
+  return "agree";
+}
+
+/** Cycles a field's choice when clicked directly (e.g. toggling between Existing and GC, or Combine for notes/keywords). */
+export function nextFieldChoice(p: MergeFieldProposal, current: MergeFieldChoice | undefined): MergeFieldChoice {
+  const options: MergeFieldChoice[] = p.values.map((v) => ({ kind: "part", activity: v.activity }));
+  if (p.conflict && (p.field === "notes" || p.field === "keywords")) {
+    options.push({ kind: "combine" });
+  }
+  if (options.length === 0) return { kind: "combine" };
+  const idx = options.findIndex(
+    (o) =>
+      o.kind === current?.kind &&
+      (o.kind === "combine" || (current?.kind === "part" && o.activity === current.activity)),
+  );
+  return options[(idx + 1) % options.length];
 }

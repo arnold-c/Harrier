@@ -9,7 +9,18 @@
   import type { MergeRequest } from "../../app/review";
   import { notify } from "../../lib/ask";
   import { SPORT_COLOURS, activityTime, duration, signedDuration } from "../../lib/format";
-  import { alignmentText, joinGaps, lapKey, lapOptions, moved, relativeOffsets, setJoinGap, setRelativeOffset } from "../../lib/merge";
+  import {
+    alignmentText,
+    fieldDiffKind,
+    joinGaps,
+    lapKey,
+    lapOptions,
+    moved,
+    nextFieldChoice,
+    relativeOffsets,
+    setJoinGap,
+    setRelativeOffset,
+  } from "../../lib/merge";
   import SplitView from "../../layout/SplitView.svelte";
   import { bumpData, selectedActivity } from "../../state/context";
   import ActivityPane from "../activities/ActivityPane.svelte";
@@ -72,6 +83,10 @@
   const fields = $derived(setup?.fields ?? []);
   const activeFields = $derived(fields.filter((f) => f.conflict || f.values.some((v) => !v.empty)));
   const conflictCount = $derived(fields.filter((f) => f.conflict).length);
+  const hasGcPart = $derived(setup?.activities.some((a) => a.format === "goldencheetah") ?? false);
+  const incomingAddsStreams = $derived(
+    setup?.streams.some((s) => s.parts.length > 0 && !s.parts.includes(order[0])) ?? false,
+  );
   const laps = $derived(setup ? lapOptions(mode, setup.activities, setup.laps) : []);
   const chartChannel = $derived(
     CHART_CHANNELS.find((c) => setup?.streams.some((s) => s.key === c && s.parts.includes(order[0]) && s.parts.includes(order[focus]))) ?? null,
@@ -90,7 +105,7 @@
   }
 
   /** Asks for a fresh plan for the current mode and order, keeping stream choices that still apply. */
-  function suggest() {
+  function suggest(autoPreview = false) {
     return run(async () => {
       const next = await api.mergeSuggest(mode, order);
       if (plan?.mode === mode) {
@@ -103,6 +118,9 @@
       setup = next;
       plan = next.plan;
       focus = Math.min(Math.max(focus, 1), order.length - 1);
+      if (autoPreview) {
+        await buildPreview();
+      }
     });
   }
 
@@ -111,7 +129,7 @@
     if (request.deleteSources === undefined) {
       api.settingsGet("merge_delete_sources").then((v) => (deleteSources = v === true));
     }
-    suggest();
+    suggest(true);
   });
 
   onDestroy(() => {
@@ -147,10 +165,15 @@
     return c.kind === "combine" ? "combine" : `part:${c.activity}`;
   }
 
-  function setFieldChoice(field: MergeField, encoded: string) {
+  function setFieldChoiceValue(field: MergeField, choice: MergeFieldChoice) {
     if (!plan) return;
-    const next: MergeFieldChoice = encoded === "combine" ? { kind: "combine" } : { kind: "part", activity: Number(encoded.slice(5)) };
-    plan = { ...plan, field_choices: { ...(plan.field_choices ?? {}), [field]: next } };
+    plan = { ...plan, field_choices: { ...(plan.field_choices ?? {}), [field]: choice } };
+  }
+
+  function cycleField(f: (typeof fields)[number]) {
+    if (!plan) return;
+    const current = plan.field_choices?.[f.field] ?? f.recommended;
+    setFieldChoiceValue(f.field, nextFieldChoice(f, current));
   }
 
   /** Prefer a single version (`partId`) across every metadata section, shared stream and laps. */
@@ -306,12 +329,18 @@
               </div>
             {/each}
             <div class="row">
-              <button disabled={busy} onclick={suggest} title="Match the parts again, as at the start">Match again automatically</button>
+              <button disabled={busy} onclick={() => suggest(false)} title="Match the parts again, as at the start">Match again automatically</button>
             </div>
             {#if activeFields.length > 0}
               <div class="row section-head">
-                <h4 class="grow">Details &amp; conflicts</h4>
-                {#if conflictCount > 0}<span class="conflict-badge">{conflictCount} {conflictCount === 1 ? "conflict" : "conflicts"}</span>{/if}
+                <h4 class="grow">Details &amp; diff</h4>
+                {#if conflictCount > 0}<span class="conflict-badge">{conflictCount} {conflictCount === 1 ? "disagreement" : "disagreements"}</span>{/if}
+              </div>
+              <div class="diff-legend">
+                <span><i class="dot orange"></i>Existing only</span>
+                <span><i class="dot blue"></i>GC addition</span>
+                <span><i class="dot red"></i>Disagreement (click to switch)</span>
+                <span><i class="dot neutral"></i>Agrees</span>
               </div>
               <div class="row whole-file">
                 {#each setup.activities as a (a.id)}
@@ -329,39 +358,71 @@
               </div>
               <div class="fields-list">
                 {#each activeFields as f (f.field)}
-                  {@const current = choiceKey(plan.field_choices?.[f.field] ?? f.recommended, order[0])}
-                  <div class="field-card" class:conflict={f.conflict}>
-                    <div class="row field-top">
-                      <strong>{FIELD_LABELS[f.field]}</strong>
-                      {#if f.conflict}<span class="conflict-pill">conflict</span>{/if}
-                      <span class="grow"></span>
-                      <select
-                        aria-label={`Source for ${FIELD_LABELS[f.field]}`}
-                        value={current}
-                        onchange={(e) => setFieldChoice(f.field, (e.target as HTMLSelectElement).value)}
-                      >
-                        {#each f.values as v (v.activity)}
-                          <option value={`part:${v.activity}`}>
-                            {partShortLabels.get(v.activity)}{v.edited ? " (edited)" : ""}{v.empty ? " (empty)" : ""}
-                          </option>
-                        {/each}
-                        {#if f.field === "notes" || f.field === "keywords"}
-                          <option value="combine">Combine both</option>
+                  {@const diff = fieldDiffKind(f)}
+                  {@const currentChoice = plan.field_choices?.[f.field] ?? f.recommended}
+                  {@const current = choiceKey(currentChoice, order[0])}
+                  {#if diff === "agree"}
+                    <div class="field-card agree">
+                      <div class="row field-top">
+                        <strong>{FIELD_LABELS[f.field]}</strong>
+                        <span class="grow muted agreed-val">{f.values[0]?.display || "–"}</span>
+                        <span class="muted agree-tag">agrees</span>
+                      </div>
+                    </div>
+                  {:else}
+                    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                    <div
+                      class="field-card clickable"
+                      class:existing-only={diff === "existing_only"}
+                      class:incoming-only={diff === "incoming_only"}
+                      class:conflict={diff === "conflict"}
+                      onclick={() => cycleField(f)}
+                      title="Click to switch between options"
+                    >
+                      <div class="row field-top">
+                        <strong>{FIELD_LABELS[f.field]}</strong>
+                        {#if diff === "conflict"}
+                          <span class="pill red">disagreement</span>
+                        {:else if diff === "existing_only"}
+                          <span class="pill orange">{current === `part:${f.values[0]?.activity}` ? "existing only" : "dropped"}</span>
+                        {:else}
+                          <span class="pill blue">{current === `part:${f.values[0]?.activity}` ? "ignored" : "GC addition"}</span>
                         {/if}
-                      </select>
+                        <span class="grow"></span>
+                        {#if diff === "conflict" && (f.field === "notes" || f.field === "keywords")}
+                          <button
+                            class="mini-combine"
+                            class:picked={current === "combine"}
+                            onclick={(e) => {
+                              e.stopPropagation();
+                              setFieldChoiceValue(f.field, { kind: "combine" });
+                            }}
+                          >Combine both</button>
+                        {/if}
+                      </div>
+                      {#if f.reason}<div class="muted field-reason">{f.reason}</div>{/if}
+                      <div class="field-values">
+                        {#each f.values as v (v.activity)}
+                          {@const picked = current === `part:${v.activity}` || current === "combine"}
+                          <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                          <div
+                            class="field-val selectable"
+                            class:picked
+                            onclick={(e) => {
+                              e.stopPropagation();
+                              setFieldChoiceValue(f.field, { kind: "part", activity: v.activity });
+                            }}
+                          >
+                            <span class="val-check">{picked ? "●" : "○"}</span>
+                            <span class="muted val-who">
+                              {partShortLabels.get(v.activity)}{#if v.edited}<span class="edited-tag">edited</span>{/if}
+                            </span>
+                            <span class="val-text" class:muted={v.empty}>{v.display || "–"}</span>
+                          </div>
+                        {/each}
+                      </div>
                     </div>
-                    {#if f.reason}<div class="muted field-reason">{f.reason}</div>{/if}
-                    <div class="field-values">
-                      {#each f.values as v (v.activity)}
-                        <div class="field-val" class:picked={current === `part:${v.activity}` || current === "combine"}>
-                          <span class="muted val-who">
-                            {partShortLabels.get(v.activity)}{#if v.edited}<span class="edited-tag">edited</span>{/if}
-                          </span>
-                          <span class="val-text" class:muted={v.empty}>{v.display || "–"}</span>
-                        </div>
-                      {/each}
-                    </div>
-                  </div>
+                  {/if}
                 {/each}
               </div>
             {/if}
@@ -385,26 +446,33 @@
               <AlignChart base={order[0]} part={order[focus]} channel={chartChannel} offset={offsets[focus]} />
             {/if}
             {#if mode === "combine"}
-              <h4>Streams</h4>
-              <table>
-                <tbody>
-                  {#each setup.streams as s (s.key)}
-                    {@const key = String(s.key)}
-                    <tr>
-                      <td>{key}{s.unit ? ` (${s.unit})` : ""}</td>
-                      <td>
-                        {#if s.parts.length > 1}
-                          <select value={plan.sources[key] ?? s.parts[0]} onchange={(e) => setSource(key, Number((e.target as HTMLSelectElement).value))}>
-                            {#each s.parts as id (id)}<option value={id}>from {names.get(id)}</option>{/each}
-                          </select>
-                        {:else}
-                          <span class="muted">from {names.get(s.parts[0])}</span>
-                        {/if}
-                      </td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
+              <details class="streams-details" open={!hasGcPart || incomingAddsStreams}>
+                <summary>
+                  <strong>Streams</strong>
+                  {#if hasGcPart && !incomingAddsStreams}
+                    <span class="muted"> — keeping {partShortLabels.get(order[0])} streams (click to inspect)</span>
+                  {/if}
+                </summary>
+                <table>
+                  <tbody>
+                    {#each setup.streams as s (s.key)}
+                      {@const key = String(s.key)}
+                      <tr>
+                        <td>{key}{s.unit ? ` (${s.unit})` : ""}</td>
+                        <td>
+                          {#if s.parts.length > 1}
+                            <select value={plan.sources[key] ?? s.parts[0]} onchange={(e) => setSource(key, Number((e.target as HTMLSelectElement).value))}>
+                              {#each s.parts as id (id)}<option value={id}>from {names.get(id)}</option>{/each}
+                            </select>
+                          {:else}
+                            <span class="muted">from {names.get(s.parts[0])}</span>
+                          {/if}
+                        </td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </details>
             {/if}
           {/if}
           {#if inLibrary.length}
@@ -515,16 +583,45 @@
     flex-wrap: wrap;
     gap: 6px;
   }
-  .conflict-badge,
-  .conflict-pill {
+  .conflict-badge {
     font-size: 0.8em;
     font-weight: 600;
     padding: 1px 6px;
     border-radius: 4px;
-    border: 1px solid #d97706;
-    background: rgba(245, 158, 11, 0.18);
-    color: #b45309;
+    border: 1px solid #dc2626;
+    background: rgba(220, 38, 38, 0.14);
+    color: #b91c1c;
     white-space: nowrap;
+  }
+  .diff-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    font-size: 0.82em;
+    color: var(--muted);
+  }
+  .diff-legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+  }
+  .dot.orange {
+    background: #ea580c;
+  }
+  .dot.blue {
+    background: #2563eb;
+  }
+  .dot.red {
+    background: #dc2626;
+  }
+  .dot.neutral {
+    background: var(--border);
   }
   .fields-list {
     display: grid;
@@ -537,16 +634,69 @@
     display: grid;
     gap: 4px;
   }
+  .field-card.clickable {
+    cursor: pointer;
+  }
+  .field-card.existing-only {
+    border: 1.5px solid #ea580c;
+    background: rgba(234, 88, 12, 0.09);
+  }
+  .field-card.incoming-only {
+    border: 1.5px solid #2563eb;
+    background: rgba(37, 99, 235, 0.09);
+  }
   .field-card.conflict {
-    border-color: #d97706;
-    background: rgba(245, 158, 11, 0.1);
+    border: 1.5px solid #dc2626;
+    background: rgba(220, 38, 38, 0.09);
+  }
+  .field-card.agree {
+    padding: 4px 8px;
+  }
+  .agreed-val {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .agree-tag {
+    font-size: 0.8em;
+  }
+  .pill {
+    font-size: 0.78em;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .pill.orange {
+    border: 1px solid #ea580c;
+    background: rgba(234, 88, 12, 0.16);
+    color: #c2410c;
+  }
+  .pill.blue {
+    border: 1px solid #2563eb;
+    background: rgba(37, 99, 235, 0.16);
+    color: #1d4ed8;
+  }
+  .pill.red {
+    border: 1px solid #dc2626;
+    background: rgba(220, 38, 38, 0.16);
+    color: #b91c1c;
+  }
+  .mini-combine {
+    font-size: 0.8em;
+    padding: 1px 6px;
+  }
+  .mini-combine.picked {
+    background: var(--accent);
+    color: var(--accent-fg);
+    border-color: var(--accent);
   }
   .field-top {
     gap: 6px;
     align-items: center;
   }
   .field-reason {
-    font-size: 0.85em;
+    font-size: 0.83em;
   }
   .field-values {
     display: grid;
@@ -554,16 +704,26 @@
   }
   .field-val {
     display: flex;
-    gap: 8px;
+    gap: 6px;
+    align-items: baseline;
     font-size: 0.9em;
-    padding: 2px 4px;
+    padding: 3px 5px;
     border-radius: 4px;
+  }
+  .field-val.selectable:hover {
+    background: rgba(128, 128, 128, 0.12);
   }
   .field-val.picked {
     background: var(--selection);
+    font-weight: 500;
+  }
+  .val-check {
+    font-size: 0.8em;
+    color: var(--accent);
+    flex-shrink: 0;
   }
   .val-who {
-    min-width: 115px;
+    min-width: 112px;
     flex-shrink: 0;
   }
   .val-text {
@@ -579,5 +739,9 @@
     border-radius: 3px;
     background: var(--accent);
     color: var(--accent-fg);
+  }
+  .streams-details summary {
+    cursor: pointer;
+    padding: 2px 0;
   }
 </style>

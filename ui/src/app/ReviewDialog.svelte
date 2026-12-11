@@ -18,9 +18,14 @@
   const ids = $derived($staged.map((s) => s.activity.id));
   const chosen = $derived(ids.filter((id) => selected[id]));
   const allChosen = $derived(ids.length > 0 && chosen.length === ids.length);
+  const noneChosen = $derived(chosen.length === 0);
   const groups = $derived(mergeGroups($mergeLabels, ids));
   const problems = $derived(labelProblems(Object.fromEntries(ids.map((id) => [id, $mergeLabels[id] ?? ""]))));
   const duplicatePairs = $derived($staged.filter((s) => s.likely_duplicate !== null));
+
+  function selectAll(checked: boolean) {
+    selected = Object.fromEntries(ids.map((id) => [id, checked]));
+  }
 
   // A new batch starts with everything ticked.
   $effect(() => {
@@ -91,122 +96,174 @@
 </script>
 
 {#if $reviewOpen && ids.length > 0}
-  <div class="modal-backdrop" use:escapeClose={close}>
+  <div class="modal-backdrop review-backdrop" use:escapeClose={close}>
     <div class="modal review" role="dialog" aria-modal="true" aria-label="New activities">
-      <div class="row">
-        <h3 class="grow">New activities to review ({ids.length})</h3>
-        <button onclick={close} title="Keep them waiting; the Review button brings this back">Later</button>
+      <div class="review-header">
+        <div class="row header-top">
+          <h3 class="grow">New activities to review ({ids.length})</h3>
+          <button type="button" class="mini" disabled={allChosen} onclick={() => selectAll(true)}>Select all</button>
+          <button type="button" class="mini" disabled={noneChosen} onclick={() => selectAll(false)}>Select none</button>
+          <button type="button" onclick={close} title="Keep them waiting; the Review button brings this back">Later</button>
+        </div>
+        <p class="muted intro">
+          Accept them into the library, view and edit them full screen first, or skip them: once (offered again next time
+          Harrier sees the file) or for good. To merge, label the activities of each merge with a letter and their order,
+          such as A1 and A2 (for a Combine, 1 is the base whose name and laps are kept), then choose Merge.
+        </p>
+        {#if error}<p class="error">{error}</p>{/if}
       </div>
-      <p class="muted">
-        Accept them into the library, view and edit them full screen first, or skip them: once (offered again next time
-        Harrier sees the file) or for good. To merge, label the activities of each merge with a letter and their order,
-        such as A1 and A2 (for a Combine, 1 is the base whose name and laps are kept), then choose Merge.
-      </p>
-      {#if error}<p class="error">{error}</p>{/if}
-      <table>
-        <thead>
-          <tr>
-            <th><input type="checkbox" checked={allChosen} onchange={() => (selected = Object.fromEntries(ids.map((id) => [id, !allChosen])))} title="Select all" /></th>
-            <th title="Merge label: a group letter and position, e.g. A1">Label</th>
-            <th class="name">Activity</th>
-            <th>Start</th>
-            <th>Time</th>
-            <th>Distance</th>
-            <th>Device · file</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each $staged as s (s.activity.id)}
-            {@const a = s.activity}
-            <tr class:chosen={selected[a.id]}>
-              <td><input type="checkbox" bind:checked={selected[a.id]} /></td>
-              <td>
-                <input
-                  class="label"
-                  value={$mergeLabels[a.id] ?? ""}
-                  placeholder="–"
-                  onchange={(e) => setLabel(a.id, (e.target as HTMLInputElement).value)}
-                  aria-label="Merge label"
-                />
-              </td>
-              <td class="name">
-                <span class="bar" style:background={SPORT_COLOURS[a.sport]}></span>
-                {a.name}
-                {#if s.likely_duplicate}
-                  {@const d = s.likely_duplicate}
-                  <div class="dup muted">
-                    Looks like “{d.name}” ({activityTime(d.start_utc, d.tz_offset_s)}, {duration(d.duration_s)}) in the library
-                    <button onclick={() => mergeWithDuplicate(s)} title="Add this recording's streams to it">Merge with it…</button>
-                  </div>
-                {/if}
-              </td>
-              <td>{activityTime(a.start_utc, a.tz_offset_s)}</td>
-              <td>{duration(a.duration_s)}</td>
-              <td>{a.distance_m ? distance(a.distance_m, $units) : ""}</td>
-              <td class="muted file" title={a.source_path ?? ""}>{[a.device, fileName(a.source_path)].filter(Boolean).join(" · ")}</td>
+      <div class="review-body">
+        <table>
+          <thead>
+            <tr>
+              <th><input type="checkbox" checked={allChosen} onchange={() => selectAll(!allChosen)} title="Select all" /></th>
+              <th title="Merge label: a group letter and position, e.g. A1">Label</th>
+              <th class="name">Activity</th>
+              <th>Start</th>
+              <th>Time</th>
+              <th>Distance</th>
+              <th>Device · file</th>
             </tr>
-          {/each}
-        </tbody>
-      </table>
-      {#each problems as p (p)}<p class="error">{p}</p>{/each}
-      <div class="row actions">
-        <span class="muted">{chosen.length} selected:</span>
-        <button class="primary" disabled={busy || !chosen.length} onclick={() => run(() => acceptStaged(chosen))}>Accept</button>
-        <button disabled={!chosen.length} onclick={() => showFullScreen({ kind: "review", ids: chosen })} title="Show them full screen, like the Activities tab, to check and edit before accepting">
-          View and edit…
-        </button>
-        <button disabled={chosen.length < 2} onclick={labelChosen} title="Label the selected activities as the next merge group, in time order">Label as a group</button>
-        <button disabled={busy || !chosen.length} onclick={() => run(() => skipStaged(chosen, false))} title="Leave them out now; offered again next time Harrier sees the files">
-          Skip once
-        </button>
-        <button class="danger" disabled={busy || !chosen.length} onclick={() => run(() => skipStaged(chosen, true))} title="Never offer these files again (Settings lists them)">
-          Skip for good
-        </button>
-        <span class="grow"></span>
-        {#if duplicatePairs.length > 0}
-          <button
-            class="primary"
-            onclick={resolveAllDuplicates}
-            title="Walk through each duplicate pair in the merge view to resolve conflicts and discard the duplicate"
-          >
-            Resolve duplicates ({duplicatePairs.length})…
+          </thead>
+          <tbody>
+            {#each $staged as s (s.activity.id)}
+              {@const a = s.activity}
+              <tr class:chosen={selected[a.id]}>
+                <td><input type="checkbox" bind:checked={selected[a.id]} /></td>
+                <td>
+                  <input
+                    class="label"
+                    value={$mergeLabels[a.id] ?? ""}
+                    placeholder="–"
+                    onchange={(e) => setLabel(a.id, (e.target as HTMLInputElement).value)}
+                    aria-label="Merge label"
+                  />
+                </td>
+                <td class="name">
+                  <span class="bar" style:background={SPORT_COLOURS[a.sport]}></span>
+                  {a.name}
+                  {#if s.likely_duplicate}
+                    {@const d = s.likely_duplicate}
+                    <div class="dup muted">
+                      Looks like “{d.name}” ({activityTime(d.start_utc, d.tz_offset_s)}, {duration(d.duration_s)}) in the library
+                      <button onclick={() => mergeWithDuplicate(s)} title="Review differences and merge with the existing activity">Merge with it…</button>
+                    </div>
+                  {/if}
+                </td>
+                <td>{activityTime(a.start_utc, a.tz_offset_s)}</td>
+                <td>{duration(a.duration_s)}</td>
+                <td>{a.distance_m ? distance(a.distance_m, $units) : ""}</td>
+                <td class="muted file" title={a.source_path ?? ""}>{[a.device, fileName(a.source_path)].filter(Boolean).join(" · ")}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      <div class="review-footer">
+        {#each problems as p (p)}<p class="error problem">{p}</p>{/each}
+        <div class="row actions">
+          <span class="muted">{chosen.length} selected:</span>
+          <button class="primary" disabled={busy || !chosen.length} onclick={() => run(() => acceptStaged(chosen))}>Accept</button>
+          <button disabled={!chosen.length} onclick={() => showFullScreen({ kind: "review", ids: chosen })} title="Show them full screen, like the Activities tab, to check and edit before accepting">
+            View and edit…
           </button>
-        {/if}
-        <button
-          onclick={() => mergeLabels.set(suggestGroups($staged.map((s) => s.activity), $mergeLabels))}
-          title="Label unlabelled activities of the same sport that overlap or follow within 15 minutes"
-        >
-          Suggest groups
-        </button>
-        <button disabled={groups.length === 0 || problems.length > 0} onclick={mergeLabelled} title="Set up and preview each labelled group's merge in turn">
-          Merge {groups.length ? groups.map((g) => g.group).join(", ") : "labelled"}…
-        </button>
+          <button disabled={chosen.length < 2} onclick={labelChosen} title="Label the selected activities as the next merge group, in time order">Label as a group</button>
+          <button disabled={busy || !chosen.length} onclick={() => run(() => skipStaged(chosen, false))} title="Leave them out now; offered again next time Harrier sees the files">
+            Skip once
+          </button>
+          <button class="danger" disabled={busy || !chosen.length} onclick={() => run(() => skipStaged(chosen, true))} title="Never offer these files again (Settings lists them)">
+            Skip for good
+          </button>
+          <span class="grow"></span>
+          {#if duplicatePairs.length > 0}
+            <button
+              class="primary"
+              onclick={resolveAllDuplicates}
+              title="Walk through each duplicate pair in the merge view to resolve conflicts and discard the duplicate"
+            >
+              Resolve duplicates ({duplicatePairs.length})…
+            </button>
+          {/if}
+          <button
+            onclick={() => mergeLabels.set(suggestGroups($staged.map((s) => s.activity), $mergeLabels))}
+            title="Label unlabelled activities of the same sport that overlap or follow within 15 minutes"
+          >
+            Suggest groups
+          </button>
+          <button disabled={groups.length === 0 || problems.length > 0} onclick={mergeLabelled} title="Set up and preview each labelled group's merge in turn">
+            Merge {groups.length ? groups.map((g) => g.group).join(", ") : "labelled"}…
+          </button>
+        </div>
       </div>
     </div>
   </div>
 {/if}
 
 <style>
+  .review-backdrop {
+    padding-top: 6vh;
+  }
   .review {
     width: min(1100px, 92vw);
     max-width: 92vw;
+    max-height: 86vh;
+    padding: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .review-header {
+    flex: none;
+    padding: 14px 16px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .header-top {
+    align-items: center;
+    gap: 6px;
+  }
+  .intro {
+    margin: 6px 0 0;
+  }
+  .review-body {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 0 16px;
+  }
+  .review-footer {
+    flex: none;
+    padding: 10px 16px 14px;
+    border-top: 1px solid var(--border);
+    background: var(--panel);
+  }
+  .problem {
+    margin: 0 0 6px;
   }
   h3 {
     margin: 0;
+  }
+  .mini {
+    padding: 2px 8px;
+    font-size: calc(11.5px * var(--font-scale, 1));
   }
   table {
     width: 100%;
     border-collapse: collapse;
   }
-  th {
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--panel);
     text-align: left;
     font-weight: 600;
     color: var(--muted);
     border-bottom: 1px solid var(--border);
-    padding: 4px 6px;
+    padding: 6px;
   }
   td {
-    padding: 4px 6px;
+    padding: 5px 6px;
     border-bottom: 1px solid var(--border);
     vertical-align: top;
     white-space: nowrap;
@@ -238,7 +295,7 @@
     text-overflow: ellipsis;
   }
   .actions {
-    margin-top: 12px;
     flex-wrap: wrap;
+    gap: 6px;
   }
 </style>

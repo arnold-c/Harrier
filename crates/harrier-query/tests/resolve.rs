@@ -11,7 +11,7 @@ const RIDE: &str = "20260201-110758-activity_21769983496.fit";
 fn library() -> (tempfile::TempDir, Library, i64) {
     let dir = tempfile::tempdir().unwrap();
     let lib = Library::open(dir.path()).unwrap();
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../activities");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
     for f in harrier_service::import::collect_files(&[fixtures]).unwrap() {
         lib.import_file(&f, DuplicatePolicy::Ask);
     }

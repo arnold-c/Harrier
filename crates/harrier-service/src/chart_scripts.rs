@@ -609,7 +609,7 @@ mod tests {
         let lib = Library::open(&dir.path().join("lib")).unwrap();
         let folder = lib.prepare_charts_folder().unwrap();
         let ride = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../activities/20260201-110758-activity_21769983496.fit");
+            .join("../../test-files/activities/20260201-110758-activity_21769983496.fit");
         lib.import_file(&ride, crate::DuplicatePolicy::Ask);
         lib.write_stream_catalog().unwrap();
         let ts = std::fs::read_to_string(folder.join(STREAMS_FILE)).unwrap();

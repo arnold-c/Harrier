@@ -115,7 +115,7 @@ mod tests {
         let file = inbox.path().join(SKI);
         std::fs::copy(
             Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../activities")
+                .join("../../test-files/activities")
                 .join(SKI),
             &file,
         )

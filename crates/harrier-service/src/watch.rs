@@ -109,7 +109,7 @@ mod tests {
         let _w = FolderWatcher::start(&[other, inbox.clone()], jobs.clone(), mode).unwrap();
 
         let src = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../activities/20240920-091232-activity_17083981009.fit");
+            .join("../../test-files/activities/20240920-091232-activity_17083981009.fit");
         std::fs::copy(src, inbox.join("yoga.fit")).unwrap();
         for _ in 0..100 {
             if sink.0.lock().unwrap().iter().any(|p| p.finished) {

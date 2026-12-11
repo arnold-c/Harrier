@@ -133,6 +133,17 @@ pub fn create_segment(
     })
 }
 
+/// Builds a segment directly from a list of `(lat, lon)` coordinates (for
+/// example, imported from GoldenCheetah's `routes.xml`).
+pub fn create_segment_from_points(points: &[(f64, f64)]) -> Option<Segment> {
+    if points.len() < 2 {
+        return None;
+    }
+    let lat: Vec<f32> = points.iter().map(|&(a, _)| a as f32).collect();
+    let lon: Vec<f32> = points.iter().map(|&(_, o)| o as f32).collect();
+    create_segment(&lat, &lon, None, 0, lat.len() - 1)
+}
+
 /// Runs of consecutive fixes inside a gate, each reduced to its closest fix
 /// whose heading agrees with the gate.
 fn gate_passes(pts: &[(usize, f64, f64)], gate: &Gate, ahead: bool) -> Vec<usize> {

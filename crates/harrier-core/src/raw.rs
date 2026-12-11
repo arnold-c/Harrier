@@ -106,8 +106,18 @@ pub struct RawActivity {
     pub device: Option<String>,
     pub notes: Option<String>,
     pub rpe: Option<f64>,
+    /// Per-activity body weight in kg, when the file records one.
+    pub weight_kg: Option<f64>,
+    /// Target training zone (1 to 7), when the file records a validated one.
+    pub workout_zone: Option<u8>,
     /// The session plan in one line, when the file says (GoldenCheetah).
     pub workout_code: Option<String>,
+    /// Free-form keywords / tags attached to the activity.
+    pub keywords: Vec<String>,
+    /// Marked as a test activity (e.g. contains GoldenCheetah `PTEST` intervals).
+    pub is_test: bool,
+    /// Maximal test intervals `(start_s, end_s)` in seconds after start.
+    pub test_intervals: Vec<(f64, f64)>,
     pub samples: Vec<RawSample>,
     /// Fields read alongside the samples that have no channel.
     pub fields: Vec<RawField>,
@@ -128,7 +138,12 @@ impl RawActivity {
             device: None,
             notes: None,
             rpe: None,
+            weight_kg: None,
+            workout_zone: None,
             workout_code: None,
+            keywords: Vec::new(),
+            is_test: false,
+            test_intervals: Vec::new(),
             samples: Vec::new(),
             fields: Vec::new(),
             laps: Vec::new(),

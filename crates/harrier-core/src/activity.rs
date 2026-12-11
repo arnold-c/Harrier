@@ -33,6 +33,9 @@ pub struct NewActivity {
     pub workout_zone: Option<u8>,
     /// The session plan in one line, such as "5x10min Z4 efforts".
     pub workout_code: Option<String>,
+    /// User keywords / tags attached to the activity (e.g. "Hills", "Race").
+    #[serde(default)]
+    pub keywords: Vec<String>,
     /// Places the route passes, where it starts first, such as
     /// "Toronto, Ontario, CA". Empty without GPS.
     pub places: Vec<String>,
@@ -41,6 +44,10 @@ pub struct NewActivity {
     pub manual: bool,
     /// Marked as a test effort for CP fitting.
     pub is_test: bool,
+    /// Names of fields explicitly edited by the user in Harrier (e.g. "name",
+    /// "notes_md", "rpe"), used so existing edits take precedence on merge.
+    #[serde(default)]
+    pub edited_fields: Vec<String>,
 }
 
 /// A stored activity summary row.

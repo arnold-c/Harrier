@@ -14,7 +14,9 @@
 
 use std::collections::BTreeMap;
 
-use harrier_core::{Activity, ActivityId, Channel, Lap, NewActivity, RawSet, StreamKey, Streams};
+use harrier_core::{
+    Activity, ActivityId, Channel, Lap, NewActivity, RawSet, SourceFormat, StreamKey, Streams,
+};
 use harrier_import::Normalised;
 use harrier_store::activities::{self, ActivityPatch, Stage};
 use harrier_store::cp::TestInterval;
@@ -73,6 +75,83 @@ pub struct MergePart {
     pub alignment: Alignment,
 }
 
+/// A metadata section that can be resolved independently during a merge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeField {
+    Name,
+    Sport,
+    Rpe,
+    Weight,
+    WorkoutZone,
+    WorkoutCode,
+    Keywords,
+    Notes,
+    IsTest,
+}
+
+impl MergeField {
+    pub const ALL: [MergeField; 9] = [
+        MergeField::Name,
+        MergeField::Sport,
+        MergeField::Rpe,
+        MergeField::Weight,
+        MergeField::WorkoutZone,
+        MergeField::WorkoutCode,
+        MergeField::Keywords,
+        MergeField::Notes,
+        MergeField::IsTest,
+    ];
+
+    fn edit_key(self) -> &'static str {
+        match self {
+            MergeField::Name => "name",
+            MergeField::Sport => "sport",
+            MergeField::Rpe => "rpe",
+            MergeField::Weight => "weight",
+            MergeField::WorkoutZone => "workout_zone",
+            MergeField::WorkoutCode => "workout_code",
+            MergeField::Keywords => "keywords",
+            MergeField::Notes => "notes",
+            MergeField::IsTest => "is_test",
+        }
+    }
+}
+
+/// Where one metadata section of the merged activity comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MergeFieldChoice {
+    /// Take this section from the given part.
+    Part { activity: ActivityId },
+    /// Combine values across all parts (used for notes and keywords).
+    Combine,
+}
+
+/// One part's value for a metadata section.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct MergeFieldValue {
+    pub activity: ActivityId,
+    /// Human-readable display of the part's value (empty string when unset).
+    pub display: String,
+    /// True when the part has no meaningful value (or only an auto-generated default name).
+    pub empty: bool,
+    /// True when the user explicitly edited this section on this activity.
+    pub edited: bool,
+}
+
+/// Harrier's automatic proposal for one metadata section, flagging conflicts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct MergeFieldProposal {
+    pub field: MergeField,
+    pub values: Vec<MergeFieldValue>,
+    /// True when two or more parts hold differing non-empty values.
+    pub conflict: bool,
+    pub recommended: MergeFieldChoice,
+    /// Short explanation for the recommendation.
+    pub reason: String,
+}
+
 /// What to merge and how.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct MergePlan {
@@ -84,6 +163,9 @@ pub struct MergePlan {
     /// not listed comes from the first part that has it.
     pub sources: BTreeMap<String, ActivityId>,
     pub laps: LapSource,
+    /// Per-section metadata choices; omitted sections fall back to the base part.
+    #[serde(default)]
+    pub field_choices: BTreeMap<MergeField, MergeFieldChoice>,
 }
 
 /// A stream some of the parts have.
@@ -110,6 +192,9 @@ pub struct MergeSetup {
     pub laps: Vec<PartLaps>,
     /// Every stream of the parts, channels first; not the moving mask.
     pub streams: Vec<MergeStream>,
+    /// Per-section metadata comparison, conflict flags and recommendations.
+    #[serde(default)]
+    pub fields: Vec<MergeFieldProposal>,
 }
 
 /// One recording going into a merge, loaded.
@@ -164,16 +249,22 @@ impl Library {
         let sources = match mode {
             MergeMode::Combine => streams
                 .iter()
-                .map(|s| (key_name(&s.key), s.parts[0]))
+                .map(|s| (key_name(&s.key), preferred_stream_owner(&parts, &s.parts)))
                 .collect(),
             MergeMode::Join => BTreeMap::new(),
         };
+        let fields = propose_fields(&parts);
+        let field_choices: BTreeMap<MergeField, MergeFieldChoice> = fields
+            .iter()
+            .map(|f| (f.field, f.recommended))
+            .collect();
         Ok(MergeSetup {
             plan: MergePlan {
                 mode,
                 parts: placed,
                 sources,
                 laps: laps::default_source(mode, &parts),
+                field_choices,
             },
             laps: parts.iter().map(laps::part_laps).collect(),
             lengths: parts.iter().map(|p| p.streams.len() as i64).collect(),
@@ -183,6 +274,7 @@ impl Library {
                 .collect(),
             activities: parts.into_iter().map(|p| p.activity).collect(),
             streams,
+            fields,
         })
     }
 
@@ -201,7 +293,13 @@ impl Library {
         let parts = self.merge_parts(&ids)?;
         let offsets = normalised_offsets(plan)?;
         let placed: Vec<(&Part, usize)> = parts.iter().zip(offsets).collect();
-        let mut merged = assemble(plan.mode, &placed, &plan.sources, &plan.laps);
+        let mut merged = assemble(
+            plan.mode,
+            &placed,
+            &plan.sources,
+            &plan.laps,
+            &plan.field_choices,
+        );
         merged.activity.athlete_id = self.athlete();
         merged.activity.places = crate::places::route_places(&merged.streams);
         let id = insert(&mut self.conn(), &merged, Stage::MergePreview)?;
@@ -284,6 +382,7 @@ fn edits_of(a: &NewActivity) -> ActivityPatch {
         weight_kg: Some(a.weight_kg),
         workout_zone: Some(a.workout_zone),
         workout_code: Some(a.workout_code.clone()),
+        keywords: Some(a.keywords.clone()),
         notes_md: Some(a.notes_md.clone()),
         is_test: Some(a.is_test),
     }
@@ -316,6 +415,14 @@ fn place_side_by_side(parts: &[Part]) -> Vec<MergePart> {
                         score: m.score,
                     },
                 ),
+                None if (base.activity.fields.format == SourceFormat::GoldenCheetah
+                    || p.activity.fields.format == SourceFormat::GoldenCheetah)
+                    && clock.abs() > 1800 =>
+                {
+                    // Avoid turning a GoldenCheetah host-timezone shift into a
+                    // multi-hour empty gap when no shared streams exist.
+                    (0, Alignment::Unaligned)
+                }
                 None if clock.abs() <= MAX_MERGED_S => (clock, Alignment::Clock),
                 None => (0, Alignment::Unaligned),
             };
@@ -445,6 +552,7 @@ pub(crate) fn assemble(
     parts: &[(&Part, usize)],
     sources: &BTreeMap<String, ActivityId>,
     lap_source: &LapSource,
+    field_choices: &BTreeMap<MergeField, MergeFieldChoice>,
 ) -> Normalised {
     let len = parts
         .iter()
@@ -526,12 +634,13 @@ pub(crate) fn assemble(
             .unwrap_or_default(),
         MergeMode::Join => parts.iter().flat_map(|(p, _)| p.sets.clone()).collect(),
     };
-    let activity = summary(mode, parts, sources, &streams);
+    let activity = summary(mode, parts, sources, &streams, field_choices);
     Normalised {
         activity,
         streams,
         laps,
         sets,
+        test_intervals: Vec::new(),
     }
 }
 
@@ -591,17 +700,233 @@ fn joined<'a>(values: impl Iterator<Item = &'a str>, sep: &str) -> Option<String
     (!seen.is_empty()).then(|| seen.join(sep))
 }
 
-/// The merged summary: the first part's name, sport and plan; times from
-/// the merged streams; distance and ascent from the parts' own totals.
+/// Prefers a raw device recording (e.g. FIT) over a GoldenCheetah JSON export
+/// when both carry the same stream; otherwise keeps the first part in plan order.
+fn preferred_stream_owner(parts: &[Part], owners: &[ActivityId]) -> ActivityId {
+    if let Some(&fit_id) = owners.iter().find(|&&id| {
+        parts
+            .iter()
+            .find(|p| p.activity.id == id)
+            .is_some_and(|p| p.activity.fields.format == SourceFormat::Fit)
+    }) {
+        return fit_id;
+    }
+    owners[0]
+}
+
+fn is_default_auto_name(name: &str) -> bool {
+    let mut it = name.split_whitespace();
+    let (Some(part), Some(noun), None) = (it.next(), it.next(), it.next()) else {
+        return false;
+    };
+    matches!(part, "Morning" | "Afternoon" | "Evening" | "Night")
+        && matches!(
+            noun,
+            "ride" | "run" | "swim" | "walk" | "hike" | "row" | "ski" | "lift" | "session"
+        )
+}
+
+fn field_value_of(a: &Activity, field: MergeField) -> (MergeFieldValue, String) {
+    let f = &a.fields;
+    let edited = f.edited_fields.iter().any(|k| k == field.edit_key());
+    let (display, empty, norm) = match field {
+        MergeField::Name => {
+            let trimmed = f.name.trim();
+            let auto = !edited && is_default_auto_name(trimmed);
+            (
+                trimmed.to_string(),
+                trimmed.is_empty() || auto,
+                trimmed.to_ascii_lowercase(),
+            )
+        }
+        MergeField::Sport => {
+            let disp = match &f.sub_sport {
+                Some(sub) => format!("{} ({sub})", f.sport),
+                None => f.sport.to_string(),
+            };
+            let norm = format!(
+                "{}|{}",
+                f.sport.as_str(),
+                f.sub_sport.as_deref().unwrap_or("").to_ascii_lowercase()
+            );
+            (disp, false, norm)
+        }
+        MergeField::Rpe => match f.rpe {
+            Some(v) => (format!("{v:.1}"), false, format!("{v:.2}")),
+            None => (String::new(), true, String::new()),
+        },
+        MergeField::Weight => match f.weight_kg {
+            Some(kg) => (format!("{kg:.1} kg"), false, format!("{kg:.1}")),
+            None => (String::new(), true, String::new()),
+        },
+        MergeField::WorkoutZone => match f.workout_zone {
+            Some(z) => (format!("Z{z}"), false, z.to_string()),
+            None => (String::new(), true, String::new()),
+        },
+        MergeField::WorkoutCode => match f.workout_code.as_deref().map(str::trim) {
+            Some(c) if !c.is_empty() => (c.to_string(), false, c.to_ascii_lowercase()),
+            _ => (String::new(), true, String::new()),
+        },
+        MergeField::Keywords => {
+            if f.keywords.is_empty() {
+                (String::new(), true, String::new())
+            } else {
+                let mut sorted: Vec<String> = f
+                    .keywords
+                    .iter()
+                    .map(|k| k.to_ascii_lowercase())
+                    .collect();
+                sorted.sort();
+                (f.keywords.join(", "), false, sorted.join("|"))
+            }
+        }
+        MergeField::Notes => {
+            let t = f.notes_md.trim();
+            (t.to_string(), t.is_empty(), t.to_string())
+        }
+        MergeField::IsTest => {
+            let disp = if f.is_test { "Yes".into() } else { "No".into() };
+            (disp, !f.is_test, f.is_test.to_string())
+        }
+    };
+    (
+        MergeFieldValue {
+            activity: a.id,
+            display,
+            empty,
+            edited,
+        },
+        norm,
+    )
+}
+
+/// Proposes per-section choices across `parts`, giving user-edited sections on
+/// the base (existing) activity precedence and flagging real conflicts.
+fn propose_fields(parts: &[Part]) -> Vec<MergeFieldProposal> {
+    let base = &parts[0].activity;
+    MergeField::ALL
+        .into_iter()
+        .map(|field| {
+            let mut values = Vec::with_capacity(parts.len());
+            let mut norms = Vec::with_capacity(parts.len());
+            for p in parts {
+                let (v, n) = field_value_of(&p.activity, field);
+                values.push(v);
+                norms.push(n);
+            }
+
+            let non_empty: Vec<usize> = values
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| !v.empty)
+                .map(|(i, _)| i)
+                .collect();
+
+            // Distinct normalized non-empty values determine whether there is a conflict.
+            let mut distinct_norms: Vec<&str> = Vec::new();
+            for &i in &non_empty {
+                if !distinct_norms.contains(&norms[i].as_str()) {
+                    distinct_norms.push(&norms[i]);
+                }
+            }
+
+            let base_val = &values[0];
+            let (recommended, conflict, reason) = if base_val.edited {
+                let differs = non_empty.iter().any(|&i| i != 0 && norms[i] != norms[0]);
+                (
+                    MergeFieldChoice::Part { activity: base.id },
+                    differs,
+                    if differs {
+                        "Conflict — existing was edited by you".into()
+                    } else {
+                        "Kept from your edit".into()
+                    },
+                )
+            } else if non_empty.is_empty() {
+                (
+                    MergeFieldChoice::Part { activity: base.id },
+                    false,
+                    String::new(),
+                )
+            } else if distinct_norms.len() == 1 {
+                let chosen = if !base_val.empty {
+                    base.id
+                } else {
+                    parts[non_empty[0]].activity.id
+                };
+                let reason = if chosen == base.id {
+                    "From existing".into()
+                } else {
+                    "Filled from incoming".into()
+                };
+                (MergeFieldChoice::Part { activity: chosen }, false, reason)
+            } else {
+                // Real conflict: multiple parts have differing non-empty values.
+                let edited_other = non_empty.iter().copied().find(|&i| i != 0 && values[i].edited);
+                let gc_incoming = non_empty.iter().copied().find(|&i| {
+                    i != 0 && parts[i].activity.fields.format == SourceFormat::GoldenCheetah
+                });
+                if let Some(i) = edited_other {
+                    (
+                        MergeFieldChoice::Part {
+                            activity: parts[i].activity.id,
+                        },
+                        true,
+                        "Conflict — incoming was edited by you".into(),
+                    )
+                } else if base.fields.format != SourceFormat::GoldenCheetah
+                    && let Some(gc_i) = gc_incoming
+                    && field != MergeField::Sport
+                {
+                    (
+                        MergeFieldChoice::Part {
+                            activity: parts[gc_i].activity.id,
+                        },
+                        true,
+                        "Conflict — preferring GoldenCheetah metadata (existing unedited)".into(),
+                    )
+                } else {
+                    (
+                        MergeFieldChoice::Part { activity: base.id },
+                        true,
+                        "Conflict — both differ (keeping existing)".into(),
+                    )
+                }
+            };
+
+            MergeFieldProposal {
+                field,
+                values,
+                conflict,
+                recommended,
+                reason,
+            }
+        })
+        .collect()
+}
+
+/// The merged summary: applies per-section `field_choices` (defaulting to the
+/// base part when omitted); times from the merged streams; distance and ascent
+/// from the parts' own totals.
 fn summary(
     mode: MergeMode,
     parts: &[(&Part, usize)],
     sources: &BTreeMap<String, ActivityId>,
     streams: &Streams,
+    field_choices: &BTreeMap<MergeField, MergeFieldChoice>,
 ) -> NewActivity {
     let (base, base_offset) = parts[0];
     let b = &base.activity.fields;
     let fields = || parts.iter().map(|(p, _)| &p.activity.fields);
+    let pick_part = |field: MergeField| -> &NewActivity {
+        match field_choices.get(&field) {
+            Some(MergeFieldChoice::Part { activity }) => parts
+                .iter()
+                .find(|(p, _)| p.activity.id == *activity)
+                .map_or(b, |(p, _)| &p.activity.fields),
+            _ => b,
+        }
+    };
     let sum = |f: fn(&NewActivity) -> Option<f64>| -> Option<f64> {
         fields().filter_map(f).reduce(|a, b| a + b)
     };
@@ -618,13 +943,75 @@ fn summary(
         ),
         MergeMode::Join => (sum(|a| a.distance_m), sum(|a| a.ascent_m)),
     };
+
+    let sport_src = pick_part(MergeField::Sport);
+    let keywords = match field_choices.get(&MergeField::Keywords) {
+        Some(MergeFieldChoice::Part { .. }) => {
+            harrier_store::activities::clean_keywords(&pick_part(MergeField::Keywords).keywords)
+        }
+        Some(MergeFieldChoice::Combine) | None => harrier_store::activities::clean_keywords(
+            &fields()
+                .flat_map(|a| a.keywords.iter().cloned())
+                .collect::<Vec<_>>(),
+        ),
+    };
+    let notes_md = match field_choices.get(&MergeField::Notes) {
+        Some(MergeFieldChoice::Part { .. }) => pick_part(MergeField::Notes).notes_md.clone(),
+        Some(MergeFieldChoice::Combine) | None => {
+            joined(fields().map(|a| a.notes_md.as_str()), "\n\n").unwrap_or_default()
+        }
+    };
+    let rpe = match field_choices.get(&MergeField::Rpe) {
+        Some(MergeFieldChoice::Part { .. }) => pick_part(MergeField::Rpe).rpe,
+        _ => b.rpe.or_else(|| fields().find_map(|a| a.rpe)),
+    };
+    let weight_kg = match field_choices.get(&MergeField::Weight) {
+        Some(MergeFieldChoice::Part { .. }) => pick_part(MergeField::Weight).weight_kg,
+        _ => b.weight_kg.or_else(|| fields().find_map(|a| a.weight_kg)),
+    };
+    let workout_zone = match field_choices.get(&MergeField::WorkoutZone) {
+        Some(MergeFieldChoice::Part { .. }) => pick_part(MergeField::WorkoutZone).workout_zone,
+        _ => b
+            .workout_zone
+            .or_else(|| fields().find_map(|a| a.workout_zone)),
+    };
+    let workout_code = match field_choices.get(&MergeField::WorkoutCode) {
+        Some(MergeFieldChoice::Part { .. }) => pick_part(MergeField::WorkoutCode)
+            .workout_code
+            .clone(),
+        _ => b
+            .workout_code
+            .clone()
+            .or_else(|| fields().find_map(|a| a.workout_code.clone())),
+    };
+    let is_test = match field_choices.get(&MergeField::IsTest) {
+        Some(MergeFieldChoice::Part { .. }) => pick_part(MergeField::IsTest).is_test,
+        _ => fields().any(|a| a.is_test),
+    };
+
+    // Preserve user-edited markers for any section kept from an edited part.
+    let mut edited_fields = Vec::new();
+    for field in MergeField::ALL {
+        let key = field.edit_key();
+        let kept_edited = match field_choices.get(&field) {
+            Some(MergeFieldChoice::Part { .. }) => pick_part(field)
+                .edited_fields
+                .iter()
+                .any(|k| k == key),
+            _ => fields().any(|a| a.edited_fields.iter().any(|k| k == key)),
+        };
+        if kept_edited {
+            edited_fields.push(key.to_string());
+        }
+    }
+
     NewActivity {
         athlete_id: b.athlete_id,
         start_utc: b.start_utc - chrono::Duration::seconds(base_offset as i64),
         tz_offset_s: b.tz_offset_s,
-        sport: b.sport,
-        sub_sport: b.sub_sport.clone(),
-        name: b.name.clone(),
+        sport: sport_src.sport,
+        sub_sport: sport_src.sub_sport.clone(),
+        name: pick_part(MergeField::Name).name.clone(),
         duration_s: streams.len() as f64,
         moving_s: streams.moving_seconds() as f64,
         distance_m,
@@ -633,19 +1020,16 @@ fn summary(
         format: b.format,
         file_hash: None,
         source_path: joined(fields().filter_map(|a| a.source_path.as_deref()), " + "),
-        rpe: b.rpe.or_else(|| fields().find_map(|a| a.rpe)),
-        weight_kg: b.weight_kg.or_else(|| fields().find_map(|a| a.weight_kg)),
-        workout_zone: b
-            .workout_zone
-            .or_else(|| fields().find_map(|a| a.workout_zone)),
-        workout_code: b
-            .workout_code
-            .clone()
-            .or_else(|| fields().find_map(|a| a.workout_code.clone())),
+        rpe,
+        weight_kg,
+        workout_zone,
+        workout_code,
+        keywords,
         places: Vec::new(),
-        notes_md: joined(fields().map(|a| a.notes_md.as_str()), "\n\n").unwrap_or_default(),
+        notes_md,
         manual: false,
-        is_test: fields().any(|a| a.is_test),
+        is_test,
+        edited_fields,
     }
 }
 
@@ -925,10 +1309,12 @@ mod tests {
                     weight_kg: None,
                     workout_zone: None,
                     workout_code: None,
+                    keywords: vec![],
                     places: vec![],
                     notes_md: String::new(),
                     manual: false,
                     is_test: false,
+                    edited_fields: vec![],
                 },
             },
             laps: vec![],
@@ -988,6 +1374,7 @@ mod tests {
             &parts,
             &BTreeMap::new(),
             &LapSource::Part { activity: 1 },
+            &BTreeMap::new(),
         );
         let st = &merged.streams;
         assert_eq!(st.len(), 600);
@@ -1013,6 +1400,7 @@ mod tests {
             &parts,
             &sources,
             &LapSource::Part { activity: 1 },
+            &BTreeMap::new(),
         );
         let hr2 = merged.streams.get(Channel::Hr).unwrap();
         assert_eq!(hr2[150], hr[150] + 1.0);
@@ -1039,6 +1427,7 @@ mod tests {
             &[(&a, 0), (&b, 160), (&c, 210)],
             &BTreeMap::new(),
             &LapSource::Each,
+            &BTreeMap::new(),
         );
         let d = merged.streams.get(Channel::Distance).unwrap();
         assert_eq!(d.len(), 240);
@@ -1057,7 +1446,7 @@ mod tests {
 
     fn fixture(name: &str) -> std::path::PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../activities")
+            .join("../../test-files/activities")
             .join(name)
     }
 

@@ -122,10 +122,12 @@ fn pmc_over_five_years() {
                 weight_kg: None,
                 workout_zone: None,
                 workout_code: None,
+                keywords: Vec::new(),
                 places: Vec::new(),
                 notes_md: String::new(),
                 manual: true,
                 is_test: false,
+                edited_fields: Vec::new(),
             };
             let id = harrier_store::activities::insert(&conn, &a).unwrap();
             harrier_store::metrics::save(

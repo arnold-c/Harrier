@@ -170,10 +170,12 @@ impl Library {
             weight_kg: None,
             workout_zone: None,
             workout_code: None,
+            keywords: Vec::new(),
             places: Vec::new(),
             notes_md: m.notes.clone(),
             manual: true,
             is_test: false,
+            edited_fields: Vec::new(),
         };
         let id = activities::insert(&self.conn(), &a)?;
         let profile = self.profile()?;

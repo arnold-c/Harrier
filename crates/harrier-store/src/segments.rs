@@ -51,12 +51,14 @@ pub struct SegmentRow {
     pub length_m: f64,
     pub gain_m: f64,
     pub created_at: i64,
+    /// `false` for imported segments whose sport was inferred and awaits user confirmation.
+    pub confirmed: bool,
 }
 
 pub fn insert_segment(conn: &Connection, athlete: AthleteId, s: &SegmentRow) -> Result<i64> {
     conn.execute(
-        "INSERT INTO segment (athlete_id, name, sport, geometry_json, length_m, gain_m, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO segment (athlete_id, name, sport, geometry_json, length_m, gain_m, created_at, confirmed)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             athlete,
             s.name,
@@ -64,7 +66,8 @@ pub fn insert_segment(conn: &Connection, athlete: AthleteId, s: &SegmentRow) -> 
             s.geometry_json,
             s.length_m,
             s.gain_m,
-            s.created_at
+            s.created_at,
+            i32::from(s.confirmed),
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -76,6 +79,45 @@ pub fn rename_segment(conn: &Connection, id: i64, name: &str) -> Result<()> {
         params![id, name],
     )?;
     Ok(())
+}
+
+pub fn update_segment_sport(conn: &Connection, id: i64, sport: Sport, confirmed: bool) -> Result<()> {
+    conn.execute(
+        "UPDATE segment SET sport = ?2, confirmed = ?3 WHERE id = ?1",
+        params![id, sport.as_str(), i32::from(confirmed)],
+    )?;
+    Ok(())
+}
+
+pub fn set_segment_confirmed(conn: &Connection, id: i64, confirmed: bool) -> Result<()> {
+    conn.execute(
+        "UPDATE segment SET confirmed = ?2 WHERE id = ?1",
+        params![id, i32::from(confirmed)],
+    )?;
+    Ok(())
+}
+
+pub fn clear_segment_efforts(conn: &Connection, segment_id: i64) -> Result<()> {
+    conn.execute(
+        "DELETE FROM segment_effort WHERE segment_id = ?1",
+        [segment_id],
+    )?;
+    Ok(())
+}
+
+pub fn activities_with_unconfirmed_segments(
+    conn: &Connection,
+    athlete: AthleteId,
+) -> Result<Vec<ActivityId>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT e.activity_id FROM segment_effort e
+         JOIN segment s ON s.id = e.segment_id
+         JOIN activity a ON a.id = e.activity_id
+         WHERE s.athlete_id = ?1 AND s.confirmed = 0 AND a.staged = 0
+         ORDER BY e.activity_id",
+    )?;
+    let rows = stmt.query_map([athlete], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 pub fn delete_segment(conn: &Connection, id: i64) -> Result<()> {
@@ -98,10 +140,11 @@ fn segment_rows(
             r.get::<_, f64>(4)?,
             r.get::<_, f64>(5)?,
             r.get::<_, i64>(6)?,
+            r.get::<_, i32>(7)? != 0,
         ))
     })?;
     rows.map(|row| {
-        let (id, name, sport, geometry_json, length_m, gain_m, created_at) = row?;
+        let (id, name, sport, geometry_json, length_m, gain_m, created_at, confirmed) = row?;
         Ok(SegmentRow {
             id: Some(id),
             name,
@@ -110,12 +153,14 @@ fn segment_rows(
             length_m,
             gain_m,
             created_at,
+            confirmed,
         })
     })
     .collect()
 }
 
-const SEGMENT_COLUMNS: &str = "id, name, sport, geometry_json, length_m, gain_m, created_at";
+const SEGMENT_COLUMNS: &str =
+    "id, name, sport, geometry_json, length_m, gain_m, created_at, confirmed";
 
 pub fn segments(conn: &Connection, athlete: AthleteId) -> Result<Vec<SegmentRow>> {
     segment_rows(
@@ -135,6 +180,10 @@ pub fn segment(conn: &Connection, id: i64) -> Result<SegmentRow> {
     .ok_or_else(|| StoreError::NotFound(format!("segment {id}")))
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct SegmentEffort {
     pub id: Option<i64>,
@@ -144,6 +193,12 @@ pub struct SegmentEffort {
     pub date: Option<NaiveDate>,
     /// Filled when read back.
     pub segment_name: Option<String>,
+    /// Filled when read back: whether the segment has been confirmed by the user.
+    #[serde(default = "default_true")]
+    pub segment_confirmed: bool,
+    /// Filled when read back: the segment's sport.
+    #[serde(default)]
+    pub segment_sport: Option<Sport>,
     /// Filled when read back.
     pub activity_name: Option<String>,
     pub start_s: f64,
@@ -179,7 +234,7 @@ pub fn replace_efforts(
 
 const EFFORT_SQL: &str =
     "SELECT e.id, e.segment_id, e.activity_id, a.local_date, e.start_s, e.end_s, e.elapsed_s,
-    e.avg_speed, e.avg_power, e.avg_hr, e.vam, s.name, a.name FROM segment_effort e
+    e.avg_speed, e.avg_power, e.avg_hr, e.vam, s.name, a.name, s.confirmed, s.sport FROM segment_effort e
     JOIN activity a ON a.id = e.activity_id JOIN segment s ON s.id = e.segment_id";
 
 fn effort_rows(
@@ -189,23 +244,33 @@ fn effort_rows(
 ) -> Result<Vec<SegmentEffort>> {
     let mut stmt = conn.prepare(sql)?;
     let rows = stmt.query_map(args, |r| {
-        Ok(SegmentEffort {
-            id: r.get(0)?,
-            segment_id: r.get(1)?,
-            activity_id: r.get(2)?,
-            date: r.get::<_, String>(3)?.parse().ok(),
-            segment_name: r.get(11)?,
-            activity_name: r.get(12)?,
-            start_s: r.get(4)?,
-            end_s: r.get(5)?,
-            elapsed_s: r.get(6)?,
-            avg_speed: r.get(7)?,
-            avg_power: r.get(8)?,
-            avg_hr: r.get(9)?,
-            vam: r.get(10)?,
-        })
+        Ok((
+            SegmentEffort {
+                id: r.get(0)?,
+                segment_id: r.get(1)?,
+                activity_id: r.get(2)?,
+                date: r.get::<_, String>(3)?.parse().ok(),
+                segment_name: r.get(11)?,
+                segment_confirmed: r.get::<_, i32>(13)? != 0,
+                segment_sport: None,
+                activity_name: r.get(12)?,
+                start_s: r.get(4)?,
+                end_s: r.get(5)?,
+                elapsed_s: r.get(6)?,
+                avg_speed: r.get(7)?,
+                avg_power: r.get(8)?,
+                avg_hr: r.get(9)?,
+                vam: r.get(10)?,
+            },
+            r.get::<_, String>(14)?,
+        ))
     })?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    rows.map(|row| {
+        let (mut e, sport) = row?;
+        e.segment_sport = sport.parse().ok();
+        Ok(e)
+    })
+    .collect()
 }
 
 /// Efforts on a segment, fastest first.
@@ -265,6 +330,7 @@ mod tests {
             length_m: 2000.0,
             gain_m: 120.0,
             created_at: 0,
+            confirmed: true,
         };
         let s = insert_segment(&conn, 1, &row).unwrap();
         let effort = |elapsed| SegmentEffort {
@@ -273,6 +339,8 @@ mod tests {
             activity_id: a,
             date: None,
             segment_name: None,
+            segment_confirmed: true,
+            segment_sport: None,
             activity_name: None,
             start_s: 100.0,
             end_s: 100.0 + elapsed,

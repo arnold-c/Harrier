@@ -45,9 +45,10 @@ impl Sport {
             "swimming" | "swim" | "lapswimming" | "openwaterswimming" => Sport::Swim,
             "walking" | "walk" => Sport::Walk,
             "hiking" | "hike" => Sport::Hike,
-            "rowing" | "row" | "indoorrowing" => Sport::Row,
-            "crosscountryskiing" | "skiing" | "ski" | "nordicski" | "alpineskiing" => Sport::Ski,
-            "training" | "strength" | "strengthtraining" | "weighttraining" | "weights" => {
+            "rowing" | "row" | "indoorrowing" | "erg" => Sport::Row,
+            "crosscountryskiing" | "xcskiing" | "skiing" | "ski" | "nordicski"
+            | "alpineskiing" => Sport::Ski,
+            "training" | "strength" | "strengthtraining" | "weighttraining" | "weights" | "gym" => {
                 Sport::Strength
             }
             _ => Sport::Other,

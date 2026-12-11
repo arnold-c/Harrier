@@ -31,6 +31,8 @@ pub struct ActivityFilter {
     pub offset: Option<u32>,
     /// Only activities marked as tests.
     pub tests_only: bool,
+    /// Only activities that match at least one unconfirmed segment.
+    pub unconfirmed_segments_only: bool,
 }
 
 /// Fields the user can edit on an existing activity. `None` leaves a field
@@ -61,6 +63,8 @@ pub struct ActivityPatch {
     #[serde(deserialize_with = "double_option")]
     #[specta(type = Option<String>, optional)]
     pub workout_code: Option<Option<String>>,
+    /// Replaces the activity's keywords when present.
+    pub keywords: Option<Vec<String>>,
     pub notes_md: Option<String>,
     pub is_test: Option<bool>,
 }
@@ -127,12 +131,26 @@ where
     Option::<T>::deserialize(d).map(Some)
 }
 
+/// Trims, removes blank entries, and deduplicates keywords case-insensitively.
+pub fn clean_keywords(keywords: &[String]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for k in keywords {
+        let trimmed = k.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !trimmed.is_empty() && seen.insert(trimmed.to_ascii_lowercase()) {
+            out.push(trimmed);
+        }
+    }
+    out
+}
+
 const COLUMNS: &str = "id, athlete_id, start_utc, tz_offset_s, sport, sub_sport, name, \
     duration_s, moving_s, distance_m, ascent_m, device, format, file_hash, source_path, \
-    rpe, notes_md, manual, is_test, workout_zone, workout_code, places_json, weight_kg";
+    rpe, notes_md, manual, is_test, workout_zone, workout_code, places_json, weight_kg, \
+    keywords_json, edited_fields_json";
 
 /// A row with its enum and JSON columns still as text; see [`parse`].
-type RawRow = (Activity, String, String, Option<String>);
+type RawRow = (Activity, String, String, Option<String>, String, String);
 
 fn from_row(row: &Row) -> rusqlite::Result<RawRow> {
     let start: i64 = row.get(2)?;
@@ -155,10 +173,12 @@ fn from_row(row: &Row) -> rusqlite::Result<RawRow> {
         weight_kg: row.get(22)?,
         workout_zone: row.get(19)?,
         workout_code: row.get(20)?,
+        keywords: Vec::new(),
         places: Vec::new(),
         notes_md: row.get(16)?,
         manual: row.get(17)?,
         is_test: row.get(18)?,
+        edited_fields: Vec::new(),
     };
     Ok((
         Activity {
@@ -168,28 +188,34 @@ fn from_row(row: &Row) -> rusqlite::Result<RawRow> {
         row.get(4)?,
         row.get(12)?,
         row.get(21)?,
+        row.get(23)?,
+        row.get(24)?,
     ))
 }
 
 /// Finishes a row read by parsing its enum and JSON columns.
-fn parse((mut a, sport, format, places): RawRow) -> Result<Activity> {
+fn parse((mut a, sport, format, places, keywords, edited): RawRow) -> Result<Activity> {
     a.fields.sport = sport.parse()?;
     a.fields.format = format.parse()?;
     a.fields.places = places
         .map(|p| serde_json::from_str(&p))
         .transpose()?
         .unwrap_or_default();
+    a.fields.keywords = serde_json::from_str(&keywords).unwrap_or_default();
+    a.fields.edited_fields = serde_json::from_str(&edited).unwrap_or_default();
     Ok(a)
 }
 
 pub fn insert(conn: &Connection, a: &NewActivity) -> Result<ActivityId> {
+    let keywords = clean_keywords(&a.keywords);
+    let edited = clean_keywords(&a.edited_fields);
     conn.execute(
         "INSERT INTO activity (athlete_id, start_utc, tz_offset_s, local_date, sport, sub_sport,
            name, duration_s, moving_s, distance_m, ascent_m, device, format, file_hash,
            source_path, rpe, notes_md, manual, is_test, workout_zone, workout_code, places_json,
-           weight_kg)
+           weight_kg, keywords_json, edited_fields_json)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-           ?20, ?21, ?22, ?23)",
+           ?20, ?21, ?22, ?23, ?24, ?25)",
         params![
             a.athlete_id,
             a.start_utc.timestamp(),
@@ -214,6 +240,8 @@ pub fn insert(conn: &Connection, a: &NewActivity) -> Result<ActivityId> {
             a.workout_code.as_deref().and_then(tidy_code),
             serde_json::to_string(&a.places)?,
             a.weight_kg,
+            serde_json::to_string(&keywords)?,
+            serde_json::to_string(&edited)?,
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -331,23 +359,43 @@ pub fn find_file(
 
 pub fn update(conn: &Connection, id: ActivityId, patch: &ActivityPatch) -> Result<Activity> {
     let mut a = get(conn, id)?.fields;
-    if let Some(v) = &patch.name {
+    let mark = |edited: &mut Vec<String>, key: &str| {
+        if !edited.iter().any(|k| k == key) {
+            edited.push(key.to_string());
+        }
+    };
+    if let Some(v) = &patch.name
+        && *v != a.name
+    {
         a.name = v.clone();
+        mark(&mut a.edited_fields, "name");
     }
-    if let Some(v) = patch.sport {
+    if let Some(v) = patch.sport
+        && v != a.sport
+    {
         a.sport = v;
+        mark(&mut a.edited_fields, "sport");
     }
-    if let Some(v) = &patch.sub_sport {
+    if let Some(v) = &patch.sub_sport
+        && *v != a.sub_sport
+    {
         a.sub_sport = v.clone();
+        mark(&mut a.edited_fields, "sport");
     }
-    if let Some(v) = patch.rpe {
+    if let Some(v) = patch.rpe
+        && v != a.rpe
+    {
         a.rpe = v;
+        mark(&mut a.edited_fields, "rpe");
     }
     if let Some(v) = patch.weight_kg {
         if v.is_some_and(|kg| !(kg.is_finite() && kg > 0.0)) {
             return Err(StoreError::Invalid("a weight must be above zero".into()));
         }
-        a.weight_kg = v;
+        if v != a.weight_kg {
+            a.weight_kg = v;
+            mark(&mut a.edited_fields, "weight");
+        }
     }
     if let Some(v) = patch.workout_zone {
         if v.is_some_and(|z| !(1..=WORKOUT_ZONES).contains(&z)) {
@@ -355,20 +403,41 @@ pub fn update(conn: &Connection, id: ActivityId, patch: &ActivityPatch) -> Resul
                 "training zones run from 1 to {WORKOUT_ZONES}"
             )));
         }
-        a.workout_zone = v;
+        if v != a.workout_zone {
+            a.workout_zone = v;
+            mark(&mut a.edited_fields, "workout_zone");
+        }
     }
     if let Some(v) = &patch.workout_code {
-        a.workout_code = v.as_deref().and_then(tidy_code);
+        let next = v.as_deref().and_then(tidy_code);
+        if next != a.workout_code {
+            a.workout_code = next;
+            mark(&mut a.edited_fields, "workout_code");
+        }
     }
-    if let Some(v) = &patch.notes_md {
+    if let Some(v) = &patch.keywords {
+        let next = clean_keywords(v);
+        if next != a.keywords {
+            a.keywords = next;
+            mark(&mut a.edited_fields, "keywords");
+        }
+    }
+    if let Some(v) = &patch.notes_md
+        && *v != a.notes_md
+    {
         a.notes_md = v.clone();
+        mark(&mut a.edited_fields, "notes");
     }
-    if let Some(v) = patch.is_test {
+    if let Some(v) = patch.is_test
+        && v != a.is_test
+    {
         a.is_test = v;
+        mark(&mut a.edited_fields, "is_test");
     }
     conn.execute(
         "UPDATE activity SET name = ?2, sport = ?3, sub_sport = ?4, rpe = ?5, notes_md = ?6,
-           is_test = ?7, workout_zone = ?8, workout_code = ?9, weight_kg = ?10 WHERE id = ?1",
+           is_test = ?7, workout_zone = ?8, workout_code = ?9, weight_kg = ?10,
+           keywords_json = ?11, edited_fields_json = ?12 WHERE id = ?1",
         params![
             id,
             a.name,
@@ -380,6 +449,8 @@ pub fn update(conn: &Connection, id: ActivityId, patch: &ActivityPatch) -> Resul
             a.workout_zone,
             a.workout_code,
             a.weight_kg,
+            serde_json::to_string(&a.keywords)?,
+            serde_json::to_string(&a.edited_fields)?,
         ],
     )?;
     get(conn, id)
@@ -437,7 +508,13 @@ pub fn list(conn: &Connection, athlete: AthleteId, f: &ActivityFilter) -> Result
     let mut sql = format!("SELECT {COLUMNS} FROM activity WHERE athlete_id = ? AND staged = 0");
     let mut args: Vec<rusqlite::types::Value> = vec![athlete.into()];
     // Each word may match a different field: "toronto z4".
-    const TEXT_FIELDS: [&str; 4] = ["name", "notes_md", "workout_code", "places_json"];
+    const TEXT_FIELDS: [&str; 5] = [
+        "name",
+        "notes_md",
+        "workout_code",
+        "places_json",
+        "keywords_json",
+    ];
     for word in f.text.iter().flat_map(|t| t.split_whitespace()) {
         let any: Vec<String> = TEXT_FIELDS
             .iter()
@@ -476,6 +553,11 @@ pub fn list(conn: &Connection, athlete: AthleteId, f: &ActivityFilter) -> Result
     }
     if f.tests_only {
         sql.push_str(" AND is_test = 1");
+    }
+    if f.unconfirmed_segments_only {
+        sql.push_str(
+            " AND id IN (SELECT e.activity_id FROM segment_effort e JOIN segment s ON s.id = e.segment_id WHERE s.confirmed = 0)",
+        );
     }
     if let Some(to) = f.to {
         sql.push_str(" AND local_date <= ?");
@@ -573,10 +655,12 @@ pub(crate) mod tests {
             weight_kg: None,
             workout_zone: None,
             workout_code: None,
+            keywords: Vec::new(),
             places: Vec::new(),
             notes_md: String::new(),
             manual: false,
             is_test: false,
+            edited_fields: Vec::new(),
         }
     }
 

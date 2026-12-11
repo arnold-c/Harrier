@@ -12,7 +12,9 @@ pub mod segment;
 pub use index::BoundsIndex;
 pub use place::{place_at, places_along};
 pub use route::{Bounds, Route, bounds, route};
-pub use segment::{Gate, Segment, SegmentMatch, create_segment, match_segment};
+pub use segment::{
+    Gate, Segment, SegmentMatch, create_segment, create_segment_from_points, match_segment,
+};
 
 /// A local projection around a reference latitude: x east, y north, metres.
 #[derive(Debug, Clone, Copy)]

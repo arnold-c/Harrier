@@ -23,6 +23,8 @@ pub struct Normalised {
     pub streams: Streams,
     pub laps: Vec<Lap>,
     pub sets: Vec<RawSet>,
+    /// Shifted test intervals `(start_s, end_s)` in seconds after start.
+    pub test_intervals: Vec<(f64, f64)>,
 }
 
 pub fn normalise(raw: &RawActivity) -> Normalised {
@@ -87,14 +89,16 @@ pub fn normalise(raw: &RawActivity) -> Normalised {
         file_hash: None,
         source_path: None,
         rpe: raw.rpe,
-        weight_kg: None,
-        workout_zone: None,
+        weight_kg: raw.weight_kg.filter(|kg| kg.is_finite() && *kg > 0.0),
+        workout_zone: raw.workout_zone.filter(|z| (1..=7).contains(z)),
         workout_code: raw.workout_code.clone(),
+        keywords: raw.keywords.clone(),
         // Looked up when the activity is stored; see harrier_geo::place.
         places: Vec::new(),
         notes_md: raw.notes.clone().unwrap_or_default(),
         manual: false,
-        is_test: false,
+        is_test: raw.is_test || !raw.test_intervals.is_empty(),
+        edited_fields: Vec::new(),
     };
 
     let laps = raw
@@ -109,11 +113,22 @@ pub fn normalise(raw: &RawActivity) -> Normalised {
         })
         .collect();
 
+    let test_intervals = raw
+        .test_intervals
+        .iter()
+        .filter_map(|&(a, b)| {
+            let start = (a - shift).max(0.0);
+            let end = (b - shift).max(0.0);
+            (end > start).then_some((start, end))
+        })
+        .collect();
+
     Normalised {
         activity,
         streams,
         laps,
         sets: raw.sets.clone(),
+        test_intervals,
     }
 }
 

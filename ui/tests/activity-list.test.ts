@@ -687,4 +687,33 @@ describe("ActivityList", () => {
     expect(target.querySelector(".floating-search")).toBeNull();
     expect(renderedIds()).toEqual([1]);
   });
+
+  it("prompts to switch to > expression mode when typing rpe.exists in plain-text mode and reloads after RPE edits", async () => {
+    mountList(false);
+    await flush();
+
+    // User adds RPE to activity #4 and dataVersion bumps.
+    dataset[3].rpe = 7;
+    dataVersion.update((v) => v + 1);
+    await flush();
+
+    const search = target.querySelector<HTMLInputElement>("input.search-input")!;
+    const exprBtn = target.querySelector<HTMLButtonElement>("button.expr-toggle")!;
+    expect(exprBtn.classList.contains("active")).toBe(false);
+
+    // Typing `rpe.exists` without turning on `>` stays in plain-text mode (0 matches),
+    // but surfaces a one-click "Run as > expression" hint.
+    search.value = "rpe.exists";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+    expect(renderedIds()).toEqual([]);
+    const hintBtn = target.querySelector<HTMLButtonElement>(".expr-hint-btn");
+    expect(hintBtn).not.toBeNull();
+
+    // Clicking the hint enables `>` expression mode and immediately matches activity #4.
+    hintBtn!.click();
+    await flush();
+    expect(exprBtn.classList.contains("active")).toBe(true);
+    expect(renderedIds()).toEqual([4]);
+  });
 });

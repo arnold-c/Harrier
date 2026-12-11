@@ -6,6 +6,7 @@ import {
   compileActivityQuery,
   evaluateFilterClauses,
   isExpressionQuery,
+  looksLikeExpression,
 } from "../src/lib/activity-query";
 
 function mkActivity(overrides: Partial<Activity>): Activity {
@@ -128,6 +129,29 @@ describe("activity expression query language", () => {
     expect(run("> [rpe, workout_code].every(x => x.exists)", ctx2)).toBe(false);
     expect(run('> ["RPE", "workout_code"].every(exists)', ctx1)).toBe(true);
     expect(run('> ["RPE", "workout_code"].every(exists)', ctx2)).toBe(false);
+    // Case-insensitive .exists, optional .exists() call, stream .exists, and nullable numeric fields
+    expect(run("> rpe.EXISTS && rpe.exists()", ctx1)).toBe(true);
+    expect(run("> rpe.exists()", ctx2)).toBe(false);
+    expect(run("> power.exists && !cadence.exists", ctx1)).toBe(true);
+    expect(run("> distance.exists && ascent.exists", ctx1)).toBe(true);
+    const noDistCtx = buildActivityQueryContext(
+      mkActivity({ distance_m: null, ascent_m: 0 }),
+      [],
+      [],
+      segmentsById,
+      seasons,
+    );
+    expect(run("> distance.exists", noDistCtx)).toBe(false);
+    expect(run("> ascent.exists", noDistCtx)).toBe(false);
+  });
+
+  it("detects unprefixed expression-like input in plain-text mode", () => {
+    expect(looksLikeExpression("rpe.exists")).toBe(true);
+    expect(looksLikeExpression('exists("rpe")')).toBe(true);
+    expect(looksLikeExpression('data("power") && rpe >= 7')).toBe(true);
+    expect(looksLikeExpression("morning ride")).toBe(false);
+    expect(looksLikeExpression("5x10min")).toBe(false);
+    expect(looksLikeExpression("> rpe.exists")).toBe(false);
   });
 
   it("supports contains(...) shorthand with streams, exists/attributes, seasons, and workouts", () => {

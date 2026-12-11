@@ -70,6 +70,20 @@ export function stripQueryPrefix(raw: string): string {
   return t.startsWith(">") || t.startsWith("=") ? t.slice(1).trim() : t;
 }
 
+const EXPR_HINT_RE =
+  /(?:\.exists\b|\.(?:includes|contains|some|any|every|all|map|filter|match|startsWith|endsWith|length|len)\b|\b(?:exists|exists_any|data|streams|segment|route|season|workout|keyword|tag|place|contains|contains_any|has|attribute|attr)\s*\(|&&|\|\||=>|==|!=|>=|<=|~=|\/[^/\s]+\/[a-z]*)/i;
+
+/**
+ * True when plain-text input looks like an expression query (e.g. `rpe.exists`
+ * or `data("power") && rpe >= 7`) that compiles cleanly if switched to `>` mode.
+ */
+export function looksLikeExpression(raw: string): boolean {
+  const t = raw.trim();
+  if (!t || isExpressionQuery(t)) return false;
+  if (!EXPR_HINT_RE.test(t)) return false;
+  return compileActivityQuery(t).ok;
+}
+
 export interface QueryDocItem {
   name: string;
   aliases?: string[];
@@ -662,13 +676,13 @@ function hasAttribute(ctx: ActivityQueryContext, attrName: string): boolean {
   const a = ctx.activity;
   switch (attrName.trim().toLowerCase()) {
     case "rpe":
-      return a.rpe !== null;
+      return a.rpe != null;
     case "weight":
     case "weight_kg":
-      return a.weight_kg !== null;
+      return a.weight_kg != null;
     case "zone":
     case "workout_zone":
-      return a.workout_zone !== null;
+      return a.workout_zone != null;
     case "workout":
     case "workout_code":
       return Boolean(a.workout_code?.trim());
@@ -723,7 +737,7 @@ function hasAttribute(ctx: ActivityQueryContext, attrName: string): boolean {
 
 /** Checks whether a value (or a field name string) exists / is populated on `ctx`. */
 function valueOrFieldExists(val: QVal, ctx: ActivityQueryContext): boolean {
-  if (val === null) return false;
+  if (val === null || val === undefined) return false;
   if (Array.isArray(val)) return val.length > 0;
   if (typeof val === "string") {
     const trimmed = val.trim();
@@ -750,7 +764,7 @@ function eqVal(a: QVal, b: QVal): boolean {
 }
 
 function makeMethod(obj: QVal, prop: string, ctx: ActivityQueryContext): QVal {
-  if (prop === "exists") {
+  if (prop.toLowerCase() === "exists") {
     return valueOrFieldExists(obj, ctx);
   }
   if (Array.isArray(obj)) {
@@ -1082,6 +1096,14 @@ function evalExpr(expr: Expr, ctx: ActivityQueryContext, env: Env): QVal {
       }
     }
     case "member": {
+      if (
+        expr.prop.toLowerCase() === "exists" &&
+        expr.obj.type === "ident" &&
+        !(expr.obj.name in env) &&
+        KNOWN_FIELD_NAMES.has(expr.obj.name.toLowerCase())
+      ) {
+        return hasAttribute(ctx, expr.obj.name);
+      }
       const obj = evalExpr(expr.obj, ctx, env);
       return makeMethod(obj, expr.prop, ctx);
     }
@@ -1099,6 +1121,13 @@ function evalExpr(expr: Expr, ctx: ActivityQueryContext, env: Env): QVal {
       if (expr.callee.type === "ident" && !(expr.callee.name in env)) {
         const dual = evalNamedCall(expr.callee.name, args, ctx);
         if (dual !== undefined) return dual;
+      }
+      if (
+        expr.callee.type === "member" &&
+        expr.callee.prop.toLowerCase() === "exists" &&
+        args.length === 0
+      ) {
+        return evalExpr(expr.callee, ctx, env);
       }
       const callee = evalExpr(expr.callee, ctx, env);
       if (!isFn(callee)) {

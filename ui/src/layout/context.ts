@@ -34,7 +34,18 @@ export function openActivity(id: number): void {
 }
 
 /** Patch fields the activity list shows or filters by, so it reloads when they change. */
-const LISTED: (keyof ActivityPatch)[] = ["name", "sport", "is_test", "rpe", "workout_zone", "workout_code"];
+const LISTED: (keyof ActivityPatch)[] = [
+  "name",
+  "sport",
+  "sub_sport",
+  "is_test",
+  "rpe",
+  "weight_kg",
+  "workout_zone",
+  "workout_code",
+  "keywords",
+  "notes_md",
+];
 
 /** Writes for built-in charts on the activity page. */
 export function activityActions(id: number): HostActions {

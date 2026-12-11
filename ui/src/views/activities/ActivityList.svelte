@@ -19,6 +19,7 @@
     compileActivityQuery,
     evaluateFilterClauses,
     isExpressionQuery,
+    looksLikeExpression,
     stripQueryPrefix,
     type CombineOp,
     type FilterClause,
@@ -155,6 +156,7 @@
   });
 
   const exprMode = $derived(exprToggle || isExpressionQuery(text));
+  const exprHint = $derived(!exprMode && looksLikeExpression(text));
   const exprSource = $derived(exprMode ? stripQueryPrefix(text) : "");
   const compiledExpr = $derived(exprMode ? compileActivityQuery(exprSource) : null);
   const exprError = $derived(compiledExpr && !compiledExpr.ok ? compiledExpr.error : null);
@@ -215,6 +217,12 @@
     if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) {
       (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
     }
+  }
+
+  function enableExprMode() {
+    cancelLocate();
+    exprToggle = true;
+    focusActiveSearch();
   }
 
   function toggleExprMode() {
@@ -1061,6 +1069,11 @@
 
     {#if exprError}
       <p class="error expr-error">{exprError}</p>
+    {:else if exprHint}
+      <div class="row expr-hint">
+        <span class="grow">Searching plain text.</span>
+        <button type="button" class="mini expr-hint-btn" onclick={enableExprMode}>Run as &gt; expression</button>
+      </div>
     {/if}
 
     {#if helpOpen}
@@ -1372,7 +1385,12 @@
       </li>
     {:else}
       {#if filtered}
-        <li class="muted empty">No activities match.</li>
+        <li class="muted empty">
+          <span>No activities match.</span>
+          {#if exprHint}
+            <button type="button" class="mini expr-hint-btn" onclick={enableExprMode}>Switch to &gt; expression mode</button>
+          {/if}
+        </li>
       {:else}
         <li class="muted empty">No activities yet. Drop FIT, GPX or TCX files on the window, or use File → Import.</li>
       {/if}
@@ -1439,6 +1457,11 @@
 
     {#if exprError}
       <p class="error expr-error">{exprError}</p>
+    {:else if exprHint}
+      <div class="row expr-hint">
+        <span class="grow">Plain-text mode is active — click <code>&gt;</code> to evaluate as an expression.</span>
+        <button type="button" class="mini expr-hint-btn" onclick={enableExprMode}>Run as &gt; expression</button>
+      </div>
     {/if}
 
     <div class="float-ref">
@@ -1620,6 +1643,25 @@
   .expr-error {
     margin: 0;
     font-size: calc(11px * var(--font-scale, 1));
+  }
+  .expr-hint {
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px;
+    border-radius: 5px;
+    border: 1px solid rgba(37, 99, 235, 0.35);
+    background: rgba(37, 99, 235, 0.08);
+    font-size: calc(11px * var(--font-scale, 1));
+    color: var(--fg);
+  }
+  .expr-hint-btn {
+    border-color: #2563eb;
+    background: rgba(37, 99, 235, 0.16);
+    color: #1d4ed8;
+    font-weight: 600;
+  }
+  .expr-hint-btn:hover {
+    background: rgba(37, 99, 235, 0.25);
   }
   .mini {
     padding: 2px 6px;
@@ -1835,6 +1877,9 @@
   .empty {
     cursor: default;
     white-space: normal;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
   }
   .more-row {
     gap: 6px;

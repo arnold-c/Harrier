@@ -182,4 +182,31 @@ describe("running actions", () => {
     handleKey(e);
     expect(e.defaultPrevented).toBe(false);
   });
+
+  it("exposes season navigation actions in Overview that can be bound and invoked", () => {
+    const overviewIds = ACTIONS.filter((a) => a.group === "Overview").map((a) => a.id);
+    expect(overviewIds).toContain("season-next");
+    expect(overviewIds).toContain("season-previous");
+
+    const calls: string[] = [];
+    const off = onActions({
+      "season-next": () => calls.push("next"),
+      "season-previous": () => calls.push("prev"),
+    });
+    let b = assign(DEFAULT_BINDINGS, "season-next", "J");
+    b = assign(b, "season-previous", "K");
+    bindings.set(b);
+
+    const press = (code: string, keyChar: string) => {
+      const e = new KeyboardEvent("keydown", { code, key: keyChar, cancelable: true });
+      Object.defineProperty(e, "target", { value: document.body });
+      handleKey(e);
+      return e;
+    };
+
+    expect(press("KeyJ", "j").defaultPrevented).toBe(true);
+    expect(press("KeyK", "k").defaultPrevented).toBe(true);
+    expect(calls).toEqual(["next", "prev"]);
+    off();
+  });
 });

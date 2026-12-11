@@ -125,3 +125,18 @@ export function reorderSibling(seasons: Season[], seasonId: number, delta: -1 | 
 
   return next.map((s, i) => ({ ...s, sort_order: (i + 1) * 10 }));
 }
+
+/**
+ * Returns the season `delta` places from `currentId` in display order
+ * (`flattenSeasonTree`), or null when there are no seasons or stepping past
+ * either end. When no season is currently selected (`currentId` is null or not
+ * found), stepping forward selects the first season and stepping backward
+ * selects the last.
+ */
+export function stepSeason(rows: SeasonRow[], currentId: number | null, delta: -1 | 1): Season | null {
+  const navigable = rows.filter((r) => r.season.id !== null);
+  if (navigable.length === 0) return null;
+  const idx = currentId === null ? -1 : navigable.findIndex((r) => r.season.id === currentId);
+  if (idx < 0) return (delta > 0 ? navigable[0] : navigable[navigable.length - 1]).season;
+  return navigable[idx + delta]?.season ?? null;
+}

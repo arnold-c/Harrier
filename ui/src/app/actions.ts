@@ -85,6 +85,8 @@ export const ACTIONS = [
   action("calendar-today", "Today", "Calendar"),
   action("calendar-mode", "Switch between month and week", "Calendar"),
 
+  action("season-next", "Next season", "Overview"),
+  action("season-previous", "Previous season", "Overview"),
   action("season-new", "New season…", "Overview"),
   action("event-new", "New event…", "Overview"),
   action("fit-cp", "Fit critical power…", "Overview"),

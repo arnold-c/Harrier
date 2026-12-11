@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Season } from "../src/api/bindings";
-import { canReparent, dateOverlap, flattenSeasonTree, reorderSibling } from "../src/lib/seasons";
+import { canReparent, dateOverlap, flattenSeasonTree, reorderSibling, stepSeason } from "../src/lib/seasons";
 
 const mk = (overrides: Partial<Season>): Season => ({
   id: 1,
@@ -56,5 +56,41 @@ describe("season hierarchy, reordering and overlap helpers", () => {
       ["Block A", 20],
     ]);
     expect(dateOverlap("2025-01-01", "2025-01-10", "2025-01-11", "2025-01-20")).toBeNull();
+  });
+
+  it("steps forward and backward through seasons in display order", () => {
+    const seasons: Season[] = [
+      mk({ id: 1, name: "2025", kind: "season", sort_order: 10 }),
+      mk({ id: 2, name: "Base", kind: "block", parent_id: 1, sort_order: 10 }),
+      mk({ id: 3, name: "Build", kind: "block", parent_id: 1, sort_order: 20 }),
+      mk({ id: 4, name: "2026", kind: "season", sort_order: 20 }),
+    ];
+    const rows = flattenSeasonTree(seasons);
+
+    // Empty list returns null.
+    expect(stepSeason([], null, 1)).toBeNull();
+    expect(stepSeason([], null, -1)).toBeNull();
+
+    // Unselected (e.g. rolling range active) enters at first or last season.
+    expect(stepSeason(rows, null, 1)?.id).toBe(1);
+    expect(stepSeason(rows, null, -1)?.id).toBe(4);
+    expect(stepSeason(rows, 999, 1)?.id).toBe(1);
+    expect(stepSeason(rows, 999, -1)?.id).toBe(4);
+
+    // Steps through flattened hierarchy order and stops at either end.
+    expect(stepSeason(rows, 1, 1)?.id).toBe(2);
+    expect(stepSeason(rows, 2, 1)?.id).toBe(3);
+    expect(stepSeason(rows, 3, 1)?.id).toBe(4);
+    expect(stepSeason(rows, 4, 1)).toBeNull();
+
+    expect(stepSeason(rows, 4, -1)?.id).toBe(3);
+    expect(stepSeason(rows, 3, -1)?.id).toBe(2);
+    expect(stepSeason(rows, 2, -1)?.id).toBe(1);
+    expect(stepSeason(rows, 1, -1)).toBeNull();
+
+    // Ignores unsaved rows without an id.
+    const withUnsaved = flattenSeasonTree([mk({ id: null, name: "Draft", sort_order: 1 }), ...seasons]);
+    expect(stepSeason(withUnsaved, null, 1)?.id).toBe(1);
+    expect(stepSeason(withUnsaved, 1, -1)).toBeNull();
   });
 });

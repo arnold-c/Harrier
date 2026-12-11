@@ -1,14 +1,14 @@
 <script lang="ts">
   // Season pane: rolling ranges and seasons (selecting one sets the shared
   // range), events, and the entry point to CP fitting.
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { api, errorMessage } from "../../api/client";
   import { onActions } from "../../app/actions";
   import type { Event, EventKind, Priority, Season, SeasonKind, Sport } from "../../api/client";
   import { askConfirm } from "../../lib/ask";
   import { escapeClose } from "../../lib/escape";
   import { SPORT_LABELS, isoDate } from "../../lib/format";
-  import { canReparent, flattenSeasonTree, reorderSibling } from "../../lib/seasons";
+  import { canReparent, flattenSeasonTree, reorderSibling, stepSeason } from "../../lib/seasons";
   import {
     ROLLING,
     bumpData,
@@ -40,6 +40,7 @@
     from: string;
     to: string;
   } | null>(null);
+  let seasonsListEl: HTMLUListElement | undefined = $state();
   let quickFrom = $state($rangeChoice.range.from);
   let quickTo = $state($rangeChoice.range.to);
 
@@ -209,7 +210,25 @@
     bumpData();
   }
 
-  onMount(() => onActions({ "season-new": () => newSeason(), "event-new": newEvent }));
+  /** Selects the season `by` places down the displayed tree; does nothing past either end. */
+  function step(by: -1 | 1) {
+    const currentId = $rangeChoice.type === "season" ? $rangeChoice.id : null;
+    const next = stepSeason(seasonRows, currentId, by);
+    if (!next) return;
+    chooseSeason(next);
+    void tick().then(() => {
+      seasonsListEl?.querySelector<HTMLElement>(`li[data-season-id="${next.id}"]`)?.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  onMount(() =>
+    onActions({
+      "season-next": () => step(1),
+      "season-previous": () => step(-1),
+      "season-new": () => newSeason(),
+      "event-new": newEvent,
+    }),
+  );
 
   const KINDS: SeasonKind[] = ["season", "block", "phase"];
   const EVENT_KINDS: EventKind[] = ["race", "target", "test", "illness", "travel", "other"];
@@ -285,11 +304,12 @@
       Drop here to move to top level
     </div>
   {/if}
-  <ul>
+  <ul bind:this={seasonsListEl}>
     {#each seasonRows as row (row.season.id ?? row.season.name)}
       {@const s = row.season}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
       <li
+        data-season-id={s.id ?? undefined}
         class="row"
         style:padding-left="{6 + row.depth * 14}px"
         class:selected={$rangeChoice.type === "season" && $rangeChoice.id === s.id}

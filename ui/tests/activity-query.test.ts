@@ -108,15 +108,30 @@ function run(expr: string, ctx = ctx1): boolean {
 }
 
 describe("activity expression query language", () => {
-  it("recognizes = and ? prefixes while keeping plain text separate", () => {
-    expect(isExpressionQuery("= data('power')")).toBe(true);
-    expect(isExpressionQuery("? rpe >= 8")).toBe(true);
+  it("recognizes > and = prefixes while keeping ? and plain text separate", () => {
+    expect(isExpressionQuery("> data('power')")).toBe(true);
+    expect(isExpressionQuery("= rpe >= 8")).toBe(true);
+    expect(isExpressionQuery("? why slow")).toBe(false);
     expect(isExpressionQuery("5x10min")).toBe(false);
     expect(isExpressionQuery("morning ride")).toBe(false);
   });
 
-  it("supports contains(...) shorthand with streams, attributes, seasons, and workouts", () => {
-    const q = '= contains(data(["power", "hr"]), attribute("RPE"), season("2020")) && !contains(data("cadence"), season("phase.*"), workout("5x10min"))';
+  it("supports exists(...), exists_any(...), and .exists on both field values and field names", () => {
+    expect(run('> exists(["RPE", "workout_code"])', ctx1)).toBe(true);
+    expect(run('> exists(["RPE", "workout_code"])', ctx2)).toBe(false);
+    expect(run('> exists_any(["RPE", "workout_code"])', ctx2)).toBe(true);
+    expect(run("> rpe.exists && workout_code.exists", ctx1)).toBe(true);
+    expect(run("> rpe.exists", ctx2)).toBe(false);
+    expect(run('> ["RPE", "workout_code"].map(s => s.exists).every(Boolean)', ctx1)).toBe(true);
+    expect(run('> ["RPE", "workout_code"].map(s => s.exists).every(Boolean)', ctx2)).toBe(false);
+    expect(run("> [rpe, workout_code].every(x => x.exists)", ctx1)).toBe(true);
+    expect(run("> [rpe, workout_code].every(x => x.exists)", ctx2)).toBe(false);
+    expect(run('> ["RPE", "workout_code"].every(exists)', ctx1)).toBe(true);
+    expect(run('> ["RPE", "workout_code"].every(exists)', ctx2)).toBe(false);
+  });
+
+  it("supports contains(...) shorthand with streams, exists/attributes, seasons, and workouts", () => {
+    const q = '> contains(data(["power", "hr"]), exists("RPE"), season("2020")) && !contains(data("cadence"), season("phase.*"), workout("5x10min"))';
     expect(run(q, ctx1)).toBe(true);
     expect(run(q, ctx2)).toBe(false);
   });
@@ -147,6 +162,6 @@ describe("activity expression query language", () => {
       { id: "c", op: "and" as const, negate: true, expr: 'workout("easy")', test: () => false },
     ];
     expect(evaluateFilterClauses(clauses, ctx1)).toBe(true);
-    expect(clausesToExpression(clauses)).toBe('= data("power") ^ data("cadence") && !workout("easy")');
+    expect(clausesToExpression(clauses)).toBe('> data("power") ^ data("cadence") && !workout("easy")');
   });
 });

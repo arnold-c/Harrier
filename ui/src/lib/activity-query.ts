@@ -1,6 +1,7 @@
 // Safe, zero-eval JS/Python-like expression parser and evaluator for filtering
-// activities in the search bar (prefixed with `=` or `?`), plus AND/OR/XOR
-// clause combination helpers for the collapsible sidebar filters.
+// activities in the search bar (prefixed with `>` or `=`, or toggled via the
+// search bar's expr button), plus AND/OR/XOR clause combination helpers for
+// the collapsible sidebar filters.
 
 import type { Activity, Season, SegmentInfo } from "../api/bindings";
 import { activityDate } from "./format";
@@ -58,16 +59,64 @@ export function buildActivityQueryContext(
   };
 }
 
-/** True when the search bar text uses the `=` or `?` expression prefix. */
+/** True when the search bar text uses the `>` (or legacy `=`) expression prefix. */
 export function isExpressionQuery(raw: string): boolean {
   const t = raw.trimStart();
-  return t.startsWith("=") || t.startsWith("?");
+  return t.startsWith(">") || t.startsWith("=");
 }
 
 export function stripQueryPrefix(raw: string): string {
   const t = raw.trimStart();
-  return t.startsWith("=") || t.startsWith("?") ? t.slice(1).trim() : t;
+  return t.startsWith(">") || t.startsWith("=") ? t.slice(1).trim() : t;
 }
+
+export interface QueryDocItem {
+  name: string;
+  aliases?: string[];
+  kind: string;
+  detail: string;
+  insert: string;
+}
+
+/** Standard recorded time-series streams queried via `data(...)` or `data`. */
+export const QUERY_STREAM_DOCS: QueryDocItem[] = [
+  { name: "power", aliases: ["watts"], kind: "stream", detail: "Power (W)", insert: 'data("power")' },
+  { name: "hr", aliases: ["heart_rate"], kind: "stream", detail: "Heart rate (bpm)", insert: 'data("hr")' },
+  { name: "cadence", kind: "stream", detail: "Cadence (rpm / spm)", insert: 'data("cadence")' },
+  { name: "speed", aliases: ["pace"], kind: "stream", detail: "Speed / pace", insert: 'data("speed")' },
+  { name: "alt", aliases: ["altitude", "elevation"], kind: "stream", detail: "Elevation", insert: 'data("alt")' },
+  { name: "gps", aliases: ["lat", "lon"], kind: "stream", detail: "GPS coordinates", insert: 'data("gps")' },
+  { name: "temp", aliases: ["temperature"], kind: "stream", detail: "Temperature", insert: 'data("temp")' },
+];
+
+/** Activity fields available directly as values (`rpe >= 8`) or existence checks (`exists("rpe")`, `rpe.exists`). */
+export const QUERY_FIELD_DOCS: QueryDocItem[] = [
+  { name: "rpe", kind: "number?", detail: "Session RPE (1–10)", insert: "rpe >= 7" },
+  { name: "zone", aliases: ["workout_zone"], kind: "number?", detail: "Target workout zone (1–7)", insert: "zone == 4" },
+  { name: "workout_code", aliases: ["workout"], kind: "text?", detail: "Workout label (e.g. 5x10min)", insert: 'workout("5x10")' },
+  { name: "weight", aliases: ["weight_kg"], kind: "number?", detail: "Per-activity body weight (kg)", insert: "weight.exists" },
+  { name: "notes", aliases: ["notes_md"], kind: "text", detail: "Activity notes", insert: 'notes.includes("felt")' },
+  { name: "keywords", aliases: ["tags"], kind: "list", detail: "Tags / keywords", insert: 'keywords.includes("Race")' },
+  { name: "sport", kind: "text", detail: "Sport (bike, run, swim, …)", insert: 'sport == "bike"' },
+  { name: "sub_sport", kind: "text?", detail: "Sub-sport (road, gravel, …)", insert: 'sub_sport == "road"' },
+  { name: "device", kind: "text?", detail: "Recording device", insert: 'device.includes("Garmin")' },
+  { name: "name", aliases: ["title"], kind: "text", detail: "Activity title", insert: 'name.includes("Tempo")' },
+  { name: "duration", aliases: ["duration_s"], kind: "time", detail: "Elapsed time (use s, min, h)", insert: "duration >= 60min" },
+  { name: "moving", aliases: ["moving_s"], kind: "time", detail: "Moving time", insert: "moving >= 45min" },
+  { name: "distance", aliases: ["distance_m"], kind: "dist", detail: "Distance (use km, mi)", insert: "distance >= 40km" },
+  { name: "ascent", aliases: ["ascent_m"], kind: "number", detail: "Elevation gain (m)", insert: "ascent >= 500" },
+  { name: "is_test", aliases: ["test"], kind: "bool", detail: "Marked as a test effort", insert: "is_test" },
+  { name: "date", kind: "text", detail: "Local date (YYYY-MM-DD)", insert: 'date >= "2025-01-01"' },
+  { name: "year", kind: "number", detail: "Calendar year", insert: "year == 2025" },
+];
+
+/** Collections linked to each activity (support `.includes()`, `.some()`, `.every()`, `.map()`, `.filter()`, plus helper calls). */
+export const QUERY_COLLECTION_DOCS: QueryDocItem[] = [
+  { name: "segments", kind: "list", detail: "Matched segment names", insert: 'segment("climb")' },
+  { name: "routes", kind: "list", detail: "Matched full-route names", insert: 'route("loop")' },
+  { name: "seasons", kind: "list", detail: "Covering seasons / blocks / phases / year", insert: 'season("phase.*")' },
+  { name: "places", kind: "list", detail: "Locations passed along GPS route", insert: 'place("London")' },
+];
 
 // ── Tokenizer ────────────────────────────────────────────────────────────────
 
@@ -559,6 +608,56 @@ function listMatchesOne(list: string[], needle: QVal): boolean {
   return list.some((entry) => matchesPattern(entry, needle));
 }
 
+const KNOWN_FIELD_NAMES = new Set([
+  "rpe",
+  "weight",
+  "weight_kg",
+  "zone",
+  "workout_zone",
+  "workout",
+  "workout_code",
+  "notes",
+  "notes_md",
+  "keywords",
+  "tags",
+  "sub_sport",
+  "subsport",
+  "sport",
+  "name",
+  "title",
+  "device",
+  "distance",
+  "distance_m",
+  "duration",
+  "duration_s",
+  "moving",
+  "moving_s",
+  "ascent",
+  "ascent_m",
+  "test",
+  "is_test",
+  "gps",
+  "places",
+  "segments",
+  "routes",
+  "seasons",
+  "date",
+  "year",
+  "power",
+  "watts",
+  "hr",
+  "heart_rate",
+  "heartrate",
+  "cadence",
+  "speed",
+  "pace",
+  "alt",
+  "altitude",
+  "elevation",
+  "temp",
+  "temperature",
+]);
+
 function hasAttribute(ctx: ActivityQueryContext, attrName: string): boolean {
   const a = ctx.activity;
   switch (attrName.trim().toLowerCase()) {
@@ -582,11 +681,24 @@ function hasAttribute(ctx: ActivityQueryContext, attrName: string): boolean {
     case "sub_sport":
     case "subsport":
       return Boolean(a.sub_sport);
+    case "sport":
+      return Boolean(a.sport);
+    case "name":
+    case "title":
+      return Boolean(a.name.trim());
     case "device":
       return Boolean(a.device);
     case "distance":
+    case "distance_m":
       return (a.distance_m ?? 0) > 0;
+    case "duration":
+    case "duration_s":
+      return a.duration_s > 0;
+    case "moving":
+    case "moving_s":
+      return a.moving_s > 0;
     case "ascent":
+    case "ascent_m":
       return (a.ascent_m ?? 0) > 0;
     case "test":
     case "is_test":
@@ -599,9 +711,37 @@ function hasAttribute(ctx: ActivityQueryContext, attrName: string): boolean {
       return ctx.segmentNames.length > 0;
     case "routes":
       return ctx.routeNames.length > 0;
+    case "seasons":
+      return ctx.seasonNames.length > 1; // beyond the calendar year fallback
+    case "date":
+    case "year":
+      return Boolean(ctx.date);
     default:
       return ctx.streams.includes(normStream(attrName));
   }
+}
+
+/** Checks whether a value (or a field name string) exists / is populated on `ctx`. */
+function valueOrFieldExists(val: QVal, ctx: ActivityQueryContext): boolean {
+  if (val === null) return false;
+  if (Array.isArray(val)) return val.length > 0;
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (!trimmed) return false;
+    if (KNOWN_FIELD_NAMES.has(trimmed.toLowerCase())) {
+      return hasAttribute(ctx, trimmed);
+    }
+    return true;
+  }
+  if (typeof val === "boolean") return val;
+  if (typeof val === "number") return Number.isFinite(val);
+  return true;
+}
+
+function evalExistsArg(arg: QVal, ctx: ActivityQueryContext): boolean {
+  if (Array.isArray(arg)) return arg.every((item) => evalExistsArg(item, ctx));
+  if (typeof arg === "string") return hasAttribute(ctx, arg);
+  return valueOrFieldExists(arg, ctx);
 }
 
 function eqVal(a: QVal, b: QVal): boolean {
@@ -609,7 +749,10 @@ function eqVal(a: QVal, b: QVal): boolean {
   return a === b;
 }
 
-function makeMethod(obj: QVal, prop: string): QVal {
+function makeMethod(obj: QVal, prop: string, ctx: ActivityQueryContext): QVal {
+  if (prop === "exists") {
+    return valueOrFieldExists(obj, ctx);
+  }
   if (Array.isArray(obj)) {
     if (prop === "length" || prop === "len") return obj.length;
     if (prop === "includes" || prop === "contains") {
@@ -797,10 +940,18 @@ function resolveIdent(name: string, ctx: ActivityQueryContext, env: Env): QVal {
       return { __fn: (args) => truthy(args[0] ?? false) };
     case "lower":
       return { __fn: (args) => String(args[0] ?? "").toLowerCase() };
+    case "exists":
     case "attribute":
     case "attr":
       return {
-        __fn: (args) => args.every((arg) => (Array.isArray(arg) ? arg.every((x) => hasAttribute(ctx, String(x ?? ""))) : hasAttribute(ctx, String(arg ?? "")))),
+        __fn: (args) => args.every((arg) => evalExistsArg(arg, ctx)),
+      };
+    case "exists_any":
+      return {
+        __fn: (args) => {
+          const flat = args.length === 1 && Array.isArray(args[0]) ? args[0] : args;
+          return flat.some((arg) => evalExistsArg(arg, ctx));
+        },
       };
     case "has":
       return {
@@ -808,7 +959,7 @@ function resolveIdent(name: string, ctx: ActivityQueryContext, env: Env): QVal {
           if (args.length === 2 && Array.isArray(args[0])) {
             return listMatchesOne(args[0].map(String), args[1]);
           }
-          return args.every((arg) => (typeof arg === "string" ? hasAttribute(ctx, arg) : arg !== null && truthy(arg)));
+          return args.every((arg) => evalExistsArg(arg, ctx));
         },
       };
     case "season":
@@ -932,7 +1083,7 @@ function evalExpr(expr: Expr, ctx: ActivityQueryContext, env: Env): QVal {
     }
     case "member": {
       const obj = evalExpr(expr.obj, ctx, env);
-      return makeMethod(obj, expr.prop);
+      return makeMethod(obj, expr.prop, ctx);
     }
     case "index": {
       const obj = evalExpr(expr.obj, ctx, env);
@@ -1041,5 +1192,5 @@ export function clausesToExpression(clauses: FilterClause[]): string {
       parts.push(`${sym} ${term}`);
     }
   });
-  return `= ${parts.join(" ")}`;
+  return `> ${parts.join(" ")}`;
 }

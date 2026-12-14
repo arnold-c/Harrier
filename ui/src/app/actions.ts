@@ -9,7 +9,7 @@ import { get, writable } from "svelte/store";
 import { api, inTauri } from "../api/client";
 import { SYSTEM_CHORDS, actsInFields, chordOf, formatChord, isTextEntry } from "../lib/keys";
 
-export const GROUPS = ["Go", "File", "View", "Athlete", "Pages", "Activities", "Calendar", "Overview", "Segments"] as const;
+export const GROUPS = ["Go", "File", "View", "Athlete", "Pages", "Activities", "Merge", "Calendar", "Overview", "Segments"] as const;
 export type Group = (typeof GROUPS)[number];
 
 const action = <const I extends string>(id: I, label: string, group: Group, keys: string[] = [], menu = false) => ({ id, label, group, keys, menu });
@@ -80,6 +80,8 @@ export const ACTIONS = [
   action("selection-segment", "Create a segment from the selection…", "Activities"),
   action("selection-test", "Add the selection as a test interval", "Activities"),
   action("replay-toggle", "Play or pause the replay", "Activities"),
+
+  action("merge-mode-toggle", "Switch between combining and joining", "Merge", ["Tab"]),
 
   action("calendar-previous", "Previous month or week", "Calendar"),
   action("calendar-next", "Next month or week", "Calendar"),

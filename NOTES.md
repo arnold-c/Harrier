@@ -236,6 +236,8 @@ cannot be finished from the sandbox.
   draws the shared stream of the base and the focused part where they
   are placed, and picks each stream's source. Rebuilding a preview keeps
   edits made on it. Previews are discarded on cancel and at start-up.
+  Switching mode (action `merge-mode-toggle`, Tab by default, not while
+  typing in a field) suggests a new plan and previews it at once.
   "Keep separate" (shown when a part is still staged) discards the
   preview and accepts the staged parts as activities of their own.
 - Committing drops staged parts (files go in the ignore list as
@@ -487,7 +489,7 @@ cannot be finished from the sandbox.
   start without accelerators and the UI sets each to its action's
   first chord (`set_menu_shortcuts`); the key handler leaves that chord
   to the menu. Only the tabs, Settings (⌘,), search, import,
-  zoom and text size have defaults. Chords without ⌘ or ⌃ do nothing
+  zoom, text size and the merge mode switch (Tab) have defaults. Chords without ⌘ or ⌃ do nothing
   in text fields. The import, scan, search and export items go at the
   top of the default menu bar's File menu (above Close Window) rather
   than in a second File menu. `src/menu.rs` was written without compiling here

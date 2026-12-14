@@ -79,6 +79,10 @@ describe("action catalogue", () => {
     }
   });
 
+  it("switches the merge mode with Tab by default", () => {
+    expect(actionFor(DEFAULT_BINDINGS, "Tab")).toBe("merge-mode-toggle");
+  });
+
   it("never binds a menu-bar chord by default", () => {
     for (const c of ACTIONS.flatMap((a) => a.keys)) expect(SYSTEM_CHORDS[c], c).toBeUndefined();
   });

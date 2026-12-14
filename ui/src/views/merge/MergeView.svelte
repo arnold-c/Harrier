@@ -7,6 +7,7 @@
   import type { MergeField, MergeFieldChoice, MergeMode, MergePlan, MergeSetup, StreamChannel } from "../../api/client";
   import { acceptStaged, loadStaged, mergeFieldHighlights, staged } from "../../app/review";
   import type { MergeFieldHighlight, MergeRequest } from "../../app/review";
+  import { bindings, onActions, shortcutHint } from "../../app/actions";
   import { notify } from "../../lib/ask";
   import { SPORT_COLOURS, activityTime, duration, signedDuration } from "../../lib/format";
   import {
@@ -132,6 +133,7 @@
       api.settingsGet("merge_delete_sources").then((v) => (deleteSources = v === true));
     }
     suggest(true);
+    return onActions({ "merge-mode-toggle": toggleMode });
   });
 
   onDestroy(() => {
@@ -139,9 +141,14 @@
     if (preview !== null && !finished) api.mergeDiscard(preview).catch(() => {});
   });
 
+  /** Switches mode and previews the result straight away. */
   function setMode(m: MergeMode) {
     mode = m;
-    suggest();
+    suggest(true);
+  }
+
+  function toggleMode() {
+    if (!busy) setMode(mode === "combine" ? "join" : "combine");
   }
 
   function reorder(i: number, by: number) {
@@ -325,8 +332,10 @@
         {conflictCount} {conflictCount === 1 ? "conflict" : "conflicts"}
       </span>
     {/if}
-    <label><input type="radio" name="mode" checked={mode === "combine"} onchange={() => setMode("combine")} /> Combine streams</label>
-    <label><input type="radio" name="mode" checked={mode === "join"} onchange={() => setMode("join")} /> Join one after another</label>
+    <span class="row" title={`Switch mode${shortcutHint($bindings, "merge-mode-toggle")}`}>
+      <label><input type="radio" name="mode" disabled={busy} checked={mode === "combine"} onchange={() => setMode("combine")} /> Combine streams</label>
+      <label><input type="radio" name="mode" disabled={busy} checked={mode === "join"} onchange={() => setMode("join")} /> Join one after another</label>
+    </span>
     <span class="grow"></span>
     {#if error}<span class="error">{error}</span>{/if}
     <button disabled={busy} onclick={cancel}>{position < total ? "Skip this merge" : "Cancel"}</button>
@@ -502,7 +511,7 @@
             {/if}
 
             {#if hasGcPart}
-              <details class="streams-details">
+              <details class="streams-details" open>
                 <summary>
                   <strong>Parts &amp; alignment</strong>
                   <span class="muted"> — {setup.activities.map((a) => partShortLabels.get(a.id)).join(" + ")}</span>

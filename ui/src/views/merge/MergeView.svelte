@@ -5,7 +5,7 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { MergeField, MergeFieldChoice, MergeMode, MergePlan, MergeSetup, StreamChannel } from "../../api/client";
-  import { loadStaged, mergeFieldHighlights, staged } from "../../app/review";
+  import { acceptStaged, loadStaged, mergeFieldHighlights, staged } from "../../app/review";
   import type { MergeFieldHighlight, MergeRequest } from "../../app/review";
   import { notify } from "../../lib/ask";
   import { SPORT_COLOURS, activityTime, duration, signedDuration } from "../../lib/format";
@@ -65,6 +65,8 @@
 
   const stale = $derived(preview !== null && plan !== null && built !== JSON.stringify(plan));
   const inLibrary = $derived(order.filter((id) => !$staged.some((s) => s.activity.id === id)));
+  /** Parts still waiting in the import review. */
+  const incoming = $derived(order.filter((id) => !inLibrary.includes(id)));
   const offsets = $derived(plan ? relativeOffsets(plan) : []);
   const gaps = $derived(plan && setup ? joinGaps(plan, setup.lengths) : []);
   const names = $derived(new Map(setup?.activities.map((a, i) => [a.id, `${i + 1}. ${a.name}`]) ?? []));
@@ -290,11 +292,26 @@
     );
   }
 
+  /** Drops the preview without merging. */
+  async function discard() {
+    if (preview !== null) await api.mergeDiscard(preview);
+    preview = null;
+    finished = true;
+  }
+
   const cancel = () =>
     run(async () => {
-      if (preview !== null) await api.mergeDiscard(preview);
-      preview = null;
-      finished = true;
+      await discard();
+      ondone();
+    });
+
+  /** Imports the new parts as activities of their own instead of merging. */
+  const keepSeparate = () =>
+    run(async () => {
+      await discard();
+      const n = incoming.length;
+      await acceptStaged(incoming);
+      notify(`Imported ${n === 1 ? "the new activity" : `${n} new activities`} separately.`);
       ondone();
     });
 </script>
@@ -313,6 +330,13 @@
     <span class="grow"></span>
     {#if error}<span class="error">{error}</span>{/if}
     <button disabled={busy} onclick={cancel}>{position < total ? "Skip this merge" : "Cancel"}</button>
+    {#if incoming.length > 0}
+      <button
+        disabled={busy}
+        onclick={keepSeparate}
+        title="Don't merge: import the new {incoming.length === 1 ? 'activity' : 'activities'} as {incoming.length === 1 ? 'its own activity' : 'separate activities'}"
+      >Keep separate</button>
+    {/if}
     <button disabled={busy || !plan} onclick={() => run(buildPreview)}>{preview === null ? "Preview" : "Update preview"}</button>
     <button class="primary" disabled={busy || !plan} onclick={commit}>Merge</button>
   </header>

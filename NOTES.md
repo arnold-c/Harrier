@@ -236,6 +236,8 @@ cannot be finished from the sandbox.
   draws the shared stream of the base and the focused part where they
   are placed, and picks each stream's source. Rebuilding a preview keeps
   edits made on it. Previews are discarded on cancel and at start-up.
+  "Keep separate" (shown when a part is still staged) discards the
+  preview and accepts the staged parts as activities of their own.
 - Committing drops staged parts (files go in the ignore list as
   "merged"); library parts are kept as copies (default, setting
   `merge_delete_sources`) or deleted, per merge. Kept copies count twice

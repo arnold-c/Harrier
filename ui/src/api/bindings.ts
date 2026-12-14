@@ -1841,7 +1841,7 @@ export type SetRow = {
 export type SolverMode = "milp" | "beam_search";
 
 /**  The file format an activity was read from. */
-export type SourceFormat = "fit" | "gpx" | "tcx" | "liftosaur" | "goldencheetah" | "manual";
+export type SourceFormat = "fit" | "gpx" | "tcx" | "liftosaur" | "opengym" | "goldencheetah" | "manual";
 
 /**
  *  The sport of an activity. Sub-sports (indoor trainer, trail, ...) are kept

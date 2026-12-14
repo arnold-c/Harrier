@@ -179,4 +179,25 @@ mod tests {
         let kept = crate::originals::stored(lib.root(), &hash).unwrap();
         assert_eq!(kept.extension().unwrap(), "json");
     }
+
+    #[test]
+    fn opengym_import_feeds_sets_and_progress() {
+        let csv = "date,start_time,end_time,workout,workout_note,exercise,exercise_id,body_part,superset_id,set,set_type,side,weight,unit,reps,rpe,rir,distance_km,seconds
+2025-07-21,2025-07-21 17:00,2025-07-21 18:00,Upper A,,Barbell Bench Press,0025,chest,,1,warmup,,40,kg,8,,,,
+2025-07-21,2025-07-21 17:00,2025-07-21 18:00,Upper A,,Barbell Bench Press,0025,chest,,2,normal,,80,kg,5,,,,
+";
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let reports = lib
+            .import_bytes(csv.as_bytes(), Some("opengym.csv"), DuplicatePolicy::Ask)
+            .unwrap();
+        let ImportOutcome::Imported { id } = reports[0].outcome else {
+            panic!("{reports:?}")
+        };
+        assert_eq!(lib.strength_sets(id).unwrap().len(), 2);
+        let top = lib
+            .strength_progress("bench-press", StrengthMeasure::TopLoad, None, None)
+            .unwrap();
+        assert_eq!(top[0].value, 80.0, "warm-ups are ignored");
+    }
 }

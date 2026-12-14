@@ -10,6 +10,7 @@ pub mod gpx;
 mod lifting;
 pub mod liftosaur;
 pub mod normalise;
+pub mod opengym;
 pub mod tcx;
 mod tz;
 mod xml;
@@ -58,6 +59,7 @@ pub fn parse(bytes: &[u8]) -> Result<(Format, Vec<RawActivity>)> {
         Format::Tcx => tcx::parse(&bytes)?,
         Format::Liftosaur => liftosaur::parse_csv(&bytes)?,
         Format::LiftosaurJson => liftosaur::parse_json(&bytes)?,
+        Format::OpenGym => opengym::parse_csv(&bytes)?,
         Format::GoldenCheetah => vec![goldencheetah::parse(&bytes)?],
     };
     Ok((

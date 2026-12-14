@@ -79,7 +79,8 @@ cannot be finished from the sandbox.
 
 - Format detection by content: FIT magic, XML root (`gpx`,
   `TrainingCenterDatabase`), Liftosaur CSV header, Liftosaur JSON
-  (`history` and `settings` keys), GoldenCheetah `RIDE` JSON;
+  (`history` and `settings` keys), openGym CSV header (`exercise_id`,
+  `set_type`, ...), GoldenCheetah `RIDE` JSON;
   gzip is unwrapped first.
 - Resampling to 1 Hz interpolates across gaps up to **15 s**; longer gaps
   (pauses, dropouts) become `NaN` and `moving = 0`. Distance is carried
@@ -118,6 +119,16 @@ cannot be finished from the sandbox.
   ", Equipment" when not the default), so both exports reach the same
   exercises. Workout and exercise notes become the activity's notes. The
   original is kept as `.json`. Programs are not imported.
+- openGym CSV (Settings → Data → "Export as CSV", one row per completed
+  set): rows grouped by date, start time and workout name. Times are the
+  phone's local clock with no zone, read in this computer's zone; a
+  workout without a start time starts at local noon. Duration from
+  `end_time`, else 150 s per set. Drops and each side of a unilateral set
+  are sets of their own; a weight of 0 (bodyweight) has no load; timed
+  sets keep their seconds; RPE and RIR are kept. Exercise names are
+  openGym's English catalogue names ("Barbell Bench Press"), so some
+  arrive as new exercises until aliased. openGym's backup JSON is not
+  read: it names catalogue exercises only by id.
 - GoldenCheetah: intervals become laps; GC's `PTEST` intervals are not yet
   turned into test intervals.
 - **Matching** (Review; `harrier_service::matching`, setting

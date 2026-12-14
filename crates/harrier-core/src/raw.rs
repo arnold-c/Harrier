@@ -12,6 +12,7 @@ pub enum SourceFormat {
     Gpx,
     Tcx,
     Liftosaur,
+    OpenGym,
     GoldenCheetah,
     Manual,
 }
@@ -21,6 +22,7 @@ crate::string_enum!(SourceFormat, "source format", {
     Gpx => "gpx",
     Tcx => "tcx",
     Liftosaur => "liftosaur",
+    OpenGym => "opengym",
     GoldenCheetah => "goldencheetah",
     Manual => "manual",
 });
@@ -30,7 +32,7 @@ impl SourceFormat {
     pub fn extension(self) -> &'static str {
         match self {
             SourceFormat::GoldenCheetah => "json",
-            SourceFormat::Liftosaur => "csv",
+            SourceFormat::Liftosaur | SourceFormat::OpenGym => "csv",
             other => other.as_str(),
         }
     }

@@ -1,7 +1,7 @@
 # Harrier
 
 A macOS desktop training log for mixed endurance and strength training,
-built with Rust and Tauri: FIT/GPX/TCX/Liftosaur/GoldenCheetah import,
+built with Rust and Tauri: FIT/GPX/TCX/Liftosaur/openGym/GoldenCheetah import,
 auto-import from watched folders with a review step, merging recordings
 of a session, linked activity plots and maps, dated thresholds and zones, PMC, mean-max
 and CP fitting, seasons and events, a calendar, body metrics, strength
@@ -16,7 +16,7 @@ and what still needs doing on a Mac.
 ```text
 crates/
   harrier-core      domain types, units, ids, streams, profile rules
-  harrier-import    FIT, GPX, TCX, Liftosaur (CSV, JSON), body CSV, GoldenCheetah readers; 1 Hz normaliser
+  harrier-import    FIT, GPX, TCX, Liftosaur (CSV, JSON), openGym CSV, body CSV, GoldenCheetah readers; 1 Hz normaliser
   harrier-store     SQLite migrations, repositories, stream codec (zstd f32)
   harrier-metrics   metric registry, built-ins, mean-max, PMC, CP fitting, zones, Rhai
   harrier-geo       route simplification, bounds index, segment matching, offline place names

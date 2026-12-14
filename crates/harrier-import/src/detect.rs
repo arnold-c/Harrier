@@ -11,6 +11,7 @@ pub enum Format {
     Tcx,
     Liftosaur,
     LiftosaurJson,
+    OpenGym,
     GoldenCheetah,
 }
 
@@ -21,6 +22,7 @@ impl Format {
             Format::Gpx => harrier_core::SourceFormat::Gpx,
             Format::Tcx => harrier_core::SourceFormat::Tcx,
             Format::Liftosaur | Format::LiftosaurJson => harrier_core::SourceFormat::Liftosaur,
+            Format::OpenGym => harrier_core::SourceFormat::OpenGym,
             Format::GoldenCheetah => harrier_core::SourceFormat::GoldenCheetah,
         }
     }
@@ -47,6 +49,9 @@ pub fn detect(bytes: &[u8]) -> Option<Format> {
     }
     if crate::liftosaur::looks_like_json(bytes) {
         return Some(Format::LiftosaurJson);
+    }
+    if crate::opengym::looks_like_csv(bytes) {
+        return Some(Format::OpenGym);
     }
     let head = bytes
         .iter()

@@ -18,7 +18,8 @@ use harrier_core::RawSet;
 use serde::Deserialize;
 
 use super::exercises::full_name;
-use super::{Workout, to_kg};
+use super::workout_name;
+use crate::lifting::{Workout, to_kg};
 use crate::{ImportError, Result, parse_time};
 
 #[derive(Deserialize)]
@@ -161,8 +162,7 @@ fn workout(r: &Record, customs: &Customs) -> Option<Workout> {
         Some(start + (t - started.unwrap_or(start)))
     };
     let mut w = Workout::new(start);
-    w.program = r.program_name.trim().to_string();
-    w.day = r.day_name.trim().to_string();
+    w.name = workout_name(&r.program_name, &r.day_name);
     w.end = r.end_time.and_then(shift);
     w.add_note(r.notes.as_deref().unwrap_or_default());
     for e in &r.entries {

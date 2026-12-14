@@ -7,6 +7,7 @@ pub mod fit;
 pub mod gc_athlete;
 pub mod goldencheetah;
 pub mod gpx;
+mod lifting;
 pub mod liftosaur;
 pub mod normalise;
 pub mod tcx;

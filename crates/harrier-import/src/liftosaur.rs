@@ -5,14 +5,10 @@ mod exercises;
 mod from_csv;
 mod from_json;
 
-use chrono::{DateTime, Utc};
-use harrier_core::units::KG_PER_LB;
-use harrier_core::{RawActivity, RawSet, SourceFormat, Sport};
+use harrier_core::{RawActivity, SourceFormat};
 
-use crate::{ImportError, Result};
-
-/// Seconds assumed per set when the file has no set times.
-pub const SECONDS_PER_SET: f64 = 150.0;
+use crate::Result;
+use crate::lifting::{self, Workout};
 
 pub fn looks_like_csv(bytes: &[u8]) -> bool {
     from_csv::looks_like(bytes)
@@ -31,91 +27,25 @@ pub fn parse_json(bytes: &[u8]) -> Result<Vec<RawActivity>> {
 }
 
 fn activities(workouts: Vec<Workout>) -> Result<Vec<RawActivity>> {
-    if workouts.is_empty() {
-        return Err(ImportError::Invalid(
-            "no workouts in the Liftosaur file".into(),
-        ));
-    }
-    Ok(workouts.into_iter().map(Workout::into_activity).collect())
+    lifting::activities(workouts, SourceFormat::Liftosaur, "Liftosaur")
 }
 
-/// `value` in `unit` (Liftosaur's "kg" or "lb") as kilograms.
-fn to_kg(value: f64, unit: &str) -> f64 {
-    if unit.trim().eq_ignore_ascii_case("lb") {
-        value * KG_PER_LB
-    } else {
-        value
-    }
-}
-
-/// One workout as an export gives it, before it becomes an activity.
-struct Workout {
-    start: DateTime<Utc>,
-    program: String,
-    day: String,
-    sets: Vec<RawSet>,
-    /// When the workout was finished, when the export says.
-    end: Option<DateTime<Utc>>,
-    last_set_at: Option<DateTime<Utc>>,
-    notes: Vec<String>,
-}
-
-impl Workout {
-    fn new(start: DateTime<Utc>) -> Self {
-        Self {
-            start,
-            program: String::new(),
-            day: String::new(),
-            sets: Vec::new(),
-            end: None,
-            last_set_at: None,
-            notes: Vec::new(),
-        }
-    }
-
-    /// Keeps a non-empty note once.
-    fn add_note(&mut self, note: &str) {
-        let note = note.trim();
-        if !note.is_empty() && !self.notes.iter().any(|n| n == note) {
-            self.notes.push(note.to_string());
-        }
-    }
-
-    fn name(&self) -> Option<String> {
-        match (self.program.is_empty(), self.day.is_empty()) {
-            (false, false) => Some(format!("{} · {}", self.program, self.day)),
-            (true, false) => Some(self.day.clone()),
-            (false, true) => Some(self.program.clone()),
-            (true, true) => None,
-        }
-    }
-
-    /// Seconds from the start to the end, or to a minute after the last
-    /// set, or [`SECONDS_PER_SET`] for each set.
-    fn elapsed_s(&self) -> f64 {
-        let after = |t: DateTime<Utc>, pad: f64| {
-            Some((t - self.start).num_seconds() as f64 + pad).filter(|d| *d > 0.0)
-        };
-        self.end
-            .and_then(|t| after(t, 0.0))
-            .or_else(|| self.last_set_at.and_then(|t| after(t, 60.0)))
-            .unwrap_or(self.sets.len() as f64 * SECONDS_PER_SET)
-    }
-
-    fn into_activity(self) -> RawActivity {
-        let mut raw = RawActivity::new(SourceFormat::Liftosaur, self.start, Sport::Strength);
-        raw.name = self.name();
-        raw.device = Some("Liftosaur".into());
-        raw.notes = (!self.notes.is_empty()).then(|| self.notes.join("\n\n"));
-        raw.totals.elapsed_s = Some(self.elapsed_s());
-        raw.sets = self.sets;
-        raw
+/// A workout's name from its program and day, as "Program · Day".
+fn workout_name(program: &str, day: &str) -> Option<String> {
+    let (program, day) = (program.trim(), day.trim());
+    match (program.is_empty(), day.is_empty()) {
+        (false, false) => Some(format!("{program} · {day}")),
+        (true, false) => Some(day.to_string()),
+        (false, true) => Some(program.to_string()),
+        (true, true) => None,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lifting::SECONDS_PER_SET;
+    use harrier_core::Sport;
 
     const CSV: &str = "Workout DateTime,Program,Day Name,Exercise,Is Warmup Set?,Required Reps,Completed Reps,Is AMRAP?,Required RPE,Completed RPE,Log RPE?,Required Weight Value,Required Weight Unit,Completed Weight Value,Completed Weight Unit,Ask Weight?,Completed Reps Time,Target Muscles,Synergist Muscles,Notes
 2025-03-01T17:00:00.000Z,5/3/1,Day 1,Squat,1,5,5,0,,,0,60,kg,60,kg,0,2025-03-01T17:05:00.000Z,\"Quadriceps, Glutes\",,

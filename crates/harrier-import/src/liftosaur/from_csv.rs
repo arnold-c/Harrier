@@ -12,7 +12,8 @@ use std::collections::BTreeMap;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use harrier_core::RawSet;
 
-use super::{Workout, to_kg};
+use super::workout_name;
+use crate::lifting::{Workout, to_kg};
 use crate::{ImportError, Result, parse_time};
 
 /// Header columns that identify a Liftosaur CSV.
@@ -88,8 +89,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Vec<Workout>> {
             continue;
         }
         let w = workouts.entry(start).or_insert_with(|| Workout::new(start));
-        w.program = get("Program").to_string();
-        w.day = get("Day Name").to_string();
+        w.name = workout_name(get("Program"), get("Day Name"));
         w.sets.push(RawSet {
             exercise,
             set_idx: w.sets.len() as u32,

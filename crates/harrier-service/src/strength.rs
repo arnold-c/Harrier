@@ -200,4 +200,35 @@ mod tests {
             .unwrap();
         assert_eq!(top[0].value, 80.0, "warm-ups are ignored");
     }
+
+    #[test]
+    fn opengym_backup_import_feeds_sets_and_keeps_the_json() {
+        let json = r#"{"unit": "kg", "routines": [],
+            "customEx": [{"id": "cu_1", "n": "Bench Press"}],
+            "workouts": [{"id": "w1", "d": "2025-07-21", "start": 1753110000000,
+                "end": 1753113600000, "tz": "Europe/Zurich", "name": "Upper A",
+                "entries": [{"id": "cu_1", "sets": [
+                    {"w": 40, "r": 8, "done": true, "phase": "warmup"},
+                    {"w": 80, "r": 5, "done": true}]}]}]}"#;
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let reports = lib
+            .import_bytes(
+                json.as_bytes(),
+                Some("opengym-backup.json"),
+                DuplicatePolicy::Ask,
+            )
+            .unwrap();
+        let ImportOutcome::Imported { id } = reports[0].outcome else {
+            panic!("{reports:?}")
+        };
+        assert_eq!(lib.strength_sets(id).unwrap().len(), 2);
+        let top = lib
+            .strength_progress("bench-press", StrengthMeasure::TopLoad, None, None)
+            .unwrap();
+        assert_eq!(top[0].value, 80.0);
+        let hash = crate::originals::hash(json.as_bytes());
+        let kept = crate::originals::stored(lib.root(), &hash).unwrap();
+        assert_eq!(kept.extension().unwrap(), "json");
+    }
 }

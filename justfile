@@ -35,6 +35,15 @@ bundle:
 seed folder library:
     cargo run -p harrier-cli -- --library {{library}} import {{folder}}
 
+# Regenerate openGym's exercise names for its backup import
+# (crates/harrier-import/src/opengym/catalogue.tsv) from openGym's GitHub
+# catalogue. Fetches only catalogue/, never its media.
+opengym-catalogue:
+    rm -rf target/opengym
+    git clone --quiet --depth 1 --filter=blob:none --sparse https://github.com/DuarteSantos8/openGym.git target/opengym
+    git -C target/opengym sparse-checkout set catalogue/exercises
+    cargo run --quiet -p harrier-import --example opengym_catalogue -- target/opengym/catalogue/exercises crates/harrier-import/src/opengym/catalogue.tsv "commit $(git -C target/opengym rev-parse --short HEAD)"
+
 # Performance budgets (slow).
 perf:
     cargo test --release -p harrier-query --test perf -- --ignored --nocapture

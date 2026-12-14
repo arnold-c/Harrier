@@ -12,6 +12,7 @@ pub enum Format {
     Liftosaur,
     LiftosaurJson,
     OpenGym,
+    OpenGymBackup,
     GoldenCheetah,
 }
 
@@ -22,7 +23,7 @@ impl Format {
             Format::Gpx => harrier_core::SourceFormat::Gpx,
             Format::Tcx => harrier_core::SourceFormat::Tcx,
             Format::Liftosaur | Format::LiftosaurJson => harrier_core::SourceFormat::Liftosaur,
-            Format::OpenGym => harrier_core::SourceFormat::OpenGym,
+            Format::OpenGym | Format::OpenGymBackup => harrier_core::SourceFormat::OpenGym,
             Format::GoldenCheetah => harrier_core::SourceFormat::GoldenCheetah,
         }
     }
@@ -30,7 +31,7 @@ impl Format {
     /// File extension used in the originals store.
     pub fn extension(self) -> &'static str {
         match self {
-            Format::LiftosaurJson => "json",
+            Format::LiftosaurJson | Format::OpenGymBackup => "json",
             other => other.source().extension(),
         }
     }
@@ -52,6 +53,9 @@ pub fn detect(bytes: &[u8]) -> Option<Format> {
     }
     if crate::opengym::looks_like_csv(bytes) {
         return Some(Format::OpenGym);
+    }
+    if crate::opengym::looks_like_backup(bytes) {
+        return Some(Format::OpenGymBackup);
     }
     let head = bytes
         .iter()

@@ -23,7 +23,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Import files or folders of FIT, GPX, TCX, Liftosaur (CSV or JSON) and
-    /// openGym CSV files.
+    /// openGym (CSV or backup) files.
     Import {
         paths: Vec<PathBuf>,
         /// What to do with likely duplicates: ask (report), skip, replace,

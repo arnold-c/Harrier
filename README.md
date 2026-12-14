@@ -16,7 +16,7 @@ and what still needs doing on a Mac.
 ```text
 crates/
   harrier-core      domain types, units, ids, streams, profile rules
-  harrier-import    FIT, GPX, TCX, Liftosaur (CSV, JSON), openGym CSV, body CSV, GoldenCheetah readers; 1 Hz normaliser
+  harrier-import    FIT, GPX, TCX, Liftosaur (CSV, JSON), openGym (CSV, backup), body CSV, GoldenCheetah readers; 1 Hz normaliser
   harrier-store     SQLite migrations, repositories, stream codec (zstd f32)
   harrier-metrics   metric registry, built-ins, mean-max, PMC, CP fitting, zones, Rhai
   harrier-geo       route simplification, bounds index, segment matching, offline place names
@@ -75,3 +75,8 @@ GPL-3.0-or-later.
 
 Place names come from [GeoNames](https://www.geonames.org/) (CC BY 4.0),
 bundled by the `reverse_geocoder` crate.
+
+openGym exercise names (`crates/harrier-import/src/opengym/catalogue.tsv`)
+come from [openGym](https://github.com/DuarteSantos8/openGym)'s catalogue
+under the AGPL-3.0, with ExerciseDB-derived names under the MIT licence;
+see `crates/harrier-import/src/opengym/NOTICE.md`.

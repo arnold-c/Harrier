@@ -80,7 +80,8 @@ cannot be finished from the sandbox.
 - Format detection by content: FIT magic, XML root (`gpx`,
   `TrainingCenterDatabase`), Liftosaur CSV header, Liftosaur JSON
   (`history` and `settings` keys), openGym CSV header (`exercise_id`,
-  `set_type`, ...), GoldenCheetah `RIDE` JSON;
+  `set_type`, ...), openGym backup JSON (`workouts` and `customEx` keys),
+  GoldenCheetah `RIDE` JSON;
   gzip is unwrapped first.
 - Resampling to 1 Hz interpolates across gaps up to **15 s**; longer gaps
   (pauses, dropouts) become `NaN` and `moving = 0`. Distance is carried
@@ -127,8 +128,23 @@ cannot be finished from the sandbox.
   are sets of their own; a weight of 0 (bodyweight) has no load; timed
   sets keep their seconds; RPE and RIR are kept. Exercise names are
   openGym's English catalogue names ("Barbell Bench Press"), so some
-  arrive as new exercises until aliased. openGym's backup JSON is not
-  read: it names catalogue exercises only by id.
+  arrive as new exercises until aliased.
+- openGym backup ("Export backup (JSON)", the app's profile document as
+  is): each workout with a completed set becomes an activity. Start and
+  end are exact (ms), with the offset of the workout's own `tz`; without
+  `start`, local noon of `d`. The name is the workout's, else its
+  routine's. Sets read as for the CSV, from `done` rows (each done side
+  of a per-side row; drops as sets); weights in the profile's `unit`.
+  The backup names built-in exercises only by id, so names come from
+  `harrier-import/src/opengym/catalogue.tsv`, generated from openGym's
+  `catalogue/exercises/` by `just opengym-catalogue` (re-run it to pick
+  up new exercises; ids are never reused). Custom exercises keep their
+  own names, merges (`exMerged`) and drawing aliases (`variantOf`) are
+  followed, and an id the table lacks reads "openGym exercise <id>".
+  Names as openGym's CSV export writes them, so both imports agree.
+  Licences of the names: `opengym/NOTICE.md` (AGPL-3.0, and MIT for the
+  ExerciseDB-derived entries). Body weight, routines and the `.zip`
+  backup with media are not read.
 - GoldenCheetah: intervals become laps; GC's `PTEST` intervals are not yet
   turned into test intervals.
 - **Matching** (Review; `harrier_service::matching`, setting

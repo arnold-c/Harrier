@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { Activity, MergeFieldProposal, MergePlan } from "../src/api/bindings";
+import type { Activity, MergeFieldProposal, MergePlan, MergeStream } from "../src/api/bindings";
 import {
   alignmentText,
   fieldDiffKind,
+  fieldEmphasis,
+  partEmphasis,
   guessMode,
   joinGaps,
   labelAsGroup,
@@ -50,6 +52,40 @@ function activity(id: number, start: string, duration_s: number): Activity {
     is_test: false,
   };
 }
+
+describe("picking out a part", () => {
+  const plan = (mode: MergePlan["mode"], sources: Record<string, number> = {}): MergePlan => ({
+    mode,
+    parts: [
+      { activity: 1, offset_s: 0, alignment: { by: "first" } },
+      { activity: 2, offset_s: 3700, alignment: { by: "sequence" } },
+    ],
+    sources,
+    laps: { kind: "each" },
+    field_choices: {},
+  });
+  const streams: MergeStream[] = [
+    { key: "hr", unit: "", parts: [1, 2] },
+    { key: "power", unit: "", parts: [2] },
+    { key: "lat", unit: "", parts: [1, 2] },
+    { key: "lon", unit: "", parts: [1, 2] },
+  ];
+
+  it("stacks: the streams taken from the part, the first that has one unless chosen", () => {
+    expect(partEmphasis(plan("combine"), streams, [3600, 1800], 1)).toEqual({ streams: ["hr", "lat", "lon"], range: null, route: true });
+    expect(partEmphasis(plan("combine", { hr: 2 }), streams, [3600, 1800], 2)).toEqual({ streams: ["hr", "power"], range: null, route: false });
+  });
+
+  it("extends: the stretch of time the part fills", () => {
+    expect(partEmphasis(plan("join"), streams, [3600, 1800], 2)).toEqual({ streams: null, range: [3700, 5500], route: false });
+  });
+
+  it("says whether a field comes from the part", () => {
+    expect(fieldEmphasis({ kind: "part", activity: 1 }, 1)).toBe("strong");
+    expect(fieldEmphasis({ kind: "part", activity: 2 }, 1)).toBe("faint");
+    expect(fieldEmphasis({ kind: "combine" }, 1)).toBe("strong");
+  });
+});
 
 describe("merge labels", () => {
   it("reads labels like A1", () => {

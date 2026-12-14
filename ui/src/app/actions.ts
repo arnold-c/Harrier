@@ -81,7 +81,7 @@ export const ACTIONS = [
   action("selection-test", "Add the selection as a test interval", "Activities"),
   action("replay-toggle", "Play or pause the replay", "Activities"),
 
-  action("merge-mode-toggle", "Switch between combining and joining", "Merge", ["Tab"]),
+  action("merge-mode-toggle", "Switch between stacking and extending", "Merge", ["Tab"]),
 
   action("calendar-previous", "Previous month or week", "Calendar"),
   action("calendar-next", "Next month or week", "Calendar"),

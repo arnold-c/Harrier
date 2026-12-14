@@ -859,8 +859,9 @@ export type DriftBasis = "power" |
 "pace";
 
 /**
- *  What to do when an activity looks like one already stored (same sport,
- *  start within 60 s, duration within 5%).
+ *  What to do when an activity is a recording of the same session as one
+ *  already stored (see [`crate::matching`]) but not close enough to fold
+ *  into it.
  */
 export type DuplicatePolicy = 
 /**  Do nothing and report it, so the UI can ask. */
@@ -1888,12 +1889,6 @@ export type StreamChannel = "distance" | "lat" | "lon" | "alt" | "hr" | "speed" 
 /**  Power averaged with a 25 s exponential weighting (Skiba's xPower), W. */
 "xpower";
 
-/**
- *  Names a stream: a built-in channel, or a field kept from the file under
- *  its own name (such as `stance_time` or a Connect IQ field like
- *  `Form Power`). Serialises as the bare name, so a list of channel names
- *  is also a list of stream keys.
- */
 /**  How far one stream both recordings have differs where they overlap. */
 export type StreamDiff = {
 	stream: MatchStream,
@@ -1906,6 +1901,12 @@ export type StreamDiff = {
 	seconds: number,
 };
 
+/**
+ *  Names a stream: a built-in channel, or a field kept from the file under
+ *  its own name (such as `stance_time` or a Connect IQ field like
+ *  `Form Power`). Serialises as the bare name, so a list of channel names
+ *  is also a list of stream keys.
+ */
 export type StreamKey = StreamChannel | string;
 
 export type StrengthMeasure = 

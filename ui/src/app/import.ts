@@ -71,6 +71,7 @@ export function summarise(reports: ImportReport[]): string {
   const parts = [
     [count("imported") + count("replaced"), "imported"],
     [count("merged"), "merged"],
+    [count("matched"), "stacked onto library activities (Settings → Import lists them)"],
     [count("staged"), "waiting for review"],
     [count("duplicate"), "already imported"],
     [count("likely_duplicate"), "possible duplicates"],

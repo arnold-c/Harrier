@@ -23,7 +23,7 @@
       {#if $selectedActivity !== null}
         <ActivityPane id={$selectedActivity} onremoved={() => selectedActivity.set(null)}>
           {#snippet actions()}
-            <button onclick={() => (merging = true)} title="Combine with recordings of the same session, or join with its other parts">Merge…</button>
+            <button onclick={() => (merging = true)} title="Stack with recordings of the same session, or extend with its other parts">Merge…</button>
           {/snippet}
         </ActivityPane>
       {:else}

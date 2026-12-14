@@ -3,12 +3,16 @@
 // one, sharing the x axis (time or distance), with lap bands, zone shading,
 // a shared crosshair, brushing and wheel zoom that re-requests the visible
 // window at full resolution. Lines are drawn on canvas; axes and overlays
-// are SVG.
+// are SVG. On a merge preview with a part picked out, that part's streams
+// (or, on the time axis, its stretch) are drawn strongly and the rest
+// faded.
 
 import * as d3 from "d3";
 import type { Unsubscriber } from "svelte/store";
 import type { DataRequest, PowerUnits, StreamKey } from "../api/bindings";
 import type { DecodedSeries } from "../api/raw";
+import { mergeFieldHighlights } from "../app/review";
+import type { MergeEmphasis } from "../lib/merge";
 import type { ChartContext, ChartType, DataResult } from "./types";
 import {
   ZONE_COLOURS,
@@ -39,6 +43,9 @@ export type SeriesConfig = {
 
 const BASE_MARGIN = { left: 48, right: 48, top: 6, bottom: 22 };
 const PANEL_GAP = 8;
+/** Opacity and line width of streams from other merge parts, and of the picked part's. */
+const FAINT = 0.25;
+const STRONG_WIDTH = 2;
 
 function channels(c: SeriesConfig): StreamKey[] {
   return [...new Set(c.panels.flat())];
@@ -135,6 +142,8 @@ export const activitySeries: ChartType<SeriesConfig> = {
     });
     el.appendChild(tooltip);
 
+    /** What of a merge preview comes from the part picked out in the merge view, if any. */
+    let emphasis: MergeEmphasis | null = null;
     let x = d3.scaleLinear();
     let panels: { channels: StreamKey[]; top: number; height: number; y: Map<StreamKey, d3.ScaleLinear<number, number>> }[] = [];
     let series = new Map<StreamKey, { x: Float32Array; y: Float32Array; unit?: string | null }>();
@@ -233,27 +242,44 @@ export const activitySeries: ChartType<SeriesConfig> = {
         for (const ch of p.channels) {
           const s = series.get(ch)!;
           const y = p.y.get(ch)!;
-          c2.strokeStyle = streamColour(ch);
-          c2.lineWidth = 1.2;
-          c2.save();
-          c2.beginPath();
-          c2.rect(x0, p.top, x1 - x0, p.height);
-          c2.clip();
-          c2.beginPath();
-          let pen = false;
-          for (let i = 0; i < s.x.length; i++) {
-            const v = s.y[i];
-            if (!Number.isFinite(v)) {
-              pen = false;
-              continue;
+          const clipTo = (a: number, b: number) => {
+            c2.beginPath();
+            c2.rect(a, p.top, b - a, p.height);
+            c2.clip();
+          };
+          const trace = (alpha: number, lineWidth: number) => {
+            c2.globalAlpha = alpha;
+            c2.lineWidth = lineWidth;
+            c2.beginPath();
+            let pen = false;
+            for (let i = 0; i < s.x.length; i++) {
+              const v = s.y[i];
+              if (!Number.isFinite(v)) {
+                pen = false;
+                continue;
+              }
+              const px = x(s.x[i]);
+              const py = y(v);
+              if (pen) c2.lineTo(px, py);
+              else c2.moveTo(px, py);
+              pen = true;
             }
-            const px = x(s.x[i]);
-            const py = y(v);
-            if (pen) c2.lineTo(px, py);
-            else c2.moveTo(px, py);
-            pen = true;
+            c2.stroke();
+          };
+          c2.strokeStyle = streamColour(ch);
+          c2.save();
+          clipTo(x0, x1);
+          // A picked-out merge part: its stretch (Extend, time axis only, as
+          // the stretch is in seconds) or its streams (Stack) strongly.
+          const range = emphasis?.range && ctx.xAxis === "time" ? emphasis.range : null;
+          const own = !emphasis?.streams || emphasis.streams.includes(ch);
+          if (range) {
+            trace(FAINT, 1.2);
+            clipTo(Math.max(x0, x(range[0])), Math.min(x1, x(range[1])));
+            trace(1, STRONG_WIDTH);
+          } else {
+            trace(own ? 1 : FAINT, emphasis && own ? STRONG_WIDTH : 1.2);
           }
-          c2.stroke();
           c2.restore();
         }
       }
@@ -468,6 +494,12 @@ export const activitySeries: ChartType<SeriesConfig> = {
         }),
       );
     }
+    subs.push(
+      mergeFieldHighlights.subscribe((h) => {
+        emphasis = h && ctx.activity && h.previewId === ctx.activity.id ? (h.emphasis ?? null) : null;
+        if (panels.length > 0) drawCanvas();
+      }),
+    );
     if (ctx.zoom) {
       subs.push(
         ctx.zoom.subscribe((z) => {

@@ -109,10 +109,59 @@ cannot be finished from the sandbox.
   new exercises; seeded aliases cover common lifts.
 - GoldenCheetah: intervals become laps; GC's `PTEST` intervals are not yet
   turned into test intervals.
-- Duplicate policy "merge" keeps the stored activity and adds channels
-  and fields it lacks, aligned by start time. (The duplicates prompt of a
-  manual import still uses it; the merge view below is not offered there
-  yet.)
+- **Matching** (Review; `harrier_service::matching`, setting
+  `import_match`): every import (by hand, watched folders, GoldenCheetah)
+  first matches a new activity to a library one by time. Starts or ends
+  within the time tolerance (60 s) are the same session; one starting
+  where the other ends (within the tolerance) continues it. A
+  GoldenCheetah start a whole number of half hours off (to 14 h), with
+  duration within 5 % and the same sport or distance, is the same session
+  (GC saving a travel ride's start in the computer's zone). The same
+  session is preferred, then the closest times. Sport is not required.
+  - Recordings of one session are compared on the streams both have (HR,
+    speed, power, cadence, altitude, position): offsets within the time
+    tolerance of the clocks are searched (5 s steps, then 1 s) for the
+    least mean difference, then each stream's mean absolute difference
+    is measured as a percentage of the library stream's 5th–95th
+    percentile spread (floors: HR, cadence, altitude 5, speed 0.5 m/s,
+    power 20 W, GPS 50 m; position in metres against the track's box
+    diagonal). Streams overlapping less than a quarter of the shorter
+    recording (or 30 s) are left out. Metadata both hold with different
+    values are conflicts (compatible sports are not).
+  - Words: the UI calls a same-session merge (Combine) **Stack**, as it
+    deepens an activity, and a continuation (Join) **Extend**, as it
+    lengthens one (`MODE_LABELS` in `lib/merge.ts`, `mergeKind` in
+    `lib/matching.ts`). Code and stored data keep combine/join/matched.
+  - **Auto-stack**: with `auto` (default) a match of the same session
+    with at least one stream compared, every stream within its tolerance
+    (1 %, per-stream overrides), no conflicts and adding no more than the
+    time tolerance is merged into the library activity instead of being
+    imported: it gains the channels, fields and empty metadata it lacks
+    (`activities::fill`, not marked as edits; metrics recomputed; nothing
+    replaced) and the file goes in the ignore list as "matched" (shown as
+    "stacked onto a library activity") with the measurements, tolerances
+    and what it added (`import_ignore.match_json`). Outcome `matched`.
+    Settings → Import lists it; "Review" stages it at once without
+    stacking (`review_ignored`), "Offer again" lets the auto-import read
+    it again (when it will match again). The athlete's three GC files match
+    their FIT recordings at 0 % (one ride's speed 0.07 %) and add only the
+    weight.
+  - Otherwise: a same-session match follows the duplicate policy (by
+    hand: the prompt; staged with its match in the review); one that
+    continues another is imported by hand, and staged in the review (and
+    by a GoldenCheetah import with `ask`). Staged activities carry the
+    measured match (`StagedActivity.matched`, cached in `import_match`),
+    shown with a Stack or Extend chip; "Compare & merge" opens in that
+    mode (`duplicateMergeRequest`; Extend in time order).
+  - Review filters (`passes` in `lib/matching.ts`), each narrowing the
+    others: Show (all, to compare, no match), Merge (all, stack, extend)
+    and Closeness (off, within x %, not within x %; x starts at the
+    setting). Closeness uses `within` (same session, streams compared, no
+    conflicts, no extra time, every stream ≤ x) and leaves out activities
+    with no match either way, so an extension is "not within".
+  - Duplicate policy "merge" keeps the stored activity and adds channels
+    and fields it lacks, at the offset the streams line up. Laps, test
+    intervals and sets of an auto-stacked file are not added.
 - **Auto-import** (Review): Settings → Import watches any number of
   folders (recursively; setting `auto_import`). With review on (the
   default) new files are **staged**: stored as activities with
@@ -189,8 +238,9 @@ cannot be finished from the sandbox.
 - **Merge** (Review): `harrier_service::merge`, from an activity's
   Merge… button (picker of activities within a day, week or month) or
   the review (labelled groups, or "Merge with it" on a staged activity
-  that looks like a library one). Two modes:
-  - **Combine**: recordings of one session side by side. Each part is
+  that looks like a library one). Two modes, shown as "Stack streams"
+  and "Extend one after another":
+  - **Combine** (Stack): recordings of one session side by side. Each part is
     aligned to the first by correlating up to three shared channels
     (power, HR, cadence, speed, altitude): every lag at 5 s blocks, then
     to the second within ±10 s, at least half the shorter recording
@@ -201,7 +251,7 @@ cannot be finished from the sandbox.
     one part (the first that has it unless chosen); sets from the first
     part with any; summary distance and ascent from the parts that
     give distance and altitude.
-  - **Join**: parts one after another in the chosen order, keeping the
+  - **Join** (Extend): parts one after another in the chosen order, keeping the
     clock gap when a part starts after the previous ends (else straight
     after it); distance carries on; distance and ascent summed.
   - **Laps** (`merge/laps.rs`, Review): a part's laps are regular when

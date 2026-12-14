@@ -14,6 +14,7 @@
   import Keybindings from "./Keybindings.svelte";
   import LibrarySettings from "./LibrarySettings.svelte";
   import MapSettings from "./MapSettings.svelte";
+  import MatchSettings from "./MatchSettings.svelte";
   import MergeSettings from "./MergeSettings.svelte";
   import PageImport from "./PageImport.svelte";
   import PlannerSettings from "./PlannerSettings.svelte";
@@ -24,7 +25,7 @@
   const SECTIONS: Record<SettingsTab, Component[]> = {
     general: [GeneralSettings],
     library: [LibrarySettings],
-    import: [AutoImportSettings, MergeSettings],
+    import: [AutoImportSettings, MatchSettings, MergeSettings],
     maps: [MapSettings],
     charts: [PageImport, ChartScripts, Plugins],
     metrics: [CustomMetrics],

@@ -187,6 +187,11 @@ export const activitySummary: ChartType<Config> = {
         if (!h) return "";
         return h.diff === "existing_only" ? " mf-box mf-orange" : h.diff === "incoming_only" ? " mf-box mf-blue" : " mf-box mf-red";
       };
+      /** With a merge part picked out, whether this field's value comes from it. */
+      const emClass = (field: MergeField): string => {
+        const e = activeFields?.[field]?.emphasis;
+        return e === "strong" ? " mf-strong" : e === "faint" ? " mf-faint" : "";
+      };
       const hlBadge = (field: MergeField): string => {
         const h = hl(field);
         if (!h) return "";
@@ -220,20 +225,20 @@ export const activitySummary: ChartType<Config> = {
           <div class="session">
             <span>RPE</span>
             <div class="row">
-              <span class="mf-inline${hlClass("rpe")}" title="${esc(hl("rpe")?.tooltip ?? "")}">
+              <span class="mf-inline${hlClass("rpe")}${emClass("rpe")}" title="${esc(hl("rpe")?.tooltip ?? "")}">
                 <select class="rpe" aria-label="RPE">${options(RPES, String(a.rpe ?? ""))}</select>${hlBadge("rpe")}
               </span>
-              <span class="mf-inline${hlClass("weight")}" title="${esc(hl("weight")?.tooltip ?? "")}">
+              <span class="mf-inline${hlClass("weight")}${emClass("weight")}" title="${esc(hl("weight")?.tooltip ?? "")}">
                 ${weightField(a.weight_kg, m.weight, u)}${hlBadge("weight")}
               </span>
-              <span class="mf-inline${hlClass("is_test")}" title="${esc(hl("is_test")?.tooltip ?? "")}">
+              <span class="mf-inline${hlClass("is_test")}${emClass("is_test")}" title="${esc(hl("is_test")?.tooltip ?? "")}">
                 <label><input type="checkbox" class="is-test" ${a.is_test ? "checked" : ""}> Test effort</label>${hlBadge("is_test")}
               </span>
               <span class="muted grow device">${esc(a.device ?? "")}</span>
             </div>
             <span>Zone</span>
             <div class="row">
-              <span class="mf-inline${hlClass("workout_zone")}" title="${esc(hl("workout_zone")?.tooltip ?? "")}">
+              <span class="mf-inline${hlClass("workout_zone")}${emClass("workout_zone")}" title="${esc(hl("workout_zone")?.tooltip ?? "")}">
                 <select class="zone" aria-label="Workout zone">${options(zoneOptions(names, a.workout_zone), String(a.workout_zone ?? ""))}</select>${hlBadge("workout_zone")}
               </span>
               ${
@@ -243,12 +248,12 @@ export const activitySummary: ChartType<Config> = {
               }
             </div>
             <span>Workout</span>
-            <div class="mf-field${hlClass("workout_code")}" title="${esc(hl("workout_code")?.tooltip ?? "")}">
+            <div class="mf-field${hlClass("workout_code")}${emClass("workout_code")}" title="${esc(hl("workout_code")?.tooltip ?? "")}">
               <input class="workout-code" type="text" aria-label="Workout code" value="${esc(a.workout_code ?? "")}"
                 placeholder="The session in one line, e.g. 5x10min Z4 efforts">${hlBadge("workout_code")}
             </div>
             <span>Keywords</span>
-            <div class="mf-field${hlClass("keywords")}" title="${esc(hl("keywords")?.tooltip ?? "")}">
+            <div class="mf-field${hlClass("keywords")}${emClass("keywords")}" title="${esc(hl("keywords")?.tooltip ?? "")}">
               <input class="keywords" type="text" aria-label="Keywords" value="${esc((a.keywords ?? []).join(", "))}"
                 placeholder="Comma-separated tags, e.g. Hills, Race, FTP">${hlBadge("keywords")}
             </div>
@@ -273,7 +278,7 @@ export const activitySummary: ChartType<Config> = {
                    .join("")}</ul></div>`
               : ""
           }
-          <div class="notes${hlClass("notes")}" title="${esc(hl("notes")?.tooltip ?? "")}">
+          <div class="notes${hlClass("notes")}${emClass("notes")}" title="${esc(hl("notes")?.tooltip ?? "")}">
             <div class="row"><b class="grow">Notes</b>${hlBadge("notes")}<button class="toggle">Edit</button></div>
             <div class="rendered">${renderMarkdown(a.notes_md) || '<p class="muted">No notes.</p>'}</div>
             <textarea class="editor" rows="8" style="display:none;width:100%">${esc(a.notes_md)}</textarea>
@@ -396,7 +401,9 @@ export const activitySummary: ChartType<Config> = {
       .summary .mf-pill { font-size: 0.78em; font-weight: 600; padding: 1px 6px; border-radius: 4px; white-space: nowrap; cursor: pointer; flex-shrink: 0; }
       .summary .mf-pill.mf-orange { border: 1px solid #ea580c; background: rgba(234, 88, 12, 0.18); color: #c2410c; }
       .summary .mf-pill.mf-blue { border: 1px solid #2563eb; background: rgba(37, 99, 235, 0.18); color: #1d4ed8; }
-      .summary .mf-pill.mf-red { border: 1px solid #dc2626; background: rgba(220, 38, 38, 0.18); color: #b91c1c; }`;
+      .summary .mf-pill.mf-red { border: 1px solid #dc2626; background: rgba(220, 38, 38, 0.18); color: #b91c1c; }
+      .summary .mf-strong, .summary .mf-strong :is(input, select, label, .rendered) { font-weight: 600; }
+      .summary .mf-faint { opacity: 0.4; }`;
     function show() {
       render();
       el.prepend(style);

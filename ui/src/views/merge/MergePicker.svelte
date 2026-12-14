@@ -1,12 +1,13 @@
 <script lang="ts">
   // Chooses activities to merge with the one shown: those around its date,
-  // and whether to combine their streams or join them one after another.
+  // and whether to stack their streams or extend it with them, one after
+  // another.
   import { api, errorMessage } from "../../api/client";
   import type { Activity, MergeMode } from "../../api/client";
   import { showFullScreen } from "../../app/review";
   import { escapeClose } from "../../lib/escape";
   import { SPORT_COLOURS, activityDate, activityTime, addDays, distance, duration } from "../../lib/format";
-  import { byStart, guessMode } from "../../lib/merge";
+  import { MODE_LABELS, byStart, guessMode } from "../../lib/merge";
   import { units } from "../../state/context";
 
   let { activity, onclose }: { activity: Activity; onclose: () => void } = $props();
@@ -32,6 +33,7 @@
   const chosen = $derived(nearby.filter((a) => ticked[a.id]));
   const guessed = $derived(guessMode([activity, ...chosen]));
   const shownMode = $derived(mode ?? guessed);
+  const MODES: MergeMode[] = ["combine", "join"];
 
   function next() {
     // Combine keeps this activity first, as the base; Join goes by time.
@@ -69,8 +71,9 @@
       {/each}
     </ul>
     <div class="row">
-      <label><input type="radio" name="merge-mode" checked={shownMode === "combine"} onchange={() => (mode = "combine")} /> Combine streams</label>
-      <label><input type="radio" name="merge-mode" checked={shownMode === "join"} onchange={() => (mode = "join")} /> Join one after another</label>
+      {#each MODES as m (m)}
+        <label><input type="radio" name="merge-mode" checked={shownMode === m} onchange={() => (mode = m)} /> {MODE_LABELS[m]}</label>
+      {/each}
     </div>
     <p class="muted">
       {shownMode === "combine"

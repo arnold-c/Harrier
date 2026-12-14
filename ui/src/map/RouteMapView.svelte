@@ -20,7 +20,8 @@
   import type { EffortFilter } from "../lib/efforts";
   import { distance, duration } from "../lib/format";
   import { clickSelect, modifiersOf } from "../lib/selection";
-  import { RouteLayer, createMap, mapStyle } from "./maplibre";
+  import { PLAIN_ROUTE, RouteLayer, createMap, mapStyle } from "./maplibre";
+  import { mergeFieldHighlights } from "../app/review";
   import { createClock } from "../lib/clock";
   import ReplayControls from "./ReplayControls.svelte";
   import { cumulative, effortRequest, fractionAt, passesNear, pointAlong, progressFrom, routeSlice } from "./replay";
@@ -257,6 +258,19 @@
     const fresh = r.coordinates.length !== drawnLength;
     drawnLength = r.coordinates.length;
     layer.show(r.coordinates, values, fresh);
+  });
+
+  // On a merge preview with a part picked out, the route reads strongly
+  // where that part gives it and faded elsewhere.
+  const emphasis = $derived(
+    ctx.activity && $mergeFieldHighlights?.previewId === ctx.activity.id ? ($mergeFieldHighlights.emphasis ?? null) : null,
+  );
+  $effect(() => {
+    const [r, e] = [route, emphasis];
+    if (!ready || !layer) return;
+    if (!e) layer.emphasise(PLAIN_ROUTE);
+    else if (e.range) layer.emphasise({ opacity: 0.3, width: 4, stretch: r ? routeSlice(r, e.range[0], e.range[1]) : [] });
+    else layer.emphasise(e.route ? { opacity: 1, width: 6, stretch: [] } : { opacity: 0.3, width: 4, stretch: [] });
   });
 
   // Highlight the chosen items.

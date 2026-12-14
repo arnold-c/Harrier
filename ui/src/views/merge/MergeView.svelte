@@ -1,7 +1,8 @@
 <script lang="ts">
   // Sets up one merge, previews it with every activity page (map
-  // included), and commits or cancels it. Combine puts recordings of one
-  // session side by side; Join puts them one after another.
+  // included), and commits or cancels it. Combine ("Stack") puts
+  // recordings of one session side by side; Join ("Extend") puts them one
+  // after another.
   import { onDestroy, onMount, untrack } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { MergeField, MergeFieldChoice, MergeMode, MergePlan, MergeSetup, StreamChannel } from "../../api/client";
@@ -13,9 +14,12 @@
   import {
     alignmentText,
     fieldDiffKind,
+    fieldEmphasis,
+    partEmphasis,
     joinGaps,
     lapKey,
     lapOptions,
+    MODE_LABELS,
     moved,
     nextFieldChoice,
     relativeOffsets,
@@ -34,6 +38,7 @@
     ondone,
   }: { request: MergeRequest; position: number; total: number; ondone: () => void } = $props();
 
+  const MODES: MergeMode[] = ["combine", "join"];
   /** Channels the alignment chart can show, most telling first. */
   const CHART_CHANNELS: StreamChannel[] = ["power", "hr", "cadence", "speed", "alt"];
   const NUDGES = [-60, -10, -1, 1, 10, 60];
@@ -56,6 +61,8 @@
   let plan = $state<MergePlan | null>(null);
   /** The part whose alignment is charted. */
   let focus = $state(1);
+  /** The part picked out in the side panel: what comes from it shows strongly, the rest faded. */
+  let pickedPart = $state<number | null>(null);
   let preview = $state<number | null>(null);
   /** The plan the preview was built from. */
   let built = $state<string | null>(null);
@@ -142,6 +149,17 @@
   });
 
   /** Switches mode and previews the result straight away. */
+  /**
+   * Picks out a part, or shows every part alike when it is picked again;
+   * a part after the first also becomes the one whose alignment is charted.
+   * Clicks on the part's own controls do neither.
+   */
+  function pickPart(e: MouseEvent, i: number, id: number) {
+    if ((e.target as HTMLElement).closest("input, button, select")) return;
+    pickedPart = pickedPart === id ? null : id;
+    if (i > 0) focus = i;
+  }
+
   function setMode(m: MergeMode) {
     mode = m;
     suggest(true);
@@ -268,9 +286,12 @@
         selectedLabel,
         tooltip: diff === "agree" ? tooltip : `${tooltip}\n\nClick badge to switch between options`,
         onCycle: () => cycleField(f),
+        // Every part holds an agreeing value, so it comes from the picked one too.
+        emphasis: pickedPart === null ? undefined : diff === "agree" ? "strong" : fieldEmphasis(choice, pickedPart),
       };
     }
-    mergeFieldHighlights.set({ previewId: preview, fields: map });
+    const emphasis = pickedPart === null ? null : partEmphasis(plan, setup.streams, setup.lengths, pickedPart);
+    mergeFieldHighlights.set({ previewId: preview, fields: map, emphasis });
   });
 
   const commit = () =>
@@ -333,8 +354,9 @@
       </span>
     {/if}
     <span class="row" title={`Switch mode${shortcutHint($bindings, "merge-mode-toggle")}`}>
-      <label><input type="radio" name="mode" disabled={busy} checked={mode === "combine"} onchange={() => setMode("combine")} /> Combine streams</label>
-      <label><input type="radio" name="mode" disabled={busy} checked={mode === "join"} onchange={() => setMode("join")} /> Join one after another</label>
+      {#each MODES as m (m)}
+        <label><input type="radio" name="mode" disabled={busy} checked={mode === m} onchange={() => setMode(m)} /> {MODE_LABELS[m]}</label>
+      {/each}
     </span>
     <span class="grow"></span>
     {#if error}<span class="error">{error}</span>{/if}
@@ -357,18 +379,25 @@
             {#snippet partsBlock(curSetup: MergeSetup, curPlan: MergePlan)}
               <p class="muted">
                 {#if mode === "combine"}
-                  Puts recordings of the same session side by side: one activity with every stream. Parts are matched on a
+                  Stacks recordings of the same session side by side: one activity with every stream. Parts are matched on a
                   stream they share where possible, else by start time. The first part is the base: its name, sport and laps
                   are kept, and its streams win unless you choose otherwise below.
                 {:else}
-                  Puts recordings of one session one after another, in this order: one longer activity. Parts that follow one
+                  Extends: recordings of one session one after another, in this order, make one longer activity. Parts that follow one
                   another in time keep the gap between them.
                 {/if}
               </p>
               {#each curSetup.activities as a, i (a.id)}
                 {@const value = mode === "combine" ? offsets[i] : gaps[i]}
                 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-                <div class="part" class:focus={mode === "combine" && i === focus} onclick={() => i > 0 && (focus = i)}>
+                <div
+                  class="part"
+                  class:focus={mode === "combine" && i === focus}
+                  class:picked={pickedPart === a.id}
+                  class:faint={pickedPart !== null && pickedPart !== a.id}
+                  title={pickedPart === a.id ? "Click again to show every part alike" : "Click to pick out what comes from this part"}
+                  onclick={(e) => pickPart(e, i, a.id)}
+                >
                   <div class="row">
                     <span class="bar" style:background={SPORT_COLOURS[a.sport]}></span>
                     <strong class="grow">{i + 1}. {a.name}</strong>
@@ -408,6 +437,7 @@
               <div class="row">
                 <button disabled={busy} onclick={() => suggest(false)} title="Match the parts again, as at the start">Match again automatically</button>
               </div>
+              <p class="muted hint">Click a part to pick out its streams, details and route in the preview; the other parts fade.</p>
             {/snippet}
 
             {#if !hasGcPart}
@@ -491,6 +521,8 @@
                           <div
                             class="field-val selectable"
                             class:picked
+                            class:from-part={pickedPart === v.activity}
+                            class:faint={pickedPart !== null && pickedPart !== v.activity}
                             onclick={(e) => {
                               e.stopPropagation();
                               setFieldChoiceValue(f.field, { kind: "part", activity: v.activity });
@@ -552,7 +584,8 @@
                   <tbody>
                     {#each setup.streams as s (s.key)}
                       {@const key = String(s.key)}
-                      <tr>
+                      {@const source = plan.sources[key] ?? s.parts[0]}
+                      <tr class:from-part={pickedPart === source} class:faint={pickedPart !== null && pickedPart !== source}>
                         <td>{key}{s.unit ? ` (${s.unit})` : ""}</td>
                         <td>
                           {#if s.parts.length > 1}
@@ -635,6 +668,24 @@
   }
   .part.focus {
     border-color: var(--accent);
+  }
+  .part {
+    cursor: pointer;
+  }
+  .part.picked {
+    border-width: 2px;
+    border-color: var(--fg);
+    font-weight: 600;
+  }
+  /* A part picked out: what comes from it reads strongly, the rest fades. */
+  .faint {
+    opacity: 0.4;
+  }
+  .from-part {
+    font-weight: 600;
+  }
+  .hint {
+    font-size: 0.85em;
   }
   .bar {
     width: 4px;

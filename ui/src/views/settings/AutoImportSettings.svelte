@@ -1,12 +1,14 @@
 <script lang="ts">
   // Auto-import: the watched folders, whether new files wait for review,
   // whether the folders are read for files added while Harrier was closed,
-  // and the files it no longer offers.
+  // and the files it no longer offers, which can be reviewed again.
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { AutoImport, IgnoreReason, IgnoredFile } from "../../api/client";
+  import { loadStaged } from "../../app/review";
   import { askConfirm, notify } from "../../lib/ask";
   import { pickFolder } from "../../lib/dialog";
+  import { describeVerdict } from "../../lib/matching";
 
   const DEFAULTS: Required<AutoImport> = {
     enabled: false,
@@ -21,6 +23,7 @@
     merged: "merged into another activity",
     deleted: "deleted after import",
     unreadable: "nothing Harrier can read",
+    matched: "stacked onto a library activity",
   };
 
   let options = $state<Required<AutoImport>>({ ...DEFAULTS });
@@ -58,6 +61,19 @@
     try {
       await api.ignoredFilesAllow(file.file_hash);
       ignored = ignored.filter((f) => f !== file);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  /** Puts the file in the review list now, without stacking it onto a match. */
+  async function review(file: IgnoredFile) {
+    try {
+      await api.ignoredFilesReview(file.file_hash);
+      ignored = ignored.filter((f) => f !== file);
+      await loadStaged();
+      notify(`${fileName(file.path)} is waiting in the review list.`);
+      error = null;
     } catch (e) {
       error = errorMessage(e);
     }
@@ -166,10 +182,21 @@
   {#if showIgnored}
     <ul class="ignored">
       {#each ignored as file (file.file_hash)}
-        <li class="row">
-          <span class="grow" title={file.path ?? file.file_hash}>{fileName(file.path)}</span>
-          <span class="muted">{REASONS[file.reason]}</span>
-          <button onclick={() => allow(file)} title="The auto-import offers it again when it next sees it">Offer again</button>
+        <li>
+          <div class="row">
+            <span class="grow" title={file.path ?? file.file_hash}>{fileName(file.path)}</span>
+            <span class="muted">{REASONS[file.reason]}</span>
+            {#if file.reason !== "unreadable"}
+              <button
+                onclick={() => review(file)}
+                title="Put it in the review list now, to compare, merge, accept or skip it yourself"
+              >Review</button>
+            {/if}
+            <button onclick={() => allow(file)} title="The auto-import offers it again when it next sees it">Offer again</button>
+          </div>
+          {#if file.matched}
+            <div class="muted verdict">{describeVerdict(file.matched)}</div>
+          {/if}
         </li>
       {:else}
         <li class="muted">None.</li>
@@ -212,6 +239,10 @@
   }
   .folders p {
     margin: 0;
+  }
+  .verdict {
+    font-size: 0.9em;
+    padding-left: 8px;
   }
   .ignored {
     list-style: none;

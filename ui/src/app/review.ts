@@ -6,7 +6,7 @@
 import { derived, get, writable } from "svelte/store";
 import { api, inTauri } from "../api/client";
 import type { MergeField, MergeMode, StagedActivity } from "../api/client";
-import type { FieldDiffKind } from "../lib/merge";
+import type { FieldDiffKind, MergeEmphasis } from "../lib/merge";
 import { bumpData } from "../state/context";
 
 export type MergeFieldHighlight = {
@@ -14,11 +14,14 @@ export type MergeFieldHighlight = {
   selectedLabel: string;
   tooltip: string;
   onCycle: () => void;
+  /** With a part picked out: whether this field's value comes from it. */
+  emphasis?: "strong" | "faint";
 };
 
 export type MergeHighlights = {
   previewId: number;
   fields: Partial<Record<MergeField, MergeFieldHighlight>>;
+  emphasis?: MergeEmphasis | null;
 };
 
 /** Active merge diff highlights for the preview ActivityPane & activity-summary tile. */
@@ -98,21 +101,28 @@ export function showFullScreen(view: FullScreen): void {
 /** Shared label for the merge comparison action across ReviewDialog, ReviewView, and ActivityPane. */
 export const MERGE_CTA_LABEL = "Compare & merge…";
 
+/**
+ * The merge a staged activity and the library one it matches call for:
+ * Combine for recordings of one session, the library one as the base;
+ * Join, in time order, for one that continues the other.
+ */
+export function duplicateMergeRequest(s: StagedActivity): MergeRequest | null {
+  const existing = s.likely_duplicate;
+  if (!existing) return null;
+  const continues = s.matched?.kind === "continues";
+  const first = !continues || existing.start_utc <= s.activity.start_utc;
+  return {
+    ids: first ? [existing.id, s.activity.id] : [s.activity.id, existing.id],
+    mode: continues ? "join" : "combine",
+    label: s.activity.name,
+    deleteSources: true,
+  };
+}
+
 /** Opens the colour-coded side-by-side merge view for a staged duplicate pair. */
 export function openDuplicateMerge(s: StagedActivity, from: "review" | "library"): void {
-  if (!s.likely_duplicate) return;
-  showFullScreen({
-    kind: "merge",
-    queue: [
-      {
-        ids: [s.likely_duplicate.id, s.activity.id],
-        mode: "combine",
-        label: s.activity.name,
-        deleteSources: true,
-      },
-    ],
-    from,
-  });
+  const request = duplicateMergeRequest(s);
+  if (request) showFullScreen({ kind: "merge", queue: [request], from });
 }
 
 /** Closes the full-screen view, back to the review list if it came from there. */

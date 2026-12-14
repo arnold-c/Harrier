@@ -11,12 +11,14 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Utc};
 use harrier_core::{Activity, ActivityId};
 use harrier_store::activities::{self, Stage};
-use harrier_store::imports::{self, IgnoreReason, IgnoredFile};
+use harrier_store::imports::{self, IgnoreReason, IgnoredFile, ImportMatch};
+use harrier_store::streams;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::import::{find_duplicate_in, insert, likely_duplicate};
+use crate::import::insert;
 use crate::jobs::Job;
+use crate::matching::{Resolution, compare, match_by_time, near};
 use crate::{
     DuplicatePolicy, ImportOutcome, ImportReport, Library, Result, ServiceError, originals,
 };
@@ -94,12 +96,14 @@ impl AutoImport {
     }
 }
 
-/// An activity waiting for review, with the library activity it may
-/// duplicate (same sport, a start within a minute, a similar duration).
+/// An activity waiting for review, with the library activity it matches
+/// by time (a recording of the same session, or one it continues) and how
+/// the two compare.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct StagedActivity {
     pub activity: Activity,
     pub likely_duplicate: Option<Activity>,
+    pub matched: Option<ImportMatch>,
 }
 
 /// The path with links and `..` resolved as far as it exists.
@@ -233,7 +237,7 @@ impl Library {
                 drop(conn);
                 let keep = !mode.leave_originals;
                 let read = if mode.review {
-                    self.stage_bytes(&bytes, Some(&shown), keep)
+                    self.stage_bytes(&bytes, Some(&shown), keep, true)
                 } else {
                     self.import_bytes_keeping(&bytes, Some(&shown), DuplicatePolicy::Ask, keep)
                 };
@@ -280,24 +284,21 @@ impl Library {
     }
 
     /// Stores every activity in `bytes` for review, copying the file into
-    /// the library when `keep_original`.
+    /// the library when `keep_original`. With `fold`, an activity matching
+    /// a library one within the tolerances is folded into it instead.
     pub fn stage_bytes(
         &self,
         bytes: &[u8],
         source_path: Option<&str>,
         keep_original: bool,
+        fold: bool,
     ) -> Result<Vec<ImportReport>> {
         let file = self.read_bytes(bytes, source_path)?;
-        let mut conn = self.conn();
         let mut reports = Vec::with_capacity(file.activities.len());
         for (i, n) in file.activities.iter().enumerate() {
-            let hash = n.activity.file_hash.as_deref().unwrap_or_default();
-            let outcome = match activities::find_by_hash(&conn, self.athlete(), hash)? {
+            let outcome = match self.stored_file(n)? {
                 Some(existing) => ImportOutcome::Duplicate { existing },
-                None => ImportOutcome::Staged {
-                    likely_duplicate: likely_duplicate(&conn, &n.activity)?,
-                    id: insert(&mut conn, n, Stage::Review)?,
-                },
+                None => self.stage(n, fold)?,
             };
             reports.push(ImportReport {
                 path: source_path.unwrap_or_default().to_string(),
@@ -305,39 +306,84 @@ impl Library {
                 outcome,
             });
         }
-        drop(conn);
         if keep_original
-            && reports
-                .iter()
-                .any(|r| matches!(r.outcome, ImportOutcome::Staged { .. }))
+            && reports.iter().any(|r| {
+                matches!(
+                    r.outcome,
+                    ImportOutcome::Staged { .. } | ImportOutcome::Matched { .. }
+                )
+            })
         {
             originals::keep(self.root(), &file.hash, &file.ext, bytes)?;
         }
         Ok(reports)
     }
 
-    /// Activities waiting for review, oldest first.
+    /// Stages one activity for review with the match it has, or folds it
+    /// into a library activity it matches closely.
+    fn stage(&self, n: &harrier_import::Normalised, fold: bool) -> Result<ImportOutcome> {
+        let (m, likely_duplicate) = match self.resolve(n, fold)? {
+            Resolution::Folded(outcome) => return Ok(outcome),
+            Resolution::Unmatched => (None, None),
+            Resolution::Candidate(m) => {
+                let existing = m.existing;
+                (Some(m), Some(existing))
+            }
+        };
+        let mut conn = self.conn();
+        let id = insert(&mut conn, n, Stage::Review)?;
+        if let Some(m) = m {
+            imports::save_match(&conn, id, &m)?;
+        }
+        Ok(ImportOutcome::Staged {
+            id,
+            likely_duplicate,
+        })
+    }
+
+    /// Activities waiting for review, oldest first, each with the library
+    /// activity it matches by time and how they compare.
     pub fn staged(&self) -> Result<Vec<StagedActivity>> {
+        let tol = self.match_options()?.time_tolerance_s;
         let conn = self.conn();
         let staged = activities::staged(&conn, self.athlete(), Stage::Review)?;
         if staged.is_empty() {
             return Ok(Vec::new());
         }
         // Load library activities once and match in memory via binary search
-        // so opening the review dialog with hundreds of GC duplicates is instant.
+        // so opening the review dialog with hundreds of GC duplicates is
+        // instant; comparisons are measured once and remembered.
         let mut library =
             activities::list(&conn, self.athlete(), &activities::ActivityFilter::default())?;
         library.sort_by_key(|a| a.fields.start_utc);
-        Ok(staged
+        staged
             .into_iter()
             .map(|activity| {
-                let likely_duplicate = find_duplicate_in(&library, &activity.fields).cloned();
-                StagedActivity {
+                let a = &activity.fields;
+                let Some(t) = match_by_time(near(&library, a, tol), a, tol) else {
+                    return Ok(StagedActivity {
+                        activity,
+                        likely_duplicate: None,
+                        matched: None,
+                    });
+                };
+                let matched = match imports::saved_match(&conn, activity.id, t.existing.id)? {
+                    Some(m) => m,
+                    None => {
+                        let have = streams::load(&conn, t.existing.id, &[])?;
+                        let from = streams::load(&conn, activity.id, &[])?;
+                        let m = compare(&t, &have, a, &from, tol);
+                        imports::save_match(&conn, activity.id, &m)?;
+                        m
+                    }
+                };
+                Ok(StagedActivity {
+                    likely_duplicate: Some(t.existing.clone()),
+                    matched: Some(matched),
                     activity,
-                    likely_duplicate,
-                }
+                })
             })
-            .collect())
+            .collect()
     }
 
     /// Fails unless `id` is waiting at `stage`.
@@ -407,11 +453,33 @@ impl Library {
     pub fn unignore_file(&self, file_hash: &str) -> Result<()> {
         Ok(imports::unignore(&self.conn(), self.athlete(), file_hash)?)
     }
+
+    /// Takes a file off the ignore list and stages it for review at once,
+    /// never folding it into a library activity, so the user decides. Reads
+    /// the library's copy, else the file where it was.
+    pub fn review_ignored(&self, file_hash: &str) -> Result<Vec<ImportReport>> {
+        let entry = imports::ignored_file(&self.conn(), self.athlete(), file_hash)?
+            .ok_or_else(|| ServiceError::Invalid("that file is not in the ignore list".into()))?;
+        let bytes = self
+            .original_bytes(file_hash, entry.path.as_deref())
+            .ok_or_else(|| {
+                ServiceError::Invalid(format!(
+                    "the file is neither in the library nor at {}",
+                    entry.path.as_deref().unwrap_or("a known place")
+                ))
+            })?;
+        let reports = self.stage_bytes(&bytes, entry.path.as_deref(), false, false)?;
+        self.unignore_file(file_hash)?;
+        Ok(reports)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use harrier_core::Channel;
+    use harrier_store::imports::MatchKind;
 
     const RIDE: &str = "20260201-110758-activity_21769983496.fit";
     const SKI: &str = "20250102-112940-activity_17896212725.fit";
@@ -629,18 +697,93 @@ mod tests {
         n.activity.file_hash = Some("other-device".into());
         let stored = insert(&mut lib.conn(), &n, Stage::Library).unwrap();
 
-        let r = lib.stage_bytes(&bytes, Some("edge.fit"), true).unwrap();
+        let r = lib
+            .stage_bytes(&bytes, Some("edge.fit"), true, false)
+            .unwrap();
         assert!(
             matches!(r[0].outcome, ImportOutcome::Staged { likely_duplicate: Some(d), .. } if d == stored),
             "{r:?}"
         );
+        let staged = lib.staged().unwrap();
+        assert_eq!(staged[0].likely_duplicate.as_ref().unwrap().id, stored);
+        let m = staged[0].matched.as_ref().unwrap();
         assert_eq!(
-            lib.staged().unwrap()[0]
-                .likely_duplicate
-                .as_ref()
-                .unwrap()
-                .id,
-            stored
+            (m.existing, m.kind, m.offset_s),
+            (stored, MatchKind::Same, 0)
+        );
+        assert!(!m.streams.is_empty());
+        assert!(m.streams.iter().all(|d| d.diff_pct == 0.0), "{m:?}");
+    }
+
+    /// The ride in the library from another device, without one of the
+    /// file's channels; returns its id and the channel left out.
+    fn ride_from_another_device(lib: &Library) -> (ActivityId, Channel) {
+        let bytes = std::fs::read(fixture(RIDE)).unwrap();
+        let mut n = lib.read_bytes(&bytes, None).unwrap().activities.remove(0);
+        n.activity.file_hash = Some("other-device".into());
+        let dropped = [Channel::Temp, Channel::Cadence, Channel::Power]
+            .into_iter()
+            .find(|c| n.streams.has(*c))
+            .expect("a channel to leave out");
+        n.streams.remove(dropped);
+        (
+            insert(&mut lib.conn(), &n, Stage::Library).unwrap(),
+            dropped,
+        )
+    }
+
+    #[test]
+    fn a_file_matching_a_library_activity_is_folded_in_and_can_be_reviewed_again() {
+        let (_dir, lib) = library();
+        let (stored, dropped) = ride_from_another_device(&lib);
+        let r = lib.auto_import_file(&fixture(RIDE), ReadMode::REVIEW);
+        let ImportOutcome::Matched {
+            existing,
+            ref added,
+        } = r[0].outcome
+        else {
+            panic!("{r:?}")
+        };
+        assert_eq!(existing, stored);
+        assert_eq!(added, &vec![dropped.as_str().to_string()]);
+        assert!(lib.streams(stored, &[dropped]).unwrap().has(dropped));
+        assert!(lib.staged().unwrap().is_empty());
+
+        // Left out with the verdict, and not offered again...
+        let ignored = lib.ignored_files().unwrap();
+        assert_eq!(ignored[0].reason, IgnoreReason::Matched);
+        let verdict = ignored[0].matched.as_ref().unwrap();
+        assert_eq!(verdict.measured.existing, stored);
+        assert_eq!(verdict.time_tolerance_s, 60);
+        assert!(verdict.tolerances.values().all(|t| *t == 1.0));
+        assert_eq!(verdict.added, *added);
+        assert_eq!(
+            lib.auto_import_file(&fixture(RIDE), ReadMode::REVIEW)[0].outcome,
+            ImportOutcome::Ignored
+        );
+
+        // ...until the user asks to review it.
+        let r = lib.review_ignored(&ignored[0].file_hash).unwrap();
+        let id = staged_id(&r);
+        let staged = lib.staged().unwrap();
+        assert_eq!(staged[0].activity.id, id);
+        assert_eq!(staged[0].matched.as_ref().unwrap().existing, stored);
+        assert!(lib.ignored_files().unwrap().is_empty());
+    }
+
+    #[test]
+    fn without_auto_matching_a_close_match_waits_for_review() {
+        let (_dir, lib) = library();
+        let (stored, _) = ride_from_another_device(&lib);
+        lib.set_match_options(&crate::matching::MatchOptions {
+            auto: false,
+            ..Default::default()
+        })
+        .unwrap();
+        let r = lib.auto_import_file(&fixture(RIDE), ReadMode::REVIEW);
+        assert!(
+            matches!(r[0].outcome, ImportOutcome::Staged { likely_duplicate: Some(d), .. } if d == stored),
+            "{r:?}"
         );
     }
 

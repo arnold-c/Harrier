@@ -3,26 +3,20 @@
 
 use std::path::Path;
 
-use harrier_core::{ActivityId, Channel, NewActivity, Streams};
+use harrier_core::{ActivityId, Channel, Streams};
 use harrier_import::{Normalised, normalise};
 use harrier_store::activities::Stage;
+use harrier_store::imports::{self, MatchKind};
 use harrier_store::{Connection, activities, streams};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::matching::Resolution;
 use crate::{Library, Result, ServiceError, originals};
 
-/// Seconds between start times within which two activities may be the same.
-pub const DUPLICATE_WINDOW_S: i64 = 60;
-/// Maximum timezone offset shift (14 hours) to consider when matching
-/// GoldenCheetah files whose `STARTTIME` was saved with the host's local
-/// timezone instead of the recording's timezone.
-const GC_TZ_SHIFT_WINDOW_S: i64 = 14 * 3600 + DUPLICATE_WINDOW_S;
-/// Relative duration difference within which two activities may be the same.
-pub const DUPLICATE_DURATION_TOLERANCE: f64 = 0.05;
-
-/// What to do when an activity looks like one already stored (same sport,
-/// start within 60 s, duration within 5%).
+/// What to do when an activity is a recording of the same session as one
+/// already stored (see [`crate::matching`]) but not close enough to fold
+/// into it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum DuplicatePolicy {
@@ -63,6 +57,13 @@ pub enum ImportOutcome {
     Merged {
         existing: ActivityId,
         channels: Vec<Channel>,
+    },
+    /// It matched a library activity within the tolerances: what it adds
+    /// (streams, fields and metadata, by name) went into that activity and
+    /// the file is in the ignore list.
+    Matched {
+        existing: ActivityId,
+        added: Vec<String>,
     },
     /// Read into the review list by the auto-import. `likely_duplicate` is
     /// a library activity it resembles.
@@ -160,6 +161,7 @@ impl Library {
                     ImportOutcome::Imported { .. }
                         | ImportOutcome::Replaced { .. }
                         | ImportOutcome::Merged { .. }
+                        | ImportOutcome::Matched { .. }
                 )
             })
         {
@@ -222,6 +224,7 @@ impl Library {
                 ImportOutcome::Imported { .. }
                     | ImportOutcome::Replaced { .. }
                     | ImportOutcome::Merged { .. }
+                    | ImportOutcome::Matched { .. }
                     | ImportOutcome::Staged { .. }
             ) {
                 keep_orig = true;
@@ -238,20 +241,31 @@ impl Library {
         reports
     }
 
+    /// Stores a GoldenCheetah activity. One that continues a library
+    /// activity is staged with `Ask`, and imported otherwise.
     fn store_gc_activity(&self, n: Normalised, policy: DuplicatePolicy) -> Result<ImportOutcome> {
-        let mut conn = self.conn();
-        let hash = n.activity.file_hash.as_deref().unwrap_or_default();
-        if let Some(existing) = activities::find_by_hash(&conn, self.athlete(), hash)? {
+        if let Some(existing) = self.stored_file(&n)? {
             return Ok(ImportOutcome::Duplicate { existing });
         }
-        let Some(existing) = likely_duplicate(&conn, &n.activity)? else {
-            return Ok(ImportOutcome::Imported {
-                id: insert(&mut conn, &n, Stage::Library)?,
-            });
+        let m = match self.resolve(&n, true)? {
+            Resolution::Folded(outcome) => return Ok(outcome),
+            Resolution::Candidate(m)
+                if m.kind == MatchKind::Same || policy == DuplicatePolicy::Ask =>
+            {
+                m
+            }
+            Resolution::Candidate(_) | Resolution::Unmatched => {
+                return Ok(ImportOutcome::Imported {
+                    id: insert(&mut self.conn(), &n, Stage::Library)?,
+                });
+            }
         };
+        let existing = m.existing;
+        let mut conn = self.conn();
         match policy {
             DuplicatePolicy::Ask => {
                 let staged_id = insert(&mut conn, &n, Stage::Review)?;
+                imports::save_match(&conn, staged_id, &m)?;
                 Ok(ImportOutcome::Staged {
                     id: staged_id,
                     likely_duplicate: Some(existing),
@@ -315,17 +329,34 @@ impl Library {
         })
     }
 
-    fn store(&self, n: Normalised, policy: DuplicatePolicy) -> Result<ImportOutcome> {
-        let mut conn = self.conn();
+    /// The library activity read from the same file, if any.
+    pub(crate) fn stored_file(&self, n: &Normalised) -> Result<Option<ActivityId>> {
         let hash = n.activity.file_hash.as_deref().unwrap_or_default();
-        if let Some(existing) = activities::find_by_hash(&conn, self.athlete(), hash)? {
+        Ok(activities::find_by_hash(
+            &self.conn(),
+            self.athlete(),
+            hash,
+        )?)
+    }
+
+    /// Stores an activity, folding it into a library activity it matches
+    /// within the tolerances. One of the same session that does not match
+    /// closely follows `policy`; one that continues another is imported.
+    fn store(&self, n: Normalised, policy: DuplicatePolicy) -> Result<ImportOutcome> {
+        if let Some(existing) = self.stored_file(&n)? {
             return Ok(ImportOutcome::Duplicate { existing });
         }
-        let Some(existing) = likely_duplicate(&conn, &n.activity)? else {
-            return Ok(ImportOutcome::Imported {
-                id: insert(&mut conn, &n, Stage::Library)?,
-            });
+        let m = match self.resolve(&n, true)? {
+            Resolution::Folded(outcome) => return Ok(outcome),
+            Resolution::Candidate(m) if m.kind == MatchKind::Same => m,
+            Resolution::Candidate(_) | Resolution::Unmatched => {
+                return Ok(ImportOutcome::Imported {
+                    id: insert(&mut self.conn(), &n, Stage::Library)?,
+                });
+            }
         };
+        let existing = m.existing;
+        let mut conn = self.conn();
         Ok(match policy {
             DuplicatePolicy::Ask => ImportOutcome::LikelyDuplicate { existing },
             DuplicatePolicy::Skip => ImportOutcome::Skipped { existing },
@@ -343,110 +374,10 @@ impl Library {
             }
             DuplicatePolicy::Merge => ImportOutcome::Merged {
                 existing,
-                channels: merge(&conn, existing, &n)?,
+                channels: merge_streams(&conn, existing, &n.streams, m.offset_s)?,
             },
         })
     }
-}
-
-fn duration_close(a: f64, b: f64) -> bool {
-    let longest = a.max(b).max(1.0);
-    (a - b).abs() / longest <= DUPLICATE_DURATION_TOLERANCE
-}
-
-fn distance_close(a: Option<f64>, b: Option<f64>) -> bool {
-    match (a, b) {
-        (Some(da), Some(db)) if da > 50.0 && db > 50.0 => {
-            (da - db).abs() / da.max(db) <= DUPLICATE_DURATION_TOLERANCE
-        }
-        _ => false,
-    }
-}
-
-fn sports_compatible(a: &NewActivity, b: &NewActivity) -> bool {
-    if a.sport == b.sport {
-        return true;
-    }
-    if a.sub_sport.is_some()
-        && b.sub_sport.is_some()
-        && a.sub_sport
-            .as_deref()
-            .zip(b.sub_sport.as_deref())
-            .is_some_and(|(sa, sb)| sa.eq_ignore_ascii_case(sb))
-    {
-        return true;
-    }
-    matches!(
-        (a.sport, b.sport),
-        (harrier_core::Sport::Other, harrier_core::Sport::Strength)
-            | (harrier_core::Sport::Strength, harrier_core::Sport::Other)
-    ) || distance_close(a.distance_m, b.distance_m)
-}
-
-/// True when `delta_s` is within [`DUPLICATE_WINDOW_S`] of an integer multiple
-/// of 30 minutes (a timezone offset difference, as happens when GoldenCheetah
-/// converts a travel activity's local time using the host timezone).
-fn looks_like_tz_shift(delta_s: i64) -> bool {
-    let abs = delta_s.abs();
-    if abs <= DUPLICATE_WINDOW_S || abs > GC_TZ_SHIFT_WINDOW_S {
-        return false;
-    }
-    let rem = abs % 1800;
-    rem <= DUPLICATE_WINDOW_S || (1800 - rem) <= DUPLICATE_WINDOW_S
-}
-
-/// Matches `a` against a pre-sorted (by `start_utc` ascending) slice of library
-/// activities. Uses the same rules as [`likely_duplicate`] in O(log N) per lookup.
-pub(crate) fn find_duplicate_in<'a>(
-    sorted_asc: &'a [harrier_core::Activity],
-    a: &NewActivity,
-) -> Option<&'a harrier_core::Activity> {
-    let t = a.start_utc.timestamp();
-    let window = |half: i64| -> &'a [harrier_core::Activity] {
-        let lo = sorted_asc.partition_point(|b| b.fields.start_utc.timestamp() < t - half);
-        let hi = sorted_asc.partition_point(|b| b.fields.start_utc.timestamp() <= t + half);
-        &sorted_asc[lo..hi]
-    };
-
-    let near = window(DUPLICATE_WINDOW_S);
-    if let Some(exact) = near
-        .iter()
-        .find(|b| b.fields.sport == a.sport && duration_close(a.duration_s, b.fields.duration_s))
-    {
-        return Some(exact);
-    }
-
-    let is_gc = a.format == harrier_core::SourceFormat::GoldenCheetah;
-    if let Some(compat) = near.iter().find(|b| {
-        (is_gc || b.fields.format == harrier_core::SourceFormat::GoldenCheetah)
-            && duration_close(a.duration_s, b.fields.duration_s)
-            && sports_compatible(a, &b.fields)
-    }) {
-        return Some(compat);
-    }
-
-    let wide = window(GC_TZ_SHIFT_WINDOW_S);
-    wide.iter().find(|b| {
-        let gc_pair = is_gc || b.fields.format == harrier_core::SourceFormat::GoldenCheetah;
-        if !gc_pair {
-            return false;
-        }
-        let delta = (a.start_utc - b.fields.start_utc).num_seconds();
-        looks_like_tz_shift(delta)
-            && duration_close(a.duration_s, b.fields.duration_s)
-            && (a.sport == b.fields.sport || distance_close(a.distance_m, b.fields.distance_m))
-    })
-}
-
-/// A library activity that looks like `a`: same sport, a start within
-/// [`DUPLICATE_WINDOW_S`] and a duration within
-/// [`DUPLICATE_DURATION_TOLERANCE`]. When either activity is a GoldenCheetah
-/// file, also checks compatible sport/sub-sport mappings (e.g. FIT `other/yoga`
-/// vs GC `strength/yoga`) and timezone-shifted start times (within ±14 h on an
-/// integer 30-minute boundary) with matching duration and sport or distance.
-pub(crate) fn likely_duplicate(conn: &Connection, a: &NewActivity) -> Result<Option<ActivityId>> {
-    let wide = activities::find_near(conn, a.athlete_id, a.start_utc, GC_TZ_SHIFT_WINDOW_S)?;
-    Ok(find_duplicate_in(&wide, a).map(|b| b.id))
 }
 
 /// Persists the activity, laps and streams at `stage` in one transaction.
@@ -484,12 +415,20 @@ pub(crate) fn insert(conn: &mut Connection, n: &Normalised, stage: Stage) -> Res
     Ok(id)
 }
 
-/// Adds channels and fields the stored activity lacks, aligned by start
-/// time. Returns the channels added.
-fn merge(conn: &Connection, existing: ActivityId, n: &Normalised) -> Result<Vec<Channel>> {
-    let stored = activities::get(conn, existing)?;
-    let offset = (n.activity.start_utc - stored.fields.start_utc).num_seconds();
-    merge_streams(conn, existing, &n.streams, offset)
+/// The channels and fields `from` has that `have` lacks; never the moving
+/// mask, which is worked out again.
+pub(crate) fn missing_streams(have: &Streams, from: &Streams) -> (Vec<Channel>, Vec<String>) {
+    let channels = from
+        .channels()
+        .map(|(c, _)| c)
+        .filter(|c| *c != Channel::Moving && !have.has(*c))
+        .collect();
+    let fields = from
+        .fields()
+        .filter(|(k, _)| have.field(k).is_none())
+        .map(|(k, _)| k.to_string())
+        .collect();
+    (channels, fields)
 }
 
 /// Adds the channels and fields of `from` that the stored activity lacks,
@@ -502,16 +441,7 @@ pub(crate) fn merge_streams(
     offset: i64,
 ) -> Result<Vec<Channel>> {
     let mut have = streams::load(conn, existing, &[])?;
-    let added: Vec<Channel> = from
-        .channels()
-        .map(|(c, _)| c)
-        .filter(|c| *c != Channel::Moving && !have.has(*c))
-        .collect();
-    let new_fields: Vec<(&str, &str)> = from
-        .fields()
-        .filter(|(k, _)| have.field(k).is_none())
-        .map(|(k, f)| (k, f.unit.as_str()))
-        .collect();
+    let (added, new_fields) = missing_streams(&have, from);
     if added.is_empty() && new_fields.is_empty() {
         return Ok(added);
     }
@@ -534,21 +464,18 @@ pub(crate) fn merge_streams(
         .iter()
         .map(|c| (*c, align(from.get(*c).expect("channel listed above"))))
         .collect();
-    let fields: Vec<(&str, &str, Vec<f32>)> = new_fields
+    let fields: Vec<(&str, String, Vec<f32>)> = new_fields
         .iter()
-        .map(|(k, unit)| {
-            (
-                *k,
-                *unit,
-                align(&from.field(k).expect("field listed above").values),
-            )
+        .map(|k| {
+            let f = from.field(k).expect("field listed above");
+            (k.as_str(), f.unit.clone(), align(&f.values))
         })
         .collect();
     for (c, values) in channels {
         have.insert(c, values);
     }
     for (k, unit, values) in fields {
-        have.insert_field(k, unit, values);
+        have.insert_field(k, &unit, values);
     }
     let tx = conn.unchecked_transaction()?;
     streams::save(&tx, existing, &have)?;
@@ -657,6 +584,12 @@ mod tests {
         n.streams
             .insert_field("stance_time", "ms", vec![250.0; len]);
 
+        // Folding close matches in is tested below; here, every one asks.
+        lib.set_match_options(&crate::matching::MatchOptions {
+            auto: false,
+            ..Default::default()
+        })
+        .unwrap();
         assert_eq!(
             lib.store(n.clone(), DuplicatePolicy::Ask).unwrap(),
             ImportOutcome::LikelyDuplicate { existing: id }
@@ -693,6 +626,50 @@ mod tests {
         assert_eq!(replaced, id);
         assert!(lib.activity(id).is_err());
         assert!(lib.activity(new_id).is_ok());
+    }
+
+    #[test]
+    fn a_close_match_is_folded_into_the_library_activity_whatever_the_policy() {
+        let (_dir, lib) = library();
+        let bytes = std::fs::read(fixture(RIDE)).unwrap();
+        let ImportOutcome::Imported { id } = lib
+            .import_bytes(&bytes, None, DuplicatePolicy::Ask)
+            .unwrap()[0]
+            .outcome
+        else {
+            panic!()
+        };
+        let (_, raws) = harrier_import::parse(&bytes).unwrap();
+        let mut n = normalise(&raws[0]);
+        n.activity.file_hash = Some("other-device".into());
+        n.activity.rpe = Some(6.0);
+        n.streams
+            .insert_field("stance_time", "ms", vec![250.0; n.streams.len()]);
+        assert_eq!(
+            lib.store(n.clone(), DuplicatePolicy::Keep).unwrap(),
+            ImportOutcome::Matched {
+                existing: id,
+                added: vec!["stance_time".into(), "rpe".into()]
+            }
+        );
+        let a = lib.activity(id).unwrap().fields;
+        assert_eq!(a.rpe, Some(6.0));
+        assert!(a.edited_fields.is_empty(), "filled, not edited");
+        assert!(lib.streams(id, &[]).unwrap().field("stance_time").is_some());
+        assert_eq!(
+            lib.list_activities(&ActivityFilter::default())
+                .unwrap()
+                .len(),
+            1
+        );
+
+        // A different RPE is a conflict, so it is not folded in.
+        n.activity.rpe = Some(9.0);
+        n.activity.file_hash = Some("third-device".into());
+        assert_eq!(
+            lib.store(n, DuplicatePolicy::Ask).unwrap(),
+            ImportOutcome::LikelyDuplicate { existing: id }
+        );
     }
 
     #[test]

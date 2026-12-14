@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use harrier_service::DuplicatePolicy;
 use harrier_service::auto_import::AutoImport;
 use harrier_service::jobs::Job;
+use harrier_service::matching::MatchOptions;
 use serde_json::Value;
 use tauri::{AppHandle, State};
 
@@ -75,6 +76,19 @@ pub fn auto_import_set(state: State<'_, AppState>, auto_import: AutoImport) -> A
     state.watch(&auto_import)?;
     state.scan(&auto_import);
     Ok(())
+}
+
+/// How imported activities are matched to library activities.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn match_options_get(state: State<'_, AppState>) -> AppResult<MatchOptions> {
+    Ok(state.lib.match_options()?)
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn match_options_set(state: State<'_, AppState>, match_options: MatchOptions) -> AppResult<()> {
+    Ok(state.lib.set_match_options(&match_options)?)
 }
 
 /// Reads the watched folders now for files not yet seen, only those

@@ -32,6 +32,9 @@ pub struct GcImportSummary {
     pub events_added: u32,
     pub activities_imported: u32,
     pub activities_staged_duplicates: u32,
+    /// Matched library activities within the tolerances: folded into them
+    /// and put in the ignore list.
+    pub activities_matched: u32,
     pub activities_skipped: u32,
     pub activities_failed: u32,
     pub segments_added: u32,
@@ -155,6 +158,7 @@ impl Library {
                     | ImportOutcome::Replaced { .. }
                     | ImportOutcome::Merged { .. } => summary.activities_imported += 1,
                     ImportOutcome::Staged { .. } => summary.activities_staged_duplicates += 1,
+                    ImportOutcome::Matched { .. } => summary.activities_matched += 1,
                     ImportOutcome::Failed { .. } => summary.activities_failed += 1,
                     _ => summary.activities_skipped += 1,
                 }
@@ -587,6 +591,40 @@ mod tests {
     }
 
     #[test]
+    fn real_athlete_gc_files_fold_into_their_fit_recordings() {
+        let fit_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
+        let gc_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/GC/Athlete");
+        if !fit_dir.is_dir() || !gc_dir.is_dir() {
+            return;
+        }
+        let lib_dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(lib_dir.path()).unwrap();
+        for f in crate::import::collect_files(&[&fit_dir]).unwrap() {
+            lib.import_file(&f, DuplicatePolicy::Ask);
+        }
+        let (summary, _) = lib
+            .import_gc_athlete(&gc_dir, DuplicatePolicy::Ask, &mut |_, _, _| {})
+            .unwrap();
+        assert_eq!(summary.activities_matched, 3, "{summary:?}");
+        assert_eq!(
+            lib.list_activities(&ActivityFilter::default())
+                .unwrap()
+                .len(),
+            3
+        );
+        // GoldenCheetah keeps the device's data, so the streams agree, even
+        // for the rides whose start slipped by a time zone; its weight is
+        // kept on the FIT activity.
+        for f in lib.ignored_files().unwrap() {
+            let v = f.matched.unwrap();
+            assert_eq!(v.measured.offset_s, 0, "{v:?}");
+            assert!(!v.measured.streams.is_empty(), "{v:?}");
+            assert!(v.measured.worst_pct().unwrap() < 0.5, "{v:?}");
+            assert_eq!(v.added, vec!["weight"], "{v:?}");
+        }
+    }
+
+    #[test]
     fn real_athlete_fit_then_gc_import_detects_all_three_duplicates_and_aligns() {
         use crate::merge::{MergeField, MergeFieldChoice, MergeMode};
         use harrier_store::activities::ActivityPatch;
@@ -626,7 +664,13 @@ mod tests {
         )
         .unwrap();
 
-        // 2. Import GC athlete folder with Ask -> all 3 GC JSONs detected as duplicates!
+        // 2. Import GC athlete folder with Ask, folding nothing in -> all 3
+        // GC JSONs detected as duplicates!
+        lib.set_match_options(&crate::matching::MatchOptions {
+            auto: false,
+            ..Default::default()
+        })
+        .unwrap();
         let (summary, _) = lib
             .import_gc_athlete(&gc_dir, DuplicatePolicy::Ask, &mut |_, _, _| {})
             .unwrap();

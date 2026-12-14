@@ -47,6 +47,9 @@ export const commands = {
 	 *  `null` when the auto-import is off or has no folders.
 	 */
 	autoImportScan: (days: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("auto_import_scan", { days }, options),
+	/**  How imported activities are matched to library activities. */
+	matchOptionsGet: (options?: InvokeOptions) => __TAURI_INVOKE<MatchOptions>("match_options_get", undefined, options),
+	matchOptionsSet: (matchOptions: MatchOptions, options?: InvokeOptions) => __TAURI_INVOKE<null>("match_options_set", { matchOptions }, options),
 	libraryLocation: (options?: InvokeOptions) => __TAURI_INVOKE<string>("library_location", undefined, options),
 	/**
 	 *  Moves to another library folder (an existing one, or an empty folder for
@@ -84,6 +87,11 @@ export const commands = {
 	ignoredFilesList: (options?: InvokeOptions) => __TAURI_INVOKE<IgnoredFile[]>("ignored_files_list", undefined, options),
 	/**  Lets the auto-import offer a file again. */
 	ignoredFilesAllow: (fileHash: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("ignored_files_allow", { fileHash }, options),
+	/**
+	 *  Takes a file off the ignore list and stages it for review at once,
+	 *  never folding it into a library activity.
+	 */
+	ignoredFilesReview: (fileHash: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport[]>("ignored_files_review", { fileHash }, options),
 	/**
 	 *  Library copies of original files that are also in a watched folder at
 	 *  their recorded path; with `remove`, deletes those copies.
@@ -977,7 +985,12 @@ export type IgnoreReason =
  *  It holds no activity Harrier can read. A file still being written
  *  has other contents, so it is read again once complete.
  */
-"unreadable";
+"unreadable" | 
+/**
+ *  It matched a library activity within the tolerances when imported;
+ *  anything it added went into that activity.
+ */
+"matched";
 
 /**  A file the auto-import leaves alone. */
 export type IgnoredFile = {
@@ -986,6 +999,34 @@ export type IgnoredFile = {
 	path: string | null,
 	reason: IgnoreReason,
 	at: string,
+	/**  For `Matched`, what was measured and decided. */
+	matched: MatchVerdict | null,
+};
+
+/**
+ *  How an imported activity compares with the library activity it
+ *  matches by time.
+ */
+export type ImportMatch = {
+	existing: number,
+	kind: MatchKind,
+	/**
+	 *  Seconds from the library activity's start to the imported one's,
+	 *  as their streams line up best (by the clock when none are shared).
+	 */
+	offset_s: number,
+	/**
+	 *  Seconds the imported activity runs beyond the library one, before
+	 *  and after it together.
+	 */
+	extends_s: number,
+	/**  The streams compared; none for `Continues`. */
+	streams: StreamDiff[],
+	/**
+	 *  Metadata both hold with different values, by edit key (`name`,
+	 *  `sport`, `rpe`, ...).
+	 */
+	conflicts: string[],
 };
 
 /**  The result of importing one activity from a file. */
@@ -994,6 +1035,12 @@ export type ImportOutcome = { status: "imported"; id: number } |
 { status: "duplicate"; existing: number } | 
 /**  A similar activity exists; nothing was done (policy `ask`). */
 { status: "likely_duplicate"; existing: number } | { status: "skipped"; existing: number } | { status: "replaced"; id: number; replaced: number } | { status: "merged"; existing: number; channels: StreamChannel[] } | 
+/**
+ *  It matched a library activity within the tolerances: what it adds
+ *  (streams, fields and metadata, by name) went into that activity and
+ *  the file is in the ignore list.
+ */
+{ status: "matched"; existing: number; added: string[] } | 
 /**
  *  Read into the review list by the auto-import. `likely_duplicate` is
  *  a library activity it resembles.
@@ -1123,6 +1170,53 @@ export type ManualActivity = {
 	distance_m: number | null,
 	rpe: number | null,
 	notes: string,
+};
+
+/**  How an imported activity lies in time against a library one. */
+export type MatchKind = 
+/**  Recordings of one session: their starts or their ends agree. */
+"same" | 
+/**  One starts where the other ends: parts of one session. */
+"continues";
+
+/**  How imported activities are matched to library ones. */
+export type MatchOptions = {
+	/**
+	 *  Fold an imported activity that matches a library one within the
+	 *  tolerances into it, instead of importing it or offering it for
+	 *  review.
+	 */
+	auto?: boolean,
+	/**
+	 *  Seconds within which starts, ends, or one's end and the other's
+	 *  start count as the same time.
+	 */
+	time_tolerance_s?: number,
+	/**
+	 *  Tolerance for every stream: the mean difference as a percentage of
+	 *  the library stream's spread.
+	 */
+	stream_tolerance_pct?: number,
+	/**  Tolerances replacing the global one for some streams. */
+	overrides?: Partial<{ [key in MatchStream]: number }>,
+};
+
+/**  A stream compared when matching an imported activity to a library one. */
+export type MatchStream = "hr" | "speed" | "power" | "cadence" | "alt" | 
+/**  Latitude and longitude together. */
+"position";
+
+/**  Why a file was left out as matching a library activity. */
+export type MatchVerdict = {
+	measured: ImportMatch,
+	time_tolerance_s: number,
+	/**  The tolerance applied to each stream compared, in percent. */
+	tolerances: Partial<{ [key in MatchStream]: number }>,
+	/**
+	 *  What it added to the library activity (streams, fields and
+	 *  metadata, by name); empty when it added nothing.
+	 */
+	added: string[],
 };
 
 /**
@@ -1760,12 +1854,14 @@ export type SportTotal = {
 };
 
 /**
- *  An activity waiting for review, with the library activity it may
- *  duplicate (same sport, a start within a minute, a similar duration).
+ *  An activity waiting for review, with the library activity it matches
+ *  by time (a recording of the same session, or one it continues) and how
+ *  the two compare.
  */
 export type StagedActivity = {
 	activity: Activity,
 	likely_duplicate: Activity | null,
+	matched: ImportMatch | null,
 };
 
 export type Stat = "sum" | "mean" | "max" | "min";
@@ -1798,6 +1894,18 @@ export type StreamChannel = "distance" | "lat" | "lon" | "alt" | "hr" | "speed" 
  *  `Form Power`). Serialises as the bare name, so a list of channel names
  *  is also a list of stream keys.
  */
+/**  How far one stream both recordings have differs where they overlap. */
+export type StreamDiff = {
+	stream: MatchStream,
+	/**
+	 *  The mean absolute difference as a percentage of the library
+	 *  stream's spread (its 5th to 95th percentile).
+	 */
+	diff_pct: number,
+	/**  Seconds compared. */
+	seconds: number,
+};
+
 export type StreamKey = StreamChannel | string;
 
 export type StrengthMeasure = 

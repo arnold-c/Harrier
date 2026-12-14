@@ -358,9 +358,25 @@ pub fn find_file(
 }
 
 pub fn update(conn: &Connection, id: ActivityId, patch: &ActivityPatch) -> Result<Activity> {
+    apply(conn, id, patch, true)
+}
+
+/// Applies `patch` as data read from a file rather than the user's edits:
+/// the fields are not marked as edited.
+pub fn fill(conn: &Connection, id: ActivityId, patch: &ActivityPatch) -> Result<Activity> {
+    apply(conn, id, patch, false)
+}
+
+/// Applies `patch`; with `as_edit`, marks the fields it changes as edited.
+fn apply(
+    conn: &Connection,
+    id: ActivityId,
+    patch: &ActivityPatch,
+    as_edit: bool,
+) -> Result<Activity> {
     let mut a = get(conn, id)?.fields;
     let mark = |edited: &mut Vec<String>, key: &str| {
-        if !edited.iter().any(|k| k == key) {
+        if as_edit && !edited.iter().any(|k| k == key) {
             edited.push(key.to_string());
         }
     };

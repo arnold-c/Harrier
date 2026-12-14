@@ -103,7 +103,7 @@ impl MergeField {
         MergeField::IsTest,
     ];
 
-    fn edit_key(self) -> &'static str {
+    pub(crate) fn edit_key(self) -> &'static str {
         match self {
             MergeField::Name => "name",
             MergeField::Sport => "sport",
@@ -727,7 +727,9 @@ fn is_default_auto_name(name: &str) -> bool {
         )
 }
 
-fn field_value_of(a: &Activity, field: MergeField) -> (MergeFieldValue, String) {
+/// One activity's value for a metadata section, and that value normalised
+/// for comparing.
+pub(crate) fn field_value_of(a: &Activity, field: MergeField) -> (MergeFieldValue, String) {
     let f = &a.fields;
     let edited = f.edited_fields.iter().any(|k| k == field.edit_key());
     let (display, empty, norm) = match field {

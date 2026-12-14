@@ -2,6 +2,7 @@
 //! files left in watched folders.
 
 use harrier_core::ActivityId;
+use harrier_service::ImportReport;
 use harrier_service::auto_import::StagedActivity;
 use harrier_service::jobs::Job;
 use harrier_service::sources::CopyCleanup;
@@ -51,6 +52,17 @@ pub fn ignored_files_list(state: State<'_, AppState>) -> AppResult<Vec<IgnoredFi
 #[specta::specta]
 pub fn ignored_files_allow(state: State<'_, AppState>, file_hash: String) -> AppResult<()> {
     Ok(state.lib.unignore_file(&file_hash)?)
+}
+
+/// Takes a file off the ignore list and stages it for review at once,
+/// never folding it into a library activity.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn ignored_files_review(
+    state: State<'_, AppState>,
+    file_hash: String,
+) -> AppResult<Vec<ImportReport>> {
+    Ok(state.lib.review_ignored(&file_hash)?)
 }
 
 /// Library copies of original files that are also in a watched folder at

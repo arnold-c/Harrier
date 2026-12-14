@@ -14,6 +14,7 @@ pub mod import;
 pub mod jobs;
 mod library;
 pub mod load;
+pub mod matching;
 pub mod merge;
 pub mod metrics;
 pub mod originals;

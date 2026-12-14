@@ -290,6 +290,19 @@ cannot be finished from the sandbox.
   typing in a field) suggests a new plan and previews it at once.
   "Keep separate" (shown when a part is still staged) discards the
   preview and accepts the staged parts as activities of their own.
+- Picking out a part: clicking a part in the side panel (again to undo;
+  not on its controls) shows what of the preview comes from it strongly
+  and the rest faded (opacity 0.25–0.4), through `MergeHighlights.
+  emphasis` (`partEmphasis`, `fieldEmphasis` in `lib/merge.ts`). Stack:
+  the streams taken from it (chosen, else the first part that has them)
+  are drawn bold in the plots and others faded; the route is bold when
+  its latitude is the part's, faded otherwise. Extend: the stretch of the
+  preview it fills is drawn bold in the plots (time axis only, as the
+  stretch is in seconds) and on the map over a faded route. Title,
+  sport and the summary's fields read bold when taken from it (agreeing
+  and combined ones too) and fade otherwise; so do its values, its
+  streams' rows and its card in the side panel. Distance and other
+  totals are not marked.
 - Committing drops staged parts (files go in the ignore list as
   "merged"); library parts are kept as copies (default, setting
   `merge_delete_sources`) or deleted, per merge. Kept copies count twice

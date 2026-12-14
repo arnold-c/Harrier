@@ -1,157 +1,102 @@
-//! Liftosaur history CSV: one row per set. Rows are grouped by workout start
-//! time into one strength activity each.
-//!
-//! Columns: Workout DateTime, Program, Day Name, Exercise, Is Warmup Set?,
-//! Required Reps, Completed Reps, Is AMRAP?, Required RPE, Completed RPE,
-//! Log RPE?, Required Weight Value, Required Weight Unit, Completed Weight
-//! Value, Completed Weight Unit, Ask Weight?, Completed Reps Time, Target
-//! Muscles, Synergist Muscles, Notes.
+//! Liftosaur exports. Each workout becomes one strength activity.
 
-use std::collections::BTreeMap;
+mod from_csv;
 
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{DateTime, Utc};
 use harrier_core::units::KG_PER_LB;
 use harrier_core::{RawActivity, RawSet, SourceFormat, Sport};
 
-use crate::{ImportError, Result, parse_time};
-
-/// Header columns that identify a Liftosaur CSV.
-pub const REQUIRED: &[&str] = &["Workout DateTime", "Exercise", "Is Warmup Set?"];
+use crate::{ImportError, Result};
 
 /// Seconds assumed per set when the file has no set times.
 pub const SECONDS_PER_SET: f64 = 150.0;
 
 pub fn looks_like(bytes: &[u8]) -> bool {
-    let first = bytes.split(|b| *b == b'\n').next().unwrap_or_default();
-    let header = String::from_utf8_lossy(first);
-    REQUIRED.iter().all(|c| header.contains(c))
-}
-
-fn time(s: &str) -> Option<DateTime<Utc>> {
-    parse_time(s).or_else(|| {
-        [
-            "%Y-%m-%d %H:%M:%S",
-            "%Y-%m-%d %H:%M",
-            "%m/%d/%Y %H:%M:%S",
-            "%m/%d/%Y %H:%M",
-        ]
-        .iter()
-        .find_map(|f| NaiveDateTime::parse_from_str(s.trim(), f).ok())
-        .map(|t| t.and_utc())
-    })
-}
-
-fn truthy(s: &str) -> bool {
-    matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
-}
-
-fn number(s: &str) -> Option<f64> {
-    s.trim().parse::<f64>().ok().filter(|v| v.is_finite())
-}
-
-#[derive(Default)]
-struct Workout {
-    program: String,
-    day: String,
-    sets: Vec<RawSet>,
-    last_set_at: Option<DateTime<Utc>>,
-    notes: Vec<String>,
+    from_csv::looks_like(bytes)
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Vec<RawActivity>> {
-    let csv_err = |e: csv::Error| ImportError::Csv(e.to_string());
-    let mut reader = csv::ReaderBuilder::new()
-        .flexible(true)
-        .trim(csv::Trim::All)
-        .from_reader(bytes);
-    let headers = reader.headers().map_err(csv_err)?.clone();
-    let col = |name: &str| headers.iter().position(|h| h == name);
-    let idx: BTreeMap<&str, usize> = [
-        "Workout DateTime",
-        "Program",
-        "Day Name",
-        "Exercise",
-        "Is Warmup Set?",
-        "Completed Reps",
-        "Completed RPE",
-        "Completed Weight Value",
-        "Completed Weight Unit",
-        "Completed Reps Time",
-        "Notes",
-    ]
-    .into_iter()
-    .filter_map(|n| Some((n, col(n)?)))
-    .collect();
-    for required in REQUIRED {
-        if !idx.contains_key(required) {
-            return Err(ImportError::Csv(format!("missing column {required}")));
-        }
-    }
-
-    let mut workouts: BTreeMap<DateTime<Utc>, Workout> = BTreeMap::new();
-    for record in reader.records() {
-        let record = record.map_err(csv_err)?;
-        let get = |n: &str| idx.get(n).and_then(|i| record.get(*i)).unwrap_or_default();
-        let Some(start) = time(get("Workout DateTime")) else {
-            continue;
-        };
-        let exercise = get("Exercise").to_string();
-        if exercise.is_empty() {
-            continue;
-        }
-        let w = workouts.entry(start).or_default();
-        w.program = get("Program").to_string();
-        w.day = get("Day Name").to_string();
-        let to_kg = if get("Completed Weight Unit").eq_ignore_ascii_case("lb") {
-            KG_PER_LB
-        } else {
-            1.0
-        };
-        w.sets.push(RawSet {
-            exercise,
-            set_idx: w.sets.len() as u32,
-            reps: number(get("Completed Reps")).map(|r| r.max(0.0) as u32),
-            load_kg: number(get("Completed Weight Value")).map(|v| v * to_kg),
-            rpe: number(get("Completed RPE")).filter(|r| *r > 0.0),
-            rir: None,
-            warmup: truthy(get("Is Warmup Set?")),
-            duration_s: None,
-        });
-        if let Some(t) = time(get("Completed Reps Time")) {
-            w.last_set_at = w.last_set_at.max(Some(t));
-        }
-        let note = get("Notes");
-        if !note.is_empty() && !w.notes.iter().any(|n| n == note) {
-            w.notes.push(note.to_string());
-        }
-    }
+    let workouts = from_csv::parse(bytes)?;
     if workouts.is_empty() {
         return Err(ImportError::Invalid(
             "no workouts in the Liftosaur file".into(),
         ));
     }
+    Ok(workouts.into_iter().map(Workout::into_activity).collect())
+}
 
-    Ok(workouts
-        .into_iter()
-        .map(|(start, w)| {
-            let mut raw = RawActivity::new(SourceFormat::Liftosaur, start, Sport::Strength);
-            raw.name = match (w.program.is_empty(), w.day.is_empty()) {
-                (false, false) => Some(format!("{} · {}", w.program, w.day)),
-                (true, false) => Some(w.day.clone()),
-                (false, true) => Some(w.program.clone()),
-                (true, true) => None,
-            };
-            raw.device = Some("Liftosaur".into());
-            raw.notes = (!w.notes.is_empty()).then(|| w.notes.join("\n\n"));
-            let timed = w
-                .last_set_at
-                .map(|t| (t - start).num_seconds() as f64 + 60.0)
-                .filter(|d| *d > 0.0);
-            raw.totals.elapsed_s = Some(timed.unwrap_or(w.sets.len() as f64 * SECONDS_PER_SET));
-            raw.sets = w.sets;
-            raw
-        })
-        .collect())
+/// `value` in `unit` (Liftosaur's "kg" or "lb") as kilograms.
+fn to_kg(value: f64, unit: &str) -> f64 {
+    if unit.trim().eq_ignore_ascii_case("lb") {
+        value * KG_PER_LB
+    } else {
+        value
+    }
+}
+
+/// One workout as an export gives it, before it becomes an activity.
+struct Workout {
+    start: DateTime<Utc>,
+    program: String,
+    day: String,
+    sets: Vec<RawSet>,
+    /// When the workout was finished, when the export says.
+    end: Option<DateTime<Utc>>,
+    last_set_at: Option<DateTime<Utc>>,
+    notes: Vec<String>,
+}
+
+impl Workout {
+    fn new(start: DateTime<Utc>) -> Self {
+        Self {
+            start,
+            program: String::new(),
+            day: String::new(),
+            sets: Vec::new(),
+            end: None,
+            last_set_at: None,
+            notes: Vec::new(),
+        }
+    }
+
+    /// Keeps a non-empty note once.
+    fn add_note(&mut self, note: &str) {
+        let note = note.trim();
+        if !note.is_empty() && !self.notes.iter().any(|n| n == note) {
+            self.notes.push(note.to_string());
+        }
+    }
+
+    fn name(&self) -> Option<String> {
+        match (self.program.is_empty(), self.day.is_empty()) {
+            (false, false) => Some(format!("{} · {}", self.program, self.day)),
+            (true, false) => Some(self.day.clone()),
+            (false, true) => Some(self.program.clone()),
+            (true, true) => None,
+        }
+    }
+
+    /// Seconds from the start to the end, or to a minute after the last
+    /// set, or [`SECONDS_PER_SET`] for each set.
+    fn elapsed_s(&self) -> f64 {
+        let after = |t: DateTime<Utc>, pad: f64| {
+            Some((t - self.start).num_seconds() as f64 + pad).filter(|d| *d > 0.0)
+        };
+        self.end
+            .and_then(|t| after(t, 0.0))
+            .or_else(|| self.last_set_at.and_then(|t| after(t, 60.0)))
+            .unwrap_or(self.sets.len() as f64 * SECONDS_PER_SET)
+    }
+
+    fn into_activity(self) -> RawActivity {
+        let mut raw = RawActivity::new(SourceFormat::Liftosaur, self.start, Sport::Strength);
+        raw.name = self.name();
+        raw.device = Some("Liftosaur".into());
+        raw.notes = (!self.notes.is_empty()).then(|| self.notes.join("\n\n"));
+        raw.totals.elapsed_s = Some(self.elapsed_s());
+        raw.sets = self.sets;
+        raw
+    }
 }
 
 #[cfg(test)]

@@ -149,4 +149,34 @@ mod tests {
             .unwrap();
         assert_eq!(top[0].value, 100.0, "warm-ups are ignored");
     }
+
+    #[test]
+    fn liftosaur_json_import_lands_on_the_same_exercises() {
+        let json = r#"{"version": "1", "programs": [], "settings": {}, "history": [
+            {"vtype": "history_record", "date": "2025-03-01T17:00:00.000Z",
+             "programName": "P", "dayName": "D1", "entries": [
+                {"exercise": {"id": "squat", "equipment": "barbell"}, "warmupSets": [], "sets": [
+                    {"completedReps": 5, "completedWeight": {"value": 100, "unit": "kg"},
+                     "isCompleted": true}]}]}]}"#;
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let reports = lib
+            .import_bytes(
+                json.as_bytes(),
+                Some("liftosaur.json"),
+                DuplicatePolicy::Ask,
+            )
+            .unwrap();
+        let ImportOutcome::Imported { id } = reports[0].outcome else {
+            panic!("{reports:?}")
+        };
+        assert_eq!(lib.strength_sets(id).unwrap().len(), 1);
+        let p = lib
+            .strength_progress("back-squat", StrengthMeasure::TopLoad, None, None)
+            .unwrap();
+        assert_eq!(p[0].value, 100.0);
+        let hash = crate::originals::hash(json.as_bytes());
+        let kept = crate::originals::stored(lib.root(), &hash).unwrap();
+        assert_eq!(kept.extension().unwrap(), "json");
+    }
 }

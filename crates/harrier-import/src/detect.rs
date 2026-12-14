@@ -10,6 +10,7 @@ pub enum Format {
     Gpx,
     Tcx,
     Liftosaur,
+    LiftosaurJson,
     GoldenCheetah,
 }
 
@@ -19,8 +20,16 @@ impl Format {
             Format::Fit => harrier_core::SourceFormat::Fit,
             Format::Gpx => harrier_core::SourceFormat::Gpx,
             Format::Tcx => harrier_core::SourceFormat::Tcx,
-            Format::Liftosaur => harrier_core::SourceFormat::Liftosaur,
+            Format::Liftosaur | Format::LiftosaurJson => harrier_core::SourceFormat::Liftosaur,
             Format::GoldenCheetah => harrier_core::SourceFormat::GoldenCheetah,
+        }
+    }
+
+    /// File extension used in the originals store.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Format::LiftosaurJson => "json",
+            other => other.source().extension(),
         }
     }
 }
@@ -33,8 +42,11 @@ pub fn detect(bytes: &[u8]) -> Option<Format> {
     if crate::goldencheetah::looks_like(bytes) {
         return Some(Format::GoldenCheetah);
     }
-    if crate::liftosaur::looks_like(bytes) {
+    if crate::liftosaur::looks_like_csv(bytes) {
         return Some(Format::Liftosaur);
+    }
+    if crate::liftosaur::looks_like_json(bytes) {
+        return Some(Format::LiftosaurJson);
     }
     let head = bytes
         .iter()

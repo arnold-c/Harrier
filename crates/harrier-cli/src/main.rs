@@ -22,7 +22,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Import files or folders of FIT, GPX and TCX files.
+    /// Import files or folders of FIT, GPX, TCX and Liftosaur (CSV or JSON)
+    /// files.
     Import {
         paths: Vec<PathBuf>,
         /// What to do with likely duplicates: ask (report), skip, replace,

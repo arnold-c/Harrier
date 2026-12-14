@@ -85,7 +85,13 @@ impl Library {
                 continue;
             }
             if let Some(bytes) = path.as_deref().and_then(|p| same_file(p, &hash)) {
-                let ext = originals::extension(format.extension(), &bytes);
+                let read_as = harrier_import::unwrap_gzip(&bytes)
+                    .ok()
+                    .and_then(|b| harrier_import::detect(&b));
+                let ext = originals::extension(
+                    read_as.map_or(format.extension(), |f| f.extension()),
+                    &bytes,
+                );
                 originals::keep(dest, &hash, &ext, &bytes)?;
                 copied += 1;
             }

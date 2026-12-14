@@ -78,7 +78,8 @@ cannot be finished from the sandbox.
 ## Import and normalising
 
 - Format detection by content: FIT magic, XML root (`gpx`,
-  `TrainingCenterDatabase`), Liftosaur header, GoldenCheetah `RIDE` JSON;
+  `TrainingCenterDatabase`), Liftosaur CSV header, Liftosaur JSON
+  (`history` and `settings` keys), GoldenCheetah `RIDE` JSON;
   gzip is unwrapped first.
 - Resampling to 1 Hz interpolates across gaps up to **15 s**; longer gaps
   (pauses, dropouts) become `NaN` and `moving = 0`. Distance is carried
@@ -104,9 +105,19 @@ cannot be finished from the sandbox.
 - Lat/lon are stored as `f32` (~0.5 m precision), like other channels.
 - Multi-activity files (TCX, Liftosaur) get per-activity hashes
   `<hash>#<i>`.
-- Liftosaur: workouts grouped by start time; duration from the last set
+- Liftosaur CSV: workouts grouped by start time; duration from the last set
   time + 60 s, or 150 s per set when absent. Unknown exercise names create
   new exercises; seeded aliases cover common lifts.
+- Liftosaur JSON ("Export data to JSON file", the app's whole storage):
+  only `history` is read; workouts in progress are skipped. Start from
+  `date` (the user can edit it), duration from `endTime - startTime`, else
+  as for the CSV. Only sets marked done (`isCompleted`, or with completed
+  reps in older exports) are kept; a timed set's `completedSetTimer` is its
+  duration. Exercise ids are named as the CSV names them (built-in table in
+  `liftosaur/exercises.rs`, custom names from `settings.exercises`, plus
+  ", Equipment" when not the default), so both exports reach the same
+  exercises. Workout and exercise notes become the activity's notes. The
+  original is kept as `.json`. Programs are not imported.
 - GoldenCheetah: intervals become laps; GC's `PTEST` intervals are not yet
   turned into test intervals.
 - **Matching** (Review; `harrier_service::matching`, setting

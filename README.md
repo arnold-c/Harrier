@@ -16,7 +16,7 @@ and what still needs doing on a Mac.
 ```text
 crates/
   harrier-core      domain types, units, ids, streams, profile rules
-  harrier-import    FIT, GPX, TCX, Liftosaur, body CSV, GoldenCheetah readers; 1 Hz normaliser
+  harrier-import    FIT, GPX, TCX, Liftosaur (CSV, JSON), body CSV, GoldenCheetah readers; 1 Hz normaliser
   harrier-store     SQLite migrations, repositories, stream codec (zstd f32)
   harrier-metrics   metric registry, built-ins, mean-max, PMC, CP fitting, zones, Rhai
   harrier-geo       route simplification, bounds index, segment matching, offline place names

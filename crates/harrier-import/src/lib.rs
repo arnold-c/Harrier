@@ -55,7 +55,8 @@ pub fn parse(bytes: &[u8]) -> Result<(Format, Vec<RawActivity>)> {
         Format::Fit => vec![fit::parse(&bytes)?],
         Format::Gpx => vec![gpx::parse(&bytes)?],
         Format::Tcx => tcx::parse(&bytes)?,
-        Format::Liftosaur => liftosaur::parse(&bytes)?,
+        Format::Liftosaur => liftosaur::parse_csv(&bytes)?,
+        Format::LiftosaurJson => liftosaur::parse_json(&bytes)?,
         Format::GoldenCheetah => vec![goldencheetah::parse(&bytes)?],
     };
     Ok((

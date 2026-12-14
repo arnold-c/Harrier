@@ -323,7 +323,7 @@ impl Library {
             })
             .collect();
         Ok(ReadFile {
-            ext: originals::extension(format.source().extension(), bytes),
+            ext: originals::extension(format.extension(), bytes),
             hash: file_hash,
             activities,
         })

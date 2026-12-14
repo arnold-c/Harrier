@@ -268,6 +268,31 @@ pub fn saved_match(
     Ok(json.map(|j| serde_json::from_str(&j)).transpose()?)
 }
 
+/// Marks a library activity a duplicate scan moved to the review list.
+pub fn mark_duplicate(conn: &Connection, activity: ActivityId) -> StoreResult<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO library_duplicate (activity_id) VALUES (?1)",
+        [activity],
+    )?;
+    Ok(())
+}
+
+/// Clears the mark, as the activity goes back into the library.
+pub fn unmark_duplicate(conn: &Connection, activity: ActivityId) -> StoreResult<()> {
+    conn.execute(
+        "DELETE FROM library_duplicate WHERE activity_id = ?1",
+        [activity],
+    )?;
+    Ok(())
+}
+
+/// Every activity marked as a library duplicate.
+pub fn duplicates(conn: &Connection) -> StoreResult<std::collections::HashSet<ActivityId>> {
+    let mut stmt = conn.prepare("SELECT activity_id FROM library_duplicate")?;
+    let rows = stmt.query_map([], |r| r.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Lets the auto-import offer the file again.
 pub fn unignore(conn: &Connection, athlete: AthleteId, file_hash: &str) -> StoreResult<()> {
     conn.execute(

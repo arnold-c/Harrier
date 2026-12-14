@@ -28,6 +28,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/022_activity_edits.sql")),
         M::up(include_str!("migrations/023_segments_routes_and_search.sql")),
         M::up(include_str!("migrations/024_import_match.sql")),
+        M::up(include_str!("migrations/025_library_duplicates.sql")),
     ])
 }
 

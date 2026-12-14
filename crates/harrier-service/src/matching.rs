@@ -570,18 +570,20 @@ impl Library {
         Ok(match measured {
             None => Resolution::Unmatched,
             Some(m) if fold && options.auto && options.accepts(&m) => {
-                Resolution::Folded(self.fold_in(n, m, &options)?)
+                Resolution::Folded(self.fold_in(&n.activity, &n.streams, m, &options)?)
             }
             Some(m) => Resolution::Candidate(m),
         })
     }
 
-    /// Adds what `n` has that the library activity `m` matched lacks
-    /// (streams, fields and metadata), and puts its file in the ignore list
-    /// with the verdict.
-    fn fold_in(
+    /// Stacks `incoming` (with streams `from`) onto the library activity
+    /// `m` matched: adds what it has that the library one lacks (streams,
+    /// fields and metadata, replacing nothing), and puts its file in the
+    /// ignore list with the verdict.
+    pub(crate) fn fold_in(
         &self,
-        n: &Normalised,
+        incoming: &NewActivity,
+        from: &Streams,
         m: ImportMatch,
         options: &MatchOptions,
     ) -> Result<ImportOutcome> {
@@ -589,9 +591,9 @@ impl Library {
         let conn = self.conn();
         let stored = activities::get(&conn, existing)?;
         let have = streams::load(&conn, existing, &[])?;
-        let (channels, fields) = missing_streams(&have, &n.streams);
-        merge_streams(&conn, existing, &n.streams, m.offset_s)?;
-        let (patch, filled) = fill_patch(&stored, &n.activity);
+        let (channels, fields) = missing_streams(&have, from);
+        merge_streams(&conn, existing, from, m.offset_s)?;
+        let (patch, filled) = fill_patch(&stored, incoming);
         if !filled.is_empty() {
             activities::fill(&conn, existing, &patch)?;
         }
@@ -601,12 +603,12 @@ impl Library {
             .chain(fields)
             .chain(filled)
             .collect();
-        if let Some(hash) = n.activity.file_hash.as_deref() {
+        if let Some(hash) = incoming.file_hash.as_deref() {
             imports::ignore_matched(
                 &conn,
                 self.athlete(),
                 originals::whole_file(hash),
-                n.activity.source_path.as_deref(),
+                incoming.source_path.as_deref(),
                 &options.verdict(m, added.clone()),
             )?;
         }

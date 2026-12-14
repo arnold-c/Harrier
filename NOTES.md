@@ -162,6 +162,24 @@ cannot be finished from the sandbox.
   - Duplicate policy "merge" keeps the stored activity and adds channels
     and fields it lacks, at the offset the streams line up. Laps, test
     intervals and sets of an auto-stacked file are not added.
+  - **Duplicate scan** (`harrier_service::duplicates`, job
+    `ScanDuplicates`, action `duplicates-scan` in the File menu and
+    Settings → Import, after a confirmation): library activities in start
+    order are matched by time to later ones (repeatedly, so a session
+    recorded three times is caught whole) and compared as imports are.
+    The one kept is the one edited, else a device file over a GC export
+    or manual entry, else the one stored first. Within the tolerances
+    (and with `auto`) the other is stacked onto it (`fold_in`: gaps
+    filled, nothing replaced) and deleted; its file goes in the ignore
+    list as "matched" and its original stays in the store, so Review can
+    bring it back. Other pairs: the other moves to the review list
+    (`staged = 1`, its match cached) marked in `library_duplicate`
+    (`StagedActivity.from_library`), tagged "Library duplicate" and
+    filterable (Show: Library duplicates). Accepting puts it back
+    (unmarked); skipping once deletes it as a library activity is (ignore
+    list "deleted"); merging drops it as any staged part. Each pair is
+    reported as `matched` or `staged`, so the usual summary and review
+    prompt follow; no pairs says "No duplicates found".
 - **Auto-import** (Review): Settings → Import watches any number of
   folders (recursively; setting `auto_import`). With review on (the
   default) new files are **staged**: stored as activities with

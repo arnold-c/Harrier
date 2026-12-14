@@ -104,6 +104,9 @@ pub struct StagedActivity {
     pub activity: Activity,
     pub likely_duplicate: Option<Activity>,
     pub matched: Option<ImportMatch>,
+    /// A library activity a duplicate scan moved here, rather than a new
+    /// file.
+    pub from_library: bool,
 }
 
 /// The path with links and `..` resolved as far as it exists.
@@ -356,15 +359,18 @@ impl Library {
         let mut library =
             activities::list(&conn, self.athlete(), &activities::ActivityFilter::default())?;
         library.sort_by_key(|a| a.fields.start_utc);
+        let duplicates = imports::duplicates(&conn)?;
         staged
             .into_iter()
             .map(|activity| {
                 let a = &activity.fields;
+                let from_library = duplicates.contains(&activity.id);
                 let Some(t) = match_by_time(near(&library, a, tol), a, tol) else {
                     return Ok(StagedActivity {
                         activity,
                         likely_duplicate: None,
                         matched: None,
+                        from_library,
                     });
                 };
                 let matched = match imports::saved_match(&conn, activity.id, t.existing.id)? {
@@ -381,6 +387,7 @@ impl Library {
                     likely_duplicate: Some(t.existing.clone()),
                     matched: Some(matched),
                     activity,
+                    from_library,
                 })
             })
             .collect()
@@ -398,8 +405,8 @@ impl Library {
         }
     }
 
-    /// Moves staged activities into the library. Their segment efforts are
-    /// still to be matched.
+    /// Moves staged activities into the library (library duplicates back
+    /// into it). Their segment efforts are still to be matched.
     pub fn accept_staged(&self, ids: &[ActivityId]) -> Result<()> {
         for id in ids {
             self.expect_stage(*id, Stage::Review)?;
@@ -408,6 +415,7 @@ impl Library {
         let tx = conn.unchecked_transaction()?;
         for id in ids {
             activities::set_stage(&tx, *id, Stage::Library)?;
+            imports::unmark_duplicate(&tx, *id)?;
         }
         tx.commit()?;
         Ok(())
@@ -415,14 +423,19 @@ impl Library {
 
     /// Drops staged activities. With `forever`, their files go in the ignore
     /// list; otherwise the auto-import offers them again when it next sees
-    /// them (at start-up, or when they change).
+    /// them (at start-up, or when they change). A library duplicate skipped
+    /// once is deleted as a library activity is: its file goes in the ignore
+    /// list as deleted, where it can be reviewed again.
     pub fn skip_staged(&self, ids: &[ActivityId], forever: bool) -> Result<()> {
         for id in ids {
             self.expect_stage(*id, Stage::Review)?;
         }
+        let duplicates = imports::duplicates(&self.conn())?;
         for id in ids {
             if forever {
                 self.ignore_file_of(*id, IgnoreReason::Skipped)?;
+            } else if duplicates.contains(id) {
+                self.ignore_file_of(*id, IgnoreReason::Deleted)?;
             }
             activities::delete(&self.conn(), *id)?;
         }

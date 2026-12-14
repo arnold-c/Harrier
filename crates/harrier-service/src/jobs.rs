@@ -46,6 +46,9 @@ pub enum Job {
     /// Match activities just accepted into the library against every
     /// segment.
     MatchSegments { activities: Vec<ActivityId> },
+    /// Look for sessions recorded twice in the library: stack close pairs
+    /// and move the rest to the review list (see [`crate::duplicates`]).
+    ScanDuplicates,
     /// Re-read activities an older importer read from their original files,
     /// compute metrics for every stale activity, and look up the places of
     /// activities stored before places were recorded.
@@ -193,6 +196,11 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             match_segments(lib, activities, &emit)?;
             Ok(vec![])
         }
+        Job::ScanDuplicates => {
+            let reports = lib.scan_duplicates(&mut |d, t| emit("Looking for duplicates", d, t))?;
+            lib.write_stream_catalog()?;
+            Ok(reports)
+        }
         Job::Recompute => {
             lib.reread_outdated(&mut |d, t| emit("Re-reading files", d, t))?;
             lib.recompute_stale(&mut |d, t| emit("Computing metrics", d, t))?;
@@ -227,6 +235,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
         Job::AutoImport { scan: true, .. } => "Folder scan",
         Job::AutoImport { .. } => "Auto-import",
         Job::MatchSegments { .. } => "Segments",
+        Job::ScanDuplicates => "Duplicate scan",
         Job::Recompute => "Metrics",
         Job::RematchSegment { .. } => "Segment",
         Job::PlanSolve { .. } => "Plan",

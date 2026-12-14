@@ -35,6 +35,7 @@ export const ACTIONS = [
   action("import-folder", "Import folder…", "File", ["Shift+Cmd+O"], true),
   action("import-gc-athlete", "Import GoldenCheetah athlete…", "File", [], true),
   action("import-scan", "Scan watched folders…", "File", [], true),
+  action("duplicates-scan", "Scan library for duplicates…", "File", [], true),
   action("export-library", "Export library…", "File", [], true),
   action("recompute-metrics", "Recompute stale metrics", "File"),
   action("import-review", "Review new activities…", "File"),

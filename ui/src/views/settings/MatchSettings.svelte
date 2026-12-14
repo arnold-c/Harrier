@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { api, inTauri } from "../../api/client";
   import type { MatchOptions, MatchStream } from "../../api/client";
+  import { scanDuplicatesDialog } from "../../app/import";
   import { STREAMS, STREAM_LABELS } from "../../lib/matching";
   import { Feedback } from "./feedback.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
@@ -130,6 +131,11 @@
       <p class="muted">Empty fields use the tolerance for every stream.</p>
     </div>
   {/if}
+  <div class="row">
+    <button onclick={scanDuplicatesDialog} title="Apply these settings to activities already in the library (also in the File menu)">
+      Scan library for duplicates…
+    </button>
+  </div>
 </div>
 
 <style>

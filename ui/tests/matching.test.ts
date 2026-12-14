@@ -51,14 +51,15 @@ describe("describing matches", () => {
 
 describe("review filters", () => {
   const library = { id: 1 } as Activity;
-  const staged = (id: number, matched: ImportMatch | null): StagedActivity => ({
+  const staged = (id: number, matched: ImportMatch | null, from_library = false): StagedActivity => ({
     activity: { id } as Activity,
     likely_duplicate: matched ? library : null,
     matched,
+    from_library,
   });
   const list = [
     staged(1, same()),
-    staged(2, same({ streams: [{ stream: "hr", diff_pct: 4, seconds: 3600 }] })),
+    staged(2, same({ streams: [{ stream: "hr", diff_pct: 4, seconds: 3600 }] }), true),
     staged(3, same({ kind: "continues", streams: [] })),
     staged(4, null),
   ];
@@ -68,6 +69,7 @@ describe("review filters", () => {
     expect(ids({})).toEqual([1, 2, 3, 4]);
     expect(ids({ show: "compare" })).toEqual([1, 2, 3]);
     expect(ids({ show: "new" })).toEqual([4]);
+    expect(ids({ show: "duplicates" })).toEqual([2]);
   });
 
   it("narrows to matches that stack or extend", () => {

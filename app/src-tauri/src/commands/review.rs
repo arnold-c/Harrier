@@ -40,6 +40,15 @@ pub fn staged_skip(
     Ok(state.lib.skip_staged(&ids, forever)?)
 }
 
+/// Queues a scan of the library for sessions recorded twice: close pairs
+/// are stacked onto the activity kept, others move to the review list.
+/// Returns the job id.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn duplicates_scan(state: State<'_, AppState>) -> AppResult<u32> {
+    Ok(state.jobs.submit(Job::ScanDuplicates) as u32)
+}
+
 /// Files the auto-import does not offer again, most recent first.
 #[tauri::command(async)]
 #[specta::specta]

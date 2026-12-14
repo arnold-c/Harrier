@@ -6,7 +6,7 @@
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { api, errorMessage, inTauri, onMenu } from "../api/client";
   import { exportLibraryDialog } from "./library";
-  import { importFilesDialog, importFolderDialog, importGcAthleteDialog, importPaths } from "./import";
+  import { importFilesDialog, importFolderDialog, importGcAthleteDialog, importPaths, scanDuplicatesDialog } from "./import";
   import type { SegmentInfo } from "../api/client";
   import { bindings, handleKey, loadBindings, onActions, runAction, shortcutHint } from "./actions";
   import type { ActionId } from "./actions";
@@ -113,6 +113,7 @@
       "import-gc-athlete": importGcAthleteDialog,
       "import-review": openReview,
       "import-scan": () => scanOpen.set(true),
+      "duplicates-scan": scanDuplicatesDialog,
       "segments-review": () => (segmentReviewOpen = true),
       "export-library": exportLibraryDialog,
       "recompute-metrics": () =>

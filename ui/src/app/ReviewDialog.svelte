@@ -30,6 +30,11 @@
     { key: "all", label: "All", title: "Every new activity" },
     { key: "compare", label: "To compare", title: "Only activities that match one in the library and need comparing before merging" },
     { key: "new", label: "No match", title: "Only activities with no match in the library, ready to accept" },
+    {
+      key: "duplicates",
+      label: "Library duplicates",
+      title: "Only library activities a duplicate scan moved here: accept to put one back, merge, or skip to delete it",
+    },
   ];
   const KINDS: Option[] = [
     { key: "all", label: "All", title: "Any merge" },
@@ -153,7 +158,7 @@
     <div class="modal review" role="dialog" aria-modal="true" aria-label="New activities">
       <div class="review-header">
         <div class="row header-top">
-          <h3 class="grow">New activities to review ({ids.length})</h3>
+          <h3 class="grow">Activities to review ({ids.length})</h3>
           <button type="button" class="mini" disabled={allChosen} onclick={() => selectAll(true)}>Select all</button>
           <button type="button" class="mini" disabled={noneChosen} onclick={() => selectAll(false)}>Select none</button>
           <button type="button" onclick={close} title="Keep them waiting; the Review button brings this back">Later</button>
@@ -239,6 +244,11 @@
                 <td class="name">
                   <span class="bar" style:background={SPORT_COLOURS[a.sport]}></span>
                   {a.name}
+                  {#if s.from_library}
+                    <span class="chip dup-tag" title="From the library: a duplicate scan moved it here. Accept puts it back; skipping deletes it (Settings → Import lists it)">
+                      Library duplicate
+                    </span>
+                  {/if}
                   {#if s.likely_duplicate}
                     {@const d = s.likely_duplicate}
                     <div class="dup">
@@ -361,6 +371,11 @@
   }
   .pct {
     width: 4.5em;
+  }
+  .dup-tag {
+    margin-left: 4px;
+    background: #7c3aed;
+    color: #fff;
   }
   .kind {
     margin-right: 4px;

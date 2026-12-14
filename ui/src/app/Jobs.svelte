@@ -31,7 +31,10 @@
       if (p.error) note(`${p.label} failed: ${p.error}`, true);
       else if (p.label === "Folder scan" && !autoImportNews(p.reports)) {
         tell("No new files to import", nothingNewDetail(p.reports));
+      } else if (p.label === "Duplicate scan" && p.reports.length === 0) {
+        tell("No duplicates found", "No library activity was recorded at the same time as another, or carries straight on from one.");
       } else if (
+        p.label === "Duplicate scan" ||
         p.label === "Import" ||
         p.label === "GoldenCheetah import" ||
         ((p.label === "Auto-import" || p.label === "Folder scan") && autoImportNews(p.reports))

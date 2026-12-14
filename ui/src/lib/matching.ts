@@ -90,8 +90,11 @@ export function describeMatch(m: ImportMatch): string {
 
 /** The review list's filters; each narrows the others. */
 export type ReviewFilters = {
-  /** Every activity, those matching a library one, or those matching none. */
-  show: "all" | "compare" | "new";
+  /**
+   * Every activity, those matching a library one, those matching none, or
+   * library activities a duplicate scan moved to the list.
+   */
+  show: "all" | "compare" | "new" | "duplicates";
   /** Any merge kind, or only matches that stack or extend. */
   kind: "all" | MergeKind;
   /**
@@ -111,7 +114,7 @@ export function passes(s: StagedActivity, f: ReviewFilters): boolean {
   const m = s.matched;
   const matches = s.likely_duplicate !== null;
   return (
-    (f.show === "all" || matches === (f.show === "compare")) &&
+    (f.show === "all" || (f.show === "duplicates" ? s.from_library : matches === (f.show === "compare"))) &&
     (f.kind === "all" || (m !== null && mergeKind(m) === f.kind)) &&
     (f.closeness === "off" || (m !== null && within(m, f.tolerancePct, f.timeToleranceS) === (f.closeness === "within")))
   );

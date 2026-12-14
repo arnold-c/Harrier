@@ -3,6 +3,7 @@
 
 import { api, errorMessage } from "../api/client";
 import type { DuplicatePolicy, ImportReport } from "../api/client";
+import { askConfirm, notify } from "../lib/ask";
 import { pickActivityFiles, pickFolder } from "../lib/dialog";
 import { writable } from "svelte/store";
 
@@ -31,6 +32,25 @@ export async function importGcAthleteDialog(): Promise<void> {
   if (!folder) return;
   try {
     await api.importGcAthlete(folder, "ask");
+  } catch (e) {
+    importError.set(errorMessage(e));
+  }
+}
+
+/**
+ * Scans the library for sessions recorded twice, after saying what it
+ * does: close pairs are stacked, others move to the review list.
+ */
+export async function scanDuplicatesDialog(): Promise<void> {
+  const ask =
+    "Look for sessions recorded twice in the library? Recordings matching within your tolerances (Settings → Import) are " +
+    "stacked: the one you edited (or the device file, or the one imported first) is kept and gains what the other has, " +
+    "and the other is removed; Settings → Import lists it, where you can review it again. Other matches move to the " +
+    "review list, tagged as duplicates, for you to merge, keep or skip.";
+  if (!(await askConfirm(ask, { action: "Scan library" }))) return;
+  try {
+    await api.duplicatesScan();
+    notify("Looking for duplicates in the background…");
   } catch (e) {
     importError.set(errorMessage(e));
   }

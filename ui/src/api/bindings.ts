@@ -83,6 +83,12 @@ export const commands = {
 	 *  their files again.
 	 */
 	stagedSkip: (ids: number[], forever: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("staged_skip", { ids, forever }, options),
+	/**
+	 *  Queues a scan of the library for sessions recorded twice: close pairs
+	 *  are stacked onto the activity kept, others move to the review list.
+	 *  Returns the job id.
+	 */
+	duplicatesScan: (options?: InvokeOptions) => __TAURI_INVOKE<number>("duplicates_scan", undefined, options),
 	/**  Files the auto-import does not offer again, most recent first. */
 	ignoredFilesList: (options?: InvokeOptions) => __TAURI_INVOKE<IgnoredFile[]>("ignored_files_list", undefined, options),
 	/**  Lets the auto-import offer a file again. */
@@ -1234,9 +1240,9 @@ export type MeanMaxCurve = {
 
 /**
  *  A menu item was chosen; the UI runs the action with that id
- *  ("import-files", "import-folder", "import-scan", "export-library",
- *  "search", "settings", and the Athlete menu's "athlete-settings",
- *  "body-import", "thresholds-edit" and "zones-…").
+ *  ("import-files", "import-folder", "import-scan", "duplicates-scan",
+ *  "export-library", "search", "settings", and the Athlete menu's
+ *  "athlete-settings", "body-import", "thresholds-edit" and "zones-…").
  */
 export type MenuAction = string;
 
@@ -1863,6 +1869,11 @@ export type StagedActivity = {
 	activity: Activity,
 	likely_duplicate: Activity | null,
 	matched: ImportMatch | null,
+	/**
+	 *  A library activity a duplicate scan moved here, rather than a new
+	 *  file.
+	 */
+	from_library: boolean,
 };
 
 export type Stat = "sum" | "mean" | "max" | "min";

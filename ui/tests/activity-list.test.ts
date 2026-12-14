@@ -491,11 +491,13 @@ describe("ActivityList", () => {
         activity: { ...makeActivity(101, "2026-05-01", "run", "GC Spring Run"), format: "goldencheetah" },
         likely_duplicate: dataset.find((a) => a.id === 2)!,
         matched: null,
+        from_library: false,
       },
       {
         activity: { ...makeActivity(102, "2018-01-20", "bike", "GC Winter Base"), format: "goldencheetah" },
         likely_duplicate: dataset.find((a) => a.id === 7)!,
         matched: null,
+        from_library: false,
       },
     ]);
     mountList();

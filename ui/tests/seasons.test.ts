@@ -1,11 +1,26 @@
 import { mount, tick, unmount } from "svelte";
+import { get } from "svelte/store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../src/api/client";
 import type { Season } from "../src/api/bindings";
 import { runAction } from "../src/app/actions";
 import { canReparent, dateOverlap, flattenSeasonTree, reorderSibling, stepSeason } from "../src/lib/seasons";
-import { rangeChoice, rolling, seasonsReversed } from "../src/state/context";
+import {
+  FALLBACK_OVERVIEW_DEFAULT,
+  customRanges,
+  defaultOverviewRange,
+  defaultOverviewRangeKey,
+  parseDefaultOverviewRange,
+  parseDefaultOverviewRangeKey,
+  rangeChoice,
+  resetUserPickedRange,
+  resolveDefaultOverviewRange,
+  rolling,
+  seasonsReversed,
+  selectRangeChoice,
+} from "../src/state/context";
 import SeasonPane from "../src/views/overview/SeasonPane.svelte";
+import GeneralSettings from "../src/views/settings/GeneralSettings.svelte";
 
 const mk = (overrides: Partial<Season>): Season => ({
   id: 1,
@@ -168,6 +183,9 @@ describe("SeasonPane season order toggle", () => {
     host = document.createElement("div");
     document.body.appendChild(host);
     seasonsReversed.set(false);
+    defaultOverviewRange.set(FALLBACK_OVERVIEW_DEFAULT);
+    customRanges.set([]);
+    resetUserPickedRange();
     localStorage.clear();
     rangeChoice.set(rolling("6w"));
     storedSeasons = [
@@ -192,6 +210,9 @@ describe("SeasonPane season order toggle", () => {
     host.remove();
     vi.restoreAllMocks();
     seasonsReversed.set(false);
+    defaultOverviewRange.set(FALLBACK_OVERVIEW_DEFAULT);
+    customRanges.set([]);
+    resetUserPickedRange();
     localStorage.clear();
   });
 
@@ -226,5 +247,153 @@ describe("SeasonPane season order toggle", () => {
     await tick();
     expect(displayedSeasonIds()).toEqual([1, 3, 2]);
     expect(localStorage.getItem("harrier.seasonsReversed.v1")).toBe("false");
+  });
+
+  it("applies a configured season/phase default on load unless user already picked a range", async () => {
+    storedSeasons = [
+      mk({ id: 1, name: "2026", kind: "season", start_date: "2026-01-01", end_date: "2026-12-31", sort_order: 10 }),
+      mk({ id: 2, name: "Peak Phase", kind: "phase", parent_id: 1, start_date: "2026-05-01", end_date: "2026-06-15", sort_order: 10 }),
+    ];
+    defaultOverviewRange.set({ type: "season", id: 2 });
+    rangeChoice.set(rolling("6w"));
+
+    component = mount(SeasonPane, { target: host, props: { onfitcp: () => {} } });
+    await vi.waitFor(() =>
+      expect(get(rangeChoice)).toEqual({
+        type: "season",
+        id: 2,
+        name: "Peak Phase",
+        range: { from: "2026-05-01", to: "2026-06-15" },
+      }),
+    );
+
+    // If user manually selects another range, remounting/reloading won't override it.
+    selectRangeChoice(rolling("12m"));
+    void unmount(component);
+    component = mount(SeasonPane, { target: host, props: { onfitcp: () => {} } });
+    await vi.waitFor(() => expect(displayedSeasonIds()).toEqual([1, 2]));
+    expect(get(rangeChoice)).toMatchObject({ type: "rolling", key: "12m" });
+  });
+});
+
+describe("default overview view setting", () => {
+  let host: HTMLDivElement;
+  let component: ReturnType<typeof mount> | null = null;
+
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    seasonsReversed.set(false);
+    defaultOverviewRange.set(FALLBACK_OVERVIEW_DEFAULT);
+    customRanges.set([]);
+    resetUserPickedRange();
+    rangeChoice.set(rolling("6w"));
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    if (component) {
+      void unmount(component);
+      component = null;
+    }
+    host.remove();
+    vi.restoreAllMocks();
+    seasonsReversed.set(false);
+    defaultOverviewRange.set(FALLBACK_OVERVIEW_DEFAULT);
+    customRanges.set([]);
+    resetUserPickedRange();
+    rangeChoice.set(rolling("6w"));
+    localStorage.clear();
+  });
+
+  it("parses, serializes and resolves rolling, custom, and season/phase defaults with safe fallback", () => {
+    const seasons: Season[] = [
+      mk({ id: 10, name: "2026", kind: "season", start_date: "2026-01-01", end_date: "2026-12-31", sort_order: 10 }),
+      mk({ id: 11, name: "Taper", kind: "phase", parent_id: 10, start_date: "2026-09-01", end_date: "2026-09-20", sort_order: 10 }),
+    ];
+    const customs = [{ id: "cr-1", name: "Spring Block", kind: "fixed" as const, from: "2026-03-01", to: "2026-05-01" }];
+    const today = new Date(2026, 5, 1);
+
+    expect(parseDefaultOverviewRange({ type: "rolling", key: "12m" })).toEqual({ type: "rolling", key: "12m" });
+    expect(parseDefaultOverviewRange({ type: "rolling", key: "bogus" })).toEqual(FALLBACK_OVERVIEW_DEFAULT);
+    expect(parseDefaultOverviewRange({ type: "season", id: 11 })).toEqual({ type: "season", id: 11 });
+    expect(parseDefaultOverviewRange({ type: "season", id: -1 })).toEqual(FALLBACK_OVERVIEW_DEFAULT);
+    expect(parseDefaultOverviewRange({ type: "custom", id: "cr-1" })).toEqual({ type: "custom", id: "cr-1" });
+    expect(parseDefaultOverviewRange(null)).toEqual(FALLBACK_OVERVIEW_DEFAULT);
+
+    expect(defaultOverviewRangeKey({ type: "rolling", key: "3m" })).toBe("rolling:3m");
+    expect(parseDefaultOverviewRangeKey("rolling:3m")).toEqual({ type: "rolling", key: "3m" });
+    expect(defaultOverviewRangeKey({ type: "season", id: 11 })).toBe("season:11");
+    expect(parseDefaultOverviewRangeKey("season:11")).toEqual({ type: "season", id: 11 });
+    expect(defaultOverviewRangeKey({ type: "custom", id: "cr-1" })).toBe("custom:cr-1");
+    expect(parseDefaultOverviewRangeKey("custom:cr-1")).toEqual({ type: "custom", id: "cr-1" });
+
+    expect(resolveDefaultOverviewRange({ type: "rolling", key: "all" }, seasons, customs, today)).toMatchObject({
+      type: "rolling",
+      key: "all",
+    });
+    expect(resolveDefaultOverviewRange({ type: "season", id: 11 }, seasons, customs, today)).toEqual({
+      type: "season",
+      id: 11,
+      name: "Taper",
+      range: { from: "2026-09-01", to: "2026-09-20" },
+    });
+    expect(resolveDefaultOverviewRange({ type: "custom", id: "cr-1" }, seasons, customs, today)).toEqual({
+      type: "custom",
+      id: "cr-1",
+      name: "Spring Block",
+      range: { from: "2026-03-01", to: "2026-05-01" },
+    });
+    // Missing/deleted season or custom range falls back to Last 6 weeks.
+    expect(resolveDefaultOverviewRange({ type: "season", id: 999 }, seasons, customs, today)).toMatchObject({
+      type: "rolling",
+      key: "6w",
+    });
+    expect(resolveDefaultOverviewRange({ type: "custom", id: "missing" }, seasons, customs, today)).toMatchObject({
+      type: "rolling",
+      key: "6w",
+    });
+  });
+
+  it("lets users choose a rolling range, custom range, season, or phase in GeneralSettings", async () => {
+    const seasons: Season[] = [
+      mk({ id: 1, name: "2026", kind: "season", start_date: "2026-01-01", end_date: "2026-12-31", sort_order: 10 }),
+      mk({ id: 2, name: "Build", kind: "block", parent_id: 1, start_date: "2026-04-01", end_date: "2026-06-30", sort_order: 10 }),
+      mk({ id: 3, name: "Peak", kind: "phase", parent_id: 2, start_date: "2026-06-01", end_date: "2026-06-30", sort_order: 10 }),
+    ];
+    customRanges.set([{ id: "cr-90", name: "Last 90d", kind: "rolling", days: 90 }]);
+    vi.spyOn(api, "seasonsList").mockResolvedValue(seasons);
+
+    component = mount(GeneralSettings, { target: host });
+    const select = host.querySelector<HTMLSelectElement>('select[aria-label="Default overview view"]')!;
+    expect(select).not.toBeNull();
+
+    await vi.waitFor(() => expect(select.querySelector('option[value="season:3"]')).not.toBeNull());
+    expect(select.querySelector('option[value="rolling:6w"]')).not.toBeNull();
+    expect(select.querySelector('option[value="custom:cr-90"]')).not.toBeNull();
+    expect(select.value).toBe("rolling:6w");
+
+    // Pick a phase -> saves preference and updates untouched overview range immediately.
+    select.value = "season:3";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await tick();
+
+    expect(get(defaultOverviewRange)).toEqual({ type: "season", id: 3 });
+    expect(JSON.parse(localStorage.getItem("harrier.overviewDefaultRange.v1")!)).toEqual({ type: "season", id: 3 });
+    expect(get(rangeChoice)).toEqual({
+      type: "season",
+      id: 3,
+      name: "Peak",
+      range: { from: "2026-06-01", to: "2026-06-30" },
+    });
+
+    // Once user has explicitly picked a range in Overview, changing the setting saves without clobbering current view.
+    selectRangeChoice(rolling("3m"));
+    select.value = "rolling:12m";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await tick();
+
+    expect(get(defaultOverviewRange)).toEqual({ type: "rolling", key: "12m" });
+    expect(get(rangeChoice)).toMatchObject({ type: "rolling", key: "3m" });
   });
 });

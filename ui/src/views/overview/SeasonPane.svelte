@@ -15,13 +15,17 @@
     customDateRange,
     customRanges,
     dataVersion,
+    defaultOverviewRange,
+    hasUserPickedRange,
     rangeChoice,
     resolveCustomRange,
+    resolveDefaultOverviewRange,
     rolling,
     seasonsReversed,
+    selectRangeChoice,
   } from "../../state/context";
   import type { CustomRangeDef } from "../../state/context";
-  import { activeOverlay, closeOverlay, openOverlay } from "../../state/history";
+  import { activeOverlay, closeOverlay, openOverlay, replaceRangeChoice } from "../../state/history";
   import SeasonGanttModal from "./SeasonGanttModal.svelte";
 
   let { onfitcp, oncptimeline }: { onfitcp: () => void; oncptimeline?: () => void } = $props();
@@ -53,7 +57,7 @@
 
   function applyQuickCustom() {
     if (!quickFrom || !quickTo) return;
-    rangeChoice.set(customDateRange(quickFrom, quickTo, "Custom range"));
+    selectRangeChoice(customDateRange(quickFrom, quickTo, "Custom range"));
   }
 
   function newCustomRange() {
@@ -101,14 +105,15 @@
       }
       return [...list, def];
     });
-    rangeChoice.set(resolveCustomRange(def));
+    selectRangeChoice(resolveCustomRange(def));
     editingCustomRange = null;
   }
 
   function deleteCustomRange(def: CustomRangeDef) {
-    customRanges.update((list) => list.filter((x) => x.id !== def.id));
+    const remaining = $customRanges.filter((x) => x.id !== def.id);
+    customRanges.set(remaining);
     if ($rangeChoice.type === "custom" && $rangeChoice.id === def.id) {
-      rangeChoice.set(rolling("6w"));
+      selectRangeChoice(resolveDefaultOverviewRange($defaultOverviewRange, seasons, remaining));
     }
   }
 
@@ -117,6 +122,15 @@
       seasons = await api.seasonsList();
       events = await api.eventsList(null, null);
       error = null;
+      const def = $defaultOverviewRange;
+      if (
+        !hasUserPickedRange() &&
+        def.type === "season" &&
+        !($rangeChoice.type === "season" && $rangeChoice.id === def.id)
+      ) {
+        const resolved = resolveDefaultOverviewRange(def, seasons, $customRanges);
+        if (resolved.type === "season") replaceRangeChoice(resolved);
+      }
     } catch (e) {
       error = errorMessage(e);
     }
@@ -128,7 +142,7 @@
   });
 
   function chooseSeason(s: Season) {
-    rangeChoice.set({ type: "season", id: s.id!, name: s.name, range: { from: s.start_date, to: s.end_date } });
+    selectRangeChoice({ type: "season", id: s.id!, name: s.name, range: { from: s.start_date, to: s.end_date } });
   }
 
   const today = isoDate(new Date());
@@ -196,7 +210,10 @@
   async function deleteSeason(s: Season) {
     if (!s.id || !(await askConfirm(`Delete the season “${s.name}”?`, { action: "Delete", danger: true }))) return;
     await api.seasonsDelete(s.id);
-    if ($rangeChoice.type === "season" && $rangeChoice.id === s.id) rangeChoice.set(rolling("6w"));
+    if ($rangeChoice.type === "season" && $rangeChoice.id === s.id) {
+      const remaining = seasons.filter((x) => x.id !== s.id);
+      selectRangeChoice(resolveDefaultOverviewRange($defaultOverviewRange, remaining, $customRanges));
+    }
     bumpData();
   }
 
@@ -268,7 +285,7 @@
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
       <li
         class:selected={$rangeChoice.type === "rolling" && $rangeChoice.key === r.key}
-        onclick={() => rangeChoice.set(rolling(r.key))}
+        onclick={() => selectRangeChoice(rolling(r.key))}
       >
         {r.name}
       </li>
@@ -278,7 +295,7 @@
       <li
         class="row"
         class:selected={$rangeChoice.type === "custom" && $rangeChoice.id === cr.id}
-        onclick={() => rangeChoice.set(resolveCustomRange(cr))}
+        onclick={() => selectRangeChoice(resolveCustomRange(cr))}
       >
         <span class="grow">
           {cr.name}

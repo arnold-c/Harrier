@@ -3,7 +3,7 @@
 
 import { derived, get, writable } from "svelte/store";
 import type { Readable, Writable } from "svelte/store";
-import type { ActivityDetail, Sport, XAxis } from "../api/bindings";
+import type { ActivityDetail, Season, Sport, XAxis } from "../api/bindings";
 import { NO_CHOICE } from "../lib/efforts";
 import type { EffortChoice } from "../lib/efforts";
 import { addDays, isoDate } from "../lib/format";
@@ -26,6 +26,14 @@ export type RangeChoice =
   | { type: "rolling"; key: string; name: string; range: DateRange }
   | { type: "custom"; id: string | null; name: string; range: DateRange };
 
+/** Persisted default selection for the Overview tab. */
+export type DefaultOverviewRange =
+  | { type: "rolling"; key: string }
+  | { type: "custom"; id: string }
+  | { type: "season"; id: number };
+
+export const FALLBACK_OVERVIEW_DEFAULT: DefaultOverviewRange = { type: "rolling", key: "6w" };
+
 /** Rolling ranges ending today. */
 export const ROLLING: { key: string; name: string; days: number | null }[] = [
   { key: "6w", name: "Last 6 weeks", days: 42 },
@@ -33,6 +41,111 @@ export const ROLLING: { key: string; name: string; days: number | null }[] = [
   { key: "12m", name: "Last 12 months", days: 365 },
   { key: "all", name: "All time", days: null },
 ];
+
+export function parseDefaultOverviewRange(raw: unknown): DefaultOverviewRange {
+  if (!raw || typeof raw !== "object") return FALLBACK_OVERVIEW_DEFAULT;
+  const r = raw as Record<string, unknown>;
+  if (r.type === "rolling" && typeof r.key === "string" && ROLLING.some((x) => x.key === r.key)) {
+    return { type: "rolling", key: r.key };
+  }
+  if (r.type === "custom" && typeof r.id === "string" && r.id.length > 0) {
+    return { type: "custom", id: r.id };
+  }
+  if (r.type === "season" && typeof r.id === "number" && Number.isInteger(r.id) && r.id > 0) {
+    return { type: "season", id: r.id };
+  }
+  return FALLBACK_OVERVIEW_DEFAULT;
+}
+
+export function defaultOverviewRangeKey(def: DefaultOverviewRange): string {
+  if (def.type === "rolling") return `rolling:${def.key}`;
+  if (def.type === "custom") return `custom:${def.id}`;
+  return `season:${def.id}`;
+}
+
+export function parseDefaultOverviewRangeKey(value: string): DefaultOverviewRange {
+  if (value.startsWith("rolling:")) {
+    const key = value.slice("rolling:".length);
+    return ROLLING.some((r) => r.key === key) ? { type: "rolling", key } : FALLBACK_OVERVIEW_DEFAULT;
+  }
+  if (value.startsWith("custom:")) {
+    const id = value.slice("custom:".length);
+    return id ? { type: "custom", id } : FALLBACK_OVERVIEW_DEFAULT;
+  }
+  if (value.startsWith("season:")) {
+    const id = Number(value.slice("season:".length));
+    return Number.isInteger(id) && id > 0 ? { type: "season", id } : FALLBACK_OVERVIEW_DEFAULT;
+  }
+  return FALLBACK_OVERVIEW_DEFAULT;
+}
+
+export function resolveDefaultOverviewRange(
+  def: DefaultOverviewRange,
+  seasons: Season[] = [],
+  customList: CustomRangeDef[] = get(customRanges),
+  today: Date = new Date(),
+): RangeChoice {
+  if (def.type === "rolling") return rolling(def.key, today);
+  if (def.type === "custom") {
+    const found = customList.find((c) => c.id === def.id);
+    return found ? resolveCustomRange(found, today) : rolling("6w", today);
+  }
+  const found = seasons.find((s) => s.id === def.id);
+  if (found && found.id !== null) {
+    return { type: "season", id: found.id, name: found.name, range: { from: found.start_date, to: found.end_date } };
+  }
+  return rolling("6w", today);
+}
+
+const CUSTOM_RANGES_KEY = "harrier.customRanges.v1";
+
+function loadCustomRanges(): CustomRangeDef[] {
+  if (typeof localStorage === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(CUSTOM_RANGES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+const initialCustomRanges = loadCustomRanges();
+export const customRanges: Writable<CustomRangeDef[]> = writable(initialCustomRanges);
+customRanges.subscribe((list) => {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(CUSTOM_RANGES_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore storage quota / privacy mode errors.
+  }
+});
+
+const OVERVIEW_DEFAULT_KEY = "harrier.overviewDefaultRange.v1";
+
+function loadDefaultOverviewRange(): DefaultOverviewRange {
+  if (typeof localStorage === "undefined") return FALLBACK_OVERVIEW_DEFAULT;
+  try {
+    const raw = localStorage.getItem(OVERVIEW_DEFAULT_KEY);
+    if (!raw) return FALLBACK_OVERVIEW_DEFAULT;
+    return parseDefaultOverviewRange(JSON.parse(raw));
+  } catch {
+    return FALLBACK_OVERVIEW_DEFAULT;
+  }
+}
+
+const initialDefaultOverviewRange = loadDefaultOverviewRange();
+/** Default range/season selected when opening Overview. */
+export const defaultOverviewRange: Writable<DefaultOverviewRange> = writable(initialDefaultOverviewRange);
+defaultOverviewRange.subscribe((v) => {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(OVERVIEW_DEFAULT_KEY, JSON.stringify(v));
+  } catch {
+    // Ignore storage errors.
+  }
+});
 
 export const tab: Writable<Tab> = writable("activities");
 export const units: Writable<Units> = writable("metric");
@@ -43,9 +156,29 @@ export const selectedActivity: Writable<number | null> = writable(null);
 export const activityDetail: Writable<ActivityDetail | null> = writable(null);
 
 /** The overview date range, set by choosing a season or rolling range. */
-export const rangeChoice: Writable<RangeChoice> = writable(rolling("6w"));
+export const rangeChoice: Writable<RangeChoice> = writable(
+  resolveDefaultOverviewRange(initialDefaultOverviewRange, [], initialCustomRanges),
+);
 export const range: Readable<DateRange> = derived(rangeChoice, (c) => c.range);
 export const seasonId: Readable<number | null> = derived(rangeChoice, (c) => (c.type === "season" ? c.id : null));
+
+let userPickedRange = false;
+
+/** Sets `rangeChoice` from an explicit user action so async default hydration won't overwrite it. */
+export function selectRangeChoice(choice: RangeChoice): void {
+  userPickedRange = true;
+  rangeChoice.set(choice);
+}
+
+/** Whether the user has manually picked an overview range in this session. */
+export function hasUserPickedRange(): boolean {
+  return userPickedRange;
+}
+
+/** Resets the user-picked flag (primarily for tests). */
+export function resetUserPickedRange(): void {
+  userPickedRange = false;
+}
 
 /** Shared x axis of the activity plots. */
 export const xAxis: Writable<XAxis> = writable("time");
@@ -147,30 +280,6 @@ export function bumpData(): void {
 function prefersDark(): boolean {
   return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-color-scheme: dark)").matches;
 }
-
-const CUSTOM_RANGES_KEY = "harrier.customRanges.v1";
-
-function loadCustomRanges(): CustomRangeDef[] {
-  if (typeof localStorage === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(CUSTOM_RANGES_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-export const customRanges: Writable<CustomRangeDef[]> = writable(loadCustomRanges());
-customRanges.subscribe((list) => {
-  if (typeof localStorage === "undefined") return;
-  try {
-    localStorage.setItem(CUSTOM_RANGES_KEY, JSON.stringify(list));
-  } catch {
-    // Ignore storage quota / privacy mode errors.
-  }
-});
 
 export function resolveCustomRange(def: CustomRangeDef, today: Date = new Date()): RangeChoice {
   if (def.kind === "rolling") {

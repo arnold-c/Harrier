@@ -130,6 +130,7 @@ export interface NavigationController {
   openOverlay(next: OverlayState): void;
   closeOverlay(): void;
   replaceOverlay(next: OverlayState): void;
+  replaceRangeChoice(next: RangeChoice): void;
   flush(): void;
   reset(): void;
 }
@@ -292,6 +293,13 @@ export function createNavigationController(stores: NavStores): NavigationControl
     commitNow();
   }
 
+  function replaceRangeChoice(next: RangeChoice) {
+    if (pendingCommit) commitNow();
+    replaceNextCommit = true;
+    stores.rangeChoice.set(cloneRangeChoice(next));
+    commitNow();
+  }
+
   function start(): () => void {
     state.set({ entries: [snapshot()], index: 0 });
     let lastTab = get(stores.tab);
@@ -367,6 +375,7 @@ export function createNavigationController(stores: NavStores): NavigationControl
     openOverlay,
     closeOverlay,
     replaceOverlay,
+    replaceRangeChoice,
     flush: commitNow,
     reset,
   };
@@ -392,3 +401,4 @@ export const goForward = navigation.goForward;
 export const openOverlay = navigation.openOverlay;
 export const closeOverlay = navigation.closeOverlay;
 export const replaceOverlay = navigation.replaceOverlay;
+export const replaceRangeChoice = navigation.replaceRangeChoice;

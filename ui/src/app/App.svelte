@@ -10,7 +10,17 @@
   import type { SegmentInfo } from "../api/client";
   import { bindings, handleKey, loadBindings, onActions, runAction, shortcutHint } from "./actions";
   import type { ActionId } from "./actions";
-  import { dataVersion, selectedActivity, tab, units } from "../state/context";
+  import {
+    dataVersion,
+    defaultOverviewRange,
+    hasUserPickedRange,
+    parseDefaultOverviewRange,
+    resolveDefaultOverviewRange,
+    seasonsReversed,
+    selectedActivity,
+    tab,
+    units,
+  } from "../state/context";
   import {
     activeOverlay,
     backLabel,
@@ -23,6 +33,7 @@
     initNavigationHistory,
     openOverlay,
     replaceOverlay,
+    replaceRangeChoice,
   } from "../state/history";
   import { metricInfos } from "../lib/metrics";
   import { notify } from "../lib/ask";
@@ -141,6 +152,23 @@
   onMount(() => {
     if (!inTauri()) return;
     api.settingsGet("units").then((u) => (u === "imperial" || u === "metric") && units.set(u));
+    api
+      .settingsGet("overview_seasons_reversed")
+      .then((v) => typeof v === "boolean" && seasonsReversed.set(v))
+      .catch(() => {});
+    api
+      .settingsGet("overview_default_range")
+      .then(async (raw) => {
+        if (raw !== null && raw !== undefined) {
+          defaultOverviewRange.set(parseDefaultOverviewRange(raw));
+        }
+        const def = get(defaultOverviewRange);
+        if (hasUserPickedRange()) return;
+        const seasons = def.type === "season" ? await api.seasonsList().catch(() => []) : [];
+        if (hasUserPickedRange()) return;
+        replaceRangeChoice(resolveDefaultOverviewRange(def, seasons));
+      })
+      .catch(() => {});
     loadPlugins().catch(() => {});
     loadChartScripts().catch(() => {});
     const unScripts = watchChartScripts();

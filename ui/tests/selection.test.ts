@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clickSelect, modifiersOf } from "../src/lib/selection";
+import { clickSelect, modifiersOf, tickedRange } from "../src/lib/selection";
 import type { Selection } from "../src/lib/selection";
 
 const keys = ["a", "b", "c", "d", "e"];
@@ -42,6 +42,26 @@ describe("clickSelect", () => {
 
   it("adds the range to the selection on shift-cmd/ctrl-click", () => {
     expect(clickSelect({ chosen: ["a", "c"], anchor: "c" }, keys, "e", shiftAdd)).toEqual({ chosen: ["a", "c", "d", "e"], anchor: "c" });
+  });
+});
+
+describe("tickedRange", () => {
+  it("sets only the clicked box without shift", () => {
+    expect(tickedRange(keys, "b", "d", false)).toEqual(["d"]);
+  });
+
+  it("sets the inclusive range from the anchor on shift-click, either way", () => {
+    expect(tickedRange(keys, "b", "d", true)).toEqual(["b", "c", "d"]);
+    expect(tickedRange(keys, "d", "a", true)).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("sets only the clicked box on shift-click without an anchor in the list", () => {
+    expect(tickedRange(keys, null, "c", true)).toEqual(["c"]);
+    expect(tickedRange(keys, "x", "c", true)).toEqual(["c"]);
+  });
+
+  it("works with numeric keys", () => {
+    expect(tickedRange([10, 20, 30], 30, 20, true)).toEqual([20, 30]);
   });
 });
 

@@ -7,6 +7,7 @@
   import { escapeClose } from "../lib/escape";
   import { SPORT_COLOURS, activityTime, distance, duration } from "../lib/format";
   import { byStart, guessMode, labelAsGroup, labelProblems, mergeGroups, suggestGroups, tidyLabel } from "../lib/merge";
+  import { tickedRange } from "../lib/selection";
   import { units } from "../state/context";
   import {
     MERGE_CTA_LABEL,
@@ -20,20 +21,44 @@
   } from "./review";
   import type { MergeRequest } from "./review";
 
+  /** Which rows show: all, only those matching a library activity, or only the rest. */
+  type Filter = "all" | "compare" | "new";
+  const FILTERS: { key: Filter; label: string; title: string }[] = [
+    { key: "all", label: "All", title: "Show every new activity" },
+    { key: "compare", label: "To compare", title: "Only activities that match one in the library and need comparing before merging" },
+    { key: "new", label: "No match", title: "Only activities with no match in the library, ready to accept" },
+  ];
+  const needsCompare = (s: StagedActivity) => s.likely_duplicate !== null;
+
+  let filter = $state<Filter>("all");
   let selected = $state<Record<number, boolean>>({});
+  /** The box last clicked, where a shift-click range starts. */
+  let anchor: number | null = null;
   let error = $state<string | null>(null);
   let busy = $state(false);
 
   const ids = $derived($staged.map((s) => s.activity.id));
-  const chosen = $derived(ids.filter((id) => selected[id]));
-  const allChosen = $derived(ids.length > 0 && chosen.length === ids.length);
+  const shown = $derived(filter === "all" ? $staged : $staged.filter((s) => needsCompare(s) === (filter === "compare")));
+  const shownIds = $derived(shown.map((s) => s.activity.id));
+  const counts = $derived({ all: $staged.length, compare: $staged.filter(needsCompare).length, new: $staged.filter((s) => !needsCompare(s)).length });
+  /** Ticked rows that are shown; actions apply only to these. */
+  const chosen = $derived(shownIds.filter((id) => selected[id]));
+  const allChosen = $derived(shownIds.length > 0 && chosen.length === shownIds.length);
   const noneChosen = $derived(chosen.length === 0);
   const groups = $derived(mergeGroups($mergeLabels, ids));
   const problems = $derived(labelProblems(Object.fromEntries(ids.map((id) => [id, $mergeLabels[id] ?? ""]))));
   const duplicatePairs = $derived($staged.filter((s) => s.likely_duplicate !== null));
 
   function selectAll(checked: boolean) {
-    selected = Object.fromEntries(ids.map((id) => [id, checked]));
+    selected = { ...selected, ...Object.fromEntries(shownIds.map((id) => [id, checked])) };
+  }
+
+  /** Ticks or unticks a box, or with shift every box from the last one clicked. */
+  function tick(id: number, e: MouseEvent) {
+    const checked = (e.currentTarget as HTMLInputElement).checked;
+    const range = tickedRange(shownIds, anchor, id, e.shiftKey);
+    selected = { ...selected, ...Object.fromEntries(range.map((k) => [k, checked])) };
+    anchor = id;
   }
 
   // A new batch starts with everything ticked.
@@ -63,7 +88,7 @@
   }
 
   function labelChosen() {
-    const inOrder = byStart($staged.filter((s) => selected[s.activity.id]).map((s) => s.activity)).map((a) => a.id);
+    const inOrder = byStart(shown.filter((s) => chosen.includes(s.activity.id)).map((s) => s.activity)).map((a) => a.id);
     mergeLabels.set(labelAsGroup($mergeLabels, inOrder));
   }
 
@@ -113,6 +138,14 @@
           For activities matched to an existing recording, choose <strong>{MERGE_CTA_LABEL}</strong> to compare existing and imported fields side by side before merging.
           For standalone new recordings, choose <strong>Accept</strong>, <strong>View and edit…</strong>, or <strong>Skip</strong>.
         </p>
+        <div class="row filters" role="group" aria-label="Show">
+          <span class="muted">Show:</span>
+          {#each FILTERS as f (f.key)}
+            <button type="button" class="mini" class:on={filter === f.key} aria-pressed={filter === f.key} title={f.title} onclick={() => (filter = f.key)}>
+              {f.label} ({counts[f.key]})
+            </button>
+          {/each}
+        </div>
         {#if error}<p class="error">{error}</p>{/if}
       </div>
       <div class="review-body">
@@ -129,10 +162,19 @@
             </tr>
           </thead>
           <tbody>
-            {#each $staged as s (s.activity.id)}
+            {#each shown as s (s.activity.id)}
               {@const a = s.activity}
               <tr class:chosen={selected[a.id]}>
-                <td><input type="checkbox" bind:checked={selected[a.id]} /></td>
+                <td>
+                  <!-- Shift-mousedown would otherwise select the text between rows. -->
+                  <input
+                    type="checkbox"
+                    checked={selected[a.id]}
+                    onmousedown={(e) => e.shiftKey && e.preventDefault()}
+                    onclick={(e) => tick(a.id, e)}
+                    title="Shift-click to tick or untick every activity from the last one clicked"
+                  />
+                </td>
                 <td>
                   <input
                     class="label"
@@ -168,6 +210,9 @@
             {/each}
           </tbody>
         </table>
+        {#if shown.length === 0}
+          <p class="muted empty">None here. Choose another filter above.</p>
+        {/if}
       </div>
       <div class="review-footer">
         {#each problems as p (p)}<p class="error problem">{p}</p>{/each}
@@ -239,6 +284,19 @@
   }
   .intro {
     margin: 6px 0 0;
+  }
+  .filters {
+    margin-top: 8px;
+    gap: 4px;
+    align-items: center;
+  }
+  .filters .on {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-fg);
+  }
+  .empty {
+    padding: 12px 0;
   }
   .review-body {
     flex: 1;

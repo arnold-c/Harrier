@@ -36,6 +36,7 @@ const HEADLINE: [string, string, MetricInfo["unit"]][] = [
   ["hr_drift", "HR drift", "percent"],
   ["np_wkg", "NP/kg", "watts_per_kg"],
   ["avg_cadence", "Cadence", "rpm"],
+  ["session_rpe", "Session RPE", "ratio"],
   ["session_rpe_load", "sRPE load", "score"],
   ["tonnage", "Tonnage", "kilograms"],
   ["hard_sets", "Hard sets", "count"],

@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use chrono::NaiveDate;
-use harrier_core::ActivityId;
-use harrier_core::strength::{Exercise, StrengthSet};
+use harrier_core::strength::{Exercise, StrengthSet, peak_rpe_from_sets};
+use harrier_core::{Activity, ActivityId, RawSet};
 use harrier_metrics::formulas::e1rm;
 use harrier_store::strength as repo;
 use serde::{Deserialize, Serialize};
@@ -48,6 +48,21 @@ impl Library {
     /// Sets of an activity with exercise names, for display.
     pub fn strength_sets(&self, id: ActivityId) -> Result<Vec<StrengthSet>> {
         Ok(repo::sets(&self.conn(), id)?)
+    }
+
+    /// How hard an activity went, as RPE: its own rating, else its hardest
+    /// rated working set's, RIR read as RPE. Decides whether an effort was
+    /// maximal, as the rating alone did before.
+    pub fn peak_effort(&self, a: &Activity) -> Result<Option<f64>> {
+        if a.fields.rpe.is_some() {
+            return Ok(a.fields.rpe);
+        }
+        let sets: Vec<RawSet> = self
+            .strength_sets(a.id)?
+            .iter()
+            .map(StrengthSet::to_raw)
+            .collect();
+        Ok(peak_rpe_from_sets(&sets))
     }
 
     /// Sets of an exercise (all when `None`) in a date range.
@@ -197,6 +212,22 @@ mod tests {
         let sets = lib.strength_sets(id).unwrap();
         assert_eq!(sets.len(), 2);
         assert_eq!((sets[1].rpe, sets[1].rir), (Some(8.0), Some(2.0)));
+
+        // Unrated as a session, its sets' effort loads the lifting PMC.
+        lib.recompute_stale(&mut |_, _| ()).unwrap();
+        let day = NaiveDate::from_ymd_opt(2025, 7, 21).unwrap();
+        let lens = harrier_metrics::pmc::Lens::builtin("lift", 1.0).unwrap();
+        let pmc = lib
+            .pmc(
+                &lens,
+                day,
+                day,
+                harrier_metrics::pmc::PmcConstants::default(),
+            )
+            .unwrap();
+        assert_eq!(pmc[0].load, 8.0 * 60.0, "RPE 8 for an hour");
+        let a = lib.activity(id).unwrap();
+        assert_eq!(lib.peak_effort(&a).unwrap(), Some(8.0));
         let top = lib
             .strength_progress("bench-press", StrengthMeasure::TopLoad, None, None)
             .unwrap();

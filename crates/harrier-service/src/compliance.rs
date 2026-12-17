@@ -254,7 +254,8 @@ impl Library {
         let w_prime = ctx
             .threshold(ThresholdKind::WPrime)
             .unwrap_or(DEFAULT_W_PRIME);
-        let rpe = a.fields.rpe;
+        // Its RPE, else its hardest set's with RIR read as RPE.
+        let rpe = self.peak_effort(&a)?;
         let mut floor: Option<f64> = None;
         let mut ceiling: Option<f64> = None;
         for step in w.expanded() {

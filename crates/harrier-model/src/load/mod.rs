@@ -3,6 +3,7 @@
 
 use chrono::NaiveDate;
 use harrier_core::Sport;
+use harrier_core::strength::set_rpe;
 use harrier_metrics::{formulas, series};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -63,6 +64,22 @@ pub struct SessionInput {
     pub rpe: Option<f64>,
     pub strength_sets: Vec<StrengthSetInput>,
     pub thresholds: LoadThresholds,
+}
+
+impl SessionInput {
+    /// The session's RPE, else the mean effort of its rated working sets,
+    /// RIR read as RPE: what session-RPE load and the internal channel use.
+    pub fn effective_rpe(&self) -> Option<f64> {
+        self.rpe.or_else(|| {
+            let rated: Vec<f64> = self
+                .strength_sets
+                .iter()
+                .filter(|s| !s.warmup)
+                .filter_map(|s| set_rpe(s.rpe, s.rir))
+                .collect();
+            (!rated.is_empty()).then(|| rated.iter().sum::<f64>() / rated.len() as f64)
+        })
+    }
 }
 
 /// Swappable load model interface: transforms a completed session into a 6-channel load vector.
@@ -165,12 +182,12 @@ impl LoadModel for ThreeDimLoadModel {
             }
         } else if session.sport != Sport::Strength && session.duration_s > 0.0 {
             // Minimal fallback when only duration + RPE exist.
-            let rpe = session.rpe.unwrap_or(5.0).clamp(1.0, 10.0);
+            let rpe = session.effective_rpe().unwrap_or(5.0).clamp(1.0, 10.0);
             lv.aerobic += (session.duration_s / 3600.0) * (rpe / 8.0).powi(2) * 85.0;
         }
 
         // 3. Internal load channel (session-RPE or HR TRIMP).
-        if let Some(rpe) = session.rpe {
+        if let Some(rpe) = session.effective_rpe() {
             lv.internal = (session.duration_s / 60.0) * rpe.clamp(0.0, 10.0) / 10.0;
         } else if let Some(hr) = &session.hr_bpm {
             lv.internal = compute_hr_trimp(hr, th);
@@ -209,12 +226,12 @@ impl LoadModel for ClassicTssLoadModel {
         } else if let Some(hr) = &session.hr_bpm {
             lv.aerobic = compute_hr_trimp(hr, th);
         } else if session.sport != Sport::Strength && session.duration_s > 0.0 {
-            let rpe = session.rpe.unwrap_or(5.0).clamp(1.0, 10.0);
+            let rpe = session.effective_rpe().unwrap_or(5.0).clamp(1.0, 10.0);
             lv.aerobic = (session.duration_s / 3600.0) * (rpe / 8.0).powi(2) * 85.0;
         }
 
         lv.internal = session
-            .rpe
+            .effective_rpe()
             .map(|r| (session.duration_s / 60.0) * r.clamp(0.0, 10.0) / 10.0)
             .unwrap_or(lv.aerobic);
         lv
@@ -228,11 +245,7 @@ fn compute_strength_channels(sets: &[StrengthSetInput]) -> (f64, f64) {
         if s.warmup || s.reps == 0 {
             continue;
         }
-        let eff_rpe = s
-            .rpe
-            .or_else(|| s.rir.map(|rir| (10.0 - rir).clamp(1.0, 10.0)))
-            .unwrap_or(7.5)
-            .clamp(1.0, 10.0);
+        let eff_rpe = set_rpe(s.rpe, s.rir).unwrap_or(7.5).clamp(1.0, 10.0);
         // Weight volume by RPE proximity to failure, normalised so a solid ~10-set workout ≈ 40–60 units.
         let rpe_weight = ((eff_rpe - 4.0) / 6.0).clamp(0.2, 1.25);
         let tonnage = (s.load_kg.max(10.0) * s.reps as f64) / 100.0;
@@ -347,6 +360,51 @@ mod tests {
         let t = formulas::trimp(&hr, 50.0, 190.0, false);
         let expected = formulas::hrtss(t, 170.0, 50.0, 190.0, false);
         assert!((compute_hr_trimp(&hr, th) - expected).abs() < 1e-9);
+    }
+
+    #[test]
+    fn rated_sets_stand_in_for_session_rpe() {
+        let set = |rpe, rir, warmup| StrengthSetInput {
+            exercise: "Back squat".into(),
+            is_lower_body: true,
+            reps: 5,
+            load_kg: 100.0,
+            rpe,
+            rir,
+            warmup,
+        };
+        let mut s = SessionInput {
+            date: NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+            sport: Sport::Strength,
+            duration_s: 3600.0,
+            power_w: None,
+            hr_bpm: None,
+            speed_mps: None,
+            rpe: None,
+            strength_sets: vec![
+                set(None, Some(0.0), true),
+                set(None, Some(2.0), false),
+                set(Some(9.0), None, false),
+            ],
+            thresholds: LoadThresholds::default(),
+        };
+        assert_eq!(s.effective_rpe(), Some(8.5));
+        let lv = ThreeDimLoadModel.compute_load(&s);
+        assert!((lv.internal - 60.0 * 0.85).abs() < 1e-9);
+        let easier = {
+            s.strength_sets[1].rir = Some(5.0);
+            ThreeDimLoadModel.compute_load(&s)
+        };
+        assert!(
+            easier.leg_strength < lv.leg_strength,
+            "more in reserve, less load"
+        );
+        s.rpe = Some(6.0);
+        assert_eq!(
+            s.effective_rpe(),
+            Some(6.0),
+            "the session's own rating wins"
+        );
     }
 
     #[test]

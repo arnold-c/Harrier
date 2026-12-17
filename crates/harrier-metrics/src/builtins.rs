@@ -2,6 +2,7 @@
 //! function.
 
 use harrier_core::geo::ascent_with_hysteresis;
+use harrier_core::strength;
 use harrier_core::{Channel, Sport, ThresholdKind, Unit, ZoneKind, zone_index};
 
 use crate::ant::AntTest;
@@ -682,14 +683,21 @@ fn working_sets<'a>(c: &'a ActivityCtx) -> impl Iterator<Item = &'a harrier_core
 
 fn strength() -> Vec<Box<dyn Metric>> {
     vec![
+        def("session_rpe", "Session RPE", Unit::Ratio, "strength")
+            .about(
+                "The session's own RPE, else the mean effort of its rated working sets, \
+                 RIR read as RPE (10 − RIR).",
+            )
+            .f(|c| c.rpe.or_else(|| strength::session_rpe_from_sets(c.sets))),
         def(
             "session_rpe_load",
             "Session RPE load",
             Unit::Score,
             "strength",
         )
-        .about("RPE × minutes (Foster). Not in TSS units; the PMC scales it.")
-        .f(|c| Some(c.rpe? * c.duration_s / 60.0)),
+        .deps(&["session_rpe"])
+        .about("Session RPE × minutes (Foster). Not in TSS units; the PMC scales it.")
+        .f(|c| Some(c.metric("session_rpe")? * c.duration_s / 60.0)),
         def("tonnage", "Tonnage", Unit::Kilograms, "strength")
             .sports(&[Sport::Strength])
             .about("Σ reps × load over working sets.")
@@ -706,10 +714,8 @@ fn strength() -> Vec<Box<dyn Metric>> {
             .sports(&[Sport::Strength])
             .about("Working sets at RPE ≥ 7 or RIR ≤ 3; sets without either count as hard.")
             .f(|c| {
-                let hard = |s: &&harrier_core::RawSet| match (s.rpe, s.rir) {
-                    (Some(rpe), _) => rpe >= 7.0,
-                    (None, Some(rir)) => rir <= 3.0,
-                    (None, None) => true,
+                let hard = |s: &&harrier_core::RawSet| {
+                    strength::set_rpe(s.rpe, s.rir).is_none_or(|r| r >= 7.0)
                 };
                 (!c.sets.is_empty()).then(|| working_sets(c).filter(hard).count() as f64)
             }),
@@ -990,10 +996,20 @@ mod tests {
         ];
         let m = Registry::builtin().compute(&o.ctx());
         assert_eq!(m["session_rpe_load"], 400.0);
+        assert_eq!(m["session_rpe"], 8.0, "the session's own rating wins");
         assert_eq!(m["tonnage"], 1000.0);
         assert_eq!(m["working_sets"], 2.0);
         assert_eq!(m["hard_sets"], 1.0);
         assert_eq!(m["total_reps"], 10.0);
         assert!((m["best_e1rm_ratio"] - 100.0 * (1.0 + 5.0 / 30.0) / 75.0).abs() < 1e-9);
+
+        // Unrated, the sets' RPE and RIR stand in.
+        o.activity.fields.rpe = None;
+        o.sets[2].rpe = None;
+        o.sets[2].rir = Some(3.0);
+        let m = Registry::builtin().compute(&o.ctx());
+        assert_eq!(m["session_rpe"], 7.5);
+        assert_eq!(m["session_rpe_load"], 375.0);
+        assert_eq!(m["hard_sets"], 2.0, "RIR 3 is hard");
     }
 }

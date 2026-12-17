@@ -407,6 +407,20 @@ cannot be finished from the sandbox.
   and scores it against the running power at threshold pace on the flat.
   `load_skiba` is GOVSS for foot sports, BikeScore for anything with
   power, else hrTSS.
+- **RIR counts as RPE** (`harrier_core::strength`): a set's effort is
+  its RPE, else 10 − RIR (clamped 1–10). `session_rpe` is the
+  activity's own RPE, else the mean effort of its rated working sets;
+  `session_rpe_load` (the lifting PMC, calendar loads) uses it, so an
+  unrated session logged with RIR still loads fitness and fatigue.
+  `hard_sets` reads the same effort (RPE ≥ 7, i.e. RIR ≤ 3). The
+  adaptive planner's load model takes session RPE the same way for its
+  internal channel and duration-only fallback, and weights set volume by
+  set effort. “How hard it went” (`Library::peak_effort`: the
+  activity's RPE, else its hardest set's) decides whether a CP test or
+  durability effort is an exact or lower-bound observation for the
+  Kalman capacity model and whether a missed planned target is a
+  ceiling; e1RM observations already read RIR and now record RIR-only
+  sets' effort as RPE for the prediction chart.
 - **PMC load models** (`LoadModel`, a PMC tile's "Load models"): the
   built-in lenses sum Coggan's `load` (default), Skiba's `load_skiba`,
   `hrtss` ("TRIMP (hrTSS)": TRIMP normalised so an hour at LTHR is 100,

@@ -1027,6 +1027,8 @@ impl Library {
 
         for (act_idx, act) in acts.iter().enumerate() {
             let act_date = act.local_date();
+            // How hard it went: its RPE, else its hardest set's (RIR as RPE).
+            let effort = self.peak_effort(act)?;
             // Save rich session features for ML models.
             if let Ok(streams) =
                 self.streams(act.id, &[Channel::Power, Channel::Hr, Channel::Speed])
@@ -1068,13 +1070,13 @@ impl Library {
                                         date: act_date,
                                         value: pw,
                                         kind: if act.fields.is_test
-                                            || act.fields.rpe.is_some_and(|r| r >= 9.5)
+                                            || effort.is_some_and(|r| r >= 9.5)
                                         {
                                             ObservationKind::Exact
                                         } else {
                                             ObservationKind::LowerBound
                                         },
-                                        rpe: act.fields.rpe,
+                                        rpe: effort,
                                         rir: None,
                                         noise_sd: None,
                                         device_id: act.fields.device.clone(),
@@ -1102,14 +1104,12 @@ impl Library {
                                 .push(CapacityObservation {
                                     date: act_date,
                                     value: implied_cp,
-                                    kind: if act.fields.is_test
-                                        || act.fields.rpe.is_none_or(|r| r >= 9.5)
-                                    {
+                                    kind: if act.fields.is_test || effort.is_none_or(|r| r >= 9.5) {
                                         ObservationKind::Exact
                                     } else {
                                         ObservationKind::LowerBound
                                     },
-                                    rpe: act.fields.rpe,
+                                    rpe: effort,
                                     rir: None,
                                     noise_sd: None,
                                     device_id: act.fields.device.clone(),
@@ -1135,7 +1135,10 @@ impl Library {
                             strength_set_to_e1rm(settings.rpe_table, kg, reps, s.rpe, s.rir)
                         {
                             if best.as_ref().is_none_or(|b| e1rm > b.0) {
-                                best = Some((e1rm, kind, sd, s.rpe, s.rir));
+                                // RPE carries the set's effort, RIR as RPE
+                                // when only RIR was logged.
+                                let rpe = harrier_core::strength::set_rpe(s.rpe, s.rir);
+                                best = Some((e1rm, kind, sd, rpe, s.rir));
                             }
                         }
                     }

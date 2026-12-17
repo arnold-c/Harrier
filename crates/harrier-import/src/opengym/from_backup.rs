@@ -7,10 +7,11 @@
 //! "entries": [{"id": "0025", "note", "sets": [row]}]}], "routines": [{"id",
 //! "name"}], "customEx": [{"id", "n"}], "exMerged": {id: {"into": id}}}`,
 //! where a set row is `{"w", "r", "sec", "min", "m", "done", "phase":
-//! "warmup"|"work" (older: "warmup": true), "rpe", "rir", "note", "at": ms,
-//! "type": "dropset", "drops": [{"w", "r"}], "sides": {"L": row, "R":
-//! row}}`. Weights are in the profile's unit. Only completed sets count,
-//! as in the app's history and CSV export.
+//! "warmup"|"work" (older: "warmup": true), "rpe", "rir", "failure": true,
+//! "note", "at": ms, "type": "dropset", "drops": [{"w", "r"}], "sides":
+//! {"L": row, "R": row}}`. Weights are in the profile's unit. Only
+//! completed sets count, as in the app's history and CSV export. A set
+//! taken to failure with neither RPE nor RIR is RIR 0, as the app reads it.
 //!
 //! An exercise is named as the app's CSV export names it: a custom one by
 //! its own name, a catalogue one from [`Catalogue`], after following the
@@ -24,7 +25,7 @@ use harrier_core::RawSet;
 use serde_json::{Map, Value};
 
 use super::catalogue::Catalogue;
-use super::{add_notes, end_after, local, noon};
+use super::{add_notes, effort_rir, end_after, local, noon};
 use crate::lifting::{Workout, to_kg};
 use crate::{ImportError, Result};
 
@@ -208,12 +209,14 @@ fn workout(w: &Map<String, Value>, unit: &str, names: &Names) -> Option<Workout>
             }
             no += 1;
             let warmup = is_warmup(row);
+            // `isFailureSet`: marked on the row, never a warm-up.
+            let failure = !warmup && row.get("failure").and_then(Value::as_bool) == Some(true);
             let limbs = match sides {
                 Some((l, r)) => vec![l, r],
                 None => vec![row],
             };
             for limb in limbs.into_iter().filter(|l| is_done(l)) {
-                push_set(&mut out, &exercise, limb, warmup, unit);
+                push_set(&mut out, &exercise, limb, warmup, failure, unit);
                 let at = num(limb, "at")
                     .or_else(|| num(row, "at"))
                     .and_then(|ms| DateTime::from_timestamp_millis(ms as i64));
@@ -250,8 +253,17 @@ fn is_warmup(row: &Map<String, Value>) -> bool {
     }
 }
 
-/// One completed row (or limb), and its drops when it is a drop set.
-fn push_set(w: &mut Workout, exercise: &str, row: &Map<String, Value>, warmup: bool, unit: &str) {
+/// One completed row (or limb), and its drops when it is a drop set. A
+/// set taken to failure with no effort rated is RIR 0.
+fn push_set(
+    w: &mut Workout,
+    exercise: &str,
+    row: &Map<String, Value>,
+    warmup: bool,
+    failure: bool,
+    unit: &str,
+) {
+    let rpe = positive(num(row, "rpe"));
     let (reps, sec, min) = (
         positive(num(row, "r")),
         positive(num(row, "sec")),
@@ -269,8 +281,8 @@ fn push_set(w: &mut Workout, exercise: &str, row: &Map<String, Value>, warmup: b
             Some(reps.unwrap_or(0.0) as u32)
         },
         load_kg: if cardio { None } else { load(row) },
-        rpe: positive(num(row, "rpe")),
-        rir: num(row, "rir").filter(|r| *r >= 0.0),
+        rpe,
+        rir: effort_rir(num(row, "rir"), rpe, failure),
         warmup,
         duration_s: if cardio {
             min.map(|m| (m * 60.0).round()).or(sec)

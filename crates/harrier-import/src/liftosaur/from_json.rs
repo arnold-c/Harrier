@@ -10,6 +10,8 @@
 //! {"name"}}}, "programs": [...], "version": "..."}`, where a set is
 //! `{"completedReps", "completedWeight": {"value", "unit"}, "weight",
 //! "completedRpe", "completedSetTimer", "isCompleted", "timestamp"}`.
+//! There is no per-set RIR (programs can keep one as their own state
+//! variable, which is not per set), so sets keep their RPE and no RIR.
 
 use std::collections::HashMap;
 

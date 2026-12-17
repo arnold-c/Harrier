@@ -6,6 +6,9 @@
 //! Log RPE?, Required Weight Value, Required Weight Unit, Completed Weight
 //! Value, Completed Weight Unit, Ask Weight?, Completed Reps Time, Target
 //! Muscles, Synergist Muscles, Notes.
+//!
+//! Liftosaur logs effort as RPE only (when the program asks for it); it
+//! has no per-set RIR, so sets keep their RPE and no RIR.
 
 use std::collections::BTreeMap;
 

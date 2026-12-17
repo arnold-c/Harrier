@@ -12,6 +12,9 @@
 //! `set_type` is `normal`, `warmup`, `failure` or `drop` (a drop set's
 //! drops, each a row of its own); `side` is `L` or `R` for each limb of a
 //! unilateral set. Exercise names are in English.
+//!
+//! A set has RPE or RIR as logged. A `failure` set with neither is RIR 0,
+//! as openGym itself reads it (`effort.js rirOf`).
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -19,7 +22,7 @@ use std::collections::btree_map::Entry;
 use chrono::{NaiveDate, NaiveDateTime};
 use harrier_core::RawSet;
 
-use super::{add_notes, end_after, local, noon};
+use super::{add_notes, effort_rir, end_after, local, noon};
 use crate::lifting::{Workout, to_kg};
 use crate::{ImportError, Result};
 
@@ -135,6 +138,8 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Vec<Workout>> {
                 e.insert(w)
             }
         };
+        let rpe = number(get("rpe")).filter(|r| *r > 0.0);
+        let failure = get("set_type").eq_ignore_ascii_case("failure");
         w.sets.push(RawSet {
             exercise: exercise.clone(),
             set_idx: w.sets.len() as u32,
@@ -142,8 +147,8 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Vec<Workout>> {
             load_kg: number(get("weight"))
                 .filter(|v| *v > 0.0)
                 .map(|v| to_kg(v, get("unit"))),
-            rpe: number(get("rpe")).filter(|r| *r > 0.0),
-            rir: number(get("rir")).filter(|r| *r >= 0.0),
+            rpe,
+            rir: effort_rir(number(get("rir")), rpe, failure),
             warmup: get("set_type").eq_ignore_ascii_case("warmup"),
             duration_s: number(get("seconds")).filter(|s| *s > 0.0),
         });

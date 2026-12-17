@@ -35,6 +35,7 @@ mod profile;
 pub mod races;
 mod reread;
 pub mod segments;
+mod sets;
 pub mod sources;
 pub mod strength;
 pub mod watch;

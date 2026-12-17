@@ -369,10 +369,13 @@ impl Library {
                     replaced: existing,
                 }
             }
-            DuplicatePolicy::Merge => ImportOutcome::Merged {
-                existing,
-                channels: merge_streams(&conn, existing, &n.streams, m.offset_s)?,
-            },
+            DuplicatePolicy::Merge => {
+                crate::sets::stack_sets(&conn, existing, &n.sets)?;
+                ImportOutcome::Merged {
+                    existing,
+                    channels: merge_streams(&conn, existing, &n.streams, m.offset_s)?,
+                }
+            }
         })
     }
 }

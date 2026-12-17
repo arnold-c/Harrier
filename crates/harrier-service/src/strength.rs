@@ -184,7 +184,7 @@ mod tests {
     fn opengym_import_feeds_sets_and_progress() {
         let csv = "date,start_time,end_time,workout,workout_note,exercise,exercise_id,body_part,superset_id,set,set_type,side,weight,unit,reps,rpe,rir,distance_km,seconds
 2025-07-21,2025-07-21 17:00,2025-07-21 18:00,Upper A,,Barbell Bench Press,0025,chest,,1,warmup,,40,kg,8,,,,
-2025-07-21,2025-07-21 17:00,2025-07-21 18:00,Upper A,,Barbell Bench Press,0025,chest,,2,normal,,80,kg,5,,,,
+2025-07-21,2025-07-21 17:00,2025-07-21 18:00,Upper A,,Barbell Bench Press,0025,chest,,2,normal,,80,kg,5,8,2,,
 ";
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
@@ -194,7 +194,9 @@ mod tests {
         let ImportOutcome::Imported { id } = reports[0].outcome else {
             panic!("{reports:?}")
         };
-        assert_eq!(lib.strength_sets(id).unwrap().len(), 2);
+        let sets = lib.strength_sets(id).unwrap();
+        assert_eq!(sets.len(), 2);
+        assert_eq!((sets[1].rpe, sets[1].rir), (Some(8.0), Some(2.0)));
         let top = lib
             .strength_progress("bench-press", StrengthMeasure::TopLoad, None, None)
             .unwrap();
@@ -209,7 +211,7 @@ mod tests {
                 "end": 1753113600000, "tz": "Europe/Zurich", "name": "Upper A",
                 "entries": [{"id": "cu_1", "sets": [
                     {"w": 40, "r": 8, "done": true, "phase": "warmup"},
-                    {"w": 80, "r": 5, "done": true}]}]}]}"#;
+                    {"w": 80, "r": 5, "done": true, "rir": 1}]}]}]}"#;
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
         let reports = lib
@@ -222,7 +224,9 @@ mod tests {
         let ImportOutcome::Imported { id } = reports[0].outcome else {
             panic!("{reports:?}")
         };
-        assert_eq!(lib.strength_sets(id).unwrap().len(), 2);
+        let sets = lib.strength_sets(id).unwrap();
+        assert_eq!(sets.len(), 2);
+        assert_eq!(sets[1].rir, Some(1.0));
         let top = lib
             .strength_progress("bench-press", StrengthMeasure::TopLoad, None, None)
             .unwrap();

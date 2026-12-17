@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 
-use harrier_core::{Activity, Channel, NewActivity, SourceFormat, Sport, Streams};
+use harrier_core::{Activity, Channel, NewActivity, RawSet, SourceFormat, Sport, Streams};
 use harrier_import::Normalised;
 use harrier_store::activities::{self, ActivityPatch};
 use harrier_store::imports::{self, ImportMatch, MatchKind, MatchStream, MatchVerdict, StreamDiff};
@@ -570,20 +570,22 @@ impl Library {
         Ok(match measured {
             None => Resolution::Unmatched,
             Some(m) if fold && options.auto && options.accepts(&m) => {
-                Resolution::Folded(self.fold_in(&n.activity, &n.streams, m, &options)?)
+                Resolution::Folded(self.fold_in(&n.activity, &n.streams, &n.sets, m, &options)?)
             }
             Some(m) => Resolution::Candidate(m),
         })
     }
 
-    /// Stacks `incoming` (with streams `from`) onto the library activity
-    /// `m` matched: adds what it has that the library one lacks (streams,
-    /// fields and metadata, replacing nothing), and puts its file in the
-    /// ignore list with the verdict.
+    /// Stacks `incoming` (with streams `from` and strength `sets`) onto
+    /// the library activity `m` matched: adds what it has that the library
+    /// one lacks (streams, fields, metadata and set ratings, replacing
+    /// nothing but sets that record less), and puts its file in the ignore
+    /// list with the verdict.
     pub(crate) fn fold_in(
         &self,
         incoming: &NewActivity,
         from: &Streams,
+        sets: &[RawSet],
         m: ImportMatch,
         options: &MatchOptions,
     ) -> Result<ImportOutcome> {
@@ -597,11 +599,13 @@ impl Library {
         if !filled.is_empty() {
             activities::fill(&conn, existing, &patch)?;
         }
+        let stacked = crate::sets::stack_sets(&conn, existing, sets)?;
         let added: Vec<String> = channels
             .iter()
             .map(|c| c.as_str().to_string())
             .chain(fields)
             .chain(filled)
+            .chain(stacked.map(str::to_string))
             .collect();
         if let Some(hash) = incoming.file_hash.as_deref() {
             imports::ignore_matched(

@@ -104,6 +104,24 @@ pub fn save_sets(conn: &Connection, activity: ActivityId, sets: &[RawSet]) -> Re
     Ok(())
 }
 
+/// Fills set `set_idx`'s RPE and RIR where they are missing; returns
+/// whether anything was filled.
+pub fn fill_set_effort(
+    conn: &Connection,
+    activity: ActivityId,
+    set_idx: u32,
+    rpe: Option<f64>,
+    rir: Option<f64>,
+) -> Result<bool> {
+    let n = conn.execute(
+        "UPDATE strength_set SET rpe = COALESCE(rpe, ?3), rir = COALESCE(rir, ?4)
+         WHERE activity_id = ?1 AND set_idx = ?2
+           AND ((rpe IS NULL AND ?3 IS NOT NULL) OR (rir IS NULL AND ?4 IS NOT NULL))",
+        params![activity, set_idx, rpe, rir],
+    )?;
+    Ok(n > 0)
+}
+
 const SET_COLUMNS: &str =
     "s.activity_id, e.key, e.name, s.set_idx, s.reps, s.load_kg, s.rpe, s.rir, s.warmup,
     s.duration_s";

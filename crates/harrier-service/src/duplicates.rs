@@ -83,7 +83,8 @@ impl Library {
                 let from = streams::load(&self.conn(), other.id, &[])?;
                 let m = compare(&kept, &have, &other.fields, &from, tol);
                 let outcome = if options.auto && options.accepts(&m) {
-                    let outcome = self.fold_in(&other.fields, &from, m, &options)?;
+                    let sets = self.sets(other.id)?;
+                    let outcome = self.fold_in(&other.fields, &from, &sets, m, &options)?;
                     activities::delete(&self.conn(), other.id)?;
                     outcome
                 } else {

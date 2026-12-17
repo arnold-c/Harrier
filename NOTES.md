@@ -148,6 +148,18 @@ cannot be finished from the sandbox.
   own names, merges (`exMerged`) and drawing aliases (`variantOf`) are
   followed, and an id the table lacks reads "openGym exercise <id>".
   Names as openGym's CSV export writes them, so both imports agree.
+  RIR and RPE come from both openGym exports as logged; a set marked
+  taken to failure (CSV `set_type` `failure`, backup `"failure": true`)
+  with neither is RIR 0, as openGym's own `effort.js rirOf` reads it.
+  Liftosaur records RPE only (`Completed RPE` / `completedRpe`); it has
+  no per-set RIR, so its sets keep RPE and no RIR.
+- **Sets of two recordings of one session** (`service/sets.rs`): when an
+  import stacks onto a library activity, or a duplicate scan or merge
+  combines two, the sets that are the same (count, reps, loads) gain
+  the ratings they lack; otherwise the ones that record more (rated sets,
+  then loads, then count) are kept, so a lifting app's log beats a
+  watch's counted sets. Reader version 2 re-reads every stored activity
+  once at the next start, filling ratings of sets still as imported.
   Licences of the names: `opengym/NOTICE.md` (AGPL-3.0, and MIT for the
   ExerciseDB-derived entries). Body weight, routines and the `.zip`
   backup with media are not read.

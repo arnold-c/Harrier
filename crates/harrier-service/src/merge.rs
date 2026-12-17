@@ -628,9 +628,13 @@ pub(crate) fn assemble(
 
     let laps = laps::merged_laps(mode, parts, lap_source, &streams);
     let sets: Vec<RawSet> = match mode {
+        // The earliest of the parts whose sets record the most: a lifting
+        // app's rated log over a watch's counted sets.
         MergeMode::Combine => parts
             .iter()
-            .find(|(p, _)| !p.sets.is_empty())
+            .rev()
+            .filter(|(p, _)| !p.sets.is_empty())
+            .max_by_key(|(p, _)| crate::sets::set_detail(&p.sets))
             .map(|(p, _)| p.sets.clone())
             .unwrap_or_default(),
         MergeMode::Join => parts.iter().flat_map(|(p, _)| p.sets.clone()).collect(),
@@ -1407,6 +1411,53 @@ mod tests {
         let hr2 = merged.streams.get(Channel::Hr).unwrap();
         assert_eq!(hr2[150], hr[150] + 1.0);
         assert!(hr2[50].is_nan(), "only the source part's span");
+    }
+
+    #[test]
+    fn combine_keeps_the_sets_that_record_effort() {
+        let set = |load: Option<f64>, rir: Option<f64>| RawSet {
+            exercise: "Back Squat".into(),
+            reps: Some(5),
+            load_kg: load,
+            rir,
+            ..RawSet::default()
+        };
+        // A watch counted the sets; the lifting app logged loads and RIR.
+        let mut watch = part(1, 0, streams(&[(Channel::Hr, wander(600, 1))]));
+        watch.sets = vec![set(None, None), set(None, None), set(None, None)];
+        let mut app = part(2, 0, Streams::new(0));
+        app.sets = vec![set(Some(100.0), Some(2.0)), set(Some(100.0), Some(1.0))];
+        let merged = assemble(
+            MergeMode::Combine,
+            &[(&watch, 0), (&app, 0)],
+            &BTreeMap::new(),
+            &LapSource::Part { activity: 1 },
+            &BTreeMap::new(),
+        );
+        assert_eq!(
+            merged.sets.iter().map(|s| s.rir).collect::<Vec<_>>(),
+            vec![Some(2.0), Some(1.0)]
+        );
+
+        // Equally detailed: the first part's.
+        app.sets = vec![set(None, None)];
+        let merged = assemble(
+            MergeMode::Combine,
+            &[(&watch, 0), (&app, 0)],
+            &BTreeMap::new(),
+            &LapSource::Part { activity: 1 },
+            &BTreeMap::new(),
+        );
+        assert_eq!(merged.sets.len(), 3, "more sets win a tie on detail");
+        watch.sets.truncate(1);
+        let merged = assemble(
+            MergeMode::Combine,
+            &[(&watch, 0), (&app, 0)],
+            &BTreeMap::new(),
+            &LapSource::Part { activity: 1 },
+            &BTreeMap::new(),
+        );
+        assert_eq!(merged.sets, watch.sets, "a full tie keeps the first part's");
     }
 
     #[test]

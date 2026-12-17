@@ -64,6 +64,14 @@ fn add_notes(w: &mut Workout, exercise: &str, note: &str, set: &str, set_note: &
     }
 }
 
+/// A set's reps in reserve: as logged, else 0 for a set taken to failure
+/// with no effort rated by hand (openGym's `effort.js rirOf`).
+pub(crate) fn effort_rir(logged: Option<f64>, rpe: Option<f64>, failure: bool) -> Option<f64> {
+    logged
+        .filter(|r| *r >= 0.0)
+        .or((failure && rpe.is_none()).then_some(0.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -74,7 +82,7 @@ mod tests {
     const CSV: &str = "\u{feff}date,start_time,end_time,workout,workout_note,exercise,exercise_id,body_part,superset_id,set,set_type,side,weight,unit,reps,rpe,rir,distance_km,seconds,incline,resistance_level,note,set_note,tempo,bands,set_color,rep_hold_sec\r
 2025-07-21,2025-07-21 17:00,2025-07-21 18:00,Upper A,Good day,Barbell Bench Press,0025,chest,,1,warmup,,40,kg,8,,,,,,,elbows in,,,,,\r
 2025-07-21,2025-07-21 17:00,2025-07-21 18:00,Upper A,Good day,Barbell Bench Press,0025,chest,,2,normal,,60,kg,8,8,2,,,,,,,,,,\r
-2025-07-21,2025-07-21 17:00,2025-07-21 18:00,Upper A,Good day,Barbell Bench Press,0025,chest,,3,failure,,62.5,kg,6,,0,,,,,,last rep slow,,,,\r
+2025-07-21,2025-07-21 17:00,2025-07-21 18:00,Upper A,Good day,Barbell Bench Press,0025,chest,,3,failure,,62.5,kg,6,,,,,,,,last rep slow,,,,\r
 2025-07-21,2025-07-21 17:00,2025-07-21 18:00,Upper A,Good day,Barbell Bench Press,0025,chest,,3,drop,,40,kg,8,,,,,,,,,,,,\r
 2025-07-21,2025-07-21 17:00,2025-07-21 18:00,Upper A,Good day,Dumbbell Row,0293,back,,1,normal,L,50,lb,10,,,,,,,,,,,,\r
 2025-07-21,2025-07-21 17:00,2025-07-21 18:00,Upper A,Good day,Dumbbell Row,0293,back,,1,normal,R,50,lb,10,,,,,,,,,,,,\r
@@ -112,7 +120,11 @@ mod tests {
             (s.reps, s.load_kg, s.rpe, s.rir),
             (Some(8), Some(60.0), Some(8.0), Some(2.0))
         );
-        assert_eq!(a.sets[2].rir, Some(0.0), "taken to failure");
+        assert_eq!(
+            a.sets[2].rir,
+            Some(0.0),
+            "taken to failure with no rating: RIR 0"
+        );
         assert_eq!(a.sets[3].load_kg, Some(40.0), "a drop is a set");
         assert!(
             (a.sets[4].load_kg.unwrap() - 22.68).abs() < 0.01,
@@ -130,6 +142,15 @@ mod tests {
         assert_eq!(b.name, None);
         assert_eq!(b.totals.elapsed_s, Some(SECONDS_PER_SET));
         assert_eq!(b.sets[0].exercise, "-Weird Name", "formula guard dropped");
+    }
+
+    #[test]
+    fn failure_is_rir_0_only_when_nothing_was_rated() {
+        assert_eq!(effort_rir(Some(2.0), None, true), Some(2.0), "logged wins");
+        assert_eq!(effort_rir(None, None, true), Some(0.0));
+        assert_eq!(effort_rir(None, Some(9.5), true), None, "rated in RPE");
+        assert_eq!(effort_rir(None, None, false), None);
+        assert_eq!(effort_rir(Some(-1.0), None, false), None);
     }
 
     #[test]
@@ -157,7 +178,7 @@ mod tests {
         let bench = json!({"id": "0025", "note": "elbows in", "sets": [
             {"w": 40, "r": 8, "done": true, "phase": "warmup"},
             {"w": 60, "r": 8, "done": true, "rpe": 8, "at": min(10)},
-            {"w": 62.5, "r": 6, "done": true, "rir": 0, "type": "dropset",
+            {"w": 62.5, "r": 6, "done": true, "failure": true, "type": "dropset",
              "drops": [{"w": 40, "r": 8}], "note": "last rep slow"},
             {"w": 65, "r": 5},
         ]});

@@ -723,6 +723,25 @@ cannot be finished from the sandbox.
   to project”, default 42) and draws projected lines dashed with planned
   load bars tinted and a line at today; tiles saved before keep their
   old behaviour until the setting is ticked.
+- **Plan templates** (`harrier-workout` `plan.rs`, `plan_text.rs`,
+  `templates.rs`; `029_plans.sql`): phases of weeks with a cycled
+  pattern of volume factors (below 1 is a recovery week), weekly slots
+  (Monday-based day, optional time, library workout, `fixed` to skip
+  progression) and per-load-week volume and intensity changes in %. In
+  week w a slot's volume is pattern[w] × (1 + volume%)^n and its
+  intensity (1 + intensity%)^n, n = load weeks before w in the phase;
+  fixed slots get only the pattern factor. Plan weeks start on Monday.
+  Five built-ins (bike base, bike event build, 10 km, polarised run,
+  strength maintenance) are written as plan text with `#builtin:` ids.
+- **Plans in use** (`training_plan`) keep their own copy of the template
+  and its id. Applying lays workouts out from today on (an event and no
+  start ends the plan in the event's week). Saving a plan lays it out
+  again: its planned workouts from today on that still follow their
+  library workout and are not done or skipped are replaced; others stay,
+  and a slot whose day already has a kept workout of the same library
+  workout is not added again. Deleting a plan removes only the
+  replaceable ones. “Save as template” adds a template derived from the
+  plan's template; overwriting is allowed only for a custom template.
 - `commands/training.rs` was written without compiling the Tauri crate;
   its `bindings.ts` entries were copied from the `ipc_types` export.
 

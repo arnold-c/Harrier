@@ -131,6 +131,10 @@ fn ipc_types() -> Types {
         .register::<harrier_service::planned::EditScope>()
         .register::<harrier_workout::PlannedWorkout>()
         .register::<harrier_service::compliance::Compliance>()
+        .register::<harrier_workout::PlanTemplate>()
+        .register::<harrier_workout::plan::TrainingPlan>()
+        .register::<harrier_service::plans::PlanView>()
+        .register::<harrier_service::plans::ParsedPhases>()
 }
 
 #[test]

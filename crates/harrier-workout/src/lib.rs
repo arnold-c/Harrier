@@ -5,9 +5,12 @@
 pub mod estimate;
 pub mod library;
 pub mod model;
+pub mod plan;
+pub mod plan_text;
 pub mod planned;
 pub mod resolve;
 pub mod scale;
+pub mod templates;
 pub mod text;
 
 pub use estimate::{Estimate, PreviewStep};
@@ -16,7 +19,9 @@ pub use model::{
     StepIntensity, StepLength, StepTarget, TargetKind, ValueRange, Workout, WorkoutBlock,
     WorkoutItem, WorkoutStep,
 };
+pub use plan::{PhaseKind, PlanPhase, PlanSlot, PlanSpec, PlannedSlot};
 pub use planned::{PlannedSource, PlannedStatus, PlannedWorkout};
 pub use resolve::{Context, Measure, ResolvedTarget};
 pub use scale::scale;
+pub use templates::{PlanTemplate, builtin_template, builtin_templates};
 pub use text::{ParseError, parse_steps, print_steps};

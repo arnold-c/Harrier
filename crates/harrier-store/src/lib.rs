@@ -12,6 +12,7 @@ pub mod metrics;
 mod migrations;
 pub mod planned;
 pub mod planner;
+pub mod plans;
 pub mod profile;
 pub mod segments;
 pub mod streams;

@@ -180,6 +180,17 @@ pub fn matched_since(
     rows.into_iter().map(to_planned).collect()
 }
 
+/// The planned workouts plan `plan` placed.
+pub fn for_plan(conn: &Connection, athlete: AthleteId, plan: i64) -> Result<Vec<PlannedWorkout>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {COLUMNS} FROM planned_workout WHERE athlete_id = ?1 AND plan_id = ?2 ORDER BY date, id"
+    ))?;
+    let rows = stmt
+        .query_map(params![athlete, plan], from_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.into_iter().map(to_planned).collect()
+}
+
 /// Records which activity did planned workout `id` (or none).
 pub fn set_activity(
     conn: &Connection,

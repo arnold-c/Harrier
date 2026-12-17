@@ -283,6 +283,26 @@ export const commands = {
 	plannedDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("planned_delete", { id }, options),
 	/**  Sets which activity did a planned workout, or none. */
 	plannedLinkActivity: (id: number, activity: number | null, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView>("planned_link_activity", { id, activity }, options),
+	/**  Built-in plan templates, then custom ones. */
+	planTemplatesList: (options?: InvokeOptions) => __TAURI_INVOKE<PlanTemplate[]>("plan_templates_list", undefined, options),
+	/**  Saves a custom plan template (a new one when its id is empty). */
+	planTemplatesSave: (template: PlanTemplate, options?: InvokeOptions) => __TAURI_INVOKE<PlanTemplate>("plan_templates_save", { template }, options),
+	planTemplatesDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("plan_templates_delete", { id }, options),
+	plansList: (options?: InvokeOptions) => __TAURI_INVOKE<PlanView[]>("plans_list", undefined, options),
+	/**  Saves a plan and lays its workouts out from today on. */
+	plansSave: (plan: TrainingPlan, options?: InvokeOptions) => __TAURI_INVOKE<PlanView>("plans_save", { plan }, options),
+	/**
+	 *  Makes a plan from a template, starting on `start` or ending on an
+	 *  event.
+	 */
+	plansApply: (templateId: string, name: string | null, start: string | null, eventId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<PlanView>("plans_apply", { templateId, name, start, eventId }, options),
+	/**  Removes a plan and its workouts still to do. */
+	plansDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("plans_delete", { id }, options),
+	/**  Saves a plan's phases as a new template, or over its own custom one. */
+	plansSaveAsTemplate: (id: number, name: string | null, overwrite: boolean, options?: InvokeOptions) => __TAURI_INVOKE<PlanTemplate>("plans_save_as_template", { id, name, overwrite }, options),
+	/**  Plan text read into phases, or the line that could not be read. */
+	planTextParse: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<ParsedPhases>("plan_text_parse", { text }, options),
+	planTextPrint: (phases: PlanPhase[], options?: InvokeOptions) => __TAURI_INVOKE<string>("plan_text_print", { phases }, options),
 };
 
 /** Events */
@@ -1624,6 +1644,12 @@ export type ParseError = {
 	message: string,
 };
 
+/**  Plan text read into phases, or the first line that could not be. */
+export type ParsedPhases = {
+	phases: PlanPhase[] | null,
+	error: ParseError | null,
+};
+
 /**  Workout text read into steps, or the first line that could not be. */
 export type ParsedSteps = {
 	items: WorkoutItem[] | null,
@@ -1637,6 +1663,27 @@ export type PartLaps = {
 	rule: LapRule | null,
 };
 
+/**  What a phase is for. */
+export type PhaseKind = "base" | "build" | "peak" | "taper" | "race" | "recovery" | "transition";
+
+/**  A run of weeks with one purpose. */
+export type PlanPhase = {
+	name: string,
+	kind?: PhaseKind,
+	weeks: number,
+	/**
+	 *  Volume factors of the repeating week pattern, such as `[1, 1, 1,
+	 *  0.6]` for three load weeks and a recovery week. A week below 1 is a
+	 *  recovery week and does not progress.
+	 */
+	pattern: number[],
+	/**  Volume change per load week, %. */
+	volume_pct?: number,
+	/**  Intensity change per load week, %. */
+	intensity_pct?: number,
+	slots: PlanSlot[],
+};
+
 /**  Stored plan run summary + days. */
 export type PlanRunRow = {
 	id: number,
@@ -1646,6 +1693,45 @@ export type PlanRunRow = {
 	model_version: string,
 	notes: string[],
 	days: PlannedDay[],
+};
+
+/**  One workout on one day of every week of a phase. */
+export type PlanSlot = {
+	/**  Days after the week's Monday, 0 to 6. */
+	day: number,
+	time?: string | null,
+	/**  A library workout id. */
+	workout_id: string,
+	/**
+	 *  Whether the phase's progression scales it. The week pattern scales
+	 *  every slot's volume.
+	 */
+	progress?: boolean,
+};
+
+/**  A whole plan: phases in order. */
+export type PlanSpec = {
+	name: string,
+	description?: string,
+	phases: PlanPhase[],
+};
+
+/**  A plan template in the library. */
+export type PlanTemplate = {
+	/**  `builtin:<slug>` for built-ins, else the custom template's id. */
+	id: string,
+	builtin: boolean,
+	/**  The template (or plan's template) it was saved from. */
+	derived_from?: string | null,
+	spec: PlanSpec,
+};
+
+/**  A plan with its dates and progress. */
+export type PlanView = {
+	plan: TrainingPlan,
+	end: string,
+	planned: number,
+	done: number,
 };
 
 /**  One day of planned vs actual load for the `DataRequest::Plan` chart. */
@@ -2327,6 +2413,19 @@ export type TodayPlan = {
 	readiness_band: ReadinessBand,
 	plan: PlanRunRow,
 	adherence: AdherenceSummary,
+};
+
+/**  A plan in use: its own copy of a template, laid out from a start. */
+export type TrainingPlan = {
+	id: number | null,
+	name: string,
+	/**  The template it was made from. */
+	template_id?: string | null,
+	spec: PlanSpec,
+	/**  The first week holds this day. */
+	start: string,
+	/**  The event it builds to. */
+	event_id?: number | null,
 };
 
 /**

@@ -1,0 +1,421 @@
+//! Plan templates and plans in use. Applying a template makes a plan with
+//! its own copy of the template and a link to it, and lays its workouts
+//! out from today on. Editing a plan lays it out again, keeping planned
+//! workouts that were done, skipped, edited for their day or are past.
+//! Saving a plan as a template adds a new one unless an overwrite of its
+//! own custom template is asked for.
+
+use std::collections::HashSet;
+
+use chrono::{Local, NaiveDate};
+use harrier_store::planned as planned_repo;
+use harrier_store::plans as repo;
+use harrier_workout::plan::TrainingPlan;
+use harrier_workout::plan_text::{self, WorkoutNames};
+use harrier_workout::{
+    LibraryWorkout, ParseError, PlanPhase, PlanSpec, PlanTemplate, PlannedSource, PlannedStatus,
+    PlannedWorkout, builtin_template, builtin_templates,
+};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+use crate::{Library, Result, ServiceError};
+
+/// A plan with its dates and progress.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct PlanView {
+    pub plan: TrainingPlan,
+    pub end: NaiveDate,
+    pub planned: u32,
+    pub done: u32,
+}
+
+/// Plan text read into phases, or the first line that could not be.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct ParsedPhases {
+    pub phases: Option<Vec<PlanPhase>>,
+    pub error: Option<ParseError>,
+}
+
+fn names(workouts: &[LibraryWorkout]) -> Vec<(String, String)> {
+    workouts
+        .iter()
+        .map(|w| (w.id.clone(), w.workout.name.clone()))
+        .collect()
+}
+
+fn custom_id(id: &str) -> Result<i64> {
+    id.parse()
+        .map_err(|_| ServiceError::Invalid(format!("no plan template {id}")))
+}
+
+fn today() -> NaiveDate {
+    Local::now().date_naive()
+}
+
+impl Library {
+    pub fn plan_templates(&self) -> Result<Vec<PlanTemplate>> {
+        let mut all = builtin_templates();
+        all.extend(repo::templates(&self.conn(), self.athlete())?);
+        Ok(all)
+    }
+
+    pub fn plan_template(&self, id: &str) -> Result<PlanTemplate> {
+        if id.starts_with("builtin:") {
+            return builtin_template(id)
+                .ok_or_else(|| ServiceError::Invalid(format!("no built-in plan {id}")));
+        }
+        repo::template(&self.conn(), self.athlete(), custom_id(id)?)?
+            .ok_or_else(|| ServiceError::Invalid(format!("no plan template {id}")))
+    }
+
+    /// Saves a custom template: new when its id is empty, else in place.
+    /// Built-ins are read-only.
+    pub fn save_plan_template(&self, t: &PlanTemplate) -> Result<PlanTemplate> {
+        if t.builtin || t.id.starts_with("builtin:") {
+            return Err(ServiceError::Invalid(
+                "built-in plans are read-only; save it as a new template".into(),
+            ));
+        }
+        self.check_spec(&t.spec)?;
+        let id = if t.id.is_empty() {
+            None
+        } else {
+            Some(custom_id(&t.id)?)
+        };
+        let id = repo::save_template(
+            &self.conn(),
+            self.athlete(),
+            id,
+            t.derived_from.as_deref(),
+            &t.spec,
+        )?;
+        self.plan_template(&id.to_string())
+    }
+
+    pub fn delete_plan_template(&self, id: &str) -> Result<()> {
+        if id.starts_with("builtin:") {
+            return Err(ServiceError::Invalid(
+                "built-in plans cannot be deleted".into(),
+            ));
+        }
+        Ok(repo::archive_template(
+            &self.conn(),
+            self.athlete(),
+            custom_id(id)?,
+        )?)
+    }
+
+    fn check_spec(&self, spec: &PlanSpec) -> Result<()> {
+        if spec.name.trim().is_empty() {
+            return Err(ServiceError::Invalid("a plan needs a name".into()));
+        }
+        if spec.phases.iter().any(|p| p.weeks == 0) {
+            return Err(ServiceError::Invalid(
+                "every phase needs at least a week".into(),
+            ));
+        }
+        for id in spec.workout_ids() {
+            self.workout(id)?;
+        }
+        Ok(())
+    }
+
+    /// Reads plan text against the workout library.
+    pub fn parse_plan_text(&self, text: &str) -> Result<ParsedPhases> {
+        let names = names(&self.workouts()?);
+        Ok(match plan_text::parse_phases(text, &names) {
+            Ok(phases) => ParsedPhases {
+                phases: Some(phases),
+                error: None,
+            },
+            Err(e) => ParsedPhases {
+                phases: None,
+                error: Some(e),
+            },
+        })
+    }
+
+    pub fn print_plan_text(&self, phases: &[PlanPhase]) -> Result<String> {
+        let mut workouts = self.workouts()?;
+        // Archived workouts a plan still uses print by id.
+        for p in phases {
+            for s in &p.slots {
+                if !workouts.iter().any(|w| w.id == s.workout_id) {
+                    if let Ok(w) = self.workout(&s.workout_id) {
+                        workouts.push(w);
+                    }
+                }
+            }
+        }
+        let names = names(&workouts);
+        Ok(plan_text::print_phases(phases, &names as &dyn WorkoutNames))
+    }
+
+    pub fn plans(&self) -> Result<Vec<PlanView>> {
+        repo::plans(&self.conn(), self.athlete())?
+            .into_iter()
+            .map(|p| self.plan_view(p))
+            .collect()
+    }
+
+    fn plan_view(&self, plan: TrainingPlan) -> Result<PlanView> {
+        let rows = planned_repo::for_plan(&self.conn(), self.athlete(), plan.id.unwrap_or(0))?;
+        Ok(PlanView {
+            end: plan.spec.end_for_start(plan.start),
+            planned: rows.len() as u32,
+            done: rows.iter().filter(|p| p.activity_id.is_some()).count() as u32,
+            plan,
+        })
+    }
+
+    fn plan_one(&self, id: i64) -> Result<TrainingPlan> {
+        repo::plan(&self.conn(), self.athlete(), id)?
+            .ok_or_else(|| ServiceError::Invalid(format!("no plan {id}")))
+    }
+
+    /// Saves a plan (new when it has no id) and lays out its workouts from
+    /// today on. With an event and no start, the plan ends on the event.
+    pub fn save_plan(&self, plan: &TrainingPlan) -> Result<PlanView> {
+        self.check_spec(&plan.spec)?;
+        let id = repo::save_plan(&self.conn(), self.athlete(), plan)?;
+        let saved = self.plan_one(id)?;
+        self.lay_out(&saved)?;
+        self.plan_view(saved)
+    }
+
+    /// Makes a plan from template `template_id`, starting on `start` or
+    /// ending on event `event_id`'s date.
+    pub fn apply_plan_template(
+        &self,
+        template_id: &str,
+        name: Option<String>,
+        start: Option<NaiveDate>,
+        event_id: Option<i64>,
+    ) -> Result<PlanView> {
+        let t = self.plan_template(template_id)?;
+        let start = match (start, event_id) {
+            (Some(s), _) => s,
+            (None, Some(e)) => {
+                let event = self
+                    .events(None, None)?
+                    .into_iter()
+                    .find(|x| x.id == Some(e))
+                    .ok_or_else(|| ServiceError::Invalid(format!("no event {e}")))?;
+                t.spec.start_for_end(event.date)
+            }
+            (None, None) => today(),
+        };
+        self.save_plan(&TrainingPlan {
+            id: None,
+            name: name
+                .filter(|n| !n.trim().is_empty())
+                .unwrap_or_else(|| t.spec.name.clone()),
+            template_id: Some(t.id),
+            spec: t.spec,
+            start,
+            event_id,
+        })
+    }
+
+    /// Removes a plan and its workouts still to do from today on; done,
+    /// past, skipped and edited ones stay on the calendar.
+    pub fn delete_plan(&self, id: i64) -> Result<()> {
+        let conn = self.conn();
+        let today = today();
+        for p in planned_repo::for_plan(&conn, self.athlete(), id)? {
+            if replaceable(&p, today) {
+                planned_repo::delete(&conn, self.athlete(), p.id.expect("stored"))?;
+            }
+        }
+        Ok(repo::delete_plan(&conn, self.athlete(), id)?)
+    }
+
+    /// Saves plan `id`'s phases as a template: a new one derived from the
+    /// plan's template, or with `overwrite`, in place of that template
+    /// when it is a custom one.
+    pub fn save_plan_as_template(
+        &self,
+        id: i64,
+        name: Option<String>,
+        overwrite: bool,
+    ) -> Result<PlanTemplate> {
+        let plan = self.plan_one(id)?;
+        let mut spec = plan.spec.clone();
+        if let Some(n) = name.filter(|n| !n.trim().is_empty()) {
+            spec.name = n;
+        }
+        let target = match (&plan.template_id, overwrite) {
+            (Some(t), true) if !t.starts_with("builtin:") => t.clone(),
+            (_, true) => {
+                return Err(ServiceError::Invalid(
+                    "only a custom template can be overwritten; save a new one".into(),
+                ));
+            }
+            (_, false) => String::new(),
+        };
+        self.save_plan_template(&PlanTemplate {
+            id: target,
+            builtin: false,
+            derived_from: plan.template_id.clone(),
+            spec,
+        })
+    }
+
+    /// Lays plan `plan` out from today on: replaces its replaceable planned
+    /// workouts and adds every slot from today that a kept one does not
+    /// already cover.
+    fn lay_out(&self, plan: &TrainingPlan) -> Result<()> {
+        let id = plan.id.expect("saved");
+        let today = today();
+        let conn = self.conn();
+        let mut kept: HashSet<(NaiveDate, String)> = HashSet::new();
+        for p in planned_repo::for_plan(&conn, self.athlete(), id)? {
+            if replaceable(&p, today) {
+                planned_repo::delete(&conn, self.athlete(), p.id.expect("stored"))?;
+            } else if let Some(w) = &p.workout_id {
+                kept.insert((p.date, w.clone()));
+            }
+        }
+        let versions: Vec<(String, u32)> = plan
+            .spec
+            .workout_ids()
+            .into_iter()
+            .map(|w| Ok((w.to_string(), self.workout(w)?.version)))
+            .collect::<Result<_>>()?;
+        for slot in plan.spec.generate(plan.start) {
+            if slot.date < today || kept.contains(&(slot.date, slot.workout_id.clone())) {
+                continue;
+            }
+            let version = versions
+                .iter()
+                .find(|(w, _)| *w == slot.workout_id)
+                .map_or(1, |(_, v)| *v);
+            let mut p = PlannedWorkout::linked(slot.date, &slot.workout_id, version);
+            p.time = slot.time;
+            p.volume_scale = slot.volume_scale;
+            p.intensity_scale = slot.intensity_scale;
+            p.source = PlannedSource::Plan;
+            p.plan_id = Some(id);
+            planned_repo::upsert(&conn, self.athlete(), &p)?;
+        }
+        Ok(())
+    }
+}
+
+/// A plan's planned workout that laying it out again may replace: still
+/// following its library workout, not done or skipped, today or later.
+fn replaceable(p: &PlannedWorkout, today: NaiveDate) -> bool {
+    p.date >= today
+        && p.own.is_none()
+        && p.activity_id.is_none()
+        && p.status == PlannedStatus::Planned
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::planned::EditScope;
+    use chrono::Duration;
+    use harrier_core::Sport;
+    use harrier_core::calendar::{Event, EventKind, Priority};
+
+    fn lib() -> (tempfile::TempDir, Library) {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        (dir, lib)
+    }
+
+    #[test]
+    fn applying_a_template_ends_on_the_event_and_links_back() {
+        let (_dir, lib) = lib();
+        let race = today() + Duration::weeks(14);
+        let event = lib
+            .upsert_event(&Event {
+                id: None,
+                date: race,
+                name: "Gran fondo".into(),
+                kind: EventKind::Race,
+                priority: Some(Priority::A),
+                sport: Some(Sport::Bike),
+                activity_id: None,
+                notes: String::new(),
+            })
+            .unwrap();
+        let v = lib
+            .apply_plan_template("builtin:bike-event-12", None, None, event.id)
+            .unwrap();
+        assert_eq!(v.plan.template_id.as_deref(), Some("builtin:bike-event-12"));
+        assert!(v.end >= race && v.end - race < Duration::days(7));
+        let template = lib.plan_template("builtin:bike-event-12").unwrap();
+        let slots = template.spec.generate(v.plan.start).len() as u32;
+        assert_eq!(v.planned, slots, "all in the future");
+        let planned = lib.planned(v.plan.start, v.end).unwrap();
+        assert!(planned.iter().all(|p| p.planned.plan_id == v.plan.id));
+        assert!(planned.iter().any(|p| p.planned.volume_scale > 1.0));
+    }
+
+    #[test]
+    fn editing_a_plan_keeps_edited_days_and_saves_new_templates() {
+        let (_dir, lib) = lib();
+        let start = harrier_workout::plan::monday_of(today() + Duration::days(7));
+        let v = lib
+            .apply_plan_template(
+                "builtin:strength-maintenance-4",
+                Some("Gym".into()),
+                Some(start),
+                None,
+            )
+            .unwrap();
+        assert_eq!(v.planned, 8);
+        let rows = lib.planned(start, v.end).unwrap();
+        // Edit one day for itself.
+        let first = &rows[0];
+        let mut w = first.workout.clone();
+        w.name = "Heavier".into();
+        lib.edit_planned_workout(first.planned.id.unwrap(), &w, EditScope::ThisDay)
+            .unwrap();
+
+        // Drop the Thursday slot and lay the plan out again.
+        let mut plan = v.plan.clone();
+        plan.spec.phases[0].slots.retain(|s| s.day == 0);
+        let again = lib.save_plan(&plan).unwrap();
+        assert_eq!(again.planned, 4, "Mondays only, the edited one kept once");
+        let rows = lib.planned(start, again.end).unwrap();
+        assert!(rows.iter().any(|r| r.workout.name == "Heavier"));
+
+        // Saving as a template adds one derived from the built-in; the
+        // built-in cannot be overwritten.
+        assert!(
+            lib.save_plan_as_template(again.plan.id.unwrap(), None, true)
+                .is_err()
+        );
+        let t = lib
+            .save_plan_as_template(again.plan.id.unwrap(), Some("Mondays".into()), false)
+            .unwrap();
+        assert_eq!(
+            t.derived_from.as_deref(),
+            Some("builtin:strength-maintenance-4")
+        );
+        assert_eq!(t.spec.phases[0].slots.len(), 1);
+
+        lib.delete_plan(again.plan.id.unwrap()).unwrap();
+        let rows = lib.planned(start, again.end).unwrap();
+        assert_eq!(rows.len(), 1, "the edited day stays");
+        assert!(lib.plans().unwrap().is_empty());
+    }
+
+    #[test]
+    fn plan_text_round_trips_through_the_library() {
+        let (_dir, lib) = lib();
+        let t = lib.plan_template("builtin:run-10k-10").unwrap();
+        let text = lib.print_plan_text(&t.spec.phases).unwrap();
+        assert!(text.contains("\"Easy run 45 min\""));
+        let parsed = lib.parse_plan_text(&text).unwrap();
+        assert_eq!(parsed.phases.unwrap(), t.spec.phases);
+        let bad = lib
+            .parse_plan_text("Phase \"x\" 1w\n  Mon \"Nope\"")
+            .unwrap();
+        assert_eq!(bad.error.unwrap().line, 2);
+    }
+}

@@ -25,6 +25,7 @@ pub mod pages;
 pub mod places;
 pub mod planned;
 pub mod planner;
+pub mod plans;
 pub mod plugins;
 mod profile;
 mod reread;

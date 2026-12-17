@@ -1,0 +1,237 @@
+//! Repository for plan templates and plans in use (`029_plans.sql`).
+
+use chrono::{NaiveDate, Utc};
+use harrier_core::AthleteId;
+use harrier_workout::{PlanSpec, PlanTemplate, plan::TrainingPlan};
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::{Result, StoreError};
+
+fn parse_date(s: &str) -> Result<NaiveDate> {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d")
+        .map_err(|_| StoreError::Invalid(format!("bad date {s}")))
+}
+
+/// Custom templates by name; archived ones left out.
+pub fn templates(conn: &Connection, athlete: AthleteId) -> Result<Vec<PlanTemplate>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, derived_from, spec_json FROM plan_template
+         WHERE athlete_id = ?1 AND archived = 0 ORDER BY name COLLATE NOCASE",
+    )?;
+    let rows = stmt
+        .query_map([athlete], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.into_iter()
+        .map(|(id, derived_from, spec)| {
+            Ok(PlanTemplate {
+                id: id.to_string(),
+                builtin: false,
+                derived_from,
+                spec: serde_json::from_str(&spec)?,
+            })
+        })
+        .collect()
+}
+
+pub fn template(conn: &Connection, athlete: AthleteId, id: i64) -> Result<Option<PlanTemplate>> {
+    conn.query_row(
+        "SELECT derived_from, spec_json FROM plan_template WHERE athlete_id = ?1 AND id = ?2",
+        params![athlete, id],
+        |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?)),
+    )
+    .optional()?
+    .map(|(derived_from, spec)| {
+        Ok(PlanTemplate {
+            id: id.to_string(),
+            builtin: false,
+            derived_from,
+            spec: serde_json::from_str(&spec)?,
+        })
+    })
+    .transpose()
+}
+
+/// Adds a template, or replaces custom template `id`; returns its id.
+pub fn save_template(
+    conn: &Connection,
+    athlete: AthleteId,
+    id: Option<i64>,
+    derived_from: Option<&str>,
+    spec: &PlanSpec,
+) -> Result<i64> {
+    let json = serde_json::to_string(spec)?;
+    let now = Utc::now().timestamp();
+    match id {
+        Some(id) => {
+            let n = conn.execute(
+                "UPDATE plan_template SET name = ?3, spec_json = ?4, archived = 0, updated_at = ?5
+                 WHERE athlete_id = ?1 AND id = ?2",
+                params![athlete, id, spec.name, json, now],
+            )?;
+            if n == 0 {
+                return Err(StoreError::NotFound(format!("plan template {id}")));
+            }
+            Ok(id)
+        }
+        None => {
+            conn.execute(
+                "INSERT INTO plan_template (athlete_id, name, derived_from, spec_json, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![athlete, spec.name, derived_from, json, now],
+            )?;
+            Ok(conn.last_insert_rowid())
+        }
+    }
+}
+
+pub fn archive_template(conn: &Connection, athlete: AthleteId, id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE plan_template SET archived = 1 WHERE athlete_id = ?1 AND id = ?2",
+        params![athlete, id],
+    )?;
+    Ok(())
+}
+
+fn plan_row(
+    r: &rusqlite::Row,
+) -> rusqlite::Result<(i64, String, Option<String>, String, String, Option<i64>)> {
+    Ok((
+        r.get(0)?,
+        r.get(1)?,
+        r.get(2)?,
+        r.get(3)?,
+        r.get(4)?,
+        r.get(5)?,
+    ))
+}
+
+fn to_plan(
+    (id, name, template_id, spec, start, event_id): (
+        i64,
+        String,
+        Option<String>,
+        String,
+        String,
+        Option<i64>,
+    ),
+) -> Result<TrainingPlan> {
+    Ok(TrainingPlan {
+        id: Some(id),
+        name,
+        template_id,
+        spec: serde_json::from_str(&spec)?,
+        start: parse_date(&start)?,
+        event_id,
+    })
+}
+
+/// Plans in use, the latest start first.
+pub fn plans(conn: &Connection, athlete: AthleteId) -> Result<Vec<TrainingPlan>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, name, template_id, spec_json, start_date, event_id FROM training_plan
+         WHERE athlete_id = ?1 ORDER BY start_date DESC, id DESC",
+    )?;
+    let rows = stmt
+        .query_map([athlete], plan_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.into_iter().map(to_plan).collect()
+}
+
+pub fn plan(conn: &Connection, athlete: AthleteId, id: i64) -> Result<Option<TrainingPlan>> {
+    conn.query_row(
+        "SELECT id, name, template_id, spec_json, start_date, event_id FROM training_plan
+         WHERE athlete_id = ?1 AND id = ?2",
+        params![athlete, id],
+        plan_row,
+    )
+    .optional()?
+    .map(to_plan)
+    .transpose()
+}
+
+/// Adds or replaces a plan and returns its id.
+pub fn save_plan(conn: &Connection, athlete: AthleteId, p: &TrainingPlan) -> Result<i64> {
+    let spec = serde_json::to_string(&p.spec)?;
+    match p.id {
+        Some(id) => {
+            let n = conn.execute(
+                "UPDATE training_plan SET name = ?3, template_id = ?4, spec_json = ?5, start_date = ?6, event_id = ?7
+                 WHERE athlete_id = ?1 AND id = ?2",
+                params![athlete, id, p.name, p.template_id, spec, p.start.to_string(), p.event_id],
+            )?;
+            if n == 0 {
+                return Err(StoreError::NotFound(format!("plan {id}")));
+            }
+            Ok(id)
+        }
+        None => {
+            conn.execute(
+                "INSERT INTO training_plan (athlete_id, name, template_id, spec_json, start_date, event_id, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    athlete,
+                    p.name,
+                    p.template_id,
+                    spec,
+                    p.start.to_string(),
+                    p.event_id,
+                    Utc::now().timestamp()
+                ],
+            )?;
+            Ok(conn.last_insert_rowid())
+        }
+    }
+}
+
+/// Deletes a plan; its planned workouts keep their rows without it.
+pub fn delete_plan(conn: &Connection, athlete: AthleteId, id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE planned_workout SET plan_id = NULL WHERE athlete_id = ?1 AND plan_id = ?2",
+        params![athlete, id],
+    )?;
+    conn.execute(
+        "DELETE FROM training_plan WHERE athlete_id = ?1 AND id = ?2",
+        params![athlete, id],
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use harrier_workout::builtin_template;
+
+    #[test]
+    fn stores_templates_and_plans() {
+        let conn = crate::open_in_memory().unwrap();
+        let t = builtin_template("builtin:run-10k-10").unwrap();
+        let id = save_template(&conn, 1, None, Some(&t.id), &t.spec).unwrap();
+        let saved = template(&conn, 1, id).unwrap().unwrap();
+        assert_eq!(saved.spec, t.spec);
+        assert_eq!(saved.derived_from.as_deref(), Some("builtin:run-10k-10"));
+        assert_eq!(templates(&conn, 1).unwrap().len(), 1);
+        archive_template(&conn, 1, id).unwrap();
+        assert!(templates(&conn, 1).unwrap().is_empty());
+
+        let p = TrainingPlan {
+            id: None,
+            name: "Spring 10k".into(),
+            template_id: Some(t.id.clone()),
+            spec: t.spec.clone(),
+            start: NaiveDate::from_ymd_opt(2026, 3, 2).unwrap(),
+            event_id: None,
+        };
+        let pid = save_plan(&conn, 1, &p).unwrap();
+        let back = plan(&conn, 1, pid).unwrap().unwrap();
+        assert_eq!((back.name.as_str(), back.start), ("Spring 10k", p.start));
+        assert_eq!(plans(&conn, 1).unwrap().len(), 1);
+        delete_plan(&conn, 1, pid).unwrap();
+        assert!(plans(&conn, 1).unwrap().is_empty());
+    }
+}

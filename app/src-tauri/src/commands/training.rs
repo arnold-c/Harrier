@@ -3,8 +3,12 @@
 use chrono::{NaiveDate, NaiveTime};
 use harrier_core::Sport;
 use harrier_service::planned::{EditScope, PlannedView};
+use harrier_service::plans::{ParsedPhases, PlanView};
 use harrier_service::workouts::{self, ParsedSteps, WorkoutPreview};
-use harrier_workout::{LibraryWorkout, PlannedWorkout, Workout, WorkoutItem};
+use harrier_workout::plan::TrainingPlan;
+use harrier_workout::{
+    LibraryWorkout, PlanPhase, PlanTemplate, PlannedWorkout, Workout, WorkoutItem,
+};
 use tauri::State;
 
 use crate::error::AppResult;
@@ -162,4 +166,88 @@ pub fn planned_link_activity(
     activity: Option<i64>,
 ) -> AppResult<PlannedView> {
     Ok(state.lib.link_planned_activity(id, activity)?)
+}
+
+/// Built-in plan templates, then custom ones.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plan_templates_list(state: State<'_, AppState>) -> AppResult<Vec<PlanTemplate>> {
+    Ok(state.lib.plan_templates()?)
+}
+
+/// Saves a custom plan template (a new one when its id is empty).
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plan_templates_save(
+    state: State<'_, AppState>,
+    template: PlanTemplate,
+) -> AppResult<PlanTemplate> {
+    Ok(state.lib.save_plan_template(&template)?)
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plan_templates_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    Ok(state.lib.delete_plan_template(&id)?)
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plans_list(state: State<'_, AppState>) -> AppResult<Vec<PlanView>> {
+    Ok(state.lib.plans()?)
+}
+
+/// Saves a plan and lays its workouts out from today on.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plans_save(state: State<'_, AppState>, plan: TrainingPlan) -> AppResult<PlanView> {
+    Ok(state.lib.save_plan(&plan)?)
+}
+
+/// Makes a plan from a template, starting on `start` or ending on an
+/// event.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plans_apply(
+    state: State<'_, AppState>,
+    template_id: String,
+    name: Option<String>,
+    start: Option<NaiveDate>,
+    event_id: Option<i64>,
+) -> AppResult<PlanView> {
+    Ok(state
+        .lib
+        .apply_plan_template(&template_id, name, start, event_id)?)
+}
+
+/// Removes a plan and its workouts still to do.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plans_delete(state: State<'_, AppState>, id: i64) -> AppResult<()> {
+    Ok(state.lib.delete_plan(id)?)
+}
+
+/// Saves a plan's phases as a new template, or over its own custom one.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plans_save_as_template(
+    state: State<'_, AppState>,
+    id: i64,
+    name: Option<String>,
+    overwrite: bool,
+) -> AppResult<PlanTemplate> {
+    Ok(state.lib.save_plan_as_template(id, name, overwrite)?)
+}
+
+/// Plan text read into phases, or the line that could not be read.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plan_text_parse(state: State<'_, AppState>, text: String) -> AppResult<ParsedPhases> {
+    Ok(state.lib.parse_plan_text(&text)?)
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plan_text_print(state: State<'_, AppState>, phases: Vec<PlanPhase>) -> AppResult<String> {
+    Ok(state.lib.print_plan_text(&phases)?)
 }

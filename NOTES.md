@@ -649,6 +649,27 @@ cannot be finished from the sandbox.
   written without compiling the Tauri crate on Linux; `bindings.ts` was updated
   to match `ipc_types.rs`, so regenerate `bindings.ts` with `just bindings` on macOS.
 
+## Training plans
+
+- **Workouts** live in `crates/harrier-workout` (model, text format,
+  target resolution, estimates, built-ins). The text format is parsed
+  and printed only in Rust; the UI reaches it through the
+  `workout_text_parse` and `workout_text_print` commands, so there is one
+  grammar. The printer tries spellings in order and keeps the first that
+  reads back exactly (falling back to `12.5s`, `1234.5mtr` or `3.7m/s`),
+  so any value the step editor sets survives the text.
+- **Library**: built-ins are code (`library.rs`, ids `builtin:<slug>`);
+  custom workouts are rows of `workout` (`026_workouts.sql`) with string
+  ids of their row id. Saving bumps `version`. Deleting archives, so
+  planned workouts that link to a workout keep it.
+- The workout library is a sidebar on the Calendar tab (“Workouts”
+  button, remembered as the `calendar_library` setting). The editor
+  (`views/workouts/WorkoutEditor.svelte`) shows the step editor and the
+  text side by side with a profile chart and the estimate on today's
+  thresholds; the caller passes its save actions.
+- `commands/training.rs` was written without compiling the Tauri crate;
+  its `bindings.ts` entries were copied from the `ipc_types` export.
+
 ## Testing
 
 - `cargo test` covers every crate but the app; `yarn test` runs

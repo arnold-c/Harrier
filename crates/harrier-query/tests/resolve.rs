@@ -135,8 +135,7 @@ fn resolves_the_request_vocabulary() {
     let DataResult::Pmc { load_model, .. } = one(
         &lib,
         serde_json::json!({"kind": "pmc", "lens": "bike", "from": "2026-01-25", "to": "2026-02-07", "load_model": "trimp_raw"}),
-    )
-    else {
+    ) else {
         panic!()
     };
     assert_eq!(load_model, harrier_metrics::pmc::LoadModel::TrimpRaw);

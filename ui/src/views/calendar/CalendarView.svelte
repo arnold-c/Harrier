@@ -12,6 +12,7 @@
   import { dataVersion, units } from "../../state/context";
   import DayPanel from "./DayPanel.svelte";
   import TodayPanel from "../plan/TodayPanel.svelte";
+  import WorkoutLibrary from "../workouts/WorkoutLibrary.svelte";
 
   let { focus }: { focus: string | null } = $props();
 
@@ -21,6 +22,16 @@
   let view = $state<CalendarView | null>(null);
   let error = $state<string | null>(null);
   let openDay = $state<CalendarDay | null>(null);
+  let showLibrary = $state(false);
+
+  onMount(() => {
+    if (inTauri()) api.settingsGet("calendar_library").then((v) => (showLibrary = v === true));
+  });
+
+  function toggleLibrary() {
+    showLibrary = !showLibrary;
+    if (inTauri()) api.settingsSet("calendar_library", showLibrary);
+  }
 
   onMount(() => {
     if (inTauri()) api.settingsGet("week_start").then((v) => (v === "sun" || v === "sat" || v === "mon") && (weekStart = v));
@@ -71,6 +82,7 @@
   }
 </script>
 
+<div class="page">
 <div class="calendar">
   <TodayPanel />
   <div class="row bar">
@@ -82,6 +94,7 @@
       <option value="month">Month</option>
       <option value="week">Week</option>
     </select>
+    <button class:active={showLibrary} onclick={toggleLibrary} title="Show the workout library">Workouts</button>
   </div>
   {#if error}<p class="error">{error}</p>{/if}
 
@@ -137,12 +150,21 @@
   </div>
 </div>
 
+{#if showLibrary}<WorkoutLibrary onclose={toggleLibrary} />{/if}
+</div>
+
 {#if openDay}
   <DayPanel day={openDay} onclose={() => (openDay = null)} />
 {/if}
 
 <style>
+  .page {
+    display: flex;
+    height: 100%;
+  }
   .calendar {
+    flex: 1;
+    min-width: 0;
     padding: 8px;
     height: 100%;
     overflow: auto;

@@ -821,7 +821,11 @@ mod tests {
         let mut s = Streams::new(3600);
         s.insert(Channel::Power, vec![260.0; 3600]);
         let m = Registry::builtin().compute(&owned(Sport::Bike, s, profile()).ctx());
-        assert!((m["skiba_xpower"] - 260.0).abs() < 3.0, "{}", m["skiba_xpower"]);
+        assert!(
+            (m["skiba_xpower"] - 260.0).abs() < 3.0,
+            "{}",
+            m["skiba_xpower"]
+        );
         assert!((m["skiba_ri"] - 1.0).abs() < 0.02);
         assert!((m["bikescore"] - 100.0).abs() < 2.0, "{}", m["bikescore"]);
         assert_eq!(m["load_skiba"], m["bikescore"]);

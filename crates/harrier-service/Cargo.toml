@@ -13,6 +13,7 @@ harrier-import.workspace = true
 harrier-metrics.workspace = true
 harrier-model.workspace = true
 harrier-store.workspace = true
+harrier-workout.workspace = true
 chrono.workspace = true
 hex.workspace = true
 notify.workspace = true

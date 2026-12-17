@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 harrier-core.workspace = true
 harrier-model.workspace = true
+harrier-workout.workspace = true
 chrono.workspace = true
 rusqlite.workspace = true
 rusqlite_migration.workspace = true

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::model::{StepIntensity, StepLength, Workout, WorkoutStep};
-use crate::resolve::{Context, Measure};
+use crate::resolve::{Context, Measure, ResolvedTarget};
 
 /// Seconds a press-the-lap-button step is taken to last.
 pub const OPEN_STEP_S: f64 = 300.0;
@@ -132,9 +132,27 @@ impl Effort {
     }
 }
 
+/// One step as done, for drawing a workout: when it starts, how long it
+/// lasts, and its intensity factor at either end.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct PreviewStep {
+    pub start_s: f64,
+    pub duration_s: f64,
+    pub intensity: StepIntensity,
+    pub if_start: f64,
+    pub if_end: f64,
+    pub target: Option<ResolvedTarget>,
+    pub label: Option<String>,
+}
+
 impl Context<'_> {
     /// The workout's estimate on this context's date.
     pub fn estimate(&self, w: &Workout) -> Estimate {
+        self.preview(w).0
+    }
+
+    /// The estimate, and every step in order with repeats expanded.
+    pub fn preview(&self, w: &Workout) -> (Estimate, Vec<PreviewStep>) {
         let ctx = Context {
             sport: w.sport,
             sub_sport: w.sub_sport.as_deref(),
@@ -142,10 +160,20 @@ impl Context<'_> {
         };
         let hr = HrModel::new(&ctx);
         let mut e = Estimate::default();
+        let mut steps = Vec::new();
         let mut trimp = 0.0;
         for step in w.expanded() {
             let effort = ctx.effort(step);
             let seconds = ctx.seconds(step, &effort);
+            steps.push(PreviewStep {
+                start_s: e.duration_s,
+                duration_s: seconds,
+                intensity: step.intensity,
+                if_start: effort.if_start,
+                if_end: effort.if_end,
+                target: step.target.as_ref().and_then(|t| ctx.resolve(t)),
+                label: step.label.clone(),
+            });
             e.duration_s += seconds;
             e.distance_m += match step.length {
                 StepLength::Distance { metres } => metres,
@@ -177,7 +205,7 @@ impl Context<'_> {
         } else {
             0.0
         };
-        e
+        (e, steps)
     }
 
     fn seconds(&self, step: &WorkoutStep, effort: &Effort) -> f64 {
@@ -363,6 +391,18 @@ mod tests {
             e.load(LoadModel::Coggan, Sport::Strength),
             e.session_rpe_load
         );
+    }
+
+    #[test]
+    fn previews_lay_steps_end_to_end() {
+        let p = profile();
+        let ctx = Context::new(&p, Sport::Bike, day());
+        let (e, steps) = ctx.preview(&workout(Sport::Bike, "- 10m Z1\n2x\n- 5m 120%\n- 5m 60%"));
+        assert_eq!(steps.len(), 5);
+        assert_eq!(steps[3].start_s, 1200.0);
+        assert!((steps[1].if_start - 1.2).abs() < 1e-9);
+        assert_eq!(steps[1].target.unwrap().range.low, 300.0);
+        assert_eq!(e.duration_s, 1800.0);
     }
 
     #[test]

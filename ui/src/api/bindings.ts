@@ -248,6 +248,21 @@ export const commands = {
 	forecastModelsList: (target: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ForecastModelRow[]>("forecast_models_list", { target }, options),
 	/**  Sets the accelerators shown on (and handled by) the menu items. */
 	setMenuShortcuts: (shortcuts: MenuShortcut[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_menu_shortcuts", { shortcuts }, options),
+	/**  Built-in workouts, then custom ones. */
+	workoutsList: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryWorkout[]>("workouts_list", undefined, options),
+	workoutsGet: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryWorkout>("workouts_get", { id }, options),
+	/**  Saves a custom workout (a new one when its id is empty). */
+	workoutsSave: (workout: LibraryWorkout, options?: InvokeOptions) => __TAURI_INVOKE<LibraryWorkout>("workouts_save", { workout }, options),
+	workoutsDuplicate: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryWorkout>("workouts_duplicate", { id }, options),
+	workoutsDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("workouts_delete", { id }, options),
+	/**  Workout text read into steps, or the line that could not be read. */
+	workoutTextParse: (text: string, sport: Sport, options?: InvokeOptions) => __TAURI_INVOKE<ParsedSteps>("workout_text_parse", { text, sport }, options),
+	workoutTextPrint: (items: WorkoutItem[], sport: Sport, options?: InvokeOptions) => __TAURI_INVOKE<string>("workout_text_print", { items, sport }, options),
+	/**
+	 *  The workout's estimate and steps with the thresholds in effect on
+	 *  `date`.
+	 */
+	workoutPreview: (workout: Workout, date: string, options?: InvokeOptions) => __TAURI_INVOKE<WorkoutPreview>("workout_preview", { workout, date }, options),
 };
 
 /** Events */
@@ -911,6 +926,29 @@ export type EpochSource = "detected" | "manual";
 /**  Review status of a detected epoch in the UI. */
 export type EpochStatus = "proposed" | "confirmed" | "dismissed";
 
+/**  What a workout is expected to come to. */
+export type Estimate = {
+	duration_s: number,
+	/**  Metres, where the steps' lengths or speeds give it. */
+	distance_m: number,
+	/**
+	 *  Coggan-style load: Σ IF² × hours × 100. Skiba's load is estimated
+	 *  the same way, since a plan has no variability for xPower to see.
+	 */
+	tss: number,
+	/**
+	 *  TRIMP relative to an hour at LTHR × 100; `None` without LTHR, max
+	 *  and resting HR.
+	 */
+	hrtss: number | null,
+	/**  Raw Banister TRIMP; `None` without max and resting HR. */
+	trimp: number | null,
+	/**  Session RPE load: minutes × RPE. */
+	session_rpe_load: number,
+	/**  √(TSS / (hours × 100)). */
+	intensity_factor: number,
+};
+
 /**  A dated marker drawn on every time-axis chart. */
 export type Event = {
 	id: number | null,
@@ -1142,6 +1180,22 @@ export type Lens = {
 /**  A built-in lens by name, or a full definition. */
 export type LensSpec = string | Lens;
 
+/**  A workout in the library. */
+export type LibraryWorkout = {
+	/**  `builtin:<slug>` for built-ins, else the custom workout's id. */
+	id: string,
+	/**  Bumped on every save, so a planned workout knows which it used. */
+	version: number,
+	builtin: boolean,
+	/**  The workout this one was duplicated from. */
+	derived_from?: string | null,
+	tags?: string[],
+	workout: Workout,
+};
+
+/**  Qualitative load level tagged on each template per physiological system. */
+export type LoadLevel = "none" | "low" | "medium" | "high";
+
 /**  Which load score the built-in lenses sum for endurance sports. */
 export type LoadModel = 
 /**  Coggan: TSS, rTSS or hrTSS in the athlete's zone priority (`load`). */
@@ -1155,9 +1209,6 @@ export type LoadModel =
 "trimp" | 
 /**  Heart rate only, raw Banister TRIMP. */
 "trimp_raw";
-
-/**  Qualitative load level tagged on each template per physiological system. */
-export type LoadLevel = "none" | "low" | "medium" | "high";
 
 /**  One metric summed into a lens, for some sports, times a scale. */
 export type LoadSource = {
@@ -1255,6 +1306,17 @@ export type MeanMaxCurve = {
 	activity_ids: (number | null)[],
 	per_kg: boolean,
 };
+
+/**  What a resolved target measures. */
+export type Measure = 
+/**  W. */
+"power" | 
+/**  bpm. */
+"heart_rate" | 
+/**  m/s. */
+"speed" | "rpe" | 
+/**  kg. */
+"weight";
 
 /**
  *  A menu item was chosen; the UI runs the action with that id
@@ -1492,6 +1554,19 @@ export type Page = {
 	base_id: string | null,
 };
 
+/**  A line that could not be read. */
+export type ParseError = {
+	/**  From 1. */
+	line: number,
+	message: string,
+};
+
+/**  Workout text read into steps, or the first line that could not be. */
+export type ParsedSteps = {
+	items: WorkoutItem[] | null,
+	error: ParseError | null,
+};
+
 /**  A part's laps, as the merge view describes them. */
 export type PartLaps = {
 	count: number,
@@ -1612,6 +1687,20 @@ export type PreferredZones = {
 	bound_values: number[],
 };
 
+/**
+ *  One step as done, for drawing a workout: when it starts, how long it
+ *  lasts, and its intensity factor at either end.
+ */
+export type PreviewStep = {
+	start_s: number,
+	duration_s: number,
+	intensity: StepIntensity,
+	if_start: number,
+	if_end: number,
+	target: ResolvedTarget | null,
+	label: string | null,
+};
+
 export type Priority = "A" | "B" | "C";
 
 export type RangeStats = {
@@ -1673,6 +1762,13 @@ export type RequestEnvelope = {
 	schema?: number,
 	id: string,
 	request: DataRequest,
+};
+
+/**  A target in absolute units. */
+export type ResolvedTarget = {
+	measure: Measure,
+	range: ValueRange,
+	ramp: boolean,
 };
 
 /**  A result with the id of its request. */
@@ -1916,6 +2012,26 @@ export type StagedActivity = {
 
 export type Stat = "sum" | "mean" | "max" | "min";
 
+/**  What a step is for; devices and exports use it to colour and group. */
+export type StepIntensity = "active" | "warmup" | "cooldown" | "recovery" | "rest";
+
+/**  How long a step lasts. */
+export type StepLength = { kind: "time"; seconds: number } | { kind: "distance"; metres: number } | 
+/**  Repetitions of an exercise, for strength steps. */
+{ kind: "reps"; reps: number } | 
+/**  Until the lap button. */
+{ kind: "open" };
+
+/**
+ *  A step's intensity target: a kind with a range in its unit, held
+ *  steady or ramped from low to high over the step.
+ */
+export type StepTarget = {
+	kind: TargetKind,
+	range: ValueRange,
+	ramp?: boolean,
+};
+
 /**
  *  A 1 Hz data channel of an activity. Time is implicit: sample `i` is `i`
  *  seconds after the activity start.
@@ -2005,6 +2121,26 @@ export type TagLevels = {
 	high: number,
 };
 
+/**  What a target's range measures. */
+export type TargetKind = 
+/**  Zone numbers from 1, of the zone set of `zone_kind` in effect. */
+{ type: "zone"; zone_kind: ZoneKind } | 
+/**
+ *  Percentages of a threshold or derived value in effect. A percentage
+ *  of threshold pace is of its speed: 90 % is slower.
+ */
+{ type: "percent"; of: ZoneRef } | 
+/**  Watts. */
+{ type: "power" } | 
+/**  Beats per minute. */
+{ type: "heart_rate" } | 
+/**  Metres per second. */
+{ type: "speed" } | 
+/**  Perceived exertion, 1 to 10. */
+{ type: "rpe" } | 
+/**  A strength load, kg. */
+{ type: "weight" };
+
 /**  Structured workout contents for a template. */
 export type TemplateContents = { kind: "rest" } | { kind: "endurance"; intervals: IntervalBlock[] } | { kind: "strength"; exercises: ExerciseBlock[] };
 
@@ -2088,6 +2224,57 @@ export type Unit = "seconds" | "metres" | "metres_per_second" | "degrees" | "bpm
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
 
+/**  A low and high value; equal for a single value. */
+export type ValueRange = {
+	low: number,
+	high: number,
+};
+
+/**  A structured workout. */
+export type Workout = {
+	name: string,
+	sport: Sport,
+	sub_sport?: string | null,
+	description?: string,
+	/**  Pool length for swims, m. */
+	pool_length_m?: number | null,
+	items: WorkoutItem[],
+};
+
+/**
+ *  Items done `repeat` times in order. A block with `repeat` 1 is a
+ *  labelled section such as a warm-up.
+ */
+export type WorkoutBlock = {
+	label?: string | null,
+	repeat: number,
+	items: WorkoutItem[],
+};
+
+/**  A step, or a block of items repeated some number of times. */
+export type WorkoutItem = {
+	type: "step",
+} & WorkoutStep | {
+	type: "block",
+} & WorkoutBlock;
+
+/**  A workout resolved on a date: its estimate and its steps as done. */
+export type WorkoutPreview = {
+	estimate: Estimate,
+	steps: PreviewStep[],
+};
+
+/**  One step: how long, how hard, and what it is for. */
+export type WorkoutStep = {
+	label?: string | null,
+	length: StepLength,
+	intensity?: StepIntensity,
+	target?: StepTarget | null,
+	/**  Cadence, rpm (or spm for runs). */
+	cadence?: ValueRange | null,
+	note?: string | null,
+};
+
 export type XAxis = "time" | "distance";
 
 /**
@@ -2164,6 +2351,7 @@ export type ZoneTemplate = {
 };
 
 /* Tauri Specta runtime */
+
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
 
 type EventEmitTo<T> = [T] extends [null] ? (target: __TAURI_EVENT.EventTarget | string) => Promise<void> : (target: __TAURI_EVENT.EventTarget | string, payload: T) => Promise<void>;

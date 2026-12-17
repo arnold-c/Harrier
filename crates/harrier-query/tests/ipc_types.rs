@@ -124,6 +124,9 @@ fn ipc_types() -> Types {
         .register::<harrier_model::library::SessionTemplate>()
         .register::<harrier_model::plan::TestScheduleRule>()
         .register::<harrier_model::epochs::EpochStatus>()
+        .register::<harrier_workout::LibraryWorkout>()
+        .register::<harrier_service::workouts::ParsedSteps>()
+        .register::<harrier_service::workouts::WorkoutPreview>()
 }
 
 #[test]

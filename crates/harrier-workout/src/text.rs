@@ -48,7 +48,7 @@ use crate::model::{
 };
 
 /// A line that could not be read.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, serde::Serialize, serde::Deserialize, specta::Type)]
 #[error("line {line}: {message}")]
 pub struct ParseError {
     /// From 1.

@@ -13,6 +13,7 @@ harrier-metrics.workspace = true
 harrier-model.workspace = true
 harrier-service.workspace = true
 harrier-store.workspace = true
+harrier-workout.workspace = true
 chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true

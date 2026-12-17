@@ -11,3 +11,4 @@ pub mod profile;
 pub mod review;
 pub mod scripts;
 pub mod segments;
+pub mod training;

@@ -15,6 +15,7 @@ pub mod profile;
 pub mod segments;
 pub mod streams;
 pub mod strength;
+pub mod workouts;
 
 use std::path::Path;
 

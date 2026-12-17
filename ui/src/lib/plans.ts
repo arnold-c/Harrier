@@ -1,0 +1,99 @@
+// Plan editing helpers: new phases and slots, the week pattern as text,
+// and a plan's weeks and dates (weeks start on Monday, as in
+// crates/harrier-workout/src/plan.rs).
+
+import type { PhaseKind, PlanPhase, PlanSlot, PlanSpec } from "../api/bindings";
+import { addDays, isoDate, parseDate } from "./format";
+
+/** What the plan editor hands its save actions. */
+export type PlanDraft = { spec: PlanSpec; start: string | null; eventId: number | null };
+
+/** A save button the plan editor shows; the caller decides what it does. */
+export type PlanAction = {
+  label: string;
+  title?: string;
+  primary?: boolean;
+  danger?: boolean;
+  run: (d: PlanDraft) => Promise<void> | void;
+};
+
+export const PHASE_KINDS: { kind: PhaseKind; label: string }[] = [
+  { kind: "base", label: "Base" },
+  { kind: "build", label: "Build" },
+  { kind: "peak", label: "Peak" },
+  { kind: "taper", label: "Taper" },
+  { kind: "race", label: "Race" },
+  { kind: "recovery", label: "Recovery" },
+  { kind: "transition", label: "Transition" },
+];
+
+export const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+export function newSlot(workoutId: string, day = 1): PlanSlot {
+  return { day, time: null, workout_id: workoutId, progress: true };
+}
+
+export function newPhase(kind: PhaseKind = "base"): PlanPhase {
+  return {
+    name: PHASE_KINDS.find((k) => k.kind === kind)?.label ?? "Phase",
+    kind,
+    weeks: 4,
+    pattern: [1, 1, 1, 0.6],
+    volume_pct: 5,
+    intensity_pct: 0,
+    slots: [],
+  };
+}
+
+export function newSpec(name = "New plan"): PlanSpec {
+  return { name, description: "", phases: [newPhase()] };
+}
+
+export function patternText(p: number[]): string {
+  return p.join(", ");
+}
+
+/** "1, 1, 1, 0.6" as factors, or null when any is not a number of at least 0. */
+export function parsePattern(text: string): number[] | null {
+  const parts = text.split(",").map((s) => s.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+  const nums = parts.map(Number);
+  return nums.every((n) => Number.isFinite(n) && n >= 0) ? nums : null;
+}
+
+export function totalWeeks(spec: PlanSpec): number {
+  return spec.phases.reduce((n, p) => n + p.weeks, 0);
+}
+
+/** The Monday of a date's week. */
+export function mondayOf(date: string): string {
+  const d = parseDate(date);
+  return addDays(date, -((d.getDay() + 6) % 7));
+}
+
+/** A plan's last day for a start. */
+export function planEnd(spec: PlanSpec, start: string): string {
+  return addDays(mondayOf(start), totalWeeks(spec) * 7 - 1);
+}
+
+/** The start that puts `end` (an event) in the plan's last week. */
+export function startForEnd(spec: PlanSpec, end: string): string {
+  return addDays(mondayOf(end), -7 * Math.max(0, totalWeeks(spec) - 1));
+}
+
+/** One row per week: its Monday, phase and volume factor before progression. */
+export function weeksOf(spec: PlanSpec, start: string): { monday: string; phase: string; factor: number }[] {
+  let monday = mondayOf(start);
+  const out: { monday: string; phase: string; factor: number }[] = [];
+  for (const p of spec.phases) {
+    for (let w = 0; w < p.weeks; w++) {
+      out.push({ monday, phase: p.name, factor: p.pattern.length ? p.pattern[w % p.pattern.length] : 1 });
+      monday = addDays(monday, 7);
+    }
+  }
+  return out;
+}
+
+export function today(): string {
+  return isoDate(new Date());
+}

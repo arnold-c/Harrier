@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Plan tab: 14-day colour-coded strip with pinned vs solver-chosen distinction,
+  // Plan tab: training plans and templates (PlansPanel), then the adaptive
+  // planner's 14-day colour-coded strip with pinned vs solver-chosen distinction,
   // test/goal markers, day reason inspector + swap/skip, capacity forecast chart
   // with epoch confirm/dismiss, and prediction-vs-actual calibration chart.
   import { api, errorMessage, inTauri } from "../../api/client";
@@ -17,6 +18,7 @@
   import { openSettings } from "../../app/settings";
   import { SPORT_COLOURS } from "../../lib/format";
   import { bumpData, dataVersion } from "../../state/context";
+  import PlansPanel from "../plans/PlansPanel.svelte";
 
   let todayPlan = $state<TodayPlan | null>(null);
   let capacities = $state<CapacityRecord[]>([]);
@@ -149,6 +151,8 @@
 </script>
 
 <div class="plan-page">
+  <PlansPanel />
+
   <header class="bar">
     <div>
       <h2>Adaptive Training Plan</h2>

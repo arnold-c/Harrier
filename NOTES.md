@@ -742,6 +742,13 @@ cannot be finished from the sandbox.
   workout is not added again. Deleting a plan removes only the
   replaceable ones. “Save as template” adds a template derived from the
   plan's template; overwriting is allowed only for a custom template.
+- The Plan tab opens with **Training plans** (`views/plans/`): plans in
+  use with progress, “Make plan” from a template (start date, or end on
+  a future race or target event), and the template library. The plan
+  editor mirrors the workout editor: phases and slots on the left, plan
+  text on the right (synced through `plan_text_print`/`parse`), and a
+  strip of week volume factors. Built-in templates open read-only with
+  “Save as new template”.
 - `commands/training.rs` was written without compiling the Tauri crate;
   its `bindings.ts` entries were copied from the `ipc_types` export.
 

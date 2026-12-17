@@ -458,6 +458,44 @@ The calendar is built from one `get_calendar(from, to)` call. Notes are plain Ma
 - **Search:** FTS5 over activity names, activity notes and day notes, available from ⌘K.
 - **On charts:** tagged day notes become optional markers on the PMC and trend charts, served as an `annotations` data request so plugins can show them too.
 
+## Training plans
+
+Manual plans and the adaptive planner share one calendar of planned workouts. A workout is a definition; a planned workout is one dated use of it.
+
+**Workouts** (`harrier-workout`)
+
+- A workout is a sport, an optional sub-sport and variant, and a tree of steps and repeat blocks. A step has a length (time, distance, reps or open until the lap button), an intensity class (warm-up, active, recovery, rest, cool-down), an optional target and cadence, a label and notes.
+- A target is a zone (by kind, or a range of zones), a percentage of a reference (FTP, CP, CP30, LTHR, max HR, HRR, AeT, threshold pace), an absolute power, heart rate or speed, RPE, or a load for strength. Any target can ramp from its low to its high value.
+- Targets resolve on the planned date with the thresholds and zone sets in effect, so a workout follows CP and zone changes.
+- **Text format:** close to intervals.icu's. Section lines (`Warmup`, `Main 4x`) open blocks, `-` lines are steps, and indentation nests repeats. Every field the editor can set prints and parses back, so text and the step editor are two views of one model.
+- **Library:** built-in workouts per sport are read-only. Duplicating one makes a custom copy that records what it came from. Saving a workout bumps its version.
+- **Estimates:** each step's intensity relative to threshold gives the workout's duration, distance, TSS, hrTSS, raw TRIMP and Skiba load, so plans project in any PMC load model.
+
+**Planned workouts**
+
+- A planned workout has a date, an optional time, and either a link to a library workout (with a volume and intensity scale from its plan) or its own steps.
+- Editing a planned workout detaches it by default: it keeps its own copy. “Save to workout” writes the change to the library workout instead, and every linked planned workout from today on follows it. “Save as new workout” adds one to the library and links this day to it.
+- Workouts are placed by dragging them from the library sidebar onto a calendar day or time, or by writing plan text. Planned workouts move by dragging between days.
+- Each completed activity is matched to the planned workout of its sport on its day. The match records compliance (duration, load, time in zones). Planned load against actual calibrates later estimates of that workout, and a planned target met or missed is a bounded observation for the capacity model.
+
+**Plan templates**
+
+- A template is a list of phases (base, build, peak, taper, race, recovery). A phase has a length in weeks, a repeating week pattern (for example 3 load weeks and 1 recovery week at 60 %), weekly slots (weekday, optional time, workout) and a progression: volume and intensity change per load week.
+- Built-in templates are read-only. Applying one, or a custom one, creates a plan: its own copy of the template, linked to it, anchored on a start date or ending on an event. Saving a plan as a template adds a new one; only an explicit overwrite replaces the template it came from.
+- Plans also read and print as text: phase lines with their pattern and progression, then one line per slot.
+
+**Forecast and checks**
+
+- The PMC projects planned load forward (dashed) in the chosen load model, to show form on an event date.
+- Checks flag a CTL ramp above a limit, hard days back to back, high monotony or strain, weeks off the intended intensity split, and weeks beyond availability.
+- A planned workout in the past without a matched activity is missed. It can be dropped, moved to the next free day, or the rest of the plan shifted.
+- A and B events can carry a taper or mini-taper; the adaptive planner treats planned workouts as fixed days and its suggestions can be accepted into the plan.
+
+**Export**
+
+- FIT workout files for a library or planned workout.
+- An iCalendar feed of planned workouts and events, written to a file on every change and optionally served on a local port for calendar subscriptions.
+
 ## Maps and segments
 
 The map is just another chart type: it reads the shared hover and selection like the plots do. Segment matching runs in Rust, so it can process the whole history in the background.

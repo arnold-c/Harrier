@@ -1,11 +1,16 @@
 //! Structured workouts for Harrier: steps and repeat blocks with targets,
-//! an intervals.icu-style text format, and the tools plans are built from.
+//! an intervals.icu-style text format, target resolution on a date, and
+//! load estimates for plans.
 
+pub mod estimate;
 pub mod model;
+pub mod resolve;
 pub mod text;
 
+pub use estimate::Estimate;
 pub use model::{
     StepIntensity, StepLength, StepTarget, TargetKind, ValueRange, Workout, WorkoutBlock,
     WorkoutItem, WorkoutStep,
 };
+pub use resolve::{Context, Measure, ResolvedTarget};
 pub use text::{ParseError, parse_steps, print_steps};

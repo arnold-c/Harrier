@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 harrier-core.workspace = true
+harrier-metrics.workspace = true
 chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true

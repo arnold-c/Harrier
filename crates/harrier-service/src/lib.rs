@@ -21,6 +21,7 @@ pub mod load;
 pub mod matching;
 pub mod merge;
 pub mod metrics;
+pub mod one_planner;
 pub mod originals;
 pub mod pages;
 pub mod places;

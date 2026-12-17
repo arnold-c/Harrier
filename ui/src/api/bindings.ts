@@ -309,6 +309,11 @@ export const commands = {
 	plannedMissed: (from: string, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView[]>("planned_missed", { from }, options),
 	/**  Skips, moves or shifts a planned workout; returns what moved. */
 	plannedReschedule: (id: number, how: Reschedule, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView[]>("planned_reschedule", { id, how }, options),
+	/**
+	 *  Puts the adaptive planner's suggestions from `from` to `to` on the
+	 *  calendar as planned workouts.
+	 */
+	planAccept: (from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView[]>("plan_accept", { from, to }, options),
 };
 
 /** Events */

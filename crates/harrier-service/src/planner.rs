@@ -276,12 +276,22 @@ impl Library {
     ) -> Result<PlanRunRow> {
         let settings = self.planner_settings()?;
         let avail = self.availability_get()?;
-        let templates = self.templates_list()?;
+        let mut templates = self.templates_list()?;
         let mut test_schedules = self.test_schedules_get()?;
         let goal_rows = self.goals_list()?;
         let thresholds = self.threshold_snapshot_on(horizon_start)?;
 
         let h_days = horizon_days.unwrap_or(settings.horizon_days).clamp(1, 28) as usize;
+
+        // Planned workouts on the calendar are fixed days; an explicit swap
+        // for a day wins over them.
+        let mut fixed_days = fixed_days;
+        for (date, tpl) in self.planned_pins(horizon_start, h_days)? {
+            if !fixed_days.iter().any(|(d, _)| *d == date) {
+                fixed_days.push((date, tpl.id.clone()));
+            }
+            templates.push(tpl);
+        }
 
         // Gather recent activity history for prior 2 days + 4-week average load.
         let lookback_start = horizon_start - Duration::days(30);

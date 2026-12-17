@@ -94,6 +94,20 @@
     }
   }
 
+  /** Puts suggestions from `from` to `to` on the calendar. */
+  async function accept(from: string, to: string) {
+    busy = true;
+    try {
+      const placed = await api.planAccept(from, to);
+      statusMsg = placed.length ? `Put ${placed.length} workout${placed.length === 1 ? "" : "s"} on the calendar.` : "Nothing new to put on the calendar.";
+      bumpData();
+    } catch (e) {
+      err = errorMessage(e);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function refitModel() {
     busy = true;
     statusMsg = `Refitting ${selectedCap}…`;
@@ -164,7 +178,16 @@
       {/if}
     </div>
     <div class="bar-actions">
-      <button disabled={busy} onclick={reSolve}>Re-plan</button>
+      <button disabled={busy} onclick={reSolve} title="Planned workouts on the calendar stay fixed; the planner fills the rest">Re-plan</button>
+      {#if todayPlan?.plan.days.length}
+        <button
+          disabled={busy}
+          title="Put the suggested sessions on the calendar as planned workouts"
+          onclick={() => accept(todayPlan!.plan.days[0].date, todayPlan!.plan.days[todayPlan!.plan.days.length - 1].date)}
+        >
+          Put on calendar
+        </button>
+      {/if}
       <button disabled={busy} onclick={refitModel}>Refit model</button>
       <button disabled={busy} onclick={runBacktestNow}>Run backtest</button>
       <button onclick={() => openSettings("planner")}>Planner settings…</button>
@@ -244,6 +267,13 @@
           </label>
           <button disabled={busy || selectedDay.template_id === "rest"} onclick={() => swapSelected("rest")}>
             Skip (Rest)
+          </button>
+          <button
+            disabled={busy || selectedDay.template_id === "rest" || selectedDay.template_id.startsWith("planned:")}
+            title="Put this day's session on the calendar"
+            onclick={() => accept(selectedDay!.date, selectedDay!.date)}
+          >
+            Put on calendar
           </button>
         </div>
       </div>

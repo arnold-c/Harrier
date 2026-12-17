@@ -113,7 +113,7 @@ impl Library {
             .ok_or_else(|| ServiceError::Invalid(format!("no planned workout {id}")))
     }
 
-    fn save_planned(&self, p: &PlannedWorkout) -> Result<PlannedView> {
+    pub(crate) fn save_planned(&self, p: &PlannedWorkout) -> Result<PlannedView> {
         let saved = repo::upsert(&self.conn(), self.athlete(), p)?;
         let profile = self.profile()?;
         view(saved, &profile, &mut Workouts::new(self))

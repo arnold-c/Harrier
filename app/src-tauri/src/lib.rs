@@ -183,6 +183,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             training::plan_checks,
             training::planned_missed,
             training::planned_reschedule,
+            training::plan_accept,
             menu::set_menu_shortcuts,
         ])
         .events(collect_events![

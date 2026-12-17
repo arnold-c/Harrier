@@ -277,3 +277,15 @@ pub fn planned_reschedule(
 ) -> AppResult<Vec<PlannedView>> {
     Ok(state.lib.reschedule_planned(id, how)?)
 }
+
+/// Puts the adaptive planner's suggestions from `from` to `to` on the
+/// calendar as planned workouts.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plan_accept(
+    state: State<'_, AppState>,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> AppResult<Vec<PlannedView>> {
+    Ok(state.lib.accept_suggestions(from, to)?)
+}

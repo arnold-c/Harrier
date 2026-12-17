@@ -763,6 +763,14 @@ cannot be finished from the sandbox.
   day (first day from today with nothing planned that availability
   allows), Shift plan +1 day (it, and later workouts of its plan still to
   do; without a plan, all later unplanned-by-plan ones) and Skip.
+- **One planner** (`service/one_planner.rs`): `plan_solve` turns each
+  day's planned workouts still to do into a synthetic session template
+  (`planned:<ids>`: summed minutes, IF from summed TSS, tags from load
+  and sport, one interval at that IF for rides and runs) and fixes the
+  day to it; an explicit swap for the day still wins. “Put on calendar”
+  turns the latest solve's suggestions (by day or the whole horizon)
+  into planned workouts with their own steps (`source = solver`),
+  skipping rest days and days that already have planned workouts.
 - `commands/training.rs` was written without compiling the Tauri crate;
   its `bindings.ts` entries were copied from the `ipc_types` export.
 

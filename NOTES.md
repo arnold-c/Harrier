@@ -44,6 +44,12 @@ cannot be finished from the sandbox.
    sometimes reads a stale operation right after another command (the
    sandbox mount syncs with a delay), so the sandbox now names
    revisions explicitly and waits between jj commands.
+8. **Compile the training-plan commands on macOS.** `commands/training.rs`
+   and the calendar feed server in `state.rs` were written without
+   compiling the Tauri crate; `bindings.ts` was patched from the
+   `ipc_types` export. Run `cargo test -p harrier-app` and check that
+   `bindings.ts` comes out the same, then try dragging workouts onto the
+   calendar in the webview.
 7. **Check the Athlete menu and new bindings on macOS.** The Athlete
    menu (`menu.rs`), the `weight_kg` activity edit and the athlete's
    `height_cm` and `zone_priorities` were written without compiling the
@@ -796,6 +802,19 @@ cannot be finished from the sandbox.
   type 29. Checked by reading the files back with `fitparser`. Export
   FIT… is in every workout editor; the calendar's Export FIT… writes the
   shown range's planned workouts still to do into a folder.
+- **Calendar feed** (`service/ics.rs`, Planner settings): planned
+  workouts and events from `days_back` to `days_ahead` as iCalendar
+  (timed workouts with floating local times and their estimated length,
+  others all-day; summary with sport, duration and load, ✓ when done;
+  the steps as text in the description; skipped ones CANCELLED). Every
+  service call that changes planned workouts, plans, tapers, matches,
+  events or library workouts calls `plan_changed`, which rewrites the
+  file (temp file then rename) when the feed is on — by default
+  `harrier-plan.ics` in the library folder; choosing a synced folder
+  makes it subscribable from a phone. “Serve” answers any GET on a
+  local port (default 8787) with a fresh feed, from localhost only
+  unless the LAN box is ticked (then macOS may ask to allow incoming
+  connections). A port in use is reported, not fatal.
 - `commands/training.rs` was written without compiling the Tauri crate;
   its `bindings.ts` entries were copied from the `ipc_types` export.
 

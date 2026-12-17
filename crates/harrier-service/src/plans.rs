@@ -181,6 +181,7 @@ impl Library {
         let id = repo::save_plan(&self.conn(), self.athlete(), plan)?;
         let saved = self.plan_one(id)?;
         self.lay_out(&saved)?;
+        self.plan_changed();
         self.plan_view(saved)
     }
 
@@ -228,7 +229,10 @@ impl Library {
                 planned_repo::delete(&conn, self.athlete(), p.id.expect("stored"))?;
             }
         }
-        Ok(repo::delete_plan(&conn, self.athlete(), id)?)
+        repo::delete_plan(&conn, self.athlete(), id)?;
+        drop(conn);
+        self.plan_changed();
+        Ok(())
     }
 
     /// Saves plan `id`'s phases as a template: a new one derived from the

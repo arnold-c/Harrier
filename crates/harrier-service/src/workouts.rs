@@ -89,7 +89,9 @@ impl Library {
         if let Some(old) = old {
             self.freeze_planned_history(&old)?;
         }
-        Ok(repo::update(&self.conn(), self.athlete(), id, w)?)
+        let saved = repo::update(&self.conn(), self.athlete(), id, w)?;
+        self.plan_changed();
+        Ok(saved)
     }
 
     /// Saves a custom copy of a workout and returns it.

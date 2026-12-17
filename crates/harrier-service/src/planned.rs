@@ -115,6 +115,7 @@ impl Library {
 
     pub(crate) fn save_planned(&self, p: &PlannedWorkout) -> Result<PlannedView> {
         let saved = repo::upsert(&self.conn(), self.athlete(), p)?;
+        self.plan_changed();
         let profile = self.profile()?;
         view(saved, &profile, &mut Workouts::new(self))
             .ok_or_else(|| ServiceError::Invalid("the planned workout has no workout".into()))
@@ -249,7 +250,9 @@ impl Library {
     }
 
     pub fn delete_planned(&self, id: i64) -> Result<()> {
-        Ok(repo::delete(&self.conn(), self.athlete(), id)?)
+        repo::delete(&self.conn(), self.athlete(), id)?;
+        self.plan_changed();
+        Ok(())
     }
 
     /// Before library workout `old` changes: linked planned workouts that

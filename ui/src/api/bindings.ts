@@ -246,8 +246,6 @@ export const commands = {
 	plannerSettingsSet: (settings: PlannerSettings, options?: InvokeOptions) => __TAURI_INVOKE<PlannerSettings>("planner_settings_set", { settings }, options),
 	epochSetStatus: (epochId: number, status: EpochStatus, options?: InvokeOptions) => __TAURI_INVOKE<null>("epoch_set_status", { epochId, status }, options),
 	forecastModelsList: (target: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ForecastModelRow[]>("forecast_models_list", { target }, options),
-	/**  Sets the accelerators shown on (and handled by) the menu items. */
-	setMenuShortcuts: (shortcuts: MenuShortcut[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_menu_shortcuts", { shortcuts }, options),
 	/**  Built-in workouts, then custom ones. */
 	workoutsList: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryWorkout[]>("workouts_list", undefined, options),
 	workoutsGet: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryWorkout>("workouts_get", { id }, options),
@@ -332,6 +330,12 @@ export const commands = {
 	 *  files in a folder; returns their paths.
 	 */
 	plannedExportFit: (from: string, to: string, folder: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("planned_export_fit", { from, to, folder }, options),
+	/**  The calendar feed options, its file and its URL while served. */
+	calendarFeedGet: (options?: InvokeOptions) => __TAURI_INVOKE<CalendarFeedStatus>("calendar_feed_get", undefined, options),
+	/**  Saves the calendar feed options, writes the feed and serves it if asked. */
+	calendarFeedSet: (feed: CalendarFeed, options?: InvokeOptions) => __TAURI_INVOKE<CalendarFeedStatus>("calendar_feed_set", { feed }, options),
+	/**  Sets the accelerators shown on (and handled by) the menu items. */
+	setMenuShortcuts: (shortcuts: MenuShortcut[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_menu_shortcuts", { shortcuts }, options),
 };
 
 /** Events */
@@ -647,6 +651,32 @@ export type CalendarDay = {
 	note: DayNote | null,
 	/**  Planned workouts, by time. */
 	planned: PlannedView[],
+};
+
+/**  Calendar feed options, kept as the `calendar_feed` setting. */
+export type CalendarFeed = {
+	/**  Write the feed file whenever the plan changes. */
+	enabled: boolean,
+	/**  Where to write it; the library folder when unset. */
+	path?: string | null,
+	/**  Also serve it at `http://localhost:<port>/harrier-plan.ics`. */
+	serve?: boolean,
+	port?: number,
+	/**  Serve to other devices on the network, not just this computer. */
+	lan?: boolean,
+	days_back?: number,
+	days_ahead?: number,
+};
+
+/**  The feed options with where the feed can be found. */
+export type CalendarFeedStatus = {
+	feed: CalendarFeed,
+	/**  The feed file. */
+	path: string,
+	/**  The URL to subscribe to while it is served. */
+	url: string | null,
+	/**  Why it could not be served, if it could not. */
+	error: string | null,
 };
 
 export type CalendarView = {
@@ -2626,7 +2656,6 @@ export type ZoneTemplate = {
 };
 
 /* Tauri Specta runtime */
-
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
 
 type EventEmitTo<T> = [T] extends [null] ? (target: __TAURI_EVENT.EventTarget | string) => Promise<void> : (target: __TAURI_EVENT.EventTarget | string, payload: T) => Promise<void>;

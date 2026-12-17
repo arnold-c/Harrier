@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use harrier_service::auto_import::AutoImport;
 use harrier_service::chart_scripts::{ChartScriptChange, ScriptWatcher};
+use harrier_service::ics::{CalendarFeed, CalendarFeedStatus, FEED_FILE, FeedServer};
 use harrier_service::jobs::{Job, JobProgress, Jobs, ProgressSink};
 use harrier_service::watch::FolderWatcher;
 use harrier_service::{Library, default_library_dir, library_override};
@@ -34,6 +35,7 @@ pub struct AppState {
     pub jobs: Arc<Jobs>,
     pub watcher: Mutex<Option<FolderWatcher>>,
     pub scripts: Mutex<Option<ScriptWatcher>>,
+    pub feed: Mutex<Option<FeedServer>>,
 }
 
 /// Where the user chose to keep the library, stored outside it.
@@ -88,7 +90,12 @@ impl AppState {
             jobs,
             watcher: Mutex::new(None),
             scripts: Mutex::new(None),
+            feed: Mutex::new(None),
         };
+        // A port in use only leaves the calendar feed unserved.
+        if let Ok(feed) = state.lib.calendar_feed() {
+            let _ = state.serve_feed(&feed);
+        }
         // A merge left mid-preview by the last session is dropped.
         let _ = state.lib.discard_merge_previews();
         // A missing or unwritable scripts folder only disables scripts.
@@ -132,6 +139,35 @@ impl AppState {
             )?);
         }
         Ok(())
+    }
+
+    /// Serves the calendar feed as `feed` asks, or stops serving it.
+    pub fn serve_feed(&self, feed: &CalendarFeed) -> harrier_service::Result<Option<u16>> {
+        let mut server = self.feed.lock().unwrap_or_else(|p| p.into_inner());
+        *server = None;
+        if !(feed.enabled && feed.serve) {
+            return Ok(None);
+        }
+        let s = FeedServer::start(self.lib.clone(), feed.port, feed.lan)?;
+        let port = s.port();
+        *server = Some(s);
+        Ok(Some(port))
+    }
+
+    /// The feed options with its file, and its URL while served.
+    pub fn feed_status(&self, feed: CalendarFeed, error: Option<String>) -> CalendarFeedStatus {
+        let port = self
+            .feed
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+            .map(|s| s.port());
+        CalendarFeedStatus {
+            path: self.lib.calendar_feed_path(&feed).display().to_string(),
+            url: port.map(|p| format!("http://localhost:{p}/{FEED_FILE}")),
+            error,
+            feed,
+        }
     }
 
     /// Reads files added to the watched folders while they were not

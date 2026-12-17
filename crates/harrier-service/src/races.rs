@@ -40,6 +40,7 @@ impl Library {
             changed.push(planned_repo::upsert(&conn, self.athlete(), &p)?.id);
         }
         drop(conn);
+        self.plan_changed();
         Ok(self
             .planned(from, to)?
             .into_iter()

@@ -157,6 +157,7 @@ impl Library {
         )?;
         best.activity_id = Some(id);
         self.record_target_observations(&best)?;
+        self.plan_changed();
         Ok(best.id)
     }
 
@@ -192,6 +193,7 @@ impl Library {
             .ok_or_else(|| ServiceError::Invalid(format!("no planned workout {id}")))?;
         drop(conn);
         self.record_target_observations(&p)?;
+        self.plan_changed();
         self.planned(p.date, p.date)?
             .into_iter()
             .find(|v| v.planned.id == Some(id))

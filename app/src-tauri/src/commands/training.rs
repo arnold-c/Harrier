@@ -3,6 +3,7 @@
 use chrono::{NaiveDate, NaiveTime};
 use harrier_core::Sport;
 use harrier_service::checks::{PlanCheck, Reschedule};
+use harrier_service::ics::{CalendarFeed, CalendarFeedStatus};
 use harrier_service::planned::{EditScope, PlannedView};
 use harrier_service::plans::{ParsedPhases, PlanView};
 use harrier_service::workouts::{self, ParsedSteps, WorkoutPreview};
@@ -361,4 +362,24 @@ pub fn planned_export_fit(
         .into_iter()
         .map(|p| p.display().to_string())
         .collect())
+}
+
+/// The calendar feed options, its file and its URL while served.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn calendar_feed_get(state: State<'_, AppState>) -> AppResult<CalendarFeedStatus> {
+    let feed = state.lib.calendar_feed()?;
+    Ok(state.feed_status(feed, None))
+}
+
+/// Saves the calendar feed options, writes the feed and serves it if asked.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn calendar_feed_set(
+    state: State<'_, AppState>,
+    feed: CalendarFeed,
+) -> AppResult<CalendarFeedStatus> {
+    let feed = state.lib.set_calendar_feed(&feed)?;
+    let error = state.serve_feed(&feed).err().map(|e| e.to_string());
+    Ok(state.feed_status(feed, error))
 }

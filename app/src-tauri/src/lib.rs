@@ -190,6 +190,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             training::planned_switch_variant,
             training::workout_export_fit,
             training::planned_export_fit,
+            training::calendar_feed_get,
+            training::calendar_feed_set,
             menu::set_menu_shortcuts,
         ])
         .events(collect_events![

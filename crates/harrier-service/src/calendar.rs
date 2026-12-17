@@ -113,6 +113,7 @@ impl Library {
 
     pub fn upsert_event(&self, e: &Event) -> Result<Event> {
         let id = repo::upsert_event(&self.conn(), self.athlete(), e)?;
+        self.plan_changed();
         Ok(Event {
             id: Some(id),
             ..e.clone()
@@ -120,7 +121,9 @@ impl Library {
     }
 
     pub fn delete_event(&self, id: i64) -> Result<()> {
-        Ok(repo::delete_event(&self.conn(), id)?)
+        repo::delete_event(&self.conn(), id)?;
+        self.plan_changed();
+        Ok(())
     }
 
     pub fn day_notes(

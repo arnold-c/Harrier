@@ -3,7 +3,7 @@
 // request.
 
 import * as d3 from "d3";
-import type { Aggregation, DataRequest, Sport, Stat, StrengthMeasure } from "../api/bindings";
+import type { Aggregation, DataRequest, LoadModel, Sport, Stat, StrengthMeasure } from "../api/bindings";
 import { SPORT_COLOURS, metric, parseDate, weight } from "../lib/format";
 import { nameOf, unitOf } from "../lib/metrics";
 import type { ChartContext, ChartType, DataResult } from "./types";
@@ -83,9 +83,37 @@ function timeScale(ctx: ChartContext, dates: Date[], width: number): d3.ScaleTim
 
 // ---- PMC -------------------------------------------------------------------
 
-type PmcConfig = { lenses: string[]; show_annotations: boolean; ctl_days: number; atl_days: number; lift_scale: number };
+type PmcConfig = {
+  lenses: string[];
+  load_models: LoadModel[];
+  show_annotations: boolean;
+  ctl_days: number;
+  atl_days: number;
+  lift_scale: number;
+};
 
 const LENS_COLOURS: Record<string, string> = { combined: "var(--ctl)", bike: "#4e79a7", run: "#e15759", lift: "#f28e2b" };
+
+const LOAD_MODELS: LoadModel[] = ["coggan", "skiba", "trimp", "trimp_raw"];
+export const LOAD_MODEL_LABELS: Record<LoadModel, string> = {
+  coggan: "Coggan (TSS)",
+  skiba: "Skiba (BikeScore/GOVSS)",
+  trimp: "TRIMP (hrTSS)",
+  trimp_raw: "TRIMP (raw)",
+};
+const MODEL_COLOURS: Record<LoadModel, string> = { coggan: "var(--ctl)", skiba: "#59a14f", trimp: "#b07aa1", trimp_raw: "#9c755f" };
+
+/** The load models a PMC config compares, Coggan's alone by default. */
+function modelsOf(c: PmcConfig): LoadModel[] {
+  return c.load_models?.length ? c.load_models : ["coggan"];
+}
+
+/** A PMC series' label and colour: by lens alone with one load model, else with the model too. */
+function seriesStyle(lens: string, model: LoadModel, models: LoadModel[]): { label: string; colour: string } {
+  if (models.length === 1 && model === "coggan") return { label: lens, colour: LENS_COLOURS[lens] ?? "var(--ctl)" };
+  const label = `${lens} · ${LOAD_MODEL_LABELS[model]}`;
+  return { label, colour: models.length > 1 ? MODEL_COLOURS[model] : (LENS_COLOURS[lens] ?? "var(--ctl)") };
+}
 
 export const pmc: ChartType<PmcConfig> = {
   id: "pmc",
@@ -95,23 +123,31 @@ export const pmc: ChartType<PmcConfig> = {
     type: "object",
     properties: {
       lenses: { type: "array", title: "Lenses", items: { type: "string", enum: ["combined", "bike", "run", "lift"] } },
+      load_models: {
+        type: "array",
+        title: "Load models",
+        items: { type: "string", enum: LOAD_MODELS, enumTitles: LOAD_MODELS.map((m) => LOAD_MODEL_LABELS[m]) },
+      },
       show_annotations: { type: "boolean", title: "Show events and notes" },
       ctl_days: { type: "number", title: "Fitness τ (days)" },
       atl_days: { type: "number", title: "Fatigue τ (days)" },
       lift_scale: { type: "number", title: "Lifting load scale" },
     },
   },
-  defaultConfig: { lenses: ["combined"], show_annotations: true, ctl_days: 42, atl_days: 7, lift_scale: 1 },
+  defaultConfig: { lenses: ["combined"], load_models: ["coggan"], show_annotations: true, ctl_days: 42, atl_days: 7, lift_scale: 1 },
   requests(c, ctx) {
     if (!ctx.range) return [];
-    const reqs: DataRequest[] = c.lenses.map((lens) => ({
-      kind: "pmc" as const,
-      lens,
-      from: ctx.range!.from,
-      to: ctx.range!.to,
-      constants: { ctl_days: c.ctl_days, atl_days: c.atl_days },
-      lift_scale: c.lift_scale,
-    }));
+    const reqs: DataRequest[] = c.lenses.flatMap((lens) =>
+      modelsOf(c).map((load_model) => ({
+        kind: "pmc" as const,
+        lens,
+        from: ctx.range!.from,
+        to: ctx.range!.to,
+        constants: { ctl_days: c.ctl_days, atl_days: c.atl_days },
+        lift_scale: c.lift_scale,
+        load_model,
+      })),
+    );
     if (c.show_annotations) reqs.push(annotationsRequest(ctx));
     return reqs;
   },
@@ -146,8 +182,9 @@ export const pmc: ChartType<PmcConfig> = {
         isAllTime && firstActive > 0 && firstActive < series[0].points.length
           ? series.map((s) => ({ ...s, points: s.points.slice(firstActive) }))
           : series;
+      const models = modelsOf(config);
       const parsedSeries = plotSeries.map((s) => ({
-        lens: s.lens,
+        ...seriesStyle(s.lens, s.load_model ?? "coggan", models),
         points: s.points.map((p) => ({ ...p, d: parseDate(p.date), ms: parseDate(p.date).getTime() })),
       }));
       const dates = parsedSeries[0].points.map((p) => p.d);
@@ -160,7 +197,7 @@ export const pmc: ChartType<PmcConfig> = {
       // Refit Y axis to the min/max of points currently visible in the x-domain!
       const visibleSeries = parsedSeries.map((s) => {
         const vis = s.points.filter((p) => p.ms >= xMinMs && p.ms <= xMaxMs);
-        return { lens: s.lens, points: vis.length > 0 ? vis : s.points };
+        return { label: s.label, colour: s.colour, points: vis.length > 0 ? vis : s.points };
       });
       const allVis = visibleSeries.flatMap((s) => s.points);
       const yMinRaw = d3.min(allVis, (p) => Math.min(p.tsb, p.ctl, p.atl, 0)) ?? 0;
@@ -192,13 +229,13 @@ export const pmc: ChartType<PmcConfig> = {
       const line = (key: "ctl" | "atl" | "tsb") =>
         d3.line<(typeof allVis)[0]>().x((p) => x(p.d)).y((p) => y(p[key]));
       parsedSeries.forEach((s) => {
-        const colour = LENS_COLOURS[s.lens] ?? "var(--ctl)";
+        const colour = s.colour;
         body.append("path").datum(s.points).attr("fill", "none").attr("stroke", colour).attr("stroke-width", 2).attr("d", line("ctl"));
         body.append("path").datum(s.points).attr("fill", "none").attr("stroke", "var(--atl)").attr("stroke-opacity", 0.7).attr("d", line("atl"));
         body.append("path").datum(s.points).attr("fill", "none").attr("stroke", "var(--tsb)").attr("stroke-dasharray", "3 2").attr("d", line("tsb"));
       });
 
-      const last = visibleSeries.map((s) => ({ lens: s.lens, p: s.points[s.points.length - 1] }));
+      const last = visibleSeries.map((s) => ({ lens: s.label, p: s.points[s.points.length - 1] }));
       g.append("text")
         .attr("x", 4)
         .attr("y", -5)
@@ -233,13 +270,13 @@ export const pmc: ChartType<PmcConfig> = {
             .map((s) => {
               const pt = nearestByDate(s.points, (p) => p.ms, primary.ms);
               if (!pt) return "";
-              const col = LENS_COLOURS[s.lens] ?? "var(--ctl)";
+              const col = s.colour;
               markers.push(
                 { cy: y(pt.ctl), colour: col },
                 { cy: y(pt.atl), colour: "var(--atl)" },
                 { cy: y(pt.tsb), colour: "var(--tsb)" },
               );
-              const prefix = visibleSeries.length > 1 ? `<b>${esc(s.lens)}</b> ` : "";
+              const prefix = visibleSeries.length > 1 ? `<b>${esc(s.label)}</b> ` : "";
               const formSign = pt.tsb > 0 ? "+" : "";
               return (
                 `<div>${prefix}` +

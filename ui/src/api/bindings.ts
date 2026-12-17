@@ -757,7 +757,9 @@ export type DataRequest =
 /**  "bike", "run", "lift", "combined", or a custom lens. */
 lens: LensSpec; from: string; to: string; constants?: PmcConstants | null; 
 /**  Scale for session-RPE in built-in lenses; default 1. */
-lift_scale?: number | null } | { kind: "mean-max"; channel: StreamChannel; scope: CurveScope; sports?: Sport[]; units?: PowerUnits } | { kind: "cp-fit"; fit?: number | null; 
+lift_scale?: number | null; 
+/**  The load score built-in lenses sum; Coggan's by default. */
+load_model?: LoadModel } | { kind: "mean-max"; channel: StreamChannel; scope: CurveScope; sports?: Sport[]; units?: PowerUnits } | { kind: "cp-fit"; fit?: number | null; 
 /**  The active fit for this sport when `fit` is unset. */
 sport?: Sport | null; 
 /**  Optional start of viewed range when resolving the active CP. */
@@ -799,7 +801,7 @@ event_kinds?: EventKind[] } | { kind: "laps"; activity: number } | { kind: "rout
 { kind: "zone-history"; sport: Sport; zone_kind: ZoneKind; from: string; to: string };
 
 /**  The result for one request, tagged with the same kind. */
-export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; length: number } | { kind: "metric-series"; metric: string; points: MetricPoint[] } | { kind: "activities"; rows: ActivityRow[] } | { kind: "pmc"; lens: string; points: PmcPoint[] } | { kind: "mean-max"; curve: MeanMaxCurve } | { kind: "cp-fit"; id: number | null; fit: CpFit | null } | { kind: "sets"; rows: SetRow[] } | { kind: "strength-progress"; exercise: string; points: StrengthPoint[] } | { kind: "body-metrics"; points: BodyPoint[] } | 
+export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; length: number } | { kind: "metric-series"; metric: string; points: MetricPoint[] } | { kind: "activities"; rows: ActivityRow[] } | { kind: "pmc"; lens: string; load_model?: LoadModel; points: PmcPoint[] } | { kind: "mean-max"; curve: MeanMaxCurve } | { kind: "cp-fit"; id: number | null; fit: CpFit | null } | { kind: "sets"; rows: SetRow[] } | { kind: "strength-progress"; exercise: string; points: StrengthPoint[] } | { kind: "body-metrics"; points: BodyPoint[] } | 
 /**
  *  `bound_values[i]` holds the lower bounds of `sets[i]`'s zones from
  *  the thresholds in effect on the request's `from` date (or the set's
@@ -1139,6 +1141,20 @@ export type Lens = {
 
 /**  A built-in lens by name, or a full definition. */
 export type LensSpec = string | Lens;
+
+/**  Which load score the built-in lenses sum for endurance sports. */
+export type LoadModel = 
+/**  Coggan: TSS, rTSS or hrTSS in the athlete's zone priority (`load`). */
+"coggan" | 
+/**  Skiba: GOVSS for foot sports, BikeScore with power, else hrTSS. */
+"skiba" | 
+/**
+ *  Heart rate only: hrTSS (TRIMP normalised to an hour at LTHR = 100),
+ *  even where power or pace is recorded.
+ */
+"trimp" | 
+/**  Heart rate only, raw Banister TRIMP. */
+"trimp_raw";
 
 /**  Qualitative load level tagged on each template per physiological system. */
 export type LoadLevel = "none" | "low" | "medium" | "high";

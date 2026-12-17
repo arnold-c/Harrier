@@ -9,7 +9,7 @@ use harrier_core::{
 };
 use harrier_geo::Route;
 use harrier_metrics::cp::CpFit;
-use harrier_metrics::pmc::{Lens, PmcConstants, PmcPoint};
+use harrier_metrics::pmc::{Lens, LoadModel, PmcConstants, PmcPoint};
 use harrier_service::load::{CpFitSpan, KalmanCpPoint, MeanMaxCurve};
 use harrier_service::planner::{CapacitySeries, PlanVsActualDay};
 use harrier_service::segments::SegmentInfo;
@@ -123,6 +123,9 @@ pub enum DataRequest {
         /// Scale for session-RPE in built-in lenses; default 1.
         #[serde(default)]
         lift_scale: Option<f64>,
+        /// The load score built-in lenses sum; Coggan's by default.
+        #[serde(default)]
+        load_model: LoadModel,
     },
     MeanMax {
         channel: Channel,
@@ -343,6 +346,8 @@ pub enum DataResult {
     },
     Pmc {
         lens: String,
+        #[serde(default)]
+        load_model: LoadModel,
         points: Vec<PmcPoint>,
     },
     MeanMax {

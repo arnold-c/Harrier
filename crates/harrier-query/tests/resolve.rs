@@ -118,13 +118,28 @@ fn resolves_the_request_vocabulary() {
     assert_eq!(points.len(), 3);
     assert_eq!(points[0].date, NaiveDate::from_ymd_opt(2024, 9, 1).unwrap());
 
-    let DataResult::Pmc { points, lens } = one(
+    let DataResult::Pmc {
+        points,
+        lens,
+        load_model,
+    } = one(
         &lib,
         serde_json::json!({"kind": "pmc", "lens": "combined", "from": "2026-01-25", "to": "2026-02-07"}),
-    ) else {
+    )
+    else {
         panic!()
     };
     assert_eq!((lens.as_str(), points.len()), ("combined", 14));
+    assert_eq!(load_model, harrier_metrics::pmc::LoadModel::Coggan);
+
+    let DataResult::Pmc { load_model, .. } = one(
+        &lib,
+        serde_json::json!({"kind": "pmc", "lens": "bike", "from": "2026-01-25", "to": "2026-02-07", "load_model": "trimp_raw"}),
+    )
+    else {
+        panic!()
+    };
+    assert_eq!(load_model, harrier_metrics::pmc::LoadModel::TrimpRaw);
 
     let DataResult::MeanMax { curve } = one(
         &lib,

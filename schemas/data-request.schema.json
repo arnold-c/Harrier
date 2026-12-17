@@ -104,7 +104,8 @@
               "type": ["object", "null"],
               "properties": { "ctl_days": { "type": "number" }, "atl_days": { "type": "number" } }
             },
-            "lift_scale": { "type": ["number", "null"] }
+            "lift_scale": { "type": ["number", "null"] },
+            "load_model": { "enum": ["coggan", "skiba", "trimp", "trimp_raw"] }
           },
           "required": ["kind", "lens", "from", "to"]
         },

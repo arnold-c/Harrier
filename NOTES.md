@@ -389,6 +389,12 @@ cannot be finished from the sandbox.
   and scores it against the running power at threshold pace on the flat.
   `load_skiba` is GOVSS for foot sports, BikeScore for anything with
   power, else hrTSS.
+- **PMC load models** (`LoadModel`, a PMC tile's "Load models"): the
+  built-in lenses sum Coggan's `load` (default), Skiba's `load_skiba`,
+  `hrtss` ("TRIMP (hrTSS)": TRIMP normalised so an hour at LTHR is 100,
+  ignoring power and pace even where recorded) or raw `trimp`. Lifting
+  stays session-RPE × scale. Ticking several models draws one series
+  per lens and model, coloured by model.
 - `load` = TSS, rTSS or hrTSS, the first there is in the athlete's
   **zone priority** for the sport (Review): `ZonePriority` rows per
   sport and sub-sport on the athlete (JSON column), most specific wins,

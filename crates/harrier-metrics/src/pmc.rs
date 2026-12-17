@@ -33,6 +33,41 @@ pub struct LoadSource {
     pub scale: f64,
 }
 
+/// Which load score the built-in lenses sum for endurance sports.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadModel {
+    /// Coggan: TSS, rTSS or hrTSS in the athlete's zone priority (`load`).
+    #[default]
+    Coggan,
+    /// Skiba: GOVSS for foot sports, BikeScore with power, else hrTSS.
+    Skiba,
+    /// Heart rate only: hrTSS (TRIMP normalised to an hour at LTHR = 100),
+    /// even where power or pace is recorded.
+    Trimp,
+    /// Heart rate only, raw Banister TRIMP.
+    TrimpRaw,
+}
+
+impl LoadModel {
+    pub const ALL: [LoadModel; 4] = [
+        LoadModel::Coggan,
+        LoadModel::Skiba,
+        LoadModel::Trimp,
+        LoadModel::TrimpRaw,
+    ];
+
+    /// The per-activity metric the model sums.
+    pub fn metric(self) -> &'static str {
+        match self {
+            LoadModel::Coggan => "load",
+            LoadModel::Skiba => "load_skiba",
+            LoadModel::Trimp => "hrtss",
+            LoadModel::TrimpRaw => "trimp",
+        }
+    }
+}
+
 /// What a PMC sums per day.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct Lens {
@@ -41,9 +76,16 @@ pub struct Lens {
 }
 
 impl Lens {
-    /// The built-in lenses: bike, run, lift and combined. Lifting uses
-    /// session RPE times `lift_scale`, since it is not in TSS units.
+    /// The built-in lenses with Coggan's load.
     pub fn builtin(name: &str, lift_scale: f64) -> Option<Lens> {
+        Self::builtin_with(name, lift_scale, LoadModel::Coggan)
+    }
+
+    /// The built-in lenses: bike, run, lift and combined, summing `model`'s
+    /// score for endurance sports. Lifting uses session RPE times
+    /// `lift_scale`, since it is not in TSS units.
+    pub fn builtin_with(name: &str, lift_scale: f64, model: LoadModel) -> Option<Lens> {
+        let load = model.metric();
         let src = |metric: &str, sports: &[Sport], scale| LoadSource {
             metric: metric.into(),
             sports: sports.to_vec(),
@@ -55,11 +97,11 @@ impl Lens {
             .filter(|s| *s != Sport::Strength)
             .collect();
         let sources = match name {
-            "bike" => vec![src("load", &[Sport::Bike], 1.0)],
-            "run" => vec![src("load", &[Sport::Run], 1.0)],
+            "bike" => vec![src(load, &[Sport::Bike], 1.0)],
+            "run" => vec![src(load, &[Sport::Run], 1.0)],
             "lift" => vec![src("session_rpe_load", &[Sport::Strength], lift_scale)],
             "combined" => vec![
-                src("load", &endurance, 1.0),
+                src(load, &endurance, 1.0),
                 src("session_rpe_load", &[Sport::Strength], lift_scale),
             ],
             _ => return None,
@@ -148,6 +190,18 @@ mod tests {
         assert_eq!(Lens::builtin("lift", 0.5).unwrap().sources[0].scale, 0.5);
         assert_eq!(Lens::builtin("combined", 1.0).unwrap().sources.len(), 2);
         assert!(Lens::builtin("swim", 1.0).is_none());
+    }
+
+    #[test]
+    fn load_models_swap_the_endurance_metric_only() {
+        let lens = Lens::builtin_with("combined", 1.0, LoadModel::Trimp).unwrap();
+        assert_eq!(lens.sources[0].metric, "hrtss");
+        assert_eq!(lens.sources[1].metric, "session_rpe_load");
+        let bike = Lens::builtin_with("bike", 1.0, LoadModel::TrimpRaw).unwrap();
+        assert_eq!(bike.sources[0].metric, "trimp");
+        assert_eq!(Lens::builtin("run", 1.0).unwrap().sources[0].metric, "load");
+        let skiba = Lens::builtin_with("run", 1.0, LoadModel::Skiba).unwrap();
+        assert_eq!(skiba.sources[0].metric, "load_skiba");
     }
 
     proptest! {

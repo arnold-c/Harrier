@@ -85,14 +85,14 @@
         </select>
       {:else if s.type === "array" && s.items?.enum}
         <span class="checks">
-          {#each s.items.enum as item (item)}
+          {#each s.items.enum as item, i (item)}
             <label class="muted">
               <input
                 type="checkbox"
                 checked={Array.isArray(value[key]) && (value[key] as unknown[]).includes(item)}
                 onchange={(e) => toggle(key, item, (e.target as HTMLInputElement).checked)}
               />
-              {item}
+              {s.items.enumTitles?.[i] ?? item}
             </label>
           {/each}
         </span>

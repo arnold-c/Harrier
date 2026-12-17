@@ -90,15 +90,19 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
             to,
             constants,
             lift_scale,
+            load_model,
         } => {
             let lens = match lens {
-                LensSpec::Named(name) => Lens::builtin(name, lift_scale.unwrap_or(1.0))
-                    .ok_or_else(|| ServiceError::Invalid(format!("unknown lens {name}")))?,
+                LensSpec::Named(name) => {
+                    Lens::builtin_with(name, lift_scale.unwrap_or(1.0), *load_model)
+                        .ok_or_else(|| ServiceError::Invalid(format!("unknown lens {name}")))?
+                }
                 LensSpec::Custom(l) => l.clone(),
             };
             DataResult::Pmc {
                 points: lib.pmc(&lens, *from, *to, constants.unwrap_or_default())?,
                 lens: lens.name,
+                load_model: *load_model,
             }
         }
         DataRequest::MeanMax {

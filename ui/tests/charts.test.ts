@@ -126,7 +126,21 @@ describe("overview charts", () => {
     const c = chartType("pmc")!;
     const reqs = c.requests({ ...c.defaultConfig, lenses: ["bike", "lift"] }, ctx());
     expect(reqs.map((r) => r.kind)).toEqual(["pmc", "pmc", "annotations"]);
-    expect(reqs[1]).toMatchObject({ lens: "lift", from: "2025-01-01", to: "2025-06-30" });
+    expect(reqs[1]).toMatchObject({ lens: "lift", from: "2025-01-01", to: "2025-06-30", load_model: "coggan" });
+  });
+
+  it("pmc asks for each lens under each load model it compares", () => {
+    const c = chartType("pmc")!;
+    const reqs = c.requests(
+      { ...c.defaultConfig, lenses: ["bike", "run"], load_models: ["coggan", "trimp"], show_annotations: false },
+      ctx(),
+    );
+    expect(reqs.map((r) => (r.kind === "pmc" ? `${r.lens}/${r.load_model}` : r.kind))).toEqual([
+      "bike/coggan",
+      "bike/trimp",
+      "run/coggan",
+      "run/trimp",
+    ]);
   });
 
   it("every built-in chart's default config fits its schema", async () => {

@@ -115,6 +115,9 @@ impl<'a> Context<'a> {
             .zone_bounds(set, self.sport, self.sub_sport, self.date)?;
         let last = *edges.last()?;
         edges.push(self.open_top(kind, last));
+        if edges[0] <= 0.0 {
+            edges[0] = self.open_bottom(kind, edges[1]);
+        }
         let edge = |c: f64| -> f64 {
             let c = c.clamp(0.0, (edges.len() - 1) as f64);
             let i = (c.floor() as usize).min(edges.len() - 2);
@@ -124,6 +127,18 @@ impl<'a> Context<'a> {
             low: edge(r.low - 1.0),
             high: edge(r.high),
         })
+    }
+
+    /// A floor for a first zone that starts at nothing: resting HR, or
+    /// half the next edge.
+    fn open_bottom(&self, kind: ZoneKind, next: f64) -> f64 {
+        match kind {
+            ZoneKind::Hr => self
+                .threshold(ThresholdKind::RestHr)
+                .filter(|r| *r < next)
+                .unwrap_or(0.5 * next),
+            ZoneKind::Power | ZoneKind::Pace => 0.5 * next,
+        }
     }
 
     /// A ceiling for the open top zone.
@@ -271,6 +286,19 @@ pub(crate) mod tests {
             ))
             .unwrap();
         assert_eq!(hr5.range.high, 190.0, "top HR zone ends at max HR");
+        let hr1 = ctx
+            .resolve(&target(
+                TargetKind::Zone {
+                    zone_kind: ZoneKind::Hr,
+                },
+                1.0,
+                1.0,
+            ))
+            .unwrap();
+        assert_eq!(
+            hr1.range.low, 50.0,
+            "the first HR zone starts at resting HR"
+        );
     }
 
     #[test]

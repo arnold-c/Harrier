@@ -3,11 +3,13 @@
 //! load estimates for plans.
 
 pub mod estimate;
+pub mod library;
 pub mod model;
 pub mod resolve;
 pub mod text;
 
 pub use estimate::Estimate;
+pub use library::{LibraryWorkout, builtin_workout, builtin_workouts};
 pub use model::{
     StepIntensity, StepLength, StepTarget, TargetKind, ValueRange, Workout, WorkoutBlock,
     WorkoutItem, WorkoutStep,

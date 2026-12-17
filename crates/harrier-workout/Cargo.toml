@@ -16,4 +16,5 @@ specta.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+fitparser.workspace = true
 proptest.workspace = true

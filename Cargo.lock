@@ -1916,6 +1916,7 @@ name = "harrier-workout"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "fitparser",
  "harrier-core",
  "harrier-metrics",
  "proptest",

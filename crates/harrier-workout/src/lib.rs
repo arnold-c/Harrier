@@ -3,6 +3,7 @@
 //! load estimates for plans.
 
 pub mod estimate;
+pub mod fit;
 pub mod library;
 pub mod model;
 pub mod plan;

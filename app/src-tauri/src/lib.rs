@@ -188,6 +188,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             training::workouts_variants,
             training::workouts_make_variant,
             training::planned_switch_variant,
+            training::workout_export_fit,
+            training::planned_export_fit,
             menu::set_menu_shortcuts,
         ])
         .events(collect_events![

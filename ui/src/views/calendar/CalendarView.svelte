@@ -14,6 +14,8 @@
   import { openActivity } from "../../layout/context";
   import { bumpData, dataVersion, units } from "../../state/context";
   import { draggable, dropzone, type DragPayload } from "../../lib/drag";
+  import { pickFolder } from "../../lib/dialog";
+  import { notify } from "../../lib/ask";
   import DayPanel from "./DayPanel.svelte";
   import TodayPanel from "../plan/TodayPanel.svelte";
   import WorkoutLibrary from "../workouts/WorkoutLibrary.svelte";
@@ -107,6 +109,19 @@
     }
   }
 
+  /** Writes the shown range's planned workouts still to do as FIT files. */
+  async function exportFit() {
+    try {
+      const folder = await pickFolder("Choose a folder for the FIT workouts");
+      if (!folder) return;
+      const from = span.from > today ? span.from : today;
+      const paths = await api.plannedExportFit(from, span.to, folder);
+      notify(paths.length ? `Saved ${paths.length} FIT workout${paths.length === 1 ? "" : "s"} to ${folder}` : "No planned workouts to export.");
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
   function totalLine(t: SportTotal): string {
     const parts = [duration(t.duration_s)];
     if (t.distance_m > 0) parts.push(distance(t.distance_m, $units));
@@ -149,6 +164,7 @@
       <option value="week">Week</option>
     </select>
     <button class:active={showLibrary} onclick={toggleLibrary} title="Show the workout library">Workouts</button>
+    <button onclick={exportFit} title="Save the planned workouts still to do in this range as FIT files">Export FIT…</button>
   </div>
   {#if error}<p class="error">{error}</p>{/if}
   <PlanAlerts to={span.to} />

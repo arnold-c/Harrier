@@ -325,6 +325,13 @@ export const commands = {
 	workoutsMakeVariant: (id: string, label: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryWorkout>("workouts_make_variant", { id, label }, options),
 	/**  Makes a planned workout follow another variant of its workout. */
 	plannedSwitchVariant: (id: number, workoutId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView>("planned_switch_variant", { id, workoutId }, options),
+	/**  Writes a workout as a FIT file, targets resolved on `date`. */
+	workoutExportFit: (workout: Workout, date: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("workout_export_fit", { workout, date, path }, options),
+	/**
+	 *  Writes the planned workouts still to do from `from` to `to` as FIT
+	 *  files in a folder; returns their paths.
+	 */
+	plannedExportFit: (from: string, to: string, folder: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("planned_export_fit", { from, to, folder }, options),
 };
 
 /** Events */

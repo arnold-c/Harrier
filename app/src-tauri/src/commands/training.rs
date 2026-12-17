@@ -330,3 +330,35 @@ pub fn planned_switch_variant(
 ) -> AppResult<PlannedView> {
     Ok(state.lib.switch_planned_variant(id, &workout_id)?)
 }
+
+/// Writes a workout as a FIT file, targets resolved on `date`.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn workout_export_fit(
+    state: State<'_, AppState>,
+    workout: Workout,
+    date: NaiveDate,
+    path: String,
+) -> AppResult<()> {
+    Ok(state
+        .lib
+        .export_workout_fit(&workout, date, std::path::Path::new(&path))?)
+}
+
+/// Writes the planned workouts still to do from `from` to `to` as FIT
+/// files in a folder; returns their paths.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn planned_export_fit(
+    state: State<'_, AppState>,
+    from: NaiveDate,
+    to: NaiveDate,
+    folder: String,
+) -> AppResult<Vec<String>> {
+    Ok(state
+        .lib
+        .export_planned_fit(from, to, std::path::Path::new(&folder))?
+        .into_iter()
+        .map(|p| p.display().to_string())
+        .collect())
+}

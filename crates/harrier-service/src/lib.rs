@@ -12,6 +12,7 @@ pub mod checks;
 pub mod compliance;
 mod custom;
 pub mod duplicates;
+pub mod export;
 pub mod forecast;
 pub mod gc_import;
 pub mod import;

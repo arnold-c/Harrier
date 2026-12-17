@@ -9,6 +9,8 @@
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { LibraryWorkout, ParseError, Sport, WorkoutItem, WorkoutPreview } from "../../api/bindings";
   import { escapeClose } from "../../lib/escape";
+  import { saveFile } from "../../lib/dialog";
+  import { notify } from "../../lib/ask";
   import { SPORT_LABELS, SUB_SPORTS, distance, duration, subSportLabel } from "../../lib/format";
   import { cloneWorkout, type EditorAction } from "../../lib/workouts";
   import { units } from "../../state/context";
@@ -95,6 +97,19 @@
   function setSport(s: Sport) {
     draft.workout.sport = s;
     draft.workout.pool_length_m = s === "swim" ? (draft.workout.pool_length_m ?? 25) : null;
+  }
+
+  /** Saves the draft as a FIT workout file for a device. */
+  async function exportFit() {
+    error = null;
+    try {
+      const path = await saveFile("FIT workout", ["fit"], `${date} ${draft.workout.name.replace(/[\\/:*?"<>|]/g, "-")}.fit`);
+      if (!path) return;
+      await api.workoutExportFit($state.snapshot(draft.workout) as LibraryWorkout["workout"], date, path);
+      notify(`Saved ${path}`);
+    } catch (e) {
+      error = errorMessage(e);
+    }
   }
 
   async function run(a: EditorAction) {
@@ -194,6 +209,7 @@
     </div>
 
     <div class="row actions">
+      <button title="Save as a FIT workout file for a watch or bike computer, targets in your numbers on this date" onclick={exportFit}>Export FIT…</button>
       <span class="grow"></span>
       {#each actions as a (a.label)}
         <button class:primary={a.primary} class:danger={a.danger} title={a.title} disabled={busy} onclick={() => run(a)}>{a.label}</button>

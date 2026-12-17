@@ -785,6 +785,17 @@ cannot be finished from the sandbox.
   treadmill runs and a 50 m pool swim. The sidebar lists variants under
   their base; “Make variant…” saves one; a planned workout's editor
   switches between its family's variants, keeping its plan's scales.
+- **FIT workouts** (`harrier-workout` `fit.rs`): file_id (type 5),
+  workout and workout_step messages, each with its own definition
+  (local type 0) since step names vary in length. Targets are resolved
+  on the planned date and written as custom ranges: power as watts +
+  1000 and HR as bpm + 100 (FIT's convention for absolute values),
+  speed in mm/s; RPE and loads are open targets. Repeats are “repeat
+  until steps complete” steps; ramps become their range; cadence is the
+  secondary target (or the primary without another); reps use duration
+  type 29. Checked by reading the files back with `fitparser`. Export
+  FIT… is in every workout editor; the calendar's Export FIT… writes the
+  shown range's planned workouts still to do into a folder.
 - `commands/training.rs` was written without compiling the Tauri crate;
   its `bindings.ts` entries were copied from the `ipc_types` export.
 

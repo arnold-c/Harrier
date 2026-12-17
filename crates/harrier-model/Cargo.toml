@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 harrier-core.workspace = true
+harrier-metrics.workspace = true
 argmin.workspace = true
 argmin-math.workspace = true
 chrono.workspace = true

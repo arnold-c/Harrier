@@ -3,6 +3,7 @@
 
 use chrono::NaiveDate;
 use harrier_core::Sport;
+use harrier_metrics::{formulas, series};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -18,6 +19,9 @@ pub struct LoadThresholds {
     pub max_hr_bpm: f64,
     pub rest_hr_bpm: f64,
     pub threshold_speed_mps: f64,
+    /// Selects Banister's female TRIMP constants.
+    #[serde(default)]
+    pub female: bool,
 }
 
 impl Default for LoadThresholds {
@@ -30,6 +34,7 @@ impl Default for LoadThresholds {
             max_hr_bpm: 192.0,
             rest_hr_bpm: 52.0,
             threshold_speed_mps: 4.1,
+            female: false,
         }
     }
 }
@@ -198,11 +203,8 @@ impl LoadModel for ClassicTssLoadModel {
 
         if let Some(power) = &session.power_w {
             if !power.is_empty() && th.cp_w > 1.0 {
-                // Normalised power via 30s rolling average^4.
                 let np = normalised_power(power);
-                let if_val = np / th.cp_w;
-                let tss = (power.len() as f64 * np * if_val) / (th.cp_w * 36.0);
-                lv.aerobic = tss;
+                lv.aerobic = formulas::tss(power.len() as f64, np, th.cp_w);
             }
         } else if let Some(hr) = &session.hr_bpm {
             lv.aerobic = compute_hr_trimp(hr, th);
@@ -244,59 +246,22 @@ fn compute_strength_channels(sets: &[StrengthSetInput]) -> (f64, f64) {
     (leg, upper)
 }
 
-/// Banister-style exponential HR TRIMP scaled so 1 hour at LTHR gives ~100 units.
+/// hrTSS: Banister TRIMP relative to an hour at LTHR, × 100, using the
+/// metrics crate's formulas so the planner and the PMC agree.
 pub fn compute_hr_trimp(hr_bpm: &[f32], th: LoadThresholds) -> f64 {
-    let span = (th.max_hr_bpm - th.rest_hr_bpm).max(30.0);
-    let lthr_frac = ((th.lthr_bpm - th.rest_hr_bpm) / span).clamp(0.4, 0.95);
-    let ref_rate = lthr_frac * (1.92 * lthr_frac).exp();
-    let mut total = 0.0;
-    for &hr in hr_bpm {
-        if !hr.is_finite() || hr <= 0.0 {
-            continue;
-        }
-        let hrr = ((hr as f64 - th.rest_hr_bpm) / span).clamp(0.0, 1.05);
-        total += hrr * (1.92 * hrr).exp();
-    }
-    if ref_rate <= 1e-9 {
+    let (rest, max, lthr) = (th.rest_hr_bpm, th.max_hr_bpm, th.lthr_bpm);
+    if max <= rest || lthr <= rest {
         return 0.0;
     }
-    (total / (3600.0 * ref_rate)) * 100.0
+    let trimp = formulas::trimp(hr_bpm, rest, max, th.female);
+    formulas::hrtss(trimp, lthr, rest, max, th.female)
 }
 
+/// Normalised power, every sample counted; short sessions use the mean.
 fn normalised_power(power: &[f32]) -> f64 {
-    if power.len() < 30 {
-        let sum: f64 = power.iter().filter(|p| p.is_finite()).map(|&p| p.max(0.0) as f64).sum();
-        return sum / power.len().max(1) as f64;
-    }
-    let mut window_sum = 0.0f64;
-    let mut fourth_sum = 0.0f64;
-    let mut count = 0usize;
-    for i in 0..power.len() {
-        let v = if power[i].is_finite() {
-            power[i].max(0.0) as f64
-        } else {
-            0.0
-        };
-        window_sum += v;
-        if i >= 30 {
-            let old = if power[i - 30].is_finite() {
-                power[i - 30].max(0.0) as f64
-            } else {
-                0.0
-            };
-            window_sum -= old;
-        }
-        if i >= 29 {
-            let avg = window_sum / 30.0;
-            fourth_sum += avg.powi(4);
-            count += 1;
-        }
-    }
-    if count == 0 {
-        0.0
-    } else {
-        (fourth_sum / count as f64).powf(0.25)
-    }
+    series::normalised(power, &vec![true; power.len()])
+        .or_else(|| series::mean(power))
+        .unwrap_or(0.0)
 }
 
 /// Extracts best fatigued 5-, 12-, and 20-minute mean powers after `prior_kj_threshold` kJ
@@ -351,4 +316,46 @@ pub fn durability_efforts(
         out.push((dur, best));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hr_thresholds(female: bool) -> LoadThresholds {
+        LoadThresholds {
+            lthr_bpm: 170.0,
+            max_hr_bpm: 190.0,
+            rest_hr_bpm: 50.0,
+            female,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn an_hour_at_lthr_is_100_for_either_sex() {
+        let hr = vec![170.0f32; 3600];
+        for female in [false, true] {
+            assert!((compute_hr_trimp(&hr, hr_thresholds(female)) - 100.0).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn hr_load_matches_the_metrics_crate() {
+        let hr: Vec<f32> = (0..1800).map(|i| 120.0 + (i % 60) as f32).collect();
+        let th = hr_thresholds(false);
+        let t = formulas::trimp(&hr, 50.0, 190.0, false);
+        let expected = formulas::hrtss(t, 170.0, 50.0, 190.0, false);
+        assert!((compute_hr_trimp(&hr, th) - expected).abs() < 1e-9);
+    }
+
+    #[test]
+    fn missing_reserve_gives_no_load() {
+        let th = LoadThresholds {
+            max_hr_bpm: 50.0,
+            rest_hr_bpm: 50.0,
+            ..Default::default()
+        };
+        assert_eq!(compute_hr_trimp(&[150.0; 60], th), 0.0);
+    }
 }

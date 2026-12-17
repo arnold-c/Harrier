@@ -35,6 +35,17 @@ pub fn normalised(values: &[f32], recorded: &[bool]) -> Option<f64> {
     (n > 0).then(|| (sum / n as f64).powf(0.25))
 }
 
+/// Fourth-power mean, fourth root, over samples where `mask` is true: the
+/// last step of NP, xPower and GOVSS's lactate-normalised power.
+pub fn fourth_power_mean(values: &[f64], mask: &[bool]) -> Option<f64> {
+    let (sum, n) = values
+        .iter()
+        .zip(mask)
+        .filter(|(v, m)| **m && v.is_finite())
+        .fold((0.0, 0usize), |(s, n), (v, _)| (s + v.powi(4), n + 1));
+    (n > 0).then(|| (sum / n as f64).powf(0.25))
+}
+
 /// Mean of finite values.
 pub fn mean(values: &[f32]) -> Option<f64> {
     harrier_core::streams::finite_mean(values)

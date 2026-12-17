@@ -75,6 +75,25 @@ pub fn grade_adjusted_speed(speed: &[f32], grade: Option<&[f32]>) -> Vec<f32> {
         .collect()
 }
 
+/// A runner's frontal area, m²: 0.266 × the Du Bois body surface area
+/// (Skiba's GOVSS).
+pub fn runner_frontal_area(weight_kg: f64, height_m: f64) -> f64 {
+    0.266 * 0.2025 * height_m.powf(0.725) * weight_kg.powf(0.425)
+}
+
+/// Skiba's running power for GOVSS, W: Minetti's energy cost of running on
+/// `grade` (fraction) scaled by running efficiency at `speed` (m/s), plus
+/// air resistance. The kinetic term for accelerating is left out.
+pub fn running_power(speed: f64, grade: f64, weight_kg: f64, height_m: f64) -> f64 {
+    if !(speed > 0.0) || weight_kg <= 0.0 {
+        return 0.0;
+    }
+    let aero =
+        0.5 * 1.2 * 0.9 * runner_frontal_area(weight_kg, height_m) * speed * speed / weight_kg;
+    let efficiency = (0.25 + 0.054 * speed) * (1.0 - 0.5 * speed / 8.33);
+    (aero + minetti_cost(grade) * efficiency) * speed * weight_kg
+}
+
 /// Epley estimated one-rep max.
 pub fn e1rm(load_kg: f64, reps: u32) -> f64 {
     if reps <= 1 {
@@ -115,6 +134,15 @@ mod tests {
         assert!(minetti_cost(0.1) > minetti_cost(0.0));
         let adj = grade_adjusted_speed(&[3.0, 3.0], Some(&[0.0, 10.0]));
         assert!((adj[0] - 3.0).abs() < 1e-6 && adj[1] > 3.0);
+    }
+
+    #[test]
+    fn running_power_rises_with_speed_and_grade() {
+        let flat = running_power(4.0, 0.0, 70.0, 1.75);
+        assert!(flat > 330.0 && flat < 420.0, "{flat}");
+        assert!(running_power(4.5, 0.0, 70.0, 1.75) > flat);
+        assert!(running_power(4.0, 0.05, 70.0, 1.75) > flat);
+        assert_eq!(running_power(0.0, 0.0, 70.0, 1.75), 0.0);
     }
 
     #[test]

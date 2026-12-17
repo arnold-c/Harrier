@@ -316,6 +316,7 @@ pub fn load_profile(conn: &Connection, athlete: AthleteId) -> Result<Profile> {
     Ok(Profile {
         sex: a.sex,
         default_weight_kg: a.default_weight_kg,
+        height_cm: a.height_cm,
         thresholds: thresholds(conn, athlete)?,
         zone_sets: zone_sets(conn, athlete)?,
         weights: body_metrics(conn, athlete, &["weight".into()], None, None)?,

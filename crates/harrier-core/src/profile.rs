@@ -229,6 +229,8 @@ pub struct Profile {
     /// "male", "female" or unset; selects TRIMP constants.
     pub sex: Option<String>,
     pub default_weight_kg: Option<f64>,
+    /// Used by GOVSS for a runner's frontal area.
+    pub height_cm: Option<f64>,
     pub thresholds: Vec<Threshold>,
     pub zone_sets: Vec<ZoneSet>,
     /// Weight entries only.

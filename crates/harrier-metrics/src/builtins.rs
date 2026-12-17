@@ -7,7 +7,7 @@ use harrier_core::{Channel, Sport, ThresholdKind, Unit, ZoneKind, zone_index};
 use crate::ant::AntTest;
 use crate::context::ActivityCtx;
 use crate::drift::{self, Drift};
-use crate::{Metric, MetricInfo, formulas, series};
+use crate::{Metric, MetricInfo, derived, formulas, series};
 
 type Compute = Box<dyn Fn(&ActivityCtx) -> Option<f64> + Send + Sync>;
 
@@ -107,6 +107,7 @@ pub fn all() -> Vec<Box<dyn Metric>> {
     v.extend(preferred_zones());
     v.extend(aerobic());
     v.extend(anaerobic());
+    v.extend(skiba());
     v.push(
         def("load", "Training load", Unit::Score, "load")
             .deps(&["tss", "rtss", "hrtss"])
@@ -121,6 +122,128 @@ pub fn all() -> Vec<Box<dyn Metric>> {
             }),
     );
     v
+}
+
+/// Foot sports, whose Skiba load is GOVSS.
+const FOOT: [Sport; 3] = [Sport::Run, Sport::Walk, Sport::Hike];
+
+/// Rolling window of GOVSS's lactate-normalised power, s.
+const LNP_WINDOW: usize = 120;
+
+/// Height standing in for a missing one in GOVSS's frontal area, m.
+const DEFAULT_HEIGHT_M: f64 = 1.75;
+
+/// Skiba's metrics: xPower, relative intensity and BikeScore from power;
+/// lactate-normalised running power and GOVSS from speed and grade; and the
+/// Skiba load for the PMC.
+fn skiba() -> Vec<Box<dyn Metric>> {
+    vec![
+        def("skiba_xpower", "xPower", Unit::Watts, "power")
+            .about("Skiba's xPower: 25 s exponentially weighted power, fourth-power mean, fourth root.")
+            .f(|c| {
+                let xp: Vec<f64> = derived::xpower(c.channel(Channel::Power)?)
+                    .iter()
+                    .map(|v| *v as f64)
+                    .collect();
+                series::fourth_power_mean(&xp, &c.recorded())
+            }),
+        def("skiba_ri", "Relative intensity", Unit::Ratio, "power")
+            .deps(&["skiba_xpower"])
+            .about("xPower over CP (or FTP; running CP for runs).")
+            .f(|c| Some(c.metric("skiba_xpower")? / skiba_cp(c)?)),
+        def("bikescore", "BikeScore", Unit::Score, "power")
+            .deps(&["skiba_xpower"])
+            .about("Skiba's BikeScore: recorded seconds × xPower × RI / (CP × 3600) × 100.")
+            .f(|c| {
+                let power = c.channel(Channel::Power)?;
+                let seconds = power.iter().filter(|p| p.is_finite()).count() as f64;
+                Some(formulas::tss(seconds, c.metric("skiba_xpower")?, skiba_cp(c)?))
+            }),
+        def("govss_lnp", "Lactate-normalised power", Unit::Watts, "run")
+            .sports(&FOOT)
+            .about(
+                "Skiba's running power from speed, grade, weight and height (1.75 m when \
+                 unset), 120 s rolled, fourth-power mean, fourth root.",
+            )
+            .f(|c| {
+                let power = running_power_channel(c)?;
+                let rolled = series::rolling_mean_zero_filled(&power, LNP_WINDOW);
+                let mask: Vec<bool> = c
+                    .recorded()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, r)| r && i + 1 >= LNP_WINDOW)
+                    .collect();
+                series::fourth_power_mean(&rolled, &mask)
+            }),
+        def("govss", "GOVSS", Unit::Score, "run")
+            .sports(&FOOT)
+            .deps(&["govss_lnp"])
+            .about(
+                "Skiba's GOVSS: seconds × LNP × (LNP / threshold power) / (threshold power × \
+                 3600) × 100, threshold power being the running power at threshold pace on the flat.",
+            )
+            .f(|c| {
+                let speed = c.channel(Channel::Speed)?;
+                let seconds = speed.iter().filter(|s| s.is_finite()).count() as f64;
+                let threshold = c
+                    .threshold(ThresholdKind::ThresholdPace)
+                    .filter(|t| *t > 0.0)?;
+                let rtp = formulas::running_power(threshold, 0.0, c.weight_kg()?, height_m(c));
+                Some(formulas::tss(seconds, c.metric("govss_lnp")?, rtp))
+            }),
+        def("load_skiba", "Training load (Skiba)", Unit::Score, "load")
+            .deps(&["bikescore", "govss", "hrtss"])
+            .about(
+                "Skiba's load for the PMC: GOVSS for foot sports, BikeScore for anything with \
+                 power, else hrTSS.",
+            )
+            .f(|c| {
+                let order: &[&str] = if FOOT.contains(&c.sport) {
+                    &["govss", "bikescore", "hrtss"]
+                } else {
+                    &["bikescore", "hrtss"]
+                };
+                order.iter().find_map(|k| c.metric(k))
+            }),
+    ]
+}
+
+/// CP for Skiba's metrics, FTP standing in; running CP for runs.
+fn skiba_cp(c: &ActivityCtx) -> Option<f64> {
+    c.threshold(ThresholdKind::Cp)
+        .or_else(|| c.threshold(ThresholdKind::Ftp))
+        .filter(|t| *t > 0.0)
+}
+
+fn height_m(c: &ActivityCtx) -> f64 {
+    c.profile
+        .height_cm
+        .filter(|h| *h > 0.0)
+        .map_or(DEFAULT_HEIGHT_M, |h| h / 100.0)
+}
+
+/// Skiba's running power for each second, gaps kept.
+fn running_power_channel(c: &ActivityCtx) -> Option<Vec<f32>> {
+    let speed = c.channel(Channel::Speed)?;
+    let grade = c.channel(Channel::Grade);
+    let (weight, height) = (c.weight_kg()?, height_m(c));
+    Some(
+        speed
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                if !s.is_finite() {
+                    return f32::NAN;
+                }
+                let g = grade
+                    .and_then(|g| g.get(i))
+                    .filter(|g| g.is_finite())
+                    .map_or(0.0, |g| *g as f64 / 100.0);
+                formulas::running_power(*s as f64, g, weight, height) as f32
+            })
+            .collect(),
+    )
 }
 
 /// The load metric computed from the data a zone kind divides.
@@ -691,6 +814,36 @@ mod tests {
         assert!((m["ngp"] - 4.0).abs() < 1e-4);
         assert!((m["rtss"] - 100.0).abs() < 0.1);
         assert!((m["load"] - m["rtss"]).abs() < 1e-9);
+    }
+
+    #[test]
+    fn steady_hour_at_cp_is_about_100_bikescore() {
+        let mut s = Streams::new(3600);
+        s.insert(Channel::Power, vec![260.0; 3600]);
+        let m = Registry::builtin().compute(&owned(Sport::Bike, s, profile()).ctx());
+        assert!((m["skiba_xpower"] - 260.0).abs() < 3.0, "{}", m["skiba_xpower"]);
+        assert!((m["skiba_ri"] - 1.0).abs() < 0.02);
+        assert!((m["bikescore"] - 100.0).abs() < 2.0, "{}", m["bikescore"]);
+        assert_eq!(m["load_skiba"], m["bikescore"]);
+    }
+
+    #[test]
+    fn steady_hour_at_threshold_pace_is_about_100_govss() {
+        let mut s = Streams::new(3600);
+        s.insert(Channel::Speed, vec![4.0; 3600]);
+        s.insert(Channel::Grade, vec![0.0; 3600]);
+        let m = Registry::builtin().compute(&owned(Sport::Run, s, profile()).ctx());
+        assert!((m["govss"] - 100.0).abs() < 1.0, "{}", m["govss"]);
+        assert_eq!(m["load_skiba"], m["govss"]);
+        assert!(!m.contains_key("bikescore"), "no power, no BikeScore");
+    }
+
+    #[test]
+    fn skiba_load_falls_back_to_hrtss() {
+        let mut s = Streams::new(3600);
+        s.insert(Channel::Hr, vec![170.0; 3600]);
+        let m = Registry::builtin().compute(&owned(Sport::Bike, s, profile()).ctx());
+        assert!((m["load_skiba"] - m["hrtss"]).abs() < 1e-9);
     }
 
     fn run_pace_zones() -> harrier_core::ZoneSet {

@@ -380,6 +380,15 @@ cannot be finished from the sandbox.
   female constants from the profile; needs LTHR, max and resting HR.
 - NGP uses Minetti's cost of running on grade; rTSS uses threshold pace
   stored as speed (m/s), entered as min/km.
+- **Skiba's metrics:** `skiba_xpower` (25 s EWMA power, fourth-power
+  mean), `skiba_ri` (xPower ÷ CP, FTP standing in) and `bikescore`
+  (TSS's formula on xPower and CP). GOVSS turns speed and grade into
+  running power (Minetti cost × efficiency + air resistance from a
+  frontal area worked out from weight and the athlete's height, 1.75 m
+  when unset; no kinetic term), rolls it over 120 s for `govss_lnp`,
+  and scores it against the running power at threshold pace on the flat.
+  `load_skiba` is GOVSS for foot sports, BikeScore for anything with
+  power, else hrTSS.
 - `load` = TSS, rTSS or hrTSS, the first there is in the athlete's
   **zone priority** for the sport (Review): `ZonePriority` rows per
   sport and sub-sport on the athlete (JSON column), most specific wins,

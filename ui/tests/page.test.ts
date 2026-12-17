@@ -59,6 +59,15 @@ describe("page documents", () => {
     expect(() => migratePage({ schema: 99, tab: "overview", name: "x", tiles: [] })).toThrow(/newer/);
   });
 
+  it("gives every tile of a page its own id", () => {
+    const tile = { x: 0, y: 0, w: 2, h: 2, chart: "pmc" };
+    const p = migratePage({ tab: "overview", name: "x", tiles: [{ ...tile, id: "a" }, { ...tile, id: "a", x: 2 }, tile] });
+    const ids = p.tiles.map((t) => t.id);
+    expect(ids[0]).toBe("a");
+    expect(new Set(ids).size).toBe(3);
+    expect(moveTiles(p, [{ id: "a", x: 4, y: 0, w: 1, h: 1 }]).tiles.map((t) => t.x)).toEqual([4, 2, 0]);
+  });
+
   it("reads pages held in Svelte state proxies", () => {
     // $state wraps objects in proxies, which structuredClone rejects.
     const proxied = new Proxy({ schema: 1, tab: "overview", name: "x", tiles: [new Proxy({ x: 0, y: 0, w: 2, h: 2, chart: "pmc" }, {})] }, {});

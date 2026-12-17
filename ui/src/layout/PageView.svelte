@@ -107,6 +107,9 @@
   function open() {
     const p = pages.find((x) => x.id === selectedId);
     dirty = false;
+    // Fill rectangles and the settings form belong to the page shown before.
+    beforeFill.clear();
+    configuring = null;
     try {
       spec = p ? migratePage(p.spec) : null;
       error = null;
@@ -135,9 +138,11 @@
   }
 
   // Re-initialise the grid whenever the set of tiles or the edit mode
-  // changes; gridstack picks up the rendered items.
+  // changes; gridstack picks up the rendered items. Tiles are told apart by
+  // page as well as id, so another page's tile with the same id (built-in
+  // pages share ids such as "map") is a different tile.
   $effect(() => {
-    const key = spec?.tiles.map((t) => t.id).join(",");
+    const key = spec?.tiles.map(keyOf).join(",");
     const edit = editing;
     if (!gridEl || key === undefined) return;
     queueMicrotask(() => {
@@ -173,7 +178,7 @@
 
   onDestroy(() => grid?.destroy(false));
 
-  /** Each filled tile's rectangle before filling, so a second double-click restores it. */
+  /** Each filled tile of the shown page's rectangle before filling, so a second double-click restores it. */
   const beforeFill = new Map<string, Rect>();
   const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
 
@@ -307,6 +312,7 @@
     }
   }
 
+  /** A tile's identity across pages: its page and id. Also its settings key. */
   const keyOf = (t: TileModel) => (page ? tileKey(page.id, page.base_id, t.id) : t.id);
 
   function configure(t: TileModel) {
@@ -409,7 +415,7 @@
     <div class="grid-wrap" class:scrolls={!fitsWindow} bind:this={wrapEl}>
     {#key $chartVersion}
       <div class="grid-stack" class:editing bind:this={gridEl}>
-        {#each spec.tiles as t (t.id)}
+        {#each spec.tiles as t (keyOf(t))}
           <div class="grid-stack-item" use:gs={t}>
             <div class="grid-stack-item-content panel">
               {#if editing}

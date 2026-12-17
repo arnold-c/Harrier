@@ -68,8 +68,23 @@ export function tileId(): string {
 }
 
 /**
+ * Tiles with a config and an id unique within the page: a tile without an
+ * id, or repeating an earlier tile's, gets a new one, so no two tiles share
+ * moves, sizes or settings.
+ */
+function withUniqueIds(tiles: unknown[]): unknown[] {
+  const seen = new Set<string>();
+  return tiles.map((t) => {
+    if (!isObject(t)) return t;
+    const id = typeof t.id === "string" && !seen.has(t.id) ? t.id : tileId();
+    seen.add(id);
+    return { config: {}, ...t, id };
+  });
+}
+
+/**
  * Upgrades an older page document to the current schema and fills in
- * defaults (tile ids, empty configs). Throws when it cannot be read.
+ * defaults (unique tile ids, empty configs). Throws when it cannot be read.
  */
 export function migratePage(raw: Value | unknown): PageSpec {
   if (!isObject(raw)) throw new Error("page must be an object");
@@ -79,8 +94,7 @@ export function migratePage(raw: Value | unknown): PageSpec {
     throw new Error(`page schema ${spec.schema} is newer than this app understands (${PAGE_SCHEMA})`);
   }
   // Schema 1 is the first; later versions add upgrade steps here.
-  const tiles = Array.isArray(spec.tiles) ? spec.tiles : [];
-  spec.tiles = tiles.map((t) => (isObject(t) ? { config: {}, id: tileId(), ...t } : t));
+  spec.tiles = withUniqueIds(Array.isArray(spec.tiles) ? spec.tiles : []);
   const errors = validatePage(spec);
   if (errors.length) throw new Error(errors.join("; "));
   return spec as unknown as PageSpec;

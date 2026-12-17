@@ -49,6 +49,7 @@ describe("workout labels", () => {
       "4:20–4:40 /km",
     );
     expect(resolvedText({ measure: "power", range: { low: 100, high: 200 }, ramp: true }, "bike")).toBe("100 → 200 W");
+    expect(resolvedText({ measure: "rir", range: { low: 1, high: 2 }, ramp: false }, "strength")).toBe("RIR 1–2");
     expect(parseClock("4:30")).toBe(270);
     expect(parseClock("1:00:00")).toBe(3600);
     expect(parseClock("4:x")).toBeNull();

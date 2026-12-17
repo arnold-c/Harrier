@@ -27,7 +27,8 @@
 //! - target: `Z2` or `Z2-Z3` with `HR`, `Pace` or `Power`; `75%` or
 //!   `70-80%` with `FTP`, `CP`, `CP30`, `LTHR`, `MaxHR`, `HRR`, `AeT`,
 //!   `AeTPower`, `Pace`, `AeTPace`; `250w`; `150bpm`; `4:30/km`, `7:00/mi`
-//!   or `1:40/100m`; `30km/h`, `4m/s`; `RPE 7`; `60kg`;
+//!   or `1:40/100m`; `30km/h`, `4m/s`; `RPE 7`; `RIR 2` (reps in
+//!   reserve); `60kg`;
 //! - cadence `90rpm`; intensity `#warmup`, `#cooldown`, `#recovery`,
 //!   `#rest`, `#active`.
 //!
@@ -355,6 +356,14 @@ fn parse_step(
             set_target((TargetKind::Rpe, r))?;
         } else if let Some(r) = lower.strip_prefix("rpe").and_then(parse_range) {
             set_target((TargetKind::Rpe, r))?;
+        } else if lower == "rir" {
+            let r = next
+                .and_then(parse_range)
+                .ok_or("RIR needs a value, such as RIR 2")?;
+            i += 1;
+            set_target((TargetKind::Rir, r))?;
+        } else if let Some(r) = lower.strip_prefix("rir").and_then(parse_range) {
+            set_target((TargetKind::Rir, r))?;
         } else if let Some(r) = with_suffix(&lower, &["rpm", "spm"]) {
             cadence = Some(r);
         } else if let Some(r) = parse_zones(w) {
@@ -764,6 +773,7 @@ fn target_text(t: &StepTarget, sport: Sport) -> String {
         TargetKind::Power => format!("{}w", range_text(r)),
         TargetKind::HeartRate => format!("{}bpm", range_text(r)),
         TargetKind::Rpe => format!("RPE {}", range_text(r)),
+        TargetKind::Rir => format!("RIR {}", range_text(r)),
         TargetKind::Weight => format!("{}kg", range_text(r)),
         TargetKind::Speed => {
             let per = if sport == Sport::Swim {
@@ -889,7 +899,7 @@ mod tests {
             }
         );
         let lift = steps(
-            "Squat 3x\n- Back squat 5reps 100kg\n- Rest 2m RPE 2",
+            "Squat 3x\n- Back squat 5reps 100kg\n- Rest 2m RPE 2\n- Front squat 8reps RIR 1-2",
             Sport::Strength,
         );
         let WorkoutItem::Block(b) = &lift[0] else {
@@ -899,6 +909,15 @@ mod tests {
         assert_eq!(s.length, StepLength::Reps { reps: 5 });
         assert_eq!(s.label.as_deref(), Some("Back squat"));
         assert_eq!(only_step(&b.items[1]).intensity, StepIntensity::Rest);
+        let rir = only_step(&b.items[2]).target.unwrap();
+        assert_eq!(
+            (rir.kind, rir.range.low, rir.range.high),
+            (TargetKind::Rir, 1.0, 2.0)
+        );
+        assert_eq!(
+            print_steps(&lift, Sport::Strength).lines().last(),
+            Some("- Front squat 8reps RIR 1-2")
+        );
     }
 
     #[test]
@@ -962,6 +981,7 @@ mod tests {
             Just(TargetKind::HeartRate),
             Just(TargetKind::Speed),
             Just(TargetKind::Rpe),
+            Just(TargetKind::Rir),
             Just(TargetKind::Weight),
         ];
         (kind, arb_range(500.0), any::<bool>(), 1u32..8, 1u32..8).prop_map(

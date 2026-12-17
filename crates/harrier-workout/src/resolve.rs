@@ -20,6 +20,8 @@ pub enum Measure {
     /// m/s.
     Speed,
     Rpe,
+    /// Reps in reserve.
+    Rir,
     /// kg.
     Weight,
 }
@@ -95,6 +97,7 @@ impl<'a> Context<'a> {
             TargetKind::HeartRate => (Measure::HeartRate, t.range),
             TargetKind::Speed => (Measure::Speed, t.range),
             TargetKind::Rpe => (Measure::Rpe, t.range),
+            TargetKind::Rir => (Measure::Rir, t.range),
             TargetKind::Weight => (Measure::Weight, t.range),
         };
         Some(ResolvedTarget {

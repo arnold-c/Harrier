@@ -421,6 +421,11 @@ cannot be finished from the sandbox.
   Kalman capacity model and whether a missed planned target is a
   ceiling; e1RM observations already read RIR and now record RIR-only
   sets' effort as RPE for the prediction chart.
+- Workout steps can target reps in reserve (`RIR 2`, `RIR 1-2` in the
+  text format; “Reps in reserve” in the step editor). Estimates read it
+  as RPE 10 − RIR, so planned weight sessions project session-RPE load
+  into the lifting PMC like RPE targets; plans leave it unscaled, like
+  RPE; FIT exports it as an open target.
 - **PMC load models** (`LoadModel`, a PMC tile's "Load models"): the
   built-in lenses sum Coggan's `load` (default), Skiba's `load_skiba`,
   `hrtss` ("TRIMP (hrTSS)": TRIMP normalised so an hour at LTHR is 100,

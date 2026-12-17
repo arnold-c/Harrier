@@ -202,7 +202,7 @@
         {:else}
           <p class="muted small">
             Sections like <code>Main 4x</code> open repeats; <code>- 8m 95-105% CP</code>, <code>- 5km 4:30/km</code>,
-            <code>- Recover 3m Z1</code>, <code>- 20m Z2 HR "note"</code>. Indent to nest.
+            <code>- Recover 3m Z1</code>, <code>- 20m Z2 HR "note"</code>, <code>- Squat 5reps RIR 2</code>. Indent to nest.
           </p>
         {/if}
       </div>

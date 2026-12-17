@@ -163,6 +163,8 @@ pub enum TargetKind {
     Speed,
     /// Perceived exertion, 1 to 10.
     Rpe,
+    /// Reps in reserve: how many more reps the set leaves; 0 is failure.
+    Rir,
     /// A strength load, kg.
     Weight,
 }

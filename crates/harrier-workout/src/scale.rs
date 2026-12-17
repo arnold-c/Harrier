@@ -34,7 +34,10 @@ pub fn scale(w: &Workout, volume: f64, intensity: f64) -> Workout {
                     TargetKind::Percent { .. } => Some(0.5),
                     TargetKind::Power | TargetKind::HeartRate => Some(1.0),
                     TargetKind::Speed => Some(0.0),
-                    TargetKind::Zone { .. } | TargetKind::Rpe | TargetKind::Weight => None,
+                    TargetKind::Zone { .. }
+                    | TargetKind::Rpe
+                    | TargetKind::Rir
+                    | TargetKind::Weight => None,
                 };
                 if let Some(size) = step_size {
                     t.range.low = round_to(t.range.low * intensity, size);

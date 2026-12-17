@@ -56,6 +56,7 @@ export const TARGET_TYPES: { type: TargetType; label: string }[] = [
   { type: "heart_rate", label: "Heart rate (bpm)" },
   { type: "speed", label: "Pace / speed" },
   { type: "rpe", label: "RPE" },
+  { type: "rir", label: "Reps in reserve" },
   { type: "weight", label: "Load (kg)" },
 ];
 
@@ -124,6 +125,8 @@ export function newTarget(type: TargetType, sport: Sport): StepTarget {
       return { kind: { type }, range: range(sport === "swim" ? 1.2 : sport === "bike" ? 8.3 : 3.5), ramp: false };
     case "rpe":
       return { kind: { type }, range: range(6), ramp: false };
+    case "rir":
+      return { kind: { type }, range: range(2), ramp: false };
     case "weight":
       return { kind: { type }, range: range(60), ramp: false };
   }
@@ -178,6 +181,8 @@ export function resolvedText(t: ResolvedTarget, sport: Sport, _units: Units = "m
       return r(whole, "bpm");
     case "rpe":
       return r((v) => String(+v.toFixed(1)), "RPE");
+    case "rir":
+      return `RIR ${t.ramp ? `${+low.toFixed(1)} → ${+high.toFixed(1)}` : low === high ? +low.toFixed(1) : `${+low.toFixed(1)}–${+high.toFixed(1)}`}`;
     case "weight":
       return r((v) => String(+v.toFixed(1)), "kg");
     case "speed": {

@@ -168,7 +168,7 @@ fn target(ctx: &Context, step: &WorkoutStep) -> Option<(u8, u32, u32)> {
             (lo * 1000.0).round() as u32,
             (hi * 1000.0).round() as u32,
         )),
-        Measure::Rpe | Measure::Weight => None,
+        Measure::Rpe | Measure::Rir | Measure::Weight => None,
     }
 }
 

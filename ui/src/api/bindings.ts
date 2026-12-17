@@ -1463,6 +1463,8 @@ export type Measure =
 "heart_rate" | 
 /**  m/s. */
 "speed" | "rpe" | 
+/**  Reps in reserve. */
+"rir" | 
 /**  kg. */
 "weight";
 
@@ -2430,6 +2432,8 @@ export type TargetKind =
 { type: "speed" } | 
 /**  Perceived exertion, 1 to 10. */
 { type: "rpe" } | 
+/**  Reps in reserve: how many more reps the set leaves; 0 is failure. */
+{ type: "rir" } | 
 /**  A strength load, kg. */
 { type: "weight" };
 
@@ -2656,6 +2660,7 @@ export type ZoneTemplate = {
 };
 
 /* Tauri Specta runtime */
+
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
 
 type EventEmitTo<T> = [T] extends [null] ? (target: __TAURI_EVENT.EventTarget | string) => Promise<void> : (target: __TAURI_EVENT.EventTarget | string, payload: T) => Promise<void>;

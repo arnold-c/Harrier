@@ -2,6 +2,7 @@
 //! done, in each of the PMC's load models, from its targets resolved on
 //! the planned date.
 
+use harrier_core::strength::rpe_from_rir;
 use harrier_core::{Sport, ThresholdKind};
 use harrier_metrics::formulas;
 use harrier_metrics::pmc::LoadModel;
@@ -277,6 +278,11 @@ impl Context<'_> {
                 rpe: Some(t.range.mid()),
                 ..from(ends(&|r| Some(rpe_to_if(r))))
             },
+            // Reps in reserve read as RPE (10 − RIR), as done sets are.
+            Measure::Rir => Effort {
+                rpe: Some(rpe_from_rir(t.range.mid())),
+                ..from(ends(&|r| Some(rpe_to_if(rpe_from_rir(r)))))
+            },
             Measure::Weight => Effort::steady(fallback),
         }
     }
@@ -403,6 +409,26 @@ mod tests {
         assert!((steps[1].if_start - 1.2).abs() < 1e-9);
         assert_eq!(steps[1].target.unwrap().range.low, 300.0);
         assert_eq!(e.duration_s, 1800.0);
+    }
+
+    #[test]
+    fn rir_targets_load_like_their_rpe() {
+        let p = profile();
+        let ctx = Context::new(&p, Sport::Strength, day());
+        let by_rir = ctx.estimate(&workout(
+            Sport::Strength,
+            "3x\n- Squat 5reps RIR 2\n- Rest 2m",
+        ));
+        let by_rpe = ctx.estimate(&workout(
+            Sport::Strength,
+            "3x\n- Squat 5reps RPE 8\n- Rest 2m",
+        ));
+        assert!((by_rir.session_rpe_load - by_rpe.session_rpe_load).abs() < 1e-9);
+        let easier = ctx.estimate(&workout(
+            Sport::Strength,
+            "3x\n- Squat 5reps RIR 4\n- Rest 2m",
+        ));
+        assert!(easier.session_rpe_load < by_rir.session_rpe_load);
     }
 
     #[test]

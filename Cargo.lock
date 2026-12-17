@@ -1835,6 +1835,7 @@ dependencies = [
  "chrono",
  "good_lp",
  "harrier-core",
+ "harrier-metrics",
  "insta",
  "nalgebra",
  "proptest",

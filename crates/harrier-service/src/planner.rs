@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use chrono::{Duration, NaiveDate, Utc};
-use harrier_core::{Channel, Sport, ThresholdKind};
+use harrier_core::{Channel, Profile, Sport, ThresholdKind};
 use harrier_model::backtest::{BacktestReport, run_backtest};
 use harrier_model::capacity::{KalmanState, StateParams, forecast_sequence, strength_set_to_e1rm};
 use harrier_model::epochs::{Epoch, EpochStatus, HazardMarker, HazardPrior, detect_change_points};
@@ -919,7 +919,7 @@ impl Library {
         };
         let acts = self.list_activities(&filter)?;
         let load_model = ThreeDimLoadModel;
-        let th_snap = self.threshold_snapshot_on(to)?;
+        let profile = self.profile()?;
         let mut map: BTreeMap<NaiveDate, LoadVector> = BTreeMap::new();
 
         for act in acts {
@@ -953,16 +953,12 @@ impl Library {
                 speed_mps: streams.get(Channel::Speed).map(|v| v.to_vec()),
                 rpe: act.fields.rpe,
                 strength_sets,
-                thresholds: LoadThresholds {
-                    cp_w: if act.fields.sport == Sport::Run {
-                        th_snap.run_cp_w
-                    } else {
-                        th_snap.bike_cp_w
-                    },
-                    w_prime_j: th_snap.bike_w_prime_j,
-                    pmax_w: th_snap.bike_pmax_w,
-                    ..Default::default()
-                },
+                thresholds: load_thresholds(
+                    &profile,
+                    act.fields.sport,
+                    act.fields.sub_sport.as_deref(),
+                    local_date,
+                ),
             };
             let lv = load_model.compute_load(&input);
             let entry = map.entry(local_date).or_insert_with(LoadVector::zero);
@@ -1238,6 +1234,31 @@ impl Library {
             .map(|(dt, lv)| (dt, act_sport.get(&dt).copied(), lv.total_load()))
             .collect();
         Ok(compute_adherence(&planned, &actuals))
+    }
+}
+
+/// The athlete's thresholds in effect for a session, the model's defaults
+/// standing in for missing ones.
+fn load_thresholds(
+    profile: &Profile,
+    sport: Sport,
+    sub_sport: Option<&str>,
+    date: NaiveDate,
+) -> LoadThresholds {
+    let fallback = LoadThresholds::default();
+    let t = |kind| profile.threshold_value(kind, sport, sub_sport, date);
+    LoadThresholds {
+        cp_w: t(ThresholdKind::Cp)
+            .or_else(|| t(ThresholdKind::Ftp))
+            .unwrap_or(fallback.cp_w),
+        w_prime_j: t(ThresholdKind::WPrime).unwrap_or(fallback.w_prime_j),
+        pmax_w: fallback.pmax_w,
+        lthr_bpm: t(ThresholdKind::Lthr).unwrap_or(fallback.lthr_bpm),
+        max_hr_bpm: t(ThresholdKind::MaxHr).unwrap_or(fallback.max_hr_bpm),
+        rest_hr_bpm: t(ThresholdKind::RestHr).unwrap_or(fallback.rest_hr_bpm),
+        threshold_speed_mps: t(ThresholdKind::ThresholdPace)
+            .unwrap_or(fallback.threshold_speed_mps),
+        female: profile.sex.as_deref() == Some("female"),
     }
 }
 

@@ -130,6 +130,7 @@ fn ipc_types() -> Types {
         .register::<harrier_service::planned::PlannedView>()
         .register::<harrier_service::planned::EditScope>()
         .register::<harrier_workout::PlannedWorkout>()
+        .register::<harrier_service::compliance::Compliance>()
 }
 
 #[test]

@@ -281,6 +281,8 @@ export const commands = {
 	/**  Follows the library workout again, dropping this day's own copy. */
 	plannedRelink: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView>("planned_relink", { id }, options),
 	plannedDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("planned_delete", { id }, options),
+	/**  Sets which activity did a planned workout, or none. */
+	plannedLinkActivity: (id: number, activity: number | null, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView>("planned_link_activity", { id, activity }, options),
 };
 
 /** Events */
@@ -686,6 +688,20 @@ export type ChartScriptError = {
 	line: number,
 	column: number,
 	message: string,
+};
+
+/**  How closely an activity followed its planned workout. */
+export type Compliance = {
+	activity_id: number,
+	planned_duration_s: number,
+	actual_duration_s: number,
+	planned_distance_m: number,
+	actual_distance_m: number | null,
+	/**  Coggan load (session RPE for strength), planned and done. */
+	planned_load: number,
+	actual_load: number | null,
+	/**  0 to 1: how near duration and load came to the plan. */
+	score: number,
 };
 
 /**  Library copies of original files that are also in a watched folder. */
@@ -1676,6 +1692,8 @@ export type PlannedView = {
 	/**  Its own copy is older than the library workout's current version. */
 	library_newer: boolean,
 	estimate: Estimate,
+	/**  How the activity that did it compared, once done. */
+	compliance: Compliance | null,
 };
 
 /**  One workout on one day. */

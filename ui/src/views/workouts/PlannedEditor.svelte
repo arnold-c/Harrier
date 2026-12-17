@@ -3,14 +3,34 @@
   // only (it keeps its own copy) unless “Save to workout” changes the
   // library workout, which linked days from today on follow. The day's
   // date, time, notes and skipped state save with any action.
-  import { api } from "../../api/client";
-  import type { EditScope, LibraryWorkout, PlannedView, Workout } from "../../api/bindings";
+  import { onMount } from "svelte";
+  import { api, errorMessage, inTauri } from "../../api/client";
+  import type { Activity, EditScope, LibraryWorkout, PlannedView, Workout } from "../../api/bindings";
+  import { duration } from "../../lib/format";
   import { askConfirm } from "../../lib/ask";
   import { describePlanned, plannedPatch, sameWorkout, type EditorAction } from "../../lib/workouts";
   import { bumpData } from "../../state/context";
   import WorkoutEditor from "./WorkoutEditor.svelte";
 
   let { view, onclose }: { view: PlannedView; onclose: () => void } = $props();
+
+  let dayActivities = $state<Activity[]>([]);
+  let linkError = $state<string | null>(null);
+
+  onMount(async () => {
+    if (!inTauri()) return;
+    dayActivities = await api.listActivities({ from: view.planned.date, to: view.planned.date });
+  });
+
+  async function linkActivity(value: string) {
+    try {
+      await api.plannedLinkActivity(view.planned.id!, value ? Number(value) : null);
+      bumpData();
+      onclose();
+    } catch (e) {
+      linkError = errorMessage(e);
+    }
+  }
 
   // svelte-ignore state_referenced_locally
   let meta = $state({
@@ -89,6 +109,24 @@
     <label class="wide">Day notes <input bind:value={meta.notes} placeholder="For this day only" /></label>
     <label class="check"><input type="checkbox" bind:checked={meta.skipped} /> Skipped</label>
   </div>
+  <div class="done row">
+    <label>
+      Done by
+      <select value={view.planned.activity_id ?? ""} onchange={(e) => linkActivity((e.target as HTMLSelectElement).value)}>
+        <option value="">Not done</option>
+        {#each dayActivities as a (a.id)}<option value={a.id}>{a.name} ({duration(a.duration_s)})</option>{/each}
+      </select>
+    </label>
+    {#if view.compliance}
+      {@const c = view.compliance}
+      <span class="muted">
+        {duration(c.actual_duration_s)} of {duration(c.planned_duration_s)}
+        {#if c.actual_load != null}· load {Math.round(c.actual_load)} of {Math.round(c.planned_load)}{/if}
+        · <b>{Math.round(c.score * 100)}%</b> to plan
+      </span>
+    {/if}
+    {#if linkError}<span class="error">{linkError}</span>{/if}
+  </div>
 {/snippet}
 
 <WorkoutEditor
@@ -113,6 +151,10 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+  }
+  .done {
+    gap: 10px;
+    margin-bottom: 8px;
   }
   .day-fields .check {
     flex-direction: row;

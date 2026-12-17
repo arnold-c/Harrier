@@ -16,6 +16,7 @@ use harrier_workout::{Context, Estimate, PlannedSource, PlannedStatus, PlannedWo
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::compliance::Compliance;
 use crate::{Library, Result, ServiceError};
 
 /// Where an edit to a planned workout goes.
@@ -52,6 +53,8 @@ pub struct PlannedView {
     /// Its own copy is older than the library workout's current version.
     pub library_newer: bool,
     pub estimate: Estimate,
+    /// How the activity that did it compared, once done.
+    pub compliance: Option<Compliance>,
 }
 
 /// Library workouts looked up once per request.
@@ -66,6 +69,19 @@ impl<'a> Workouts<'a> {
             lib,
             cache: HashMap::new(),
         }
+    }
+
+    /// How the activity that did `v` compared.
+    fn compliance(&self, v: &PlannedView) -> Option<Compliance> {
+        let id = v.planned.activity_id?;
+        let a = self.lib.activity(id).ok()?;
+        let metrics = self.lib.activity_metrics(id).unwrap_or_default();
+        let key = if v.workout.sport == harrier_core::Sport::Strength {
+            "session_rpe_load"
+        } else {
+            "load"
+        };
+        Some(Compliance::new(v, &a, metrics.get(key).copied()))
     }
 
     fn get(&mut self, id: &str) -> Option<&LibraryWorkout> {
@@ -114,7 +130,23 @@ impl Library {
         let w = self.workout(workout_id)?;
         let mut p = PlannedWorkout::linked(date, &w.id, w.version);
         p.time = time;
-        self.save_planned(&p)
+        self.save_planned_and_match(&p)
+    }
+
+    /// Saves `p` and, on a day already begun, matches it to that day's
+    /// activities.
+    fn save_planned_and_match(&self, p: &PlannedWorkout) -> Result<PlannedView> {
+        let saved = self.save_planned(p)?;
+        if saved.planned.date > today() || saved.planned.activity_id.is_some() {
+            return Ok(saved);
+        }
+        self.match_planned_on(saved.planned.date)?;
+        let id = saved.planned.id;
+        Ok(self
+            .planned(saved.planned.date, saved.planned.date)?
+            .into_iter()
+            .find(|v| v.planned.id == id)
+            .unwrap_or(saved))
     }
 
     /// Places a workout that is not in the library on `date`.
@@ -126,7 +158,7 @@ impl Library {
     ) -> Result<PlannedView> {
         let mut p = PlannedWorkout::own(date, workout.clone());
         p.time = time;
-        self.save_planned(&p)
+        self.save_planned_and_match(&p)
     }
 
     /// Copies planned workout `id` to `date` and `time`: the same link or
@@ -251,7 +283,7 @@ fn view(p: PlannedWorkout, profile: &Profile, workouts: &mut Workouts) -> Option
         .cloned();
     let workout = p.effective(lib.as_ref().map(|l| &l.workout))?;
     let estimate = Context::new(profile, workout.sport, p.date).estimate(&workout);
-    Some(PlannedView {
+    let mut v = PlannedView {
         linked: p.is_linked(),
         library_newer: !p.is_linked()
             && lib
@@ -266,7 +298,10 @@ fn view(p: PlannedWorkout, profile: &Profile, workouts: &mut Workouts) -> Option
         workout,
         estimate,
         planned: p,
-    })
+        compliance: None,
+    };
+    v.compliance = workouts.compliance(&v);
+    Some(v)
 }
 
 #[cfg(test)]

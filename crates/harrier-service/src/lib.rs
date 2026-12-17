@@ -8,6 +8,7 @@ pub mod backup;
 pub mod body_csv;
 pub mod calendar;
 pub mod chart_scripts;
+pub mod compliance;
 mod custom;
 pub mod duplicates;
 pub mod gc_import;

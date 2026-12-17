@@ -690,6 +690,29 @@ cannot be finished from the sandbox.
   in the month view) and Alt/Option on release copies. A drag swallows
   the click that follows it. Escape cancels. Not tried in the macOS
   webview yet.
+- **Matching** (`service/compliance.rs`): every `compute_metrics` ends
+  by matching the activity to a planned workout of its sport on its
+  local date that nothing has done (nearest planned time; untimed counts
+  as noon). Placing a workout on a day already begun matches that day.
+  “Done by” in the planned editor relinks by hand (moving the link off
+  any other planned workout). Compliance compares duration and Coggan
+  load (session RPE for strength): score = 1 − mean |1 − actual ÷
+  planned|, each capped at 1.
+- **Feedback to the capacity model** (Review): for each work step of
+  ≥ 3 min with a target that resolves to power, the activity's best
+  average power over the step's length either meets 98 % of the target's
+  low end — a lower bound on CP of best − W′/t — or, when the activity's
+  RPE is ≥ 8, misses it — an upper bound of target − W′/t. Each planned
+  workout keeps one floor (the highest) and one ceiling (the lowest) as
+  `observation` rows with `source = 'planned:<id>'`
+  (`028_planned_matching.sql`), replaced on every rematch, and
+  `build_capacity_history` reads them like other stored observations,
+  so the next refit and forecast take them in. The rolling “Kalman CP”
+  chart already uses every activity's mean-max curve.
+- **Load calibration**: `Library::load_calibration` takes the median
+  actual ÷ planned load (clamped 0.5–2) of planned workouts done in the
+  previous 180 days, by library workout (≥ 2 matches) else by sport
+  (≥ 3); the PMC forecast multiplies planned load by it.
 - `commands/training.rs` was written without compiling the Tauri crate;
   its `bindings.ts` entries were copied from the `ipc_types` export.
 

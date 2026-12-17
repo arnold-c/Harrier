@@ -307,9 +307,10 @@ export function plannedPatch(p: PlannedWorkout, meta: PlannedMeta): PlannedWorko
   };
 }
 
-/** A calendar chip's text: name, duration and load. */
+/** A calendar chip's text: name, duration and load, and how closely it was done. */
 export function plannedChipText(v: PlannedView): string {
   const e = v.estimate;
   const load = v.workout.sport === "strength" ? e.session_rpe_load : e.tss;
-  return `${v.workout.name} · ${duration(e.duration_s)}${load > 0 ? ` · ${Math.round(load)}` : ""}`;
+  const done = v.compliance ? ` ✓ ${Math.round(v.compliance.score * 100)}%` : "";
+  return `${v.workout.name} · ${duration(e.duration_s)}${load > 0 ? ` · ${Math.round(load)}` : ""}${done}`;
 }

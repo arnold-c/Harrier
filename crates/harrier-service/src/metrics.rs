@@ -42,7 +42,8 @@ impl Library {
         Ok(repo::for_activity(&self.conn(), id)?)
     }
 
-    /// Computes and caches one activity's metrics and mean-max curves.
+    /// Computes and caches one activity's metrics and mean-max curves, then
+    /// matches it to a planned workout of its day.
     pub fn compute_metrics(
         &self,
         id: ActivityId,
@@ -71,6 +72,7 @@ impl Library {
             tx.commit()?;
         }
         self.update_bounds(id, &streams)?;
+        self.match_activity_to_plan(id)?;
         Ok(values)
     }
 

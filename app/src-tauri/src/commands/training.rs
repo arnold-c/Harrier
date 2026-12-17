@@ -152,3 +152,14 @@ pub fn planned_relink(state: State<'_, AppState>, id: i64) -> AppResult<PlannedV
 pub fn planned_delete(state: State<'_, AppState>, id: i64) -> AppResult<()> {
     Ok(state.lib.delete_planned(id)?)
 }
+
+/// Sets which activity did a planned workout, or none.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn planned_link_activity(
+    state: State<'_, AppState>,
+    id: i64,
+    activity: Option<i64>,
+) -> AppResult<PlannedView> {
+    Ok(state.lib.link_planned_activity(id, activity)?)
+}

@@ -1,7 +1,7 @@
 //! Repository for planned workouts (`027_planned_workouts.sql`).
 
 use chrono::{NaiveDate, NaiveTime, Utc};
-use harrier_core::AthleteId;
+use harrier_core::{ActivityId, AthleteId};
 use harrier_workout::{PlannedSource, PlannedStatus, PlannedWorkout, Workout};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -144,6 +144,54 @@ pub fn linked_to(
         .query_map(params![athlete, workout_id], from_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     rows.into_iter().map(to_planned).collect()
+}
+
+/// The planned workout activity `activity` did, if any.
+pub fn for_activity(
+    conn: &Connection,
+    athlete: AthleteId,
+    activity: ActivityId,
+) -> Result<Option<PlannedWorkout>> {
+    conn.query_row(
+        &format!(
+            "SELECT {COLUMNS} FROM planned_workout WHERE athlete_id = ?1 AND activity_id = ?2"
+        ),
+        params![athlete, activity],
+        from_row,
+    )
+    .optional()?
+    .map(to_planned)
+    .transpose()
+}
+
+/// Planned workouts done by an activity, dated `from` on.
+pub fn matched_since(
+    conn: &Connection,
+    athlete: AthleteId,
+    from: NaiveDate,
+) -> Result<Vec<PlannedWorkout>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {COLUMNS} FROM planned_workout
+         WHERE athlete_id = ?1 AND activity_id IS NOT NULL AND date >= ?2 ORDER BY date, id"
+    ))?;
+    let rows = stmt
+        .query_map(params![athlete, from.to_string()], from_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.into_iter().map(to_planned).collect()
+}
+
+/// Records which activity did planned workout `id` (or none).
+pub fn set_activity(
+    conn: &Connection,
+    athlete: AthleteId,
+    id: i64,
+    activity: Option<ActivityId>,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE planned_workout SET activity_id = ?3 WHERE athlete_id = ?1 AND id = ?2",
+        params![athlete, id, activity],
+    )?;
+    Ok(())
 }
 
 pub fn get(conn: &Connection, athlete: AthleteId, id: i64) -> Result<Option<PlannedWorkout>> {

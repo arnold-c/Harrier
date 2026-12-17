@@ -905,6 +905,47 @@ pub fn save_observation(
     Ok(conn.last_insert_rowid())
 }
 
+/// One observation from a named source.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SourcedObservation {
+    pub capacity: String,
+    pub activity_id: Option<ActivityId>,
+    pub date: NaiveDate,
+    pub value: f64,
+    pub kind: ObservationKind,
+    pub rpe: Option<f64>,
+}
+
+/// Replaces every observation from `source` with `rows`.
+pub fn replace_sourced_observations(
+    conn: &Connection,
+    athlete: AthleteId,
+    source: &str,
+    rows: &[SourcedObservation],
+) -> Result<()> {
+    conn.execute(
+        "DELETE FROM observation WHERE athlete_id = ?1 AND source = ?2",
+        params![athlete, source],
+    )?;
+    for o in rows {
+        conn.execute(
+            "INSERT INTO observation (athlete_id, capacity, activity_id, date, value, kind, rpe, source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                athlete,
+                o.capacity,
+                o.activity_id,
+                o.date.to_string(),
+                o.value,
+                obs_kind_str(o.kind),
+                o.rpe,
+                source,
+            ],
+        )?;
+    }
+    Ok(())
+}
+
 pub fn list_observations(
     conn: &Connection,
     athlete: AthleteId,

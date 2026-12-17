@@ -105,6 +105,18 @@ pub fn planned_place_own(
     Ok(state.lib.place_own_workout(date, time, &workout)?)
 }
 
+/// Copies a planned workout to another day and time.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn planned_copy(
+    state: State<'_, AppState>,
+    id: i64,
+    date: NaiveDate,
+    time: Option<NaiveTime>,
+) -> AppResult<PlannedView> {
+    Ok(state.lib.copy_planned(id, date, time)?)
+}
+
 /// Saves a planned workout's date, time, notes, status or scales.
 #[tauri::command(async)]
 #[specta::specta]

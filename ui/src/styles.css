@@ -154,6 +154,36 @@ th.num {
   color: #fff;
 }
 
+/* Pointer drag and drop (lib/drag.ts). */
+.drag-ghost {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: calc(12px * var(--font-scale, 1));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+}
+
+.drag-ghost.copy::before {
+  content: "+ ";
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.dragging {
+  opacity: 0.5;
+}
+
+[data-dropzone].drop-over {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

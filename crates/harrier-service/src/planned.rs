@@ -12,7 +12,7 @@ use chrono::{Local, NaiveDate, NaiveTime};
 use harrier_core::Profile;
 use harrier_store::planned as repo;
 use harrier_workout::library::LibraryWorkout;
-use harrier_workout::{Context, Estimate, PlannedWorkout, Workout};
+use harrier_workout::{Context, Estimate, PlannedSource, PlannedStatus, PlannedWorkout, Workout};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -127,6 +127,27 @@ impl Library {
         let mut p = PlannedWorkout::own(date, workout.clone());
         p.time = time;
         self.save_planned(&p)
+    }
+
+    /// Copies planned workout `id` to `date` and `time`: the same link or
+    /// own copy, scales and notes, still to do.
+    pub fn copy_planned(
+        &self,
+        id: i64,
+        date: NaiveDate,
+        time: Option<NaiveTime>,
+    ) -> Result<PlannedView> {
+        let p = self.planned_one(id)?;
+        self.save_planned(&PlannedWorkout {
+            id: None,
+            date,
+            time,
+            status: PlannedStatus::Planned,
+            activity_id: None,
+            source: PlannedSource::Manual,
+            plan_id: None,
+            ..p
+        })
     }
 
     /// Saves a planned workout's date, time, notes, status or scales.
@@ -306,6 +327,14 @@ mod tests {
         // Back to the library workout.
         let back = lib.relink_planned(next.planned.id.unwrap()).unwrap();
         assert!(back.linked && back.workout.items == all_days.items);
+
+        // A copy keeps the link and is still to do.
+        let copy = lib
+            .copy_planned(past.planned.id.unwrap(), t + Duration::days(4), None)
+            .unwrap();
+        assert_ne!(copy.planned.id, past.planned.id);
+        assert_eq!(copy.workout.items, past.workout.items);
+        assert_eq!(copy.planned.date, t + Duration::days(4));
     }
 
     #[test]

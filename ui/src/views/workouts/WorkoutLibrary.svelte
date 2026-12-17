@@ -1,13 +1,14 @@
 <script lang="ts">
   // The workout library as a sidebar: search and sport filter, workouts
-  // grouped by sport. Opening a built-in shows it read-only with
-  // Duplicate; opening a custom workout edits it.
+  // grouped by sport. Workouts drag onto calendar days. Opening a built-in
+  // shows it read-only with Duplicate; opening a custom workout edits it.
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { LibraryWorkout, Sport } from "../../api/bindings";
   import { askConfirm } from "../../lib/ask";
   import { SPORT_COLOURS, SPORT_LABELS, isoDate } from "../../lib/format";
   import { filterWorkouts, groupBySport, newWorkout, type EditorAction } from "../../lib/workouts";
   import { dataVersion } from "../../state/context";
+  import { draggable } from "../../lib/drag";
   import WorkoutEditor from "./WorkoutEditor.svelte";
 
   let { onclose }: { onclose?: () => void } = $props();
@@ -95,7 +96,13 @@
     {#each groups as [s, ws] (s)}
       <h4 style:color={SPORT_COLOURS[s]}>{SPORT_LABELS[s]}</h4>
       {#each ws as w (w.id)}
-        <button class="item" style:border-left-color={SPORT_COLOURS[s]} onclick={() => (editing = w)} title={w.workout.description ?? ""}>
+        <button
+          class="item"
+          style:border-left-color={SPORT_COLOURS[s]}
+          use:draggable={{ kind: "workout", id: w.id, label: w.workout.name }}
+          onclick={() => (editing = w)}
+          title={`${w.workout.description ? `${w.workout.description}\n` : ""}Drag onto a calendar day to plan it.`}
+        >
           <span class="name">{w.workout.name}</span>
           <span class="meta muted">
             {#if w.builtin}built-in{:else}v{w.version}{/if}

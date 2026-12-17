@@ -269,6 +269,8 @@ export const commands = {
 	plannedPlace: (date: string, time: string | null, workoutId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView>("planned_place", { date, time, workoutId }, options),
 	/**  Places a workout that is not in the library on a day. */
 	plannedPlaceOwn: (date: string, time: string | null, workout: Workout, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView>("planned_place_own", { date, time, workout }, options),
+	/**  Copies a planned workout to another day and time. */
+	plannedCopy: (id: number, date: string, time: string | null, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView>("planned_copy", { id, date, time }, options),
 	/**  Saves a planned workout's date, time, notes, status or scales. */
 	plannedUpdate: (planned: PlannedWorkout, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView>("planned_update", { planned }, options),
 	/**

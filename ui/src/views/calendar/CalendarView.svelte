@@ -1,6 +1,9 @@
 <script lang="ts">
   // Month and week views from one get_calendar call: activity chips by
-  // sport, daily load bars, events, note markers and weekly totals.
+  // sport, daily load bars, events, note markers, planned workouts and
+  // weekly totals. Workouts drag from the library sidebar onto a day (or,
+  // in the week view, an hour); planned workouts drag between days, and
+  // Alt-drag copies them.
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import { onActions } from "../../app/actions";
@@ -9,7 +12,8 @@
   import type { WeekStart } from "../../lib/calendar";
   import { SPORT_COLOURS, SPORT_LABELS, distance, duration, isoDate, parseDate, weight } from "../../lib/format";
   import { openActivity } from "../../layout/context";
-  import { dataVersion, units } from "../../state/context";
+  import { bumpData, dataVersion, units } from "../../state/context";
+  import { draggable, dropzone, type DragPayload } from "../../lib/drag";
   import DayPanel from "./DayPanel.svelte";
   import TodayPanel from "../plan/TodayPanel.svelte";
   import WorkoutLibrary from "../workouts/WorkoutLibrary.svelte";
@@ -75,6 +79,33 @@
   const month = $derived(parseDate(anchor).getMonth());
   const today = isoDate(new Date());
 
+  /** Hours the week view offers as drop slots. */
+  const HOURS = Array.from({ length: 18 }, (_, i) => i + 5);
+  const hourOf = (time: string) => Math.min(HOURS[HOURS.length - 1], Math.max(HOURS[0], Number(time.slice(0, 2))));
+  const hh = (h: number) => `${String(h).padStart(2, "0")}:00:00`;
+
+  /**
+   * Lands a drag on `date`: places a library workout, or moves (or with
+   * `copy`, copies) a planned one. `time` undefined keeps a moved
+   * workout's time.
+   */
+  async function drop(payload: DragPayload, copy: boolean, date: string, time?: string | null) {
+    try {
+      if (payload.kind === "workout") {
+        await api.plannedPlace(date, time ?? null, payload.id);
+      } else {
+        const p = view?.days.flatMap((d) => d.planned).find((x) => x.planned.id === payload.id);
+        if (!p) return;
+        const t = time === undefined ? (p.planned.time ?? null) : time;
+        if (copy) await api.plannedCopy(payload.id, date, t);
+        else await api.plannedUpdate({ ...p.planned, date, time: t });
+      }
+      bumpData();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
   function totalLine(t: SportTotal): string {
     const parts = [duration(t.duration_s)];
     if (t.distance_m > 0) parts.push(distance(t.distance_m, $units));
@@ -84,6 +115,24 @@
     return parts.join(" · ");
   }
 </script>
+
+{#snippet plannedChip(p: PlannedView)}
+  <button
+    class="planned"
+    class:done={p.planned.activity_id != null}
+    class:skipped={p.planned.status === "skipped"}
+    style:border-color={SPORT_COLOURS[p.workout.sport]}
+    style:color={SPORT_COLOURS[p.workout.sport]}
+    title={`Planned: ${p.workout.name}${p.linked ? "" : " (edited for this day)"}${p.planned.notes ? ` — ${p.planned.notes}` : ""}. Drag to move, Alt-drag to copy.`}
+    use:draggable={{ kind: "planned", id: p.planned.id!, label: p.workout.name }}
+    onclick={(e) => {
+      e.stopPropagation();
+      openPlanned = p;
+    }}
+  >
+    {#if p.planned.time}{p.planned.time.slice(0, 5)} {/if}{plannedChipText(p)}{#if !p.linked && p.library} ✎{/if}
+  </button>
+{/snippet}
 
 <div class="page">
 <div class="calendar">
@@ -112,6 +161,7 @@
           class:other={mode === "month" && parseDate(day.date).getMonth() !== month}
           class:today={day.date === today}
           onclick={() => (openDay = day)}
+          use:dropzone={{ ondrop: (pl, copy) => drop(pl, copy, day.date, mode === "week" ? null : undefined) }}
         >
           <div class="row top">
             <span class="num">{parseDate(day.date).getDate()}</span>
@@ -135,22 +185,21 @@
               {duration(a.duration_s)}{a.load ? ` · ${Math.round(a.load)}` : ""}{a.is_test ? " · test" : ""}
             </button>
           {/each}
-          {#each day.planned as p (p.planned.id)}
-            <button
-              class="planned"
-              class:done={p.planned.activity_id != null}
-              class:skipped={p.planned.status === "skipped"}
-              style:border-color={SPORT_COLOURS[p.workout.sport]}
-              style:color={SPORT_COLOURS[p.workout.sport]}
-              title={`Planned: ${p.workout.name}${p.linked ? "" : " (edited for this day)"}${p.planned.notes ? ` — ${p.planned.notes}` : ""}`}
-              onclick={(e) => {
-                e.stopPropagation();
-                openPlanned = p;
-              }}
-            >
-              {#if p.planned.time}{p.planned.time.slice(0, 5)} {/if}{plannedChipText(p)}{#if !p.linked && p.library} ✎{/if}
-            </button>
-          {/each}
+          {#if mode === "month"}
+            {#each day.planned as p (p.planned.id)}{@render plannedChip(p)}{/each}
+          {:else}
+            {#each day.planned.filter((p) => !p.planned.time) as p (p.planned.id)}{@render plannedChip(p)}{/each}
+            <div class="slots">
+              {#each HOURS as h (h)}
+                <div class="slot" use:dropzone={{ ondrop: (pl, copy) => drop(pl, copy, day.date, hh(h)) }}>
+                  <span class="hour">{h}</span>
+                  {#each day.planned.filter((p) => p.planned.time && hourOf(p.planned.time) === h) as p (p.planned.id)}
+                    {@render plannedChip(p)}
+                  {/each}
+                </div>
+              {/each}
+            </div>
+          {/if}
           {#if day.load > 0}<div class="load" style:width="{(100 * day.load) / maxLoad}%"></div>{/if}
         </div>
       {/each}
@@ -260,6 +309,25 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+  .slots {
+    display: flex;
+    flex-direction: column;
+    margin-top: 2px;
+    border-top: 1px solid var(--border);
+  }
+  .slot {
+    min-height: 16px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    align-items: center;
+    border-bottom: 1px dotted var(--border);
+  }
+  .hour {
+    width: 16px;
+    color: var(--muted);
+    font-size: calc(9px * var(--font-scale, 1));
   }
   .planned.done {
     border-style: solid;

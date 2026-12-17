@@ -164,6 +164,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             training::planned_list,
             training::planned_place,
             training::planned_place_own,
+            training::planned_copy,
             training::planned_update,
             training::planned_edit,
             training::planned_relink,

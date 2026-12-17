@@ -681,6 +681,15 @@ cannot be finished from the sandbox.
 - The calendar shows planned workouts as dashed chips (✎ when edited
   for the day) and a week's planned totals (Coggan load); the day panel
   adds library workouts or a one-off written workout.
+- **Drag and drop** (`lib/drag.ts`) uses pointer events, not HTML5
+  drag and drop, so Tauri's window file drop (`dragDropEnabled`, used
+  for importing) cannot swallow it; the ghost follows the pointer and
+  `elementFromPoint` finds the zone. Library workouts drop onto a day
+  (month view) or an hour from 05 to 22 (week view, which also has an
+  untimed area); planned workouts move between days (keeping their time
+  in the month view) and Alt/Option on release copies. A drag swallows
+  the click that follows it. Escape cancels. Not tried in the macOS
+  webview yet.
 - `commands/training.rs` was written without compiling the Tauri crate;
   its `bindings.ts` entries were copied from the `ipc_types` export.
 

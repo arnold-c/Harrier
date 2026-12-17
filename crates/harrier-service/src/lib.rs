@@ -30,6 +30,7 @@ pub mod planner;
 pub mod plans;
 pub mod plugins;
 mod profile;
+pub mod races;
 mod reread;
 pub mod segments;
 pub mod sources;

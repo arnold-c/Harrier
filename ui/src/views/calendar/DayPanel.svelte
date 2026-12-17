@@ -30,6 +30,16 @@
     }
   });
 
+  async function taper(eventId: number, apply: boolean) {
+    try {
+      const changed = await api.eventsTaper(eventId, apply);
+      error = changed.length ? null : "No planned workouts in the days before to taper.";
+      bumpData();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
   async function placePicked() {
     if (!pick) return;
     try {
@@ -136,7 +146,15 @@
     {/if}
     {#if day.events.length}
       <h4>Events</h4>
-      {#each day.events as e (e.id)}<div>{e.priority ? `${e.priority} · ` : ""}{e.name} <span class="muted">{e.kind}</span></div>{/each}
+      {#each day.events as e (e.id)}
+        <div class="row">
+          <span class="grow">{e.priority ? `${e.priority} · ` : ""}{e.name} <span class="muted">{e.kind}</span></span>
+          {#if e.priority && e.id != null}
+            <button title="Shorten the planned workouts in the days before by the event's priority" onclick={() => taper(e.id!, true)}>Taper</button>
+            <button onclick={() => taper(e.id!, false)}>Remove taper</button>
+          {/if}
+        </div>
+      {/each}
     {/if}
 
     <h4>Planned</h4>

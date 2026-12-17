@@ -10,6 +10,7 @@ pub mod plan_text;
 pub mod planned;
 pub mod resolve;
 pub mod scale;
+pub mod taper;
 pub mod templates;
 pub mod text;
 

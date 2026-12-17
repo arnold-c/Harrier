@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 use crate::{Result, StoreError};
 
 const COLUMNS: &str = "id, date, time, workout_id, workout_version, own_json, volume_scale,
-     intensity_scale, notes, status, activity_id, source, plan_id";
+     intensity_scale, notes, status, activity_id, source, plan_id, taper_scale";
 
 fn status_str(s: PlannedStatus) -> &'static str {
     match s {
@@ -43,6 +43,7 @@ struct Raw {
     activity_id: Option<i64>,
     source: String,
     plan_id: Option<i64>,
+    taper_scale: f64,
 }
 
 fn from_row(r: &Row) -> rusqlite::Result<Raw> {
@@ -60,6 +61,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Raw> {
         activity_id: r.get(10)?,
         source: r.get(11)?,
         plan_id: r.get(12)?,
+        taper_scale: r.get(13)?,
     })
 }
 
@@ -83,6 +85,7 @@ fn to_planned(r: Raw) -> Result<PlannedWorkout> {
             .transpose()?,
         volume_scale: r.volume_scale,
         intensity_scale: r.intensity_scale,
+        taper_scale: r.taper_scale,
         notes: r.notes,
         status: match r.status.as_str() {
             "planned" => PlannedStatus::Planned,
@@ -224,7 +227,7 @@ pub fn upsert(conn: &Connection, athlete: AthleteId, p: &PlannedWorkout) -> Resu
             let n = conn.execute(
                 "UPDATE planned_workout SET date = ?3, time = ?4, workout_id = ?5, workout_version = ?6,
                         own_json = ?7, volume_scale = ?8, intensity_scale = ?9, notes = ?10, status = ?11,
-                        activity_id = ?12, source = ?13, plan_id = ?14
+                        activity_id = ?12, source = ?13, plan_id = ?14, taper_scale = ?15
                  WHERE athlete_id = ?1 AND id = ?2",
                 params![
                     athlete,
@@ -241,6 +244,7 @@ pub fn upsert(conn: &Connection, athlete: AthleteId, p: &PlannedWorkout) -> Resu
                     p.activity_id,
                     source_str(p.source),
                     p.plan_id,
+                    p.taper_scale,
                 ],
             )?;
             if n == 0 {
@@ -251,8 +255,9 @@ pub fn upsert(conn: &Connection, athlete: AthleteId, p: &PlannedWorkout) -> Resu
         None => {
             conn.execute(
                 "INSERT INTO planned_workout (athlete_id, date, time, workout_id, workout_version, own_json,
-                        volume_scale, intensity_scale, notes, status, activity_id, source, plan_id, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                        volume_scale, intensity_scale, notes, status, activity_id, source, plan_id, created_at,
+                        taper_scale)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                 params![
                     athlete,
                     p.date.to_string(),
@@ -268,6 +273,7 @@ pub fn upsert(conn: &Connection, athlete: AthleteId, p: &PlannedWorkout) -> Resu
                     source_str(p.source),
                     p.plan_id,
                     Utc::now().timestamp(),
+                    p.taper_scale,
                 ],
             )?;
             conn.last_insert_rowid()

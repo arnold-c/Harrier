@@ -40,6 +40,7 @@ pub enum CheckKind {
     EasyShare,
     Availability,
     RaceForm,
+    RaceRecovery,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -121,6 +122,7 @@ impl Library {
         self.check_easy_share(&planned, &mut out)?;
         self.check_availability(&planned, &mut out)?;
         self.check_race_form(&pmc, today, to, &mut out)?;
+        self.check_race_recovery(&planned, today, to, &mut out)?;
         out.sort_by_key(|c| c.date);
         Ok(out)
     }
@@ -288,6 +290,38 @@ impl Library {
                         e.name, p.tsb
                     ),
                 ));
+            }
+        }
+        Ok(())
+    }
+
+    fn check_race_recovery(
+        &self,
+        planned: &[PlannedView],
+        today: NaiveDate,
+        to: NaiveDate,
+        out: &mut Vec<PlanCheck>,
+    ) -> Result<()> {
+        for e in self.events(Some(today - Duration::days(2)), Some(to))? {
+            if !matches!(e.priority, Some(Priority::A | Priority::B)) {
+                continue;
+            }
+            for v in planned {
+                let after = (v.planned.date - e.date).num_days();
+                if (1..=2).contains(&after)
+                    && v.estimate.intensity_factor >= HARD_IF
+                    && v.estimate.duration_s >= 1800.0
+                {
+                    out.push(check(
+                        v.planned.date,
+                        CheckKind::RaceRecovery,
+                        Severity::Warning,
+                        format!(
+                            "{} is hard so soon after {}; recover first.",
+                            v.workout.name, e.name
+                        ),
+                    ));
+                }
             }
         }
         Ok(())

@@ -314,6 +314,17 @@ export const commands = {
 	 *  calendar as planned workouts.
 	 */
 	planAccept: (from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView[]>("plan_accept", { from, to }, options),
+	/**
+	 *  Tapers the planned workouts before an event by its priority, or takes
+	 *  the taper off; returns those changed.
+	 */
+	eventsTaper: (eventId: number, apply: boolean, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView[]>("events_taper", { eventId, apply }, options),
+	/**  A workout and every variant in its family, base first. */
+	workoutsVariants: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryWorkout[]>("workouts_variants", { id }, options),
+	/**  Saves a custom variant of a workout. */
+	workoutsMakeVariant: (id: string, label: string, options?: InvokeOptions) => __TAURI_INVOKE<LibraryWorkout>("workouts_make_variant", { id, label }, options),
+	/**  Makes a planned workout follow another variant of its workout. */
+	plannedSwitchVariant: (id: number, workoutId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView>("planned_switch_variant", { id, workoutId }, options),
 };
 
 /** Events */
@@ -721,7 +732,7 @@ export type ChartScriptError = {
 	message: string,
 };
 
-export type CheckKind = "ramp" | "load_jump" | "hard_days" | "monotony" | "easy_share" | "availability" | "race_form";
+export type CheckKind = "ramp" | "load_jump" | "hard_days" | "monotony" | "easy_share" | "availability" | "race_form" | "race_recovery";
 
 /**  How closely an activity followed its planned workout. */
 export type Compliance = {
@@ -1286,6 +1297,10 @@ export type LibraryWorkout = {
 	/**  The workout this one was duplicated from. */
 	derived_from?: string | null,
 	tags?: string[],
+	/**  The workout this is a variant of (indoor, outdoor, treadmill). */
+	variant_of?: string | null,
+	/**  The variant's label, such as "Indoor". */
+	variant?: string | null,
 	workout: Workout,
 };
 
@@ -1825,6 +1840,8 @@ export type PlannedWorkout = {
 	own?: Workout | null,
 	volume_scale?: number,
 	intensity_scale?: number,
+	/**  A taper before an event shortens the work by this factor. */
+	taper_scale?: number,
 	notes?: string,
 	status?: PlannedStatus,
 	/**  The activity that did it. */

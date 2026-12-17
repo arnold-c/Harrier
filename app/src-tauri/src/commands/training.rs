@@ -289,3 +289,44 @@ pub fn plan_accept(
 ) -> AppResult<Vec<PlannedView>> {
     Ok(state.lib.accept_suggestions(from, to)?)
 }
+
+/// Tapers the planned workouts before an event by its priority, or takes
+/// the taper off; returns those changed.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn events_taper(
+    state: State<'_, AppState>,
+    event_id: i64,
+    apply: bool,
+) -> AppResult<Vec<PlannedView>> {
+    Ok(state.lib.set_taper(event_id, apply)?)
+}
+
+/// A workout and every variant in its family, base first.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn workouts_variants(state: State<'_, AppState>, id: String) -> AppResult<Vec<LibraryWorkout>> {
+    Ok(state.lib.workout_variants(&id)?)
+}
+
+/// Saves a custom variant of a workout.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn workouts_make_variant(
+    state: State<'_, AppState>,
+    id: String,
+    label: String,
+) -> AppResult<LibraryWorkout> {
+    Ok(state.lib.make_variant(&id, &label)?)
+}
+
+/// Makes a planned workout follow another variant of its workout.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn planned_switch_variant(
+    state: State<'_, AppState>,
+    id: i64,
+    workout_id: String,
+) -> AppResult<PlannedView> {
+    Ok(state.lib.switch_planned_variant(id, &workout_id)?)
+}

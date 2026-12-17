@@ -89,4 +89,10 @@ describe("workout library", () => {
     expect(groups.map(([s]) => s)).toEqual(["bike", "run"]);
     expect(groups[0][1][0].id).toBe("My threshold");
   });
+
+  it("puts variants right after the workout they vary", () => {
+    const indoor = { ...lib("Easy indoor", "bike", true), variant_of: "Threshold 2×20", variant: "Indoor" };
+    const order = groupBySport([indoor, ...all])[0][1].map((w) => w.id);
+    expect(order).toEqual(["My threshold", "Threshold 2×20", "Easy indoor"]);
+  });
 });

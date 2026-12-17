@@ -7,22 +7,40 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::{Result, StoreError};
 
-const COLUMNS: &str = "id, version, derived_from, tags_json, workout_json";
+const COLUMNS: &str = "id, version, derived_from, tags_json, workout_json, variant_of, variant";
 
-fn from_row(r: &Row) -> rusqlite::Result<(i64, u32, Option<String>, String, String)> {
-    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+struct Raw {
+    id: i64,
+    version: u32,
+    derived_from: Option<String>,
+    tags: String,
+    workout: String,
+    variant_of: Option<String>,
+    variant: Option<String>,
 }
 
-fn to_workout(
-    (id, version, derived_from, tags, workout): (i64, u32, Option<String>, String, String),
-) -> Result<LibraryWorkout> {
+fn from_row(r: &Row) -> rusqlite::Result<Raw> {
+    Ok(Raw {
+        id: r.get(0)?,
+        version: r.get(1)?,
+        derived_from: r.get(2)?,
+        tags: r.get(3)?,
+        workout: r.get(4)?,
+        variant_of: r.get(5)?,
+        variant: r.get(6)?,
+    })
+}
+
+fn to_workout(r: Raw) -> Result<LibraryWorkout> {
     Ok(LibraryWorkout {
-        id: id.to_string(),
-        version,
+        id: r.id.to_string(),
+        version: r.version,
         builtin: false,
-        derived_from,
-        tags: serde_json::from_str(&tags)?,
-        workout: serde_json::from_str::<Workout>(&workout)?,
+        derived_from: r.derived_from,
+        tags: serde_json::from_str(&r.tags)?,
+        variant_of: r.variant_of,
+        variant: r.variant,
+        workout: serde_json::from_str::<Workout>(&r.workout)?,
     })
 }
 
@@ -53,8 +71,9 @@ pub fn get(conn: &Connection, athlete: AthleteId, id: i64) -> Result<Option<Libr
 /// Adds a workout at version 1 and returns it as saved.
 pub fn insert(conn: &Connection, athlete: AthleteId, w: &LibraryWorkout) -> Result<LibraryWorkout> {
     conn.execute(
-        "INSERT INTO workout (athlete_id, name, sport, version, derived_from, tags_json, workout_json, updated_at)
-         VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7)",
+        "INSERT INTO workout (athlete_id, name, sport, version, derived_from, tags_json, workout_json, updated_at,
+                              variant_of, variant)
+         VALUES (?1, ?2, ?3, 1, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             athlete,
             w.workout.name,
@@ -63,6 +82,8 @@ pub fn insert(conn: &Connection, athlete: AthleteId, w: &LibraryWorkout) -> Resu
             serde_json::to_string(&w.tags)?,
             serde_json::to_string(&w.workout)?,
             Utc::now().timestamp(),
+            w.variant_of,
+            w.variant,
         ],
     )?;
     let id = conn.last_insert_rowid();
@@ -78,7 +99,7 @@ pub fn update(
 ) -> Result<LibraryWorkout> {
     let n = conn.execute(
         "UPDATE workout SET name = ?3, sport = ?4, version = version + 1, tags_json = ?5,
-                workout_json = ?6, archived = 0, updated_at = ?7
+                workout_json = ?6, archived = 0, updated_at = ?7, variant_of = ?8, variant = ?9
          WHERE athlete_id = ?1 AND id = ?2",
         params![
             athlete,
@@ -88,6 +109,8 @@ pub fn update(
             serde_json::to_string(&w.tags)?,
             serde_json::to_string(&w.workout)?,
             Utc::now().timestamp(),
+            w.variant_of,
+            w.variant,
         ],
     )?;
     if n == 0 {

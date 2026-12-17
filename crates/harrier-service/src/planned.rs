@@ -224,6 +224,8 @@ impl Library {
                     builtin: false,
                     derived_from: p.workout_id.clone(),
                     tags: Vec::new(),
+                    variant_of: None,
+                    variant: None,
                     workout: workout.clone(),
                 })?;
                 follow(&mut p, &saved);

@@ -15,12 +15,24 @@
   let { view, onclose }: { view: PlannedView; onclose: () => void } = $props();
 
   let dayActivities = $state<Activity[]>([]);
+  let variants = $state<LibraryWorkout[]>([]);
   let linkError = $state<string | null>(null);
 
   onMount(async () => {
     if (!inTauri()) return;
     dayActivities = await api.listActivities({ from: view.planned.date, to: view.planned.date });
+    if (view.library) variants = await api.workoutsVariants(view.library.id);
   });
+
+  async function switchVariant(workoutId: string) {
+    try {
+      await api.plannedSwitchVariant(view.planned.id!, workoutId);
+      bumpData();
+      onclose();
+    } catch (e) {
+      linkError = errorMessage(e);
+    }
+  }
 
   async function linkActivity(value: string) {
     try {
@@ -117,6 +129,17 @@
         {#each dayActivities as a (a.id)}<option value={a.id}>{a.name} ({duration(a.duration_s)})</option>{/each}
       </select>
     </label>
+    {#if variants.length > 1}
+      <label>
+        Variant
+        <select value={view.library?.id ?? ""} onchange={(e) => switchVariant((e.target as HTMLSelectElement).value)}>
+          {#each variants as w (w.id)}<option value={w.id}>{w.variant ?? "Standard"}</option>{/each}
+        </select>
+      </label>
+    {/if}
+    {#if (view.planned.taper_scale ?? 1) < 1}
+      <span class="muted">Tapered to {Math.round((view.planned.taper_scale ?? 1) * 100)}% for an event</span>
+    {/if}
     {#if view.compliance}
       {@const c = view.compliance}
       <span class="muted">

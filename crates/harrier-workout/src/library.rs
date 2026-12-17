@@ -25,12 +25,23 @@ pub struct LibraryWorkout {
     pub derived_from: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// The workout this is a variant of (indoor, outdoor, treadmill).
+    #[serde(default)]
+    pub variant_of: Option<String>,
+    /// The variant's label, such as "Indoor".
+    #[serde(default)]
+    pub variant: Option<String>,
     pub workout: Workout,
 }
 
 impl LibraryWorkout {
     pub fn is_builtin_id(id: &str) -> bool {
         id.starts_with(BUILTIN_PREFIX)
+    }
+
+    /// The id of the workout its family of variants is named after.
+    pub fn family(&self) -> &str {
+        self.variant_of.as_deref().unwrap_or(&self.id)
     }
 }
 
@@ -343,9 +354,57 @@ const DEFS: &[Def] = &[
     ),
 ];
 
-/// Every built-in workout, version 1.
+/// (slug, base slug, label, sub-sport, steps) of built-in variants.
+type VariantDef = (
+    &'static str,
+    &'static str,
+    &'static str,
+    Option<&'static str>,
+    Option<&'static str>,
+);
+
+const VARIANTS: &[VariantDef] = &[
+    (
+        "bike-endurance-90-indoor",
+        "bike-endurance-90",
+        "Indoor",
+        Some("indoor_cycling"),
+        Some("Warmup\n- 10m ramp 50-65%\n\n- 60m Z2 85-95rpm\n\nCooldown\n- 10m Z1"),
+    ),
+    (
+        "bike-threshold-2x20-indoor",
+        "bike-threshold-2x20",
+        "Indoor",
+        Some("indoor_cycling"),
+        None,
+    ),
+    (
+        "run-easy-45-treadmill",
+        "run-easy-45",
+        "Treadmill",
+        Some("treadmill"),
+        Some("- 45m 75-80%"),
+    ),
+    (
+        "run-threshold-3x10-treadmill",
+        "run-threshold-3x10",
+        "Treadmill",
+        Some("treadmill"),
+        None,
+    ),
+    (
+        "swim-threshold-lcm",
+        "swim-threshold",
+        "Long course (50 m)",
+        Some("lap_swimming"),
+        None,
+    ),
+];
+
+/// Every built-in workout and variant, version 1.
 pub fn builtin_workouts() -> Vec<LibraryWorkout> {
-    DEFS.iter()
+    let mut all: Vec<LibraryWorkout> = DEFS
+        .iter()
         .map(
             |(slug, sport, name, tags, description, text)| LibraryWorkout {
                 id: format!("{BUILTIN_PREFIX}{slug}"),
@@ -353,6 +412,8 @@ pub fn builtin_workouts() -> Vec<LibraryWorkout> {
                 builtin: true,
                 derived_from: None,
                 tags: tags.iter().map(|t| t.to_string()).collect(),
+                variant_of: None,
+                variant: None,
                 workout: Workout {
                     name: name.to_string(),
                     sport: *sport,
@@ -364,7 +425,39 @@ pub fn builtin_workouts() -> Vec<LibraryWorkout> {
                 },
             },
         )
-        .collect()
+        .collect();
+    let variants: Vec<LibraryWorkout> = VARIANTS
+        .iter()
+        .map(|(slug, base, label, sub, text)| {
+            let base_id = format!("{BUILTIN_PREFIX}{base}");
+            let b = all
+                .iter()
+                .find(|w| w.id == base_id)
+                .unwrap_or_else(|| panic!("variant {slug} of unknown {base}"));
+            let mut w = b.workout.clone();
+            w.name = format!("{} ({label})", w.name);
+            w.sub_sport = sub.map(str::to_string);
+            if w.sport == Sport::Swim && label.contains("50 m") {
+                w.pool_length_m = Some(50.0);
+            }
+            if let Some(text) = text {
+                w.items = parse_steps(text, w.sport)
+                    .unwrap_or_else(|e| panic!("built-in variant {slug}: {e}"));
+            }
+            LibraryWorkout {
+                id: format!("{BUILTIN_PREFIX}{slug}"),
+                version: 1,
+                builtin: true,
+                derived_from: None,
+                tags: b.tags.clone(),
+                variant_of: Some(base_id),
+                variant: Some(label.to_string()),
+                workout: w,
+            }
+        })
+        .collect();
+    all.extend(variants);
+    all
 }
 
 /// A built-in workout by id.
@@ -380,10 +473,26 @@ pub fn duplicate(w: &LibraryWorkout) -> LibraryWorkout {
         builtin: false,
         derived_from: Some(w.id.clone()),
         tags: w.tags.clone(),
+        variant_of: None,
+        variant: None,
         workout: Workout {
             name: format!("{} (copy)", w.workout.name),
             ..w.workout.clone()
         },
+    }
+}
+
+/// A custom variant of `w` labelled `label`, not yet saved. It joins `w`'s
+/// family.
+pub fn variant(w: &LibraryWorkout, label: &str) -> LibraryWorkout {
+    LibraryWorkout {
+        variant_of: Some(w.family().to_string()),
+        variant: Some(label.to_string()),
+        workout: Workout {
+            name: format!("{} ({label})", w.workout.name),
+            ..w.workout.clone()
+        },
+        ..duplicate(w)
     }
 }
 
@@ -421,6 +530,20 @@ mod tests {
             let load = e.load(harrier_metrics::pmc::LoadModel::Coggan, w.workout.sport);
             assert!(load > 5.0 && load < 400.0, "{}: {load}", w.id);
         }
+    }
+
+    #[test]
+    fn variants_belong_to_their_base() {
+        let all = builtin_workouts();
+        let indoor = all
+            .iter()
+            .find(|w| w.id == "builtin:bike-endurance-90-indoor")
+            .unwrap();
+        assert_eq!(indoor.family(), "builtin:bike-endurance-90");
+        assert_eq!(indoor.workout.sub_sport.as_deref(), Some("indoor_cycling"));
+        let v = variant(indoor, "Rollers");
+        assert_eq!(v.family(), "builtin:bike-endurance-90");
+        assert_eq!(v.variant.as_deref(), Some("Rollers"));
     }
 
     #[test]

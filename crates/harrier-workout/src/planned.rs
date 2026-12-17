@@ -50,6 +50,9 @@ pub struct PlannedWorkout {
     pub volume_scale: f64,
     #[serde(default = "one")]
     pub intensity_scale: f64,
+    /// A taper before an event shortens the work by this factor.
+    #[serde(default = "one")]
+    pub taper_scale: f64,
     #[serde(default)]
     pub notes: String,
     #[serde(default)]
@@ -80,6 +83,7 @@ impl PlannedWorkout {
             own: None,
             volume_scale: 1.0,
             intensity_scale: 1.0,
+            taper_scale: 1.0,
             notes: String::new(),
             status: PlannedStatus::Planned,
             activity_id: None,
@@ -104,11 +108,18 @@ impl PlannedWorkout {
     }
 
     /// What to do on the day: its own copy, or `library` scaled by its
-    /// plan. `None` when it follows a workout that is not given.
+    /// plan; either shortened by a taper. `None` when it follows a workout
+    /// that is not given.
     pub fn effective(&self, library: Option<&Workout>) -> Option<Workout> {
         match &self.own {
-            Some(w) => Some(w.clone()),
-            None => library.map(|w| scale(w, self.volume_scale, self.intensity_scale)),
+            Some(w) => Some(scale(w, self.taper_scale, 1.0)),
+            None => library.map(|w| {
+                scale(
+                    w,
+                    self.volume_scale * self.taper_scale,
+                    self.intensity_scale,
+                )
+            }),
         }
     }
 }
@@ -134,6 +145,12 @@ mod tests {
             PlannedWorkout::linked(d, &lib.id, 1)
                 .effective(None)
                 .is_none()
+        );
+        p.taper_scale = 0.5;
+        assert_ne!(
+            p.effective(None).unwrap(),
+            lib.workout,
+            "a taper shortens its own copy too"
         );
     }
 }

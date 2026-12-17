@@ -248,14 +248,36 @@ export function filterWorkouts(list: LibraryWorkout[], text: string, sport: Spor
   });
 }
 
-/** Workouts grouped by sport in the app's sport order, custom ones first in each. */
+/** The id a workout's family of variants is named after. */
+export function familyOf(w: LibraryWorkout): string {
+  return w.variant_of ?? w.id;
+}
+
+/**
+ * Workouts grouped by sport in the app's sport order, custom families
+ * first in each, each variant right after the workout it varies.
+ */
 export function groupBySport(list: LibraryWorkout[]): [Sport, LibraryWorkout[]][] {
   const order = Object.keys(SPORT_LABELS) as Sport[];
+  const byId = new Map(list.map((w) => [w.id, w]));
+  const head = (w: LibraryWorkout) => byId.get(familyOf(w)) ?? w;
   return order
-    .map((s): [Sport, LibraryWorkout[]] => [
-      s,
-      list.filter((w) => w.workout.sport === s).sort((a, b) => Number(a.builtin) - Number(b.builtin)),
-    ])
+    .map((s): [Sport, LibraryWorkout[]] => {
+      const ws = list.filter((w) => w.workout.sport === s);
+      const firstIndex = new Map<string, number>();
+      ws.forEach((w, i) => {
+        if (!firstIndex.has(familyOf(w))) firstIndex.set(familyOf(w), i);
+      });
+      return [
+        s,
+        ws.sort(
+          (a, b) =>
+            Number(head(a).builtin) - Number(head(b).builtin) ||
+            firstIndex.get(familyOf(a))! - firstIndex.get(familyOf(b))! ||
+            Number(a.variant_of != null) - Number(b.variant_of != null),
+        ),
+      ];
+    })
     .filter(([, ws]) => ws.length > 0);
 }
 

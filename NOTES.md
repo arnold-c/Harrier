@@ -771,6 +771,20 @@ cannot be finished from the sandbox.
   turns the latest solve's suggestions (by day or the whole horizon)
   into planned workouts with their own steps (`source = solver`),
   skipping rest days and days that already have planned workouts.
+- **Tapers** (`harrier-workout` `taper.rs`, Review: the factors): an
+  event's Taper button sets `taper_scale` on its planned workouts still
+  to do in the days before — A: 0.75 for days 7–5, 0.6 for 4–2, 0.5
+  the day before; B: 0.7 for days 3–2, 0.5 the day before; C: 0.7 the
+  day before — which shortens their work steps (own copies too). It is
+  set, not multiplied, so applying it again is harmless; Remove taper
+  sets 1. A hard planned workout within two days after an A/B race is a
+  plan check.
+- **Variants** (`030_races_variants.sql`): a library workout can be a
+  variant of another (`variant_of`, `variant` label); a variant of a
+  variant joins the base's family. Built-ins include indoor rides,
+  treadmill runs and a 50 m pool swim. The sidebar lists variants under
+  their base; “Make variant…” saves one; a planned workout's editor
+  switches between its family's variants, keeping its plan's scales.
 - `commands/training.rs` was written without compiling the Tauri crate;
   its `bindings.ts` entries were copied from the `ipc_types` export.
 

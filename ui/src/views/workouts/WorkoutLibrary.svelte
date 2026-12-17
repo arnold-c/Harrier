@@ -4,7 +4,7 @@
   // shows it read-only with Duplicate; opening a custom workout edits it.
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { LibraryWorkout, Sport } from "../../api/bindings";
-  import { askConfirm } from "../../lib/ask";
+  import { askConfirm, askText } from "../../lib/ask";
   import { SPORT_COLOURS, SPORT_LABELS, isoDate } from "../../lib/format";
   import { filterWorkouts, groupBySport, newWorkout, type EditorAction } from "../../lib/workouts";
   import { dataVersion } from "../../state/context";
@@ -58,8 +58,21 @@
     }
   }
 
+  async function makeVariant(w: LibraryWorkout) {
+    const label = await askText("Variant label (Indoor, Outdoor, Treadmill…)", "Indoor");
+    if (!label) return;
+    try {
+      const v = await api.workoutsMakeVariant(w.id, label);
+      await reload();
+      editing = v;
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
   function actionsFor(w: LibraryWorkout): EditorAction[] {
-    if (w.builtin) return [{ label: "Duplicate to edit", primary: true, run: () => duplicate(w) }];
+    const variant: EditorAction = { label: "Make variant…", title: "A version of this workout for indoors, a treadmill, another pool…", run: () => makeVariant(w) };
+    if (w.builtin) return [variant, { label: "Duplicate to edit", primary: true, run: () => duplicate(w) }];
     const save = async (draft: LibraryWorkout) => {
       editing = await api.workoutsSave(draft);
       await reload();
@@ -74,7 +87,7 @@
       },
       { label: "Save", primary: true, run: save },
     ];
-    if (w.id) out.unshift({ label: "Delete", danger: true, run: () => remove(w) });
+    if (w.id) out.unshift({ label: "Delete", danger: true, run: () => remove(w) }, variant);
     return out;
   }
 </script>
@@ -98,6 +111,7 @@
       {#each ws as w (w.id)}
         <button
           class="item"
+          class:variant={w.variant_of != null}
           style:border-left-color={SPORT_COLOURS[s]}
           use:draggable={{ kind: "workout", id: w.id, label: w.workout.name }}
           onclick={() => (editing = w)}
@@ -105,7 +119,7 @@
         >
           <span class="name">{w.workout.name}</span>
           <span class="meta muted">
-            {#if w.builtin}built-in{:else}v{w.version}{/if}
+            {#if w.variant}{w.variant} variant · {/if}{#if w.builtin}built-in{:else}v{w.version}{/if}
             {#if w.tags?.length}· {w.tags.join(", ")}{/if}
           </span>
         </button>
@@ -177,6 +191,9 @@
   }
   .name {
     font-weight: 600;
+  }
+  .item.variant {
+    margin-left: 14px;
   }
   .meta {
     font-size: calc(11px * var(--font-scale, 1));

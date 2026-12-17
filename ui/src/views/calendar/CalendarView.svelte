@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import { onActions } from "../../app/actions";
-  import type { CalendarDay, CalendarView, SportTotal } from "../../api/client";
+  import type { CalendarDay, CalendarView, PlannedView, SportTotal } from "../../api/client";
   import { monthRange, monthTitle, shift, weekRange, weekdayNames } from "../../lib/calendar";
   import type { WeekStart } from "../../lib/calendar";
   import { SPORT_COLOURS, SPORT_LABELS, distance, duration, isoDate, parseDate, weight } from "../../lib/format";
@@ -13,6 +13,8 @@
   import DayPanel from "./DayPanel.svelte";
   import TodayPanel from "../plan/TodayPanel.svelte";
   import WorkoutLibrary from "../workouts/WorkoutLibrary.svelte";
+  import PlannedEditor from "../workouts/PlannedEditor.svelte";
+  import { plannedChipText } from "../../lib/workouts";
 
   let { focus }: { focus: string | null } = $props();
 
@@ -23,6 +25,7 @@
   let error = $state<string | null>(null);
   let openDay = $state<CalendarDay | null>(null);
   let showLibrary = $state(false);
+  let openPlanned = $state<PlannedView | null>(null);
 
   onMount(() => {
     if (inTauri()) api.settingsGet("calendar_library").then((v) => (showLibrary = v === true));
@@ -132,6 +135,22 @@
               {duration(a.duration_s)}{a.load ? ` · ${Math.round(a.load)}` : ""}{a.is_test ? " · test" : ""}
             </button>
           {/each}
+          {#each day.planned as p (p.planned.id)}
+            <button
+              class="planned"
+              class:done={p.planned.activity_id != null}
+              class:skipped={p.planned.status === "skipped"}
+              style:border-color={SPORT_COLOURS[p.workout.sport]}
+              style:color={SPORT_COLOURS[p.workout.sport]}
+              title={`Planned: ${p.workout.name}${p.linked ? "" : " (edited for this day)"}${p.planned.notes ? ` — ${p.planned.notes}` : ""}`}
+              onclick={(e) => {
+                e.stopPropagation();
+                openPlanned = p;
+              }}
+            >
+              {#if p.planned.time}{p.planned.time.slice(0, 5)} {/if}{plannedChipText(p)}{#if !p.linked && p.library} ✎{/if}
+            </button>
+          {/each}
           {#if day.load > 0}<div class="load" style:width="{(100 * day.load) / maxLoad}%"></div>{/if}
         </div>
       {/each}
@@ -144,6 +163,9 @@
         {:else}
           <span class="muted small">Rest week</span>
         {/if}
+        {#if w.total.planned.count > 0}
+          <div class="small planned-total">Planned: {totalLine(w.total.planned)}</div>
+        {/if}
         {#if w.total.avg_weight_kg !== null}<div class="muted small">⌀ {weight(w.total.avg_weight_kg, $units)}</div>{/if}
       </div>
     {/each}
@@ -154,7 +176,12 @@
 </div>
 
 {#if openDay}
-  <DayPanel day={openDay} onclose={() => (openDay = null)} />
+  <DayPanel day={openDay} onclose={() => (openDay = null)} onopenplanned={(p) => { openDay = null; openPlanned = p; }} />
+{/if}
+{#if openPlanned}
+  {#key openPlanned.planned.id}
+    <PlannedEditor view={openPlanned} onclose={() => (openPlanned = null)} />
+  {/key}
 {/if}
 
 <style>
@@ -222,6 +249,30 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+  .planned {
+    border: 1px dashed;
+    border-radius: 4px;
+    background: transparent;
+    padding: 0 5px;
+    font-size: calc(11px * var(--font-scale, 1));
+    text-align: left;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .planned.done {
+    border-style: solid;
+    opacity: 0.6;
+  }
+  .planned.skipped {
+    text-decoration: line-through;
+    opacity: 0.5;
+  }
+  .planned-total {
+    color: var(--muted);
+    border-top: 1px dashed var(--border);
+    margin-top: 2px;
   }
   .event {
     font-size: calc(11px * var(--font-scale, 1));

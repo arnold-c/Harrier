@@ -127,6 +127,9 @@ fn ipc_types() -> Types {
         .register::<harrier_workout::LibraryWorkout>()
         .register::<harrier_service::workouts::ParsedSteps>()
         .register::<harrier_service::workouts::WorkoutPreview>()
+        .register::<harrier_service::planned::PlannedView>()
+        .register::<harrier_service::planned::EditScope>()
+        .register::<harrier_workout::PlannedWorkout>()
 }
 
 #[test]

@@ -9,7 +9,9 @@ import {
   moveAt,
   newWorkout,
   parseClock,
+  plannedPatch,
   removeAt,
+  sameWorkout,
   resolvedText,
   stepItem,
   updateAt,
@@ -50,6 +52,23 @@ describe("workout labels", () => {
     expect(parseClock("4:30")).toBe(270);
     expect(parseClock("1:00:00")).toBe(3600);
     expect(parseClock("4:x")).toBeNull();
+  });
+});
+
+describe("planned workouts", () => {
+  it("compares workouts by content and applies the day's fields", () => {
+    const a = newWorkout("bike").workout;
+    const reordered = JSON.parse(JSON.stringify({ items: a.items, sport: a.sport, name: a.name, description: a.description, sub_sport: a.sub_sport, pool_length_m: a.pool_length_m }));
+    expect(sameWorkout(a, reordered)).toBe(true);
+    expect(sameWorkout(a, { ...a, name: "other" })).toBe(false);
+    const p = { id: 3, date: "2026-05-01", time: null, status: "planned" as const };
+    expect(plannedPatch(p, { date: "2026-05-02", time: "06:30", notes: "easy", skipped: true })).toEqual({
+      id: 3,
+      date: "2026-05-02",
+      time: "06:30:00",
+      notes: "easy",
+      status: "skipped",
+    });
   });
 });
 

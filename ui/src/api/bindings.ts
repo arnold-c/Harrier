@@ -263,6 +263,22 @@ export const commands = {
 	 *  `date`.
 	 */
 	workoutPreview: (workout: Workout, date: string, options?: InvokeOptions) => __TAURI_INVOKE<WorkoutPreview>("workout_preview", { workout, date }, options),
+	/**  Planned workouts dated `from` to `to`. */
+	plannedList: (from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView[]>("planned_list", { from, to }, options),
+	/**  Places a library workout on a day, following it. */
+	plannedPlace: (date: string, time: string | null, workoutId: string, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView>("planned_place", { date, time, workoutId }, options),
+	/**  Places a workout that is not in the library on a day. */
+	plannedPlaceOwn: (date: string, time: string | null, workout: Workout, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView>("planned_place_own", { date, time, workout }, options),
+	/**  Saves a planned workout's date, time, notes, status or scales. */
+	plannedUpdate: (planned: PlannedWorkout, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView>("planned_update", { planned }, options),
+	/**
+	 *  Applies an edited workout to a planned workout: this day only, the
+	 *  library workout, or a new library workout.
+	 */
+	plannedEdit: (id: number, workout: Workout, scope: EditScope, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView>("planned_edit", { id, workout, scope }, options),
+	/**  Follows the library workout again, dropping this day's own copy. */
+	plannedRelink: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView>("planned_relink", { id }, options),
+	plannedDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("planned_delete", { id }, options),
 };
 
 /** Events */
@@ -576,6 +592,8 @@ export type CalendarDay = {
 	weight_kg: number | null,
 	events: Event[],
 	note: DayNote | null,
+	/**  Planned workouts, by time. */
+	planned: PlannedView[],
 };
 
 export type CalendarView = {
@@ -588,6 +606,8 @@ export type CalendarWeek = {
 	by_sport: SportTotal[],
 	total: SportTotal,
 	avg_weight_kg: number | null,
+	/**  Estimated totals of the week's planned workouts still to do. */
+	planned: SportTotal,
 };
 
 /**  Observation marker on the capacity forecast chart. */
@@ -898,6 +918,18 @@ export type DuplicatePolicy =
 /**  Import it as a separate activity. */
 "keep";
 
+/**  Where an edit to a planned workout goes. */
+export type EditScope = 
+/**  This day keeps its own copy. */
+"this_day" | 
+/**
+ *  The library workout changes, and linked planned workouts from today
+ *  on follow it.
+ */
+"workout" | 
+/**  A new library workout, which this day then follows. */
+"new_workout";
+
 /**  One maximal effort: a duration and the average power held for it. */
 export type Effort = {
 	/**  Stable id for exclusion: "curve:<seconds>" or "test:<interval id>". */
@@ -1179,6 +1211,14 @@ export type Lens = {
 
 /**  A built-in lens by name, or a full definition. */
 export type LensSpec = string | Lens;
+
+/**  The library workout a planned workout came from. */
+export type LibraryRef = {
+	id: string,
+	name: string,
+	version: number,
+	builtin: boolean,
+};
 
 /**  A workout in the library. */
 export type LibraryWorkout = {
@@ -1613,6 +1653,52 @@ export type PlannedDay = {
 	total_vector: LoadVector,
 	committed: boolean,
 	explanation: DayExplanation,
+};
+
+/**  What put a workout on the calendar. */
+export type PlannedSource = "manual" | "plan" | "solver";
+
+/**  Whether a planned workout is still to do. */
+export type PlannedStatus = "planned" | 
+/**  Dropped on purpose; not missed. */
+"skipped";
+
+/**  A planned workout with what it comes to on its day. */
+export type PlannedView = {
+	planned: PlannedWorkout,
+	/**  What to do on the day. */
+	workout: Workout,
+	library: LibraryRef | null,
+	/**  True while it follows its library workout. */
+	linked: boolean,
+	/**  Its own copy is older than the library workout's current version. */
+	library_newer: boolean,
+	estimate: Estimate,
+};
+
+/**  One workout on one day. */
+export type PlannedWorkout = {
+	id: number | null,
+	date: string,
+	time?: string | null,
+	/**  The library workout it was placed from. */
+	workout_id?: string | null,
+	/**  That workout's version when it was placed or last followed. */
+	workout_version?: number | null,
+	/**
+	 *  Its own copy, once edited for this day alone (or when it has no
+	 *  library workout). `None` follows the library workout.
+	 */
+	own?: Workout | null,
+	volume_scale?: number,
+	intensity_scale?: number,
+	notes?: string,
+	status?: PlannedStatus,
+	/**  The activity that did it. */
+	activity_id?: number | null,
+	source?: PlannedSource,
+	/**  The plan that placed it. */
+	plan_id?: number | null,
 };
 
 /**  Per-athlete planner settings from `planner_settings`. */

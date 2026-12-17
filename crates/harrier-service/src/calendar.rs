@@ -7,11 +7,14 @@ use chrono::{
 };
 use harrier_core::calendar::{DayNote, Event, Season};
 use harrier_core::{ActivityId, NewActivity, SourceFormat, Sport};
+use harrier_metrics::pmc::LoadModel;
 use harrier_store::calendar::{self as repo, SearchHit};
 use harrier_store::{activities, metrics};
+use harrier_workout::PlannedStatus;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::planned::PlannedView;
 use crate::{Library, Result, ServiceError};
 
 /// A session entered without a file.
@@ -62,6 +65,8 @@ pub struct CalendarDay {
     pub weight_kg: Option<f64>,
     pub events: Vec<Event>,
     pub note: Option<DayNote>,
+    /// Planned workouts, by time.
+    pub planned: Vec<PlannedView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -70,6 +75,8 @@ pub struct CalendarWeek {
     pub by_sport: Vec<SportTotal>,
     pub total: SportTotal,
     pub avg_weight_kg: Option<f64>,
+    /// Estimated totals of the week's planned workouts still to do.
+    pub planned: SportTotal,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -217,6 +224,7 @@ impl Library {
         let weights = self.body_metrics(&["weight".into()], Some(from), Some(to))?;
         let events = self.events(Some(from), Some(to))?;
         let notes = self.day_notes(Some(from), Some(to))?;
+        let mut planned = self.planned(from, to)?;
 
         let mut days: Vec<CalendarDay> = from
             .iter_days()
@@ -228,8 +236,25 @@ impl Library {
                 weight_kg: weights.iter().find(|w| w.date == date).map(|w| w.value),
                 events: events.iter().filter(|e| e.date == date).cloned().collect(),
                 note: notes.iter().find(|n| n.date == date).cloned(),
+                planned: Vec::new(),
             })
             .collect();
+        let mut planned_totals: BTreeMap<NaiveDate, SportTotal> = BTreeMap::new();
+        for p in planned.drain(..) {
+            let Some(day) = days.get_mut((p.planned.date - from).num_days() as usize) else {
+                continue;
+            };
+            if p.planned.status == PlannedStatus::Planned && p.planned.activity_id.is_none() {
+                let t = planned_totals
+                    .entry(week_of(p.planned.date, week_start))
+                    .or_default();
+                t.count += 1;
+                t.duration_s += p.estimate.duration_s;
+                t.distance_m += p.estimate.distance_m;
+                t.load += p.estimate.load(LoadModel::Coggan, p.workout.sport);
+            }
+            day.planned.push(p);
+        }
         let mut week_totals: BTreeMap<NaiveDate, BTreeMap<Sport, SportTotal>> = BTreeMap::new();
         for a in &acts {
             let date = a.local_date();
@@ -295,6 +320,7 @@ impl Library {
                 start,
                 by_sport,
                 total,
+                planned: planned_totals.remove(&start).unwrap_or_default(),
                 avg_weight_kg: (!wk.is_empty()).then(|| wk.iter().sum::<f64>() / wk.len() as f64),
             });
             start = end + Duration::days(1);
@@ -392,6 +418,13 @@ mod tests {
         assert_eq!(w.total.duration_s, 80.0 * 60.0);
         assert_eq!(w.avg_weight_kg, Some(79.5));
         assert_eq!(cal.weeks[1].total.count, 0);
+        assert!(cal.days.iter().all(|d| d.planned.is_empty()));
+        lib.place_workout(d(3, 12), None, "builtin:run-easy-45")
+            .unwrap();
+        let cal = lib.calendar(d(3, 3), d(3, 16), Weekday::Mon).unwrap();
+        assert_eq!(cal.days[9].planned.len(), 1);
+        assert_eq!(cal.weeks[1].planned.count, 1);
+        assert_eq!(cal.weeks[1].planned.duration_s, 45.0 * 60.0);
         assert_eq!(lib.search("travel", 5).unwrap().len(), 1);
     }
 }

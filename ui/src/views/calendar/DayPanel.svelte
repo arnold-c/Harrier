@@ -3,13 +3,43 @@
   // day's events, and a form for a manual activity.
   import { onMount } from "svelte";
   import { api, errorMessage } from "../../api/client";
-  import type { BodyMetric, CalendarDay, Sport } from "../../api/client";
+  import type { BodyMetric, CalendarDay, LibraryWorkout, PlannedView, Sport } from "../../api/client";
   import { escapeClose } from "../../lib/escape";
   import { SPORT_LABELS, fromKg, parseDate, toKg, weight } from "../../lib/format";
   import { bumpData, units } from "../../state/context";
   import { openActivity } from "../../layout/context";
+  import { newWorkout, plannedChipText } from "../../lib/workouts";
+  import WorkoutEditor from "../workouts/WorkoutEditor.svelte";
 
-  let { day, onclose }: { day: CalendarDay; onclose: () => void } = $props();
+  let {
+    day,
+    onclose,
+    onopenplanned,
+  }: { day: CalendarDay; onclose: () => void; onopenplanned: (p: PlannedView) => void } = $props();
+
+  let library = $state<LibraryWorkout[]>([]);
+  let pick = $state("");
+  let writing = $state<LibraryWorkout | null>(null);
+  let writeSport = $state<Sport>("run");
+
+  onMount(async () => {
+    try {
+      library = await api.workoutsList();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  });
+
+  async function placePicked() {
+    if (!pick) return;
+    try {
+      await api.plannedPlace(day.date, null, pick);
+      bumpData();
+      onclose();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
 
   const KINDS: [string, string][] = [
     ["body_fat", "Body fat %"],
@@ -109,6 +139,25 @@
       {#each day.events as e (e.id)}<div>{e.priority ? `${e.priority} · ` : ""}{e.name} <span class="muted">{e.kind}</span></div>{/each}
     {/if}
 
+    <h4>Planned</h4>
+    {#each day.planned as p (p.planned.id)}
+      <div><a href="#top" onclick={(e) => { e.preventDefault(); onopenplanned(p); }}>{plannedChipText(p)}</a></div>
+    {/each}
+    <div class="row">
+      <select bind:value={pick} class="grow">
+        <option value="">Add a library workout…</option>
+        {#each library as w (w.id)}<option value={w.id}>{SPORT_LABELS[w.workout.sport]} · {w.workout.name}</option>{/each}
+      </select>
+      <button disabled={!pick} onclick={placePicked}>Add</button>
+    </div>
+    <div class="row">
+      <span class="muted grow">Or write one for this day:</span>
+      <select bind:value={writeSport}>
+        {#each Object.entries(SPORT_LABELS) as [k, l] (k)}<option value={k}>{l}</option>{/each}
+      </select>
+      <button onclick={() => (writing = newWorkout(writeSport))}>Write workout</button>
+    </div>
+
     <h4>Body</h4>
     <div class="grid">
       <label>Weight ({$units === "imperial" ? "lb" : "kg"}) <input bind:value={weightText} inputmode="decimal" /></label>
@@ -143,6 +192,27 @@
     <div class="row"><span class="grow"></span><button onclick={addManual}>Add activity</button></div>
   </div>
 </div>
+
+{#if writing}
+  <WorkoutEditor
+    title={`New workout for ${day.date}`}
+    initial={writing}
+    date={day.date}
+    actions={[
+      {
+        label: "Add to this day",
+        primary: true,
+        run: async (w) => {
+          await api.plannedPlaceOwn(day.date, null, w.workout);
+          bumpData();
+          writing = null;
+          onclose();
+        },
+      },
+    ]}
+    onclose={() => (writing = null)}
+  />
+{/if}
 
 <style>
   .day {

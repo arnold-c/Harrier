@@ -161,6 +161,13 @@ fn specta_builder() -> Builder<tauri::Wry> {
             training::workout_text_parse,
             training::workout_text_print,
             training::workout_preview,
+            training::planned_list,
+            training::planned_place,
+            training::planned_place_own,
+            training::planned_update,
+            training::planned_edit,
+            training::planned_relink,
+            training::planned_delete,
             menu::set_menu_shortcuts,
         ])
         .events(collect_events![

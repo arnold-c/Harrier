@@ -667,6 +667,20 @@ cannot be finished from the sandbox.
   (`views/workouts/WorkoutEditor.svelte`) shows the step editor and the
   text side by side with a profile chart and the estimate on today's
   thresholds; the caller passes its save actions.
+- **Planned workouts** (`027_planned_workouts.sql`, `PlannedWorkout`):
+  `own_json` NULL means the row follows `workout_id`, scaled by
+  `volume_scale` (work steps' lengths, rounded to 5 s / 10 m / a rep)
+  and `intensity_scale` (W, bpm, speed and percentage targets; zones
+  and RPE unchanged). The editor's “Save this day” gives the row its
+  own copy (only when the steps changed); “Save to workout” saves the
+  library workout and makes the row follow it unscaled; “Save as new
+  workout” adds one derived from the old link. Saving a custom workout
+  from anywhere first freezes linked rows that are done or dated before
+  today (they get their old content as their own copy), so history does
+  not change. “Revert to library” drops a row's copy.
+- The calendar shows planned workouts as dashed chips (✎ when edited
+  for the day) and a week's planned totals (Coggan load); the day panel
+  adds library workouts or a one-off written workout.
 - `commands/training.rs` was written without compiling the Tauri crate;
   its `bindings.ts` entries were copied from the `ipc_types` export.
 

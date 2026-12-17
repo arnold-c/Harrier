@@ -1,9 +1,10 @@
 //! Training plans: the workout library, its text format and previews.
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveTime};
 use harrier_core::Sport;
+use harrier_service::planned::{EditScope, PlannedView};
 use harrier_service::workouts::{self, ParsedSteps, WorkoutPreview};
-use harrier_workout::{LibraryWorkout, Workout, WorkoutItem};
+use harrier_workout::{LibraryWorkout, PlannedWorkout, Workout, WorkoutItem};
 use tauri::State;
 
 use crate::error::AppResult;
@@ -67,4 +68,75 @@ pub fn workout_preview(
     date: NaiveDate,
 ) -> AppResult<WorkoutPreview> {
     Ok(state.lib.preview_workout(&workout, date)?)
+}
+
+/// Planned workouts dated `from` to `to`.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn planned_list(
+    state: State<'_, AppState>,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> AppResult<Vec<PlannedView>> {
+    Ok(state.lib.planned(from, to)?)
+}
+
+/// Places a library workout on a day, following it.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn planned_place(
+    state: State<'_, AppState>,
+    date: NaiveDate,
+    time: Option<NaiveTime>,
+    workout_id: String,
+) -> AppResult<PlannedView> {
+    Ok(state.lib.place_workout(date, time, &workout_id)?)
+}
+
+/// Places a workout that is not in the library on a day.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn planned_place_own(
+    state: State<'_, AppState>,
+    date: NaiveDate,
+    time: Option<NaiveTime>,
+    workout: Workout,
+) -> AppResult<PlannedView> {
+    Ok(state.lib.place_own_workout(date, time, &workout)?)
+}
+
+/// Saves a planned workout's date, time, notes, status or scales.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn planned_update(
+    state: State<'_, AppState>,
+    planned: PlannedWorkout,
+) -> AppResult<PlannedView> {
+    Ok(state.lib.update_planned(&planned)?)
+}
+
+/// Applies an edited workout to a planned workout: this day only, the
+/// library workout, or a new library workout.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn planned_edit(
+    state: State<'_, AppState>,
+    id: i64,
+    workout: Workout,
+    scope: EditScope,
+) -> AppResult<PlannedView> {
+    Ok(state.lib.edit_planned_workout(id, &workout, scope)?)
+}
+
+/// Follows the library workout again, dropping this day's own copy.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn planned_relink(state: State<'_, AppState>, id: i64) -> AppResult<PlannedView> {
+    Ok(state.lib.relink_planned(id)?)
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn planned_delete(state: State<'_, AppState>, id: i64) -> AppResult<()> {
+    Ok(state.lib.delete_planned(id)?)
 }

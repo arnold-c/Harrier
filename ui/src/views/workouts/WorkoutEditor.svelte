@@ -5,7 +5,7 @@
   // the estimate follow the draft, resolved on `date`. The caller supplies
   // the save actions, so the same editor serves library and planned
   // workouts.
-  import { onDestroy } from "svelte";
+  import { onDestroy, type Snippet } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { LibraryWorkout, ParseError, Sport, WorkoutItem, WorkoutPreview } from "../../api/bindings";
   import { escapeClose } from "../../lib/escape";
@@ -21,6 +21,7 @@
     date,
     readonly = false,
     note = null,
+    extra,
     actions,
     onclose,
   }: {
@@ -29,6 +30,8 @@
     date: string;
     readonly?: boolean;
     note?: string | null;
+    /** More fields under the workout's own, such as a planned day's date. */
+    extra?: Snippet;
     actions: EditorAction[];
     onclose: () => void;
   } = $props();
@@ -145,6 +148,7 @@
       <label class="wide">Tags <input bind:value={tagsText} placeholder="threshold, key" disabled={readonly} /></label>
       <label class="wide">Description <textarea rows="2" bind:value={draft.workout.description} disabled={readonly}></textarea></label>
     </div>
+    {#if extra}{@render extra()}{/if}
 
     {#if preview}
       <WorkoutChart steps={preview.steps} {sport} />

@@ -81,12 +81,15 @@ impl Library {
                 "built-in workouts are read-only; duplicate it to change it".into(),
             ));
         }
-        let conn = self.conn();
-        Ok(if w.id.is_empty() {
-            repo::insert(&conn, self.athlete(), w)?
-        } else {
-            repo::update(&conn, self.athlete(), custom_id(&w.id)?, w)?
-        })
+        if w.id.is_empty() {
+            return Ok(repo::insert(&self.conn(), self.athlete(), w)?);
+        }
+        let id = custom_id(&w.id)?;
+        let old = repo::get(&self.conn(), self.athlete(), id)?;
+        if let Some(old) = old {
+            self.freeze_planned_history(&old)?;
+        }
+        Ok(repo::update(&self.conn(), self.athlete(), id, w)?)
     }
 
     /// Saves a custom copy of a workout and returns it.

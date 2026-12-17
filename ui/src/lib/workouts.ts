@@ -4,6 +4,8 @@
 
 import type {
   LibraryWorkout,
+  PlannedView,
+  PlannedWorkout,
   ResolvedTarget,
   Sport,
   StepIntensity,
@@ -260,4 +262,54 @@ export function groupBySport(list: LibraryWorkout[]): [Sport, LibraryWorkout[]][
 /** A deep copy of a workout to edit. */
 export function cloneWorkout<T extends Workout | LibraryWorkout>(w: T): T {
   return JSON.parse(JSON.stringify(w)) as T;
+}
+
+// ---- planned workouts -------------------------------------------------------------
+
+/** Whether two workouts are the same, ignoring key order. */
+export function sameWorkout(a: Workout, b: Workout): boolean {
+  const canon = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(canon)
+      : v && typeof v === "object"
+        ? Object.fromEntries(
+            Object.entries(v as Record<string, unknown>)
+              .filter(([, x]) => x !== undefined)
+              .sort(([x], [y]) => x.localeCompare(y))
+              .map(([k, x]) => [k, canon(x)]),
+          )
+        : v;
+  return JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+}
+
+/** What a planned workout follows, for the editor's note. */
+export function describePlanned(v: PlannedView): string {
+  if (!v.library) return "A workout for this day only (not in the library).";
+  const name = `“${v.library.name}”`;
+  if (v.linked) {
+    const scaled = (v.planned.volume_scale ?? 1) !== 1 || (v.planned.intensity_scale ?? 1) !== 1;
+    return `Follows ${name} from the library${scaled ? ", scaled by its plan" : ""}. Saving changes this day only unless you save to the workout.`;
+  }
+  return `This day has its own copy of ${name}${v.library_newer ? "; the library workout has changed since" : ""}.`;
+}
+
+/** The day's fields as the editor holds them. */
+export type PlannedMeta = { date: string; time: string; notes: string; skipped: boolean };
+
+/** `p` with the editor's day fields applied. */
+export function plannedPatch(p: PlannedWorkout, meta: PlannedMeta): PlannedWorkout {
+  return {
+    ...p,
+    date: meta.date,
+    time: meta.time ? `${meta.time.slice(0, 5)}:00` : null,
+    notes: meta.notes,
+    status: meta.skipped ? "skipped" : "planned",
+  };
+}
+
+/** A calendar chip's text: name, duration and load. */
+export function plannedChipText(v: PlannedView): string {
+  const e = v.estimate;
+  const load = v.workout.sport === "strength" ? e.session_rpe_load : e.tss;
+  return `${v.workout.name} · ${duration(e.duration_s)}${load > 0 ? ` · ${Math.round(load)}` : ""}`;
 }

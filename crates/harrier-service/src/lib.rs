@@ -21,6 +21,7 @@ pub mod metrics;
 pub mod originals;
 pub mod pages;
 pub mod places;
+pub mod planned;
 pub mod planner;
 pub mod plugins;
 mod profile;

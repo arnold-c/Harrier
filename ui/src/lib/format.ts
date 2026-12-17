@@ -208,6 +208,16 @@ export function placeName(place: string): string {
   return place.split(",")[0].trim();
 }
 
+/** The region and country of a place: “Toronto, Ontario, CA” → “Ontario, CA”. */
+export function placeRegion(place: string): string {
+  return place.split(",").slice(1).map((p) => p.trim()).filter(Boolean).join(", ");
+}
+
+/** The places a route passes, short: “North York → Toronto”. */
+export function placesSummary(places: string[]): string {
+  return places.map(placeName).join(" → ");
+}
+
 export const SPORT_COLOURS: Record<Sport, string> = {
   bike: "#4e79a7",
   run: "#e15759",

@@ -1,18 +1,33 @@
 <script lang="ts">
   // Segments tab: filterable list of segments & full-activity routes on the left
-  // (name, kind, (sub)sport, length, mean duration), route discovery dialog,
-  // and the selected segment's header (with editable sub-sport) and pages on the right.
-  import { onMount } from "svelte";
+  // (name or place, kind, (sub)sport, place, length, mean duration), route
+  // discovery dialog, and the selected segment's header (with editable
+  // sub-sport) and pages on the right. A selected route opens a nested sidebar
+  // of the segments ridden along it, to drill down into each.
+  import { onMount, untrack } from "svelte";
   import { api, errorMessage } from "../../api/client";
   import { onActions, runAction } from "../../app/actions";
-  import type { SegmentInfo, Sport } from "../../api/client";
+  import type { RouteSegmentLink, SegmentInfo, Sport } from "../../api/client";
   import { askConfirm, askText } from "../../lib/ask";
   import { NO_CHOICE } from "../../lib/efforts";
-  import { SPORT_LABELS, SUB_SPORTS, distance, duration, elevation, subSportKey, subSportLabel } from "../../lib/format";
+  import {
+    SPORT_LABELS,
+    SUB_SPORTS,
+    distance,
+    duration,
+    elevation,
+    placeName,
+    placeRegion,
+    placesSummary,
+    subSportKey,
+    subSportLabel,
+  } from "../../lib/format";
   import {
     EMPTY_SEGMENT_FILTER,
     effectiveSubSport,
     filterSegments,
+    routeSegments,
+    segmentPlaces,
     type SegmentKindFilter,
   } from "../../lib/segments";
   import { makeContext } from "../../layout/context";
@@ -34,6 +49,7 @@
   let searchName = $state("");
   let kindFilter = $state<SegmentKindFilter>("all");
   let sportSub = $state("");
+  let placeFilter = $state("");
   let minLenText = $state("");
   let maxLenText = $state("");
   let minDurText = $state("");
@@ -56,6 +72,7 @@
   const activeFilterCount = $derived(
     (kindFilter !== "all" ? 1 : 0) +
       (sportSub ? 1 : 0) +
+      (placeFilter ? 1 : 0) +
       (minLenText.trim() || maxLenText.trim() ? 1 : 0) +
       (minDurText.trim() || maxDurText.trim() ? 1 : 0),
   );
@@ -68,6 +85,7 @@
     filterSegments(segments, {
       ...EMPTY_SEGMENT_FILTER,
       name: searchName,
+      place: placeFilter,
       sport: filterSport,
       subSport: filterSubSport,
       kind: kindFilter,
@@ -93,10 +111,13 @@
     return out;
   });
 
+  const allPlaces = $derived(segmentPlaces(segments));
+
   function clearFilters() {
     searchName = "";
     kindFilter = "all";
     sportSub = "";
+    placeFilter = "";
     minLenText = "";
     maxLenText = "";
     minDurText = "";
@@ -116,6 +137,43 @@
   });
 
   const selected = $derived(segments.find((s) => s.id === $selectedSegment) ?? null);
+
+  // The route whose segments the nested sidebar lists. Selecting a route opens
+  // it; selecting one of its segments drills down and keeps it; selecting any
+  // other segment closes it.
+  let routeContextId = $state<number | null>(null);
+  let routeLinks = $state<RouteSegmentLink[]>([]);
+  let routeLinksFor: number | null = null;
+  let drillOpen = $state(true);
+
+  $effect(() => {
+    const sel = selected;
+    if (!sel) return;
+    if (sel.is_route) routeContextId = sel.id;
+    else if (!untrack(() => routeLinks).some((l) => l.segment_id === sel.id)) routeContextId = null;
+  });
+
+  $effect(() => {
+    const id = routeContextId;
+    void $dataVersion;
+    if (id !== routeLinksFor) routeLinks = [];
+    routeLinksFor = id;
+    if (id === null) return;
+    let live = true;
+    api
+      .segmentsRouteSegments(id)
+      .then((links) => {
+        if (live) routeLinks = links;
+      })
+      .catch((e) => (error = errorMessage(e)));
+    return () => {
+      live = false;
+    };
+  });
+
+  const routeContext = $derived(segments.find((s) => s.id === routeContextId) ?? null);
+  const drillSegments = $derived(routeSegments(routeLinks, segments));
+  const drilledIn = $derived(Boolean(routeContext && selected && selected.id !== routeContext.id));
 
   $effect(() => {
     pendingSport = selected ? selected.sport : null;
@@ -226,9 +284,10 @@
           <input
             class="grow"
             type="search"
-            placeholder="Filter segments & routes…"
+            placeholder="Filter by name or place…"
+            title="Searches segment and route names and the places they pass"
             bind:value={searchName}
-            aria-label="Filter segments by name"
+            aria-label="Filter segments by name or place"
           />
           <button
             type="button"
@@ -280,6 +339,12 @@
                 {/if}
               {/each}
             </select>
+            <select bind:value={placeFilter} aria-label="Filter by place" title="Only segments and routes passing this place">
+              <option value="">Any place</option>
+              {#each allPlaces as p (p)}
+                <option value={p}>{placeName(p)}{placeRegion(p) ? ` (${placeRegion(p)})` : ""}</option>
+              {/each}
+            </select>
             <div class="range-row">
               <span class="muted">Length ({lengthUnitLabel})</span>
               <input type="number" min="0" step="0.5" placeholder="min" bind:value={minLenText} aria-label="Minimum length" />
@@ -322,6 +387,7 @@
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
           <li
             class:selected={$selectedSegment === s.id}
+            class:drill-parent={routeContextId === s.id && $selectedSegment !== s.id}
             class:unconfirmed={s.confirmed === false}
             onclick={() => selectedSegment.set(s.id)}
           >
@@ -333,6 +399,9 @@
             <div class="muted item-meta">
               {SPORT_LABELS[s.sport]}{#if effSub} · {subSportLabel(effSub)}{/if} · {distance(s.length_m, $units, 2)} · {s.avg_grade.toFixed(1)}% · {s.effort_count} efforts{#if s.mean_s} · avg {duration(s.mean_s)}{:else if s.best_s} · best {duration(s.best_s)}{/if}
             </div>
+            {#if s.places?.length}
+              <div class="muted item-meta item-places" title={s.places.join(" → ")}>{placesSummary(s.places)}</div>
+            {/if}
           </li>
         {:else}
           <li class="muted">
@@ -347,9 +416,65 @@
     </div>
   {/snippet}
   <section class="main">
+    {#if routeContext && drillOpen}
+      <aside class="route-drill panel" aria-label={`Segments on ${routeContext.name}`}>
+        <button
+          type="button"
+          class="drill-route"
+          class:selected={selected?.id === routeContext.id}
+          onclick={() => selectedSegment.set(routeContext.id)}
+          title="Show the whole route"
+        >
+          <span class="route-badge">route</span>
+          <b>{routeContext.name}</b>
+        </button>
+        <div class="muted drill-sub">
+          {drillSegments.length} segment{drillSegments.length === 1 ? "" : "s"} along this route, in order
+        </div>
+        <ul>
+          {#each drillSegments as { segment, link } (segment.id)}
+            <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+            <li
+              class:selected={$selectedSegment === segment.id}
+              class:unconfirmed={segment.confirmed === false}
+              onclick={() => selectedSegment.set(segment.id)}
+            >
+              <div class="row item-top">
+                <b class="grow">{segment.name}</b>
+                {#if segment.confirmed === false}<span class="badge">suggested</span>{/if}
+              </div>
+              <div class="muted item-meta">
+                {distance(segment.length_m, $units, 2)} · {segment.avg_grade.toFixed(1)}%{#if segment.best_s} · best {duration(segment.best_s)}{/if}
+              </div>
+              <div class="muted item-meta" title="Route efforts that include this segment, and how far into the route it starts on average">
+                on {link.effort_count} of {routeContext.effort_count} · starts at {duration(link.mean_offset_s)}
+              </div>
+            </li>
+          {:else}
+            <li class="muted empty">No segments found along this route yet. Brush a stretch on one of its activities to create one.</li>
+          {/each}
+        </ul>
+      </aside>
+    {/if}
+    <div class="detail">
     {#if error}<p class="error">{error}</p>{/if}
     {#if selected && ctx}
       <header class="row">
+        {#if routeContext}
+          <button
+            type="button"
+            class="mini"
+            class:active-filter={drillOpen}
+            onclick={() => (drillOpen = !drillOpen)}
+            title="Show or hide the segments along this route"
+            aria-expanded={drillOpen}
+          >Segments ({drillSegments.length})</button>
+        {/if}
+        {#if drilledIn && routeContext}
+          <button type="button" class="mini crumb" onclick={() => selectedSegment.set(routeContext.id)} title="Back to the whole route">
+            ‹ {routeContext.name}
+          </button>
+        {/if}
         {#if selected.is_route}<span class="route-badge">route</span>{/if}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
         <h2 class="grow" title="Click to rename" onclick={rename}>{selected.name}</h2>
@@ -394,10 +519,16 @@
           <button class="primary" disabled={confirming} onclick={confirmSelected}>Confirm</button>
         </div>
       {/if}
+      {#if selected.places?.length}
+        <div class="muted places-line" title={selected.places.join(" → ")}>
+          {placesSummary(selected.places)}{#if placeRegion(selected.places[0])} · {placeRegion(selected.places[0])}{/if}
+        </div>
+      {/if}
       <PageView tab="segments" {ctx} version={$dataVersion} />
     {:else}
       <p class="muted">Select a segment or route.</p>
     {/if}
+    </div>
   </section>
 </SplitView>
 
@@ -533,11 +664,74 @@
     flex: 1;
     min-width: 0;
     min-height: 0;
+    overflow: hidden;
+    display: flex;
+    gap: 8px;
+  }
+  .detail {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
     /* The page view fills what is left and fits its tiles to it. */
     overflow: hidden;
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+  .route-drill {
+    flex: 0 0 240px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .drill-route {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 6px;
+    padding: 5px 8px;
+    text-align: left;
+    border-radius: 5px;
+  }
+  .drill-route b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .drill-route.selected {
+    background: var(--selection);
+    border-color: var(--accent);
+  }
+  .drill-sub {
+    padding: 0 8px 6px;
+    font-size: calc(11px * var(--font-scale, 1));
+    border-bottom: 1px solid var(--border);
+  }
+  li.empty {
+    cursor: default;
+  }
+  li.drill-parent {
+    box-shadow: inset 3px 0 0 #2563eb;
+    background: rgba(37, 99, 235, 0.07);
+  }
+  .item-places {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .crumb {
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .places-line {
+    padding: 0 4px;
+    font-size: calc(11.5px * var(--font-scale, 1));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   header {
     padding: 4px 4px 0;

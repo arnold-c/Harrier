@@ -356,8 +356,11 @@ impl Library {
         // Load library activities once and match in memory via binary search
         // so opening the review dialog with hundreds of GC duplicates is
         // instant; comparisons are measured once and remembered.
-        let mut library =
-            activities::list(&conn, self.athlete(), &activities::ActivityFilter::default())?;
+        let mut library = activities::list(
+            &conn,
+            self.athlete(),
+            &activities::ActivityFilter::default(),
+        )?;
         library.sort_by_key(|a| a.fields.start_utc);
         let duplicates = imports::duplicates(&conn)?;
         staged

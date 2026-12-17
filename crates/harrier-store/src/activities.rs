@@ -772,7 +772,11 @@ pub(crate) mod tests {
         };
         assert_eq!(ids(text("toronto")), vec![a]);
         assert_eq!(ids(text("ontario")), vec![b, a]);
-        assert_eq!(ids(text("hamstring")), vec![c], "plain-text search matches notes_md");
+        assert_eq!(
+            ids(text("hamstring")),
+            vec![c],
+            "plain-text search matches notes_md"
+        );
         assert_eq!(
             ids(text("HAMSTRING lap")),
             vec![c],

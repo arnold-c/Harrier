@@ -1,37 +1,46 @@
 <script lang="ts">
   // Bulk route discovery dialog: scans GPS activities not yet covered by a
   // route segment, clusters repeated routes, and lets the user create each
-  // route or skip it for now / permanently.
+  // route or skip it for now / permanently. Each candidate shows a sketch of
+  // its track, the places it passes and its sub-sport, and can be opened in
+  // the Activities tab to see the whole activity before deciding.
   import { onMount } from "svelte";
   import { api, errorMessage } from "../../api/client";
   import type { RouteCandidate } from "../../api/client";
   import { notify } from "../../lib/ask";
   import { escapeClose } from "../../lib/escape";
-  import { SPORT_LABELS, SUB_SPORTS, distance, elevation, subSportLabel } from "../../lib/format";
-  import { sessionSkippedRouteActivities, skipRouteForNow } from "../../lib/segments";
-  import { bumpData, units } from "../../state/context";
+  import { SPORT_LABELS, SUB_SPORTS, distance, elevation, placeRegion, placesSummary, subSportLabel } from "../../lib/format";
+  import {
+    discoverRoutes,
+    dropCandidate,
+    ensureRouteCandidates,
+    routeCandidates,
+    routeCandidatesOnly,
+    sessionSkippedRouteActivities,
+    skipRouteForNow,
+    visibleCandidates,
+  } from "../../lib/segments";
+  import { bumpData, selectedActivity, tab, units } from "../../state/context";
+  import TrackPreview from "./TrackPreview.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
 
-  let loading = $state(true);
-  let candidates = $state<RouteCandidate[]>([]);
+  let loading = $state(false);
   let names = $state<Record<number, string>>({});
   let subSports = $state<Record<number, string>>({});
   let busyId = $state<number | null>(null);
   let error = $state<string | null>(null);
 
-  const visible = $derived(
-    candidates.filter((c) => !$sessionSkippedRouteActivities.has(c.activity_id)),
-  );
+  const visible = $derived(visibleCandidates($routeCandidates ?? [], $sessionSkippedRouteActivities));
 
-  async function scan() {
+  async function load(rescan: boolean) {
     loading = true;
     error = null;
     try {
-      const list = await api.segmentsDiscoverRoutes(60);
-      candidates = list;
+      const scan = api.segmentsDiscoverRoutes;
+      const list = rescan ? await discoverRoutes(scan) : await ensureRouteCandidates(scan);
       names = Object.fromEntries(list.map((c) => [c.activity_id, c.name]));
-      subSports = Object.fromEntries(list.map((c) => [c.activity_id, c.sub_sport ?? ""]));
+      subSports = Object.fromEntries(list.map((c) => [c.activity_id, c.sub_sport ?? c.common_sub_sport ?? ""]));
     } catch (e) {
       error = errorMessage(e);
     } finally {
@@ -40,7 +49,7 @@
   }
 
   onMount(() => {
-    void scan();
+    void load(false);
   });
 
   async function acceptCandidate(c: RouteCandidate) {
@@ -50,7 +59,7 @@
       const routeName = (names[c.activity_id] ?? c.name).trim() || c.name;
       const sub = subSports[c.activity_id]?.trim() || null;
       const created = await api.segmentsCreateRoute(c.activity_id, routeName, sub);
-      candidates = candidates.filter((x) => x.activity_id !== c.activity_id);
+      dropCandidate(c.activity_id);
       notify(`Route “${created.segment.name}” created; matching against history…`);
       bumpData();
     } catch (e) {
@@ -60,10 +69,6 @@
     }
   }
 
-  function skipForNowCandidate(c: RouteCandidate) {
-    skipRouteForNow(c.matched_activity_ids);
-  }
-
   async function skipPermanentlyCandidate(c: RouteCandidate) {
     busyId = c.activity_id;
     error = null;
@@ -71,13 +76,21 @@
       for (const aid of c.matched_activity_ids) {
         await api.segmentsSkipRouteProposal(aid, true);
       }
-      candidates = candidates.filter((x) => x.activity_id !== c.activity_id);
+      dropCandidate(c.activity_id);
       bumpData();
     } catch (e) {
       error = errorMessage(e);
     } finally {
       busyId = null;
     }
+  }
+
+  /** Lists the candidates' activities in the Activities tab, showing `activity` when given. */
+  function reviewInActivities(activity?: number) {
+    routeCandidatesOnly.set(true);
+    if (activity !== undefined) selectedActivity.set(activity);
+    tab.set("activities");
+    onclose();
   }
 </script>
 
@@ -86,11 +99,17 @@
     <div class="modal-header">
       <div class="row">
         <h3 class="grow">Discover GPS routes</h3>
-        <button type="button" onclick={scan} disabled={loading}>Rescan</button>
+        <button
+          type="button"
+          onclick={() => reviewInActivities()}
+          disabled={loading || visible.length === 0}
+          title="Filter the Activities tab to activities that follow a potential route"
+        >Review in activities</button>
+        <button type="button" onclick={() => load(true)} disabled={loading}>Rescan</button>
         <button type="button" onclick={onclose}>Close</button>
       </div>
       <p class="muted intro">
-        GPS activities not yet linked to a full-route segment are grouped below (repeated routes first). Accept a route to compare every activity that follows it, or skip it for now or permanently.
+        GPS activities not yet linked to a full-route segment are grouped below (repeated routes first). Accept a route to compare every activity that follows it, open it in Activities to see the whole activity first, or skip it for now or permanently.
       </p>
       {#if error}<p class="error">{error}</p>{/if}
     </div>
@@ -106,7 +125,9 @@
             {@const busy = busyId === c.activity_id}
             {@const commonSubs = SUB_SPORTS[c.sport]}
             {@const curSub = subSports[c.activity_id] ?? ""}
+            {@const shownSub = c.sub_sport ?? c.common_sub_sport}
             <li class="cand-row">
+              <TrackPreview points={c.polyline} />
               <div class="cand-main">
                 <div class="row cand-inputs">
                   <input
@@ -133,7 +154,7 @@
                   </select>
                 </div>
                 <div class="muted meta">
-                  <span>{SPORT_LABELS[c.sport]}</span>
+                  <span>{SPORT_LABELS[c.sport]}{#if shownSub} · {subSportLabel(shownSub)}{/if}</span>
                   <span>· {distance(c.length_m, $units, 2)}</span>
                   <span>· ↑ {elevation(c.gain_m, $units)}</span>
                   <span>· {c.date}</span>
@@ -141,10 +162,22 @@
                     <span class="match-pill">{c.match_count} matching activities</span>
                   {/if}
                 </div>
+                {#if c.places.length}
+                  <div class="muted meta places" title={c.places.join(" → ")}>
+                    {placesSummary(c.places)}
+                    {#if placeRegion(c.places[0])}<span class="region">({placeRegion(c.places[0])})</span>{/if}
+                  </div>
+                {/if}
               </div>
               <div class="row cand-actions">
                 <button type="button" class="primary" disabled={busy} onclick={() => acceptCandidate(c)}>Create route</button>
-                <button type="button" disabled={busy} onclick={() => skipForNowCandidate(c)} title="Hide for this session">Skip for now</button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onclick={() => reviewInActivities(c.activity_id)}
+                  title="Open this activity in the Activities tab, listing only activities with a potential route"
+                >Show activity</button>
+                <button type="button" disabled={busy} onclick={() => skipRouteForNow(c.matched_activity_ids)} title="Hide for this session">Skip for now</button>
                 <button type="button" class="danger" disabled={busy} onclick={() => skipPermanentlyCandidate(c)} title="Never propose this route for these activities again">Skip permanently</button>
               </div>
             </li>
@@ -157,8 +190,8 @@
 
 <style>
   .discover-modal {
-    width: min(860px, 92vw);
-    max-width: 92vw;
+    width: min(960px, 94vw);
+    max-width: 94vw;
     max-height: 82vh;
     padding: 0;
     overflow: hidden;
@@ -172,6 +205,9 @@
   }
   .modal-header h3 {
     margin: 0;
+  }
+  .modal-header .row {
+    gap: 6px;
   }
   .intro {
     margin: 6px 0 0;
@@ -198,7 +234,7 @@
     padding: 8px 10px;
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 10px;
     align-items: center;
     justify-content: space-between;
   }
@@ -220,6 +256,15 @@
     flex-wrap: wrap;
     gap: 6px;
     align-items: center;
+  }
+  .places {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .region {
+    opacity: 0.8;
   }
   .match-pill {
     font-size: calc(10.5px * var(--font-scale, 1));

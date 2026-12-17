@@ -5,6 +5,7 @@ import { api } from "../src/api/client";
 import type { Activity, ActivityDetail, ActivityFilter, ActivitySearchEntry, Season, SegmentInfo, Sport } from "../src/api/client";
 import { activityDate } from "../src/lib/format";
 import { staged } from "../src/app/review";
+import { routeCandidates, routeCandidatesOnly, sessionSkippedRouteActivities } from "../src/lib/segments";
 import { activityListLimit, dataVersion, selectedActivity } from "../src/state/context";
 import ActivityList from "../src/views/activities/ActivityList.svelte";
 
@@ -112,6 +113,9 @@ describe("ActivityList", () => {
     activityListLimit.set(3);
     dataVersion.set(0);
     staged.set([]);
+    routeCandidates.set(null);
+    routeCandidatesOnly.set(false);
+    sessionSkippedRouteActivities.set(new Set());
 
     dataset = [
       makeActivity(1, "2026-06-10", "bike", "Summer Ride 2026"),
@@ -719,5 +723,48 @@ describe("ActivityList", () => {
     await flush();
     expect(exprBtn.classList.contains("active")).toBe(true);
     expect(renderedIds()).toEqual([4]);
+  });
+
+  it("discovers routes and lists only the activities that could become one, across all pages", async () => {
+    const candidate = (activity_id: number, matched: number[]) => ({
+      activity_id,
+      name: `Route ${activity_id}`,
+      sport: "bike" as Sport,
+      sub_sport: null,
+      date: "2026-01-01",
+      length_m: 20000,
+      gain_m: 100,
+      match_count: matched.length,
+      matched_activity_ids: matched,
+      common_sub_sport: null,
+      places: [],
+      polyline: [],
+    });
+    const scan = vi
+      .spyOn(api, "segmentsDiscoverRoutes")
+      .mockResolvedValue([candidate(3, [3, 5, 7]), candidate(6, [6])]);
+    mountList();
+    await flush();
+    expect(renderedIds()).toEqual([1, 2, 3]);
+
+    target.querySelector<HTMLButtonElement>('button[title^="Scan GPS activities not yet on a route"]')!.click();
+    await flush();
+    expect(scan).toHaveBeenCalledOnce();
+    expect(get(routeCandidatesOnly)).toBe(true);
+    // Beyond the 3-row page limit: every candidate activity, newest first.
+    expect(renderedIds()).toEqual([3, 5, 6, 7]);
+    expect(target.querySelector(".route-candidates-label")!.textContent).toContain("2 (4 activities)");
+    const chips = [...target.querySelectorAll("li[data-activity-id] .route-chip")].map((c) => c.textContent?.trim());
+    expect(chips).toEqual(["route ×3", "route ×3", "route", "route ×3"]);
+
+    // Skipping a group for the session drops its activities.
+    sessionSkippedRouteActivities.set(new Set([6]));
+    await flush();
+    expect(renderedIds()).toEqual([3, 5, 7]);
+
+    target.querySelector<HTMLButtonElement>('button[aria-label="Stop showing potential routes"]')!.click();
+    await flush();
+    expect(get(routeCandidatesOnly)).toBe(false);
+    expect(renderedIds()).toEqual([1, 2, 3]);
   });
 });

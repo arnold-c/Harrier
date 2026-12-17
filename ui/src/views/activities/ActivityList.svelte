@@ -39,6 +39,15 @@
   } from "../../lib/format";
   import { resolvePeriodBounds } from "../../lib/period-picker";
   import type { PeriodValue } from "../../lib/period-picker";
+  import {
+    candidateActivityIds,
+    candidateFor,
+    discoverRoutes,
+    routeCandidates,
+    routeCandidatesOnly,
+    sessionSkippedRouteActivities,
+    visibleCandidates,
+  } from "../../lib/segments";
   import { activityListLimit, dataVersion, selectedActivity, units } from "../../state/context";
   import PeriodPicker from "./PeriodPicker.svelte";
 
@@ -139,6 +148,36 @@
   const searchIndexById = $derived(new Map(searchIndex.map((e) => [e.activity_id, e])));
 
   const pendingMergeCount = $derived($pendingMergesByActivity.size);
+
+  // Route discovery: the candidates' activities, for the "potential routes" filter.
+  let discovering = $state(false);
+  const shownCandidates = $derived(visibleCandidates($routeCandidates ?? [], $sessionSkippedRouteActivities));
+  const candidateIds = $derived(candidateActivityIds(shownCandidates));
+
+  async function discoverRoutesInList() {
+    discovering = true;
+    try {
+      await discoverRoutes(api.segmentsDiscoverRoutes);
+      cancelLocate();
+      routeCandidatesOnly.set(true);
+      error = null;
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      discovering = false;
+    }
+  }
+
+  /** The ids the list is limited to by the merge and route toggles, or `null` for no limit. */
+  const onlyIds = $derived.by(() => {
+    const limits = [
+      pendingMergesOnly ? new Set($pendingMergesByActivity.keys()) : null,
+      $routeCandidatesOnly ? candidateIds : null,
+    ].filter((s): s is Set<number> => s !== null);
+    if (limits.length === 0) return null;
+    const [first, ...rest] = limits;
+    return new Set([...first].filter((id) => rest.every((s) => s.has(id))));
+  });
 
   // Extra/custom recorded stream keys found in the user's library beyond standard streams.
   const extraStreamKeys = $derived.by(() => {
@@ -421,7 +460,7 @@
   );
 
   const filtered = $derived(
-    Boolean(text.trim() || drawerFilterCount > 0 || unconfirmedOnly || pendingMergesOnly),
+    Boolean(text.trim() || drawerFilterCount > 0 || unconfirmedOnly || pendingMergesOnly || $routeCandidatesOnly),
   );
 
   let activities = $state<Activity[]>([]);
@@ -573,6 +612,7 @@
     text = "";
     unconfirmedOnly = false;
     pendingMergesOnly = false;
+    routeCandidatesOnly.set(false);
     clearDrawerOnly();
   }
 
@@ -614,11 +654,13 @@
           selectedSegmentId ||
           selectedRouteId ||
           unconfirmedOnly ||
-          pendingMergesOnly)
+          pendingMergesOnly ||
+          $routeCandidatesOnly)
       ) {
         text = "";
         unconfirmedOnly = false;
         pendingMergesOnly = false;
+        routeCandidatesOnly.set(false);
         kind = "";
         rpe = "";
         zone = "";
@@ -700,7 +742,7 @@
           unconfirmed_segments_only: unconfirmedOnly,
         });
         if (seq !== loadSeq) return;
-        const pendingMap = pendingMergesOnly ? $pendingMergesByActivity : null;
+        const only = onlyIds;
         const exprTest = compiledExpr?.ok ? compiledExpr.query.test : null;
         const clauses = activeClauses;
         const idxMap = searchIndexById;
@@ -708,7 +750,7 @@
         const sList = seasons;
 
         const matched = all.filter((a) => {
-          if (pendingMap && !pendingMap.has(a.id)) return false;
+          if (only && !only.has(a.id)) return false;
           if (!exprMode && text.trim() && !plainTextMatches(a, text)) return false;
           const meta = idxMap.get(a.id);
           const ctx = buildActivityQueryContext(
@@ -735,8 +777,8 @@
           tests_only: testsOnly,
           unconfirmed_segments_only: unconfirmedOnly,
         };
-        if (pendingMergesOnly) {
-          const pendingMap = $pendingMergesByActivity;
+        const only = onlyIds;
+        if (only) {
           const all = await api.listActivities({
             ...base,
             from: periodBounds.from,
@@ -744,7 +786,7 @@
             limit: null,
           });
           if (seq !== loadSeq) return;
-          rows = all.filter((a) => pendingMap.has(a.id));
+          rows = all.filter((a) => only.has(a.id));
         } else if (period.kind === "all" && jumpAnchorDate && effectiveLimit !== null) {
           const afterCap = Math.floor(effectiveLimit / 2);
           const afterAll =
@@ -918,6 +960,7 @@
       unconfirmedOnly,
       pendingMergesOnly,
       $pendingMergesByActivity,
+      onlyIds,
       effectiveLimit,
       $dataVersion,
     ];
@@ -981,6 +1024,7 @@
         searchEl?.select();
       },
       "activity-filters-clear": clearFilters,
+      "activity-discover-routes": discoverRoutesInList,
     });
   });
 </script>
@@ -1253,6 +1297,13 @@
             {/each}
           </select>
           {@render clauseControl("route", Boolean(selectedRouteId))}
+          <button
+            type="button"
+            class="mini"
+            disabled={discovering}
+            onclick={discoverRoutesInList}
+            title="Scan GPS activities not yet on a route and list only those that could become one"
+          >{discovering ? "Scanning…" : "Discover routes"}</button>
         </div>
 
         <div class="filter-row">
@@ -1319,6 +1370,24 @@
         <button type="button" onclick={openReview} title="Open the import review popup">Review…</button>
       </div>
     {/if}
+    {#if $routeCandidatesOnly}
+      <div class="row route-candidates-bar">
+        <span class="grow route-candidates-label" title="Activities that follow a GPS route not yet saved; open one to create its route">
+          {discovering ? "Scanning for routes…" : `Potential routes: ${shownCandidates.length} (${candidateIds.size} activities)`}
+        </span>
+        <button type="button" class="mini" disabled={discovering} onclick={discoverRoutesInList} title="Scan the GPS activities again">Rescan</button>
+        <button
+          type="button"
+          class="mini"
+          onclick={() => {
+            cancelLocate();
+            routeCandidatesOnly.set(false);
+          }}
+          title="Show every activity again"
+          aria-label="Stop showing potential routes"
+        >✕</button>
+      </div>
+    {/if}
     {#if unconfirmedActivityIds.size > 0 || unconfirmedOnly}
       <div class="row unconfirmed-bar">
         <button
@@ -1342,6 +1411,7 @@
     {#each activities as a (a.id)}
       {@const pendingMerge = $pendingMergesByActivity.get(a.id)}
       {@const noteSnippet = text.trim() ? notesMatchSnippet(a.notes_md, text) : null}
+      {@const candidate = $routeCandidatesOnly ? candidateFor(shownCandidates, a.id) : null}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
       <li
         data-activity-id={a.id}
@@ -1363,6 +1433,7 @@
             {#if a.sub_sport}<span class="muted sub">{subSportLabel(a.sub_sport)}</span>{/if}
             {#if pendingMerge}<span class="chip pending-merge-chip" title={`Pending import merge waiting for review: “${pendingMerge.activity.name}”`}>merge</span>{/if}
             {#if unconfirmedActivityIds.has(a.id)}<span class="chip unconfirmed-chip" title="Contains an unconfirmed suggested segment">segment?</span>{/if}
+            {#if candidate}<span class="chip route-chip" title={`Follows a potential route shared by ${candidate.match_count} activit${candidate.match_count === 1 ? "y" : "ies"}`}>route{candidate.match_count > 1 ? ` ×${candidate.match_count}` : ""}</span>{/if}
             {#if a.is_test}<span class="chip" style:background="var(--accent)">test</span>{/if}
           </div>
           <div class="muted row">
@@ -1887,8 +1958,25 @@
     border-top: 1px solid var(--border);
   }
   .unconfirmed-bar,
-  .pending-merge-bar {
+  .pending-merge-bar,
+  .route-candidates-bar {
     gap: 6px;
+  }
+  .route-candidates-bar {
+    align-items: center;
+    padding: 3px 6px;
+    border: 1px solid #2563eb;
+    border-radius: 5px;
+    background: rgba(37, 99, 235, 0.1);
+  }
+  .route-candidates-label {
+    color: #1d4ed8;
+    font-weight: 600;
+  }
+  .route-chip {
+    background: rgba(37, 99, 235, 0.14);
+    color: #1d4ed8;
+    border: 1px solid #2563eb;
   }
   .pending-merge-filter {
     border-color: #ea580c;

@@ -585,10 +585,8 @@ impl Library {
 
         let mut cp_state = KalmanState::initial(first_fit.cp, 18.0);
         let mut wp_state = KalmanState::initial(first_fit.w_prime, 4000.0);
-        let mut pm_state = KalmanState::initial(
-            first_fit.pmax.unwrap_or(first_fit.cp * 3.5),
-            120.0,
-        );
+        let mut pm_state =
+            KalmanState::initial(first_fit.pmax.unwrap_or(first_fit.cp * 3.5), 120.0);
 
         let mut cp_steps = Vec::with_capacity(raw_fits.len());
         let mut wp_steps = Vec::with_capacity(raw_fits.len());
@@ -628,7 +626,8 @@ impl Library {
                     } else {
                         cp_filt = update_lower_bound(&cp_pred, &cp_params, f.cp * 0.90, 14.0).0;
                     }
-                    wp_filt = update_exact_student_t(&wp_pred, &wp_params, f.w_prime, 2800.0, 4.0).0;
+                    wp_filt =
+                        update_exact_student_t(&wp_pred, &wp_params, f.w_prime, 2800.0, 4.0).0;
                     if let Some(pm) = f.pmax {
                         if *has_short {
                             pm_filt = update_exact_student_t(&pm_pred, &pm_params, pm, 65.0, 4.0).0;
@@ -805,7 +804,10 @@ impl Library {
                 .or(eff_min)
                 .unwrap_or(from);
             let f_to = f.request.to.or(eff_max).unwrap_or(to).max(f_from);
-            by_model.entry(model_key).or_default().push((f_from, f_to, f));
+            by_model
+                .entry(model_key)
+                .or_default()
+                .push((f_from, f_to, f));
         }
 
         for (model_key, mut group) in by_model {
@@ -890,7 +892,8 @@ mod tests {
     fn library_with_fixtures() -> (tempfile::TempDir, Library) {
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
-        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
         for f in crate::import::collect_files(&[fixtures]).unwrap() {
             lib.import_file(&f, DuplicatePolicy::Ask);
         }
@@ -1046,10 +1049,12 @@ mod tests {
         let f1 = lib.fit_cp(&req2024).unwrap();
         lib.save_cp_thresholds(f1.id, NaiveDate::from_ymd_opt(2024, 6, 1))
             .unwrap();
-        let f2 = lib.fit_cp(&CpFitRequest {
-            model: CpModel::ThreeParam,
-            ..req2024.clone()
-        }).unwrap();
+        let f2 = lib
+            .fit_cp(&CpFitRequest {
+                model: CpModel::ThreeParam,
+                ..req2024.clone()
+            })
+            .unwrap();
         lib.save_cp_fit(f2.id).unwrap();
         lib.upsert_threshold(&Threshold {
             id: None,

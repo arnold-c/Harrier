@@ -4,7 +4,9 @@ use chrono::{NaiveDate, Weekday};
 use harrier_core::{ActivityId, AthleteId, Sport};
 use harrier_model::capacity::{RpeTableKind, StateParams};
 use harrier_model::epochs::{DeviceOffset, Epoch, EpochSource, EpochStatus};
-use harrier_model::library::{SessionTemplate, SystemTags, TagLevels, TemplateContents, default_templates};
+use harrier_model::library::{
+    SessionTemplate, SystemTags, TagLevels, TemplateContents, default_templates,
+};
 use harrier_model::plan::{
     AvailabilityDay, AvailabilityOverride, DayExplanation, PlanResult, PlannedDay, SolverMode,
     TestScheduleRule,
@@ -203,9 +205,27 @@ pub fn ensure_defaults(conn: &Connection, athlete: AthleteId) -> Result<()> {
         let defaults = [
             ("bike_cp_curve", "Bike CP", "bike", "W", "cp_curve"),
             ("run_cp_curve", "Run CP", "run", "W", "cp_curve"),
-            ("e1rm_back_squat", "Back Squat e1RM", "strength", "kg", "strength_e1rm"),
-            ("e1rm_bench_press", "Bench Press e1RM", "strength", "kg", "strength_e1rm"),
-            ("bike_durability_20m", "Bike 20m after 2000 kJ", "bike", "W", "durability"),
+            (
+                "e1rm_back_squat",
+                "Back Squat e1RM",
+                "strength",
+                "kg",
+                "strength_e1rm",
+            ),
+            (
+                "e1rm_bench_press",
+                "Bench Press e1RM",
+                "strength",
+                "kg",
+                "strength_e1rm",
+            ),
+            (
+                "bike_durability_20m",
+                "Bike 20m after 2000 kJ",
+                "bike",
+                "W",
+                "durability",
+            ),
         ];
         for (key, name, sport, unit, kind) in defaults {
             conn.execute(
@@ -392,7 +412,11 @@ pub fn get_availability(conn: &Connection, athlete: AthleteId) -> Result<Vec<Ava
     Ok(out)
 }
 
-pub fn upsert_availability(conn: &Connection, athlete: AthleteId, day: &AvailabilityDay) -> Result<()> {
+pub fn upsert_availability(
+    conn: &Connection,
+    athlete: AthleteId,
+    day: &AvailabilityDay,
+) -> Result<()> {
     conn.execute(
         "INSERT INTO availability (athlete_id, weekday, available, max_minutes, pinned_sport, second_slot, preferred_long_day)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -516,7 +540,19 @@ pub fn list_templates(conn: &Connection, athlete: AthleteId) -> Result<Vec<Sessi
     })?;
     let mut out = Vec::new();
     for row in rows {
-        let (id, name, sport_opt, tags_json, length_min, is_key, test_of, contents_json, enabled, expected_rpe, intensity_factor) = row?;
+        let (
+            id,
+            name,
+            sport_opt,
+            tags_json,
+            length_min,
+            is_key,
+            test_of,
+            contents_json,
+            enabled,
+            expected_rpe,
+            intensity_factor,
+        ) = row?;
         let tags: SystemTags = serde_json::from_str(&tags_json)?;
         let contents: TemplateContents = serde_json::from_str(&contents_json)?;
         out.push(SessionTemplate {
@@ -1086,7 +1122,13 @@ pub fn upsert_device_offset(
          ON CONFLICT(athlete_id, device_id, capacity) DO UPDATE SET
             offset_mean = excluded.offset_mean,
             offset_sd = excluded.offset_sd",
-        params![athlete, off.device_id, off.capacity, off.offset_mean, off.offset_sd],
+        params![
+            athlete,
+            off.device_id,
+            off.capacity,
+            off.offset_mean,
+            off.offset_sd
+        ],
     )?;
     Ok(())
 }
@@ -1348,8 +1390,8 @@ pub fn latest_plan_run(conn: &Connection, athlete: AthleteId) -> Result<Option<P
     for r in rows {
         let (day_json, reasons_json, committed) = r?;
         let mut day: PlannedDay = serde_json::from_str(&day_json)?;
-        day.explanation = serde_json::from_str::<DayExplanation>(&reasons_json)
-            .unwrap_or(day.explanation);
+        day.explanation =
+            serde_json::from_str::<DayExplanation>(&reasons_json).unwrap_or(day.explanation);
         day.committed = committed;
         days.push(day);
     }

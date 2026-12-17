@@ -4,7 +4,7 @@ use harrier_core::{ActivityId, Sport};
 use harrier_geo::Route;
 use harrier_service::jobs::Job;
 use harrier_service::segments::{RouteCandidate, SegmentInfo};
-use harrier_store::segments::SegmentEffort;
+use harrier_store::segments::{RouteSegmentLink, SegmentEffort};
 use serde::Serialize;
 use specta::Type;
 use tauri::State;
@@ -41,10 +41,9 @@ pub fn segments_create(
     name: String,
     sub_sport: Option<String>,
 ) -> AppResult<CreatedSegment> {
-    let segment =
-        state
-            .lib
-            .create_segment_with_options(activity, start_s, end_s, &name, sub_sport, false)?;
+    let segment = state
+        .lib
+        .create_segment_with_options(activity, start_s, end_s, &name, sub_sport, false)?;
     let job = state.jobs.submit(Job::RematchSegment {
         segment: segment.id,
     }) as u32;
@@ -146,6 +145,16 @@ pub fn segments_discover_routes(
     Ok(state
         .lib
         .discover_route_candidates(max_candidates as usize)?)
+}
+
+/// The partial segments ridden inside a route's efforts, in order along it.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn segments_route_segments(
+    state: State<'_, AppState>,
+    id: i64,
+) -> AppResult<Vec<RouteSegmentLink>> {
+    Ok(state.lib.route_segments(id)?)
 }
 
 /// Activity IDs that match at least one unconfirmed segment.

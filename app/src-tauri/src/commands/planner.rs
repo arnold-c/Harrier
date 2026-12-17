@@ -22,7 +22,9 @@ fn default_tomorrow() -> NaiveDate {
 #[tauri::command(async)]
 #[specta::specta]
 pub fn plan_today(state: State<'_, AppState>, date: Option<NaiveDate>) -> AppResult<TodayPlan> {
-    Ok(state.lib.plan_today(date.unwrap_or_else(default_tomorrow))?)
+    Ok(state
+        .lib
+        .plan_today(date.unwrap_or_else(default_tomorrow))?)
 }
 
 #[tauri::command(async)]

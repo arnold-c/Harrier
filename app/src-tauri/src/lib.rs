@@ -107,6 +107,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             segments::segments_set_sub_sport,
             segments::segments_skip_route_proposal,
             segments::segments_discover_routes,
+            segments::segments_route_segments,
             segments::segments_unconfirmed_activities,
             layout::pages_list,
             layout::pages_save,

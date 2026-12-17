@@ -97,7 +97,8 @@ impl Library {
             if !exists {
                 profile_repo::upsert_threshold(&self.conn(), self.athlete(), t)?;
                 summary.thresholds_added += 1;
-                earliest_profile = Some(earliest_profile.map_or(t.valid_from, |d| d.min(t.valid_from)));
+                earliest_profile =
+                    Some(earliest_profile.map_or(t.valid_from, |d| d.min(t.valid_from)));
             }
         }
 
@@ -112,7 +113,8 @@ impl Library {
             if !exists {
                 profile_repo::upsert_zone_set(&self.conn(), self.athlete(), z)?;
                 summary.zone_sets_added += 1;
-                earliest_profile = Some(earliest_profile.map_or(z.valid_from, |d| d.min(z.valid_from)));
+                earliest_profile =
+                    Some(earliest_profile.map_or(z.valid_from, |d| d.min(z.valid_from)));
             }
         }
         if earliest_profile.is_some() {
@@ -316,7 +318,9 @@ mod tests {
                 100.0 + (s as f64) * 0.2
             ));
             if (20..=80).contains(&s) {
-                route_pts.push_str(&format!("<point><lat>47.0</lat><lon>{lon:.6}</lon></point>"));
+                route_pts.push_str(&format!(
+                    "<point><lat>47.0</lat><lon>{lon:.6}</lon></point>"
+                ));
             }
         }
         std::fs::write(
@@ -428,7 +432,11 @@ mod tests {
         let (summary, _) = lib
             .import_gc_athlete(&gc_dir, DuplicatePolicy::Skip, &mut |_, _, _| {})
             .unwrap();
-        assert!(summary.warnings.is_empty(), "warnings: {:?}", summary.warnings);
+        assert!(
+            summary.warnings.is_empty(),
+            "warnings: {:?}",
+            summary.warnings
+        );
         assert_eq!(summary.activities_imported, 3);
         assert_eq!(summary.seasons_added, 12);
         assert_eq!(summary.segments_added, 5);
@@ -464,7 +472,10 @@ mod tests {
             (0..90)
                 .map(|s| {
                     let hr = 130 + (s % 25) + hr_offset;
-                    format!(r#"{{"SECS":{s},"KM":{:.5},"KPH":30.0,"WATTS":250,"HR":{hr}}}"#, s as f64 * 0.0083)
+                    format!(
+                        r#"{{"SECS":{s},"KM":{:.5},"KPH":30.0,"WATTS":250,"HR":{hr}}}"#,
+                        s as f64 * 0.0083
+                    )
                 })
                 .collect::<Vec<_>>()
                 .join(",")
@@ -540,7 +551,12 @@ mod tests {
             let p = field(f);
             assert!(p.conflict, "{f:?} should be flagged as conflict");
             assert!(p.values[0].edited, "{f:?} should show existing as edited");
-            assert_eq!(p.recommended, MergeFieldChoice::Part { activity: existing_id });
+            assert_eq!(
+                p.recommended,
+                MergeFieldChoice::Part {
+                    activity: existing_id
+                }
+            );
         }
         // Unedited empty fields are filled cleanly from GC with no conflict
         for f in [
@@ -551,7 +567,12 @@ mod tests {
         ] {
             let p = field(f);
             assert!(!p.conflict, "{f:?} should not conflict");
-            assert_eq!(p.recommended, MergeFieldChoice::Part { activity: staged_id });
+            assert_eq!(
+                p.recommended,
+                MergeFieldChoice::Part {
+                    activity: staged_id
+                }
+            );
         }
 
         // User overrides Notes to Combine and RPE to GC, keeps everything else recommended

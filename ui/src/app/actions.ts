@@ -73,6 +73,7 @@ export const ACTIONS = [
   action("activity-previous", "Previous activity", "Activities"),
   action("activity-find", "Search the activity list", "Activities"),
   action("activity-filters-clear", "Clear the list's search and filters", "Activities"),
+  action("activity-discover-routes", "Discover routes: list activities that could become one", "Activities"),
   action("activity-rename", "Rename activity…", "Activities"),
   action("activity-delete", "Delete activity…", "Activities"),
   action("activity-merge", "Merge with other activities…", "Activities"),

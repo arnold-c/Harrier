@@ -174,6 +174,8 @@ export const commands = {
 	segmentsSkipRouteProposal: (activity: number, skipped: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("segments_skip_route_proposal", { activity, skipped }, options),
 	/**  Scans unrouted GPS activities and proposes clustered full-route candidates. */
 	segmentsDiscoverRoutes: (maxCandidates: number, options?: InvokeOptions) => __TAURI_INVOKE<RouteCandidate[]>("segments_discover_routes", { maxCandidates }, options),
+	/**  The partial segments ridden inside a route's efforts, in order along it. */
+	segmentsRouteSegments: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<RouteSegmentLink[]>("segments_route_segments", { id }, options),
 	/**  Activity IDs that match at least one unconfirmed segment. */
 	segmentsUnconfirmedActivities: (options?: InvokeOptions) => __TAURI_INVOKE<number[]>("segments_unconfirmed_activities", undefined, options),
 	pagesList: (tab: string, options?: InvokeOptions) => __TAURI_INVOKE<Page[]>("pages_list", { tab }, options),
@@ -1685,6 +1687,24 @@ export type RouteCandidate = {
 	/**  Number of unrouted same-sport GPS activities following this route (including `activity_id`). */
 	match_count: number,
 	matched_activity_ids: number[],
+	/**  Most frequent sub-sport across the matched activities. */
+	common_sub_sport: string | null,
+	/**  Places the route passes, where it starts first. */
+	places: string[],
+	/**  The simplified track, `[lat, lon]` points, for a preview. */
+	polyline: ([number, number])[],
+};
+
+/**
+ *  A partial segment ridden inside a route: on how many of the route's
+ *  efforts it was matched, and where along the route it starts on average.
+ */
+export type RouteSegmentLink = {
+	segment_id: number,
+	/**  Route efforts that contain an effort on this segment. */
+	effort_count: number,
+	/**  Mean seconds from the start of the route effort to the segment effort. */
+	mean_offset_s: number,
 };
 
 /**  A row that could not be read. */
@@ -1796,6 +1816,8 @@ export type SegmentInfo = {
 	confirmed?: boolean,
 	/**  `true` when this segment covers an entire activity GPS route. */
 	is_route?: boolean,
+	/**  Places the segment passes, where it starts first ("Toronto, Ontario, CA"). */
+	places?: string[],
 };
 
 /**

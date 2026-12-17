@@ -287,7 +287,8 @@ pub(crate) mod tests {
         let lib = Arc::new(Library::open(dir.path()).unwrap());
         let sink = Arc::new(Collect::default());
         let jobs = Jobs::start(lib.clone(), sink.clone());
-        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
         let id = jobs.submit(Job::Import {
             paths: vec![fixtures],
             policy: DuplicatePolicy::Ask,

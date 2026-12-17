@@ -8,9 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use chrono::{Duration, NaiveDate, Utc};
 use harrier_core::{Channel, Sport, ThresholdKind};
 use harrier_model::backtest::{BacktestReport, run_backtest};
-use harrier_model::capacity::{
-    KalmanState, StateParams, forecast_sequence, strength_set_to_e1rm,
-};
+use harrier_model::capacity::{KalmanState, StateParams, forecast_sequence, strength_set_to_e1rm};
 use harrier_model::epochs::{Epoch, EpochStatus, HazardMarker, HazardPrior, detect_change_points};
 use harrier_model::fit::{
     FilterOptions, HierarchicalPrior, evaluate_likelihood_with_options, fit_parameters,
@@ -152,7 +150,10 @@ impl Library {
         self.availability_get()
     }
 
-    pub fn availability_add_override(&self, ov: &AvailabilityOverride) -> Result<AvailabilityState> {
+    pub fn availability_add_override(
+        &self,
+        ov: &AvailabilityOverride,
+    ) -> Result<AvailabilityState> {
         store::upsert_availability_override(&self.conn(), self.athlete(), ov)?;
         self.availability_get()
     }
@@ -200,11 +201,20 @@ impl Library {
     }
 
     pub fn epoch_set_status(&self, epoch_id: i64, status: EpochStatus) -> Result<()> {
-        Ok(store::set_epoch_status(&self.conn(), self.athlete(), epoch_id, status)?)
+        Ok(store::set_epoch_status(
+            &self.conn(),
+            self.athlete(),
+            epoch_id,
+            status,
+        )?)
     }
 
     pub fn forecast_models_list(&self, target: Option<&str>) -> Result<Vec<ForecastModelRow>> {
-        Ok(store::list_forecast_models(&self.conn(), self.athlete(), target)?)
+        Ok(store::list_forecast_models(
+            &self.conn(),
+            self.athlete(),
+            target,
+        )?)
     }
 
     // --- Core adaptive planning & modelling ---
@@ -232,7 +242,10 @@ impl Library {
             .or_else(|| plan.days.first())
             .cloned();
 
-        let adherence = self.compute_recent_adherence(horizon_start - Duration::days(14), horizon_start - Duration::days(1))?;
+        let adherence = self.compute_recent_adherence(
+            horizon_start - Duration::days(14),
+            horizon_start - Duration::days(1),
+        )?;
 
         Ok(TodayPlan {
             date: horizon_start,
@@ -272,7 +285,8 @@ impl Library {
 
         // Gather recent activity history for prior 2 days + 4-week average load.
         let lookback_start = horizon_start - Duration::days(30);
-        let daily_loads = self.daily_load_vectors(lookback_start, horizon_start - Duration::days(1))?;
+        let daily_loads =
+            self.daily_load_vectors(lookback_start, horizon_start - Duration::days(1))?;
 
         let mut prior_days = Vec::new();
         for back in [2i64, 1] {
@@ -324,13 +338,25 @@ impl Library {
         {
             let conn = self.conn();
             for ts in &mut test_schedules {
-                let obs = store::list_observations(&conn, self.athlete(), &ts.capacity, None, Some(horizon_start))?;
+                let obs = store::list_observations(
+                    &conn,
+                    self.athlete(),
+                    &ts.capacity,
+                    None,
+                    Some(horizon_start),
+                )?;
                 ts.last_test_date = obs
                     .iter()
                     .rev()
                     .find(|o| o.kind == ObservationKind::Exact)
                     .map(|o| o.date);
-                let ests = store::list_capacity_estimates(&conn, self.athlete(), &ts.capacity, None, Some(horizon_start))?;
+                let ests = store::list_capacity_estimates(
+                    &conn,
+                    self.athlete(),
+                    &ts.capacity,
+                    None,
+                    Some(horizon_start),
+                )?;
                 ts.current_sd = ests.last().map(|e| e.sd);
             }
         }
@@ -338,7 +364,10 @@ impl Library {
         // Readiness status and health tags from day notes / events.
         let readiness_series = self.compute_readiness_history(Some(horizon_start))?;
         let latest_ready = readiness_series.last();
-        let health_tags = self.collect_health_tags(horizon_start - Duration::days(21), horizon_start + Duration::days(h_days as i64))?;
+        let health_tags = self.collect_health_tags(
+            horizon_start - Duration::days(21),
+            horizon_start + Duration::days(h_days as i64),
+        )?;
         let readiness_overrides =
             build_readiness_overrides(horizon_start, h_days, latest_ready, &health_tags);
 
@@ -403,8 +432,8 @@ impl Library {
         let solved_at = Utc::now().to_rfc3339();
         let conn = self.conn();
         store::save_plan_run(&conn, self.athlete(), &solved_at, model_version, &plan)?;
-        let saved = store::latest_plan_run(&conn, self.athlete())?
-            .expect("plan_run was just inserted");
+        let saved =
+            store::latest_plan_run(&conn, self.athlete())?.expect("plan_run was just inserted");
         Ok(saved)
     }
 
@@ -454,7 +483,10 @@ impl Library {
             let health_tags = self.collect_health_tags(from, today)?;
             let markers: Vec<HazardMarker> = health_tags
                 .iter()
-                .filter(|t| !t.cleared && matches!(t.tag, HealthTagKind::Illness | HealthTagKind::Injury { .. }))
+                .filter(|t| {
+                    !t.cleared
+                        && matches!(t.tag, HealthTagKind::Illness | HealthTagKind::Injury { .. })
+                })
                 .map(|t| HazardMarker {
                     date: t.date,
                     label: format!("{:?}", t.tag),
@@ -742,11 +774,7 @@ impl Library {
     }
 
     /// Returns planned vs actual load per day for the `DataRequest::Plan` chart.
-    pub fn plan_vs_actual(
-        &self,
-        from: NaiveDate,
-        to: NaiveDate,
-    ) -> Result<Vec<PlanVsActualDay>> {
+    pub fn plan_vs_actual(&self, from: NaiveDate, to: NaiveDate) -> Result<Vec<PlanVsActualDay>> {
         let actual_loads = self.daily_load_vectors(from, to)?;
         let latest_plan = store::latest_plan_run(&self.conn(), self.athlete())?;
         let plan_map: HashMap<NaiveDate, &PlannedDay> = latest_plan
@@ -797,13 +825,8 @@ impl Library {
         &self,
         up_to: Option<NaiveDate>,
     ) -> Result<Vec<ReadinessStatus>> {
-        let metrics = harrier_store::profile::body_metrics(
-            &self.conn(),
-            self.athlete(),
-            &[],
-            None,
-            up_to,
-        )?;
+        let metrics =
+            harrier_store::profile::body_metrics(&self.conn(), self.athlete(), &[], None, up_to)?;
         let mut by_date: BTreeMap<NaiveDate, ReadinessReading> = BTreeMap::new();
         for m in metrics {
             let entry = by_date.entry(m.date).or_insert_with(|| ReadinessReading {
@@ -822,12 +845,16 @@ impl Library {
             }
         }
         let readings: Vec<ReadinessReading> = by_date.into_values().collect();
-        Ok(compute_readiness_series(&readings, &BaselineConfig::default()))
+        Ok(compute_readiness_series(
+            &readings,
+            &BaselineConfig::default(),
+        ))
     }
 
     fn collect_health_tags(&self, from: NaiveDate, to: NaiveDate) -> Result<Vec<HealthTag>> {
         let conn = self.conn();
-        let notes = harrier_store::calendar::day_notes(&conn, self.athlete(), Some(from), Some(to))?;
+        let notes =
+            harrier_store::calendar::day_notes(&conn, self.athlete(), Some(from), Some(to))?;
         let events = harrier_store::calendar::events(&conn, self.athlete(), Some(from), Some(to))?;
         let mut tags = Vec::new();
         for n in notes {
@@ -965,17 +992,22 @@ impl Library {
 
         // Stored explicit observations.
         let mut obs_by_date: HashMap<NaiveDate, Vec<CapacityObservation>> = HashMap::new();
-        for o in store::list_observations(&self.conn(), self.athlete(), capacity, Some(from), Some(to))? {
-            obs_by_date.entry(o.date).or_default().push(CapacityObservation {
-                date: o.date,
-                value: o.value,
-                kind: o.kind,
-                rpe: o.rpe,
-                rir: o.rir,
-                noise_sd: o.noise_sd,
-                device_id: None,
-                duration_s: None,
-            });
+        for o in
+            store::list_observations(&self.conn(), self.athlete(), capacity, Some(from), Some(to))?
+        {
+            obs_by_date
+                .entry(o.date)
+                .or_default()
+                .push(CapacityObservation {
+                    date: o.date,
+                    value: o.value,
+                    kind: o.kind,
+                    rpe: o.rpe,
+                    rir: o.rir,
+                    noise_sd: o.noise_sd,
+                    device_id: None,
+                    duration_s: None,
+                });
         }
 
         // Also derive observations from test_intervals, durability efforts, and strength sets!
@@ -990,7 +1022,9 @@ impl Library {
         for (act_idx, act) in acts.iter().enumerate() {
             let act_date = act.local_date();
             // Save rich session features for ML models.
-            if let Ok(streams) = self.streams(act.id, &[Channel::Power, Channel::Hr, Channel::Speed]) {
+            if let Ok(streams) =
+                self.streams(act.id, &[Channel::Power, Channel::Hr, Channel::Speed])
+            {
                 let s_in = SessionInput {
                     date: act_date,
                     sport: act.fields.sport,
@@ -1050,13 +1084,16 @@ impl Library {
             if (capacity == "bike_cp_curve" && act.fields.sport == Sport::Bike)
                 || (capacity == "run_cp_curve" && act.fields.sport == Sport::Run)
             {
-                let intervals = harrier_store::cp::test_intervals(&self.conn(), act.id).unwrap_or_default();
+                let intervals =
+                    harrier_store::cp::test_intervals(&self.conn(), act.id).unwrap_or_default();
                 for iv in intervals {
                     if let Some(pw) = iv.avg_power {
                         if iv.duration_s >= 180.0 {
                             let implied_cp = (pw - th.bike_w_prime_j / iv.duration_s).max(50.0);
-                            obs_by_date.entry(act_date).or_default().push(
-                                CapacityObservation {
+                            obs_by_date
+                                .entry(act_date)
+                                .or_default()
+                                .push(CapacityObservation {
                                     date: act_date,
                                     value: implied_cp,
                                     kind: if act.fields.is_test
@@ -1071,8 +1108,7 @@ impl Library {
                                     noise_sd: None,
                                     device_id: act.fields.device.clone(),
                                     duration_s: Some(iv.duration_s),
-                                },
-                            );
+                                });
                         }
                     }
                 }
@@ -1099,8 +1135,10 @@ impl Library {
                     }
                 }
                 if let Some((e1rm, kind, sd, rpe, rir)) = best {
-                    obs_by_date.entry(act_date).or_default().push(
-                        CapacityObservation {
+                    obs_by_date
+                        .entry(act_date)
+                        .or_default()
+                        .push(CapacityObservation {
                             date: act_date,
                             value: e1rm,
                             kind,
@@ -1109,8 +1147,7 @@ impl Library {
                             noise_sd: Some(sd),
                             device_id: None,
                             duration_s: None,
-                        },
-                    );
+                        });
                 }
             }
         }
@@ -1121,7 +1158,10 @@ impl Library {
         while cur <= to {
             history.push(DailyHistory {
                 date: cur,
-                load: loads_map.get(&cur).copied().unwrap_or_else(LoadVector::zero),
+                load: loads_map
+                    .get(&cur)
+                    .copied()
+                    .unwrap_or_else(LoadVector::zero),
                 observations: obs_by_date.remove(&cur).unwrap_or_default(),
                 readiness_fatigue_z: ready_map.get(&cur).copied(),
             });
@@ -1172,11 +1212,7 @@ impl Library {
         Ok((contexts, use_rules_only))
     }
 
-    fn compute_recent_adherence(
-        &self,
-        from: NaiveDate,
-        to: NaiveDate,
-    ) -> Result<AdherenceSummary> {
+    fn compute_recent_adherence(&self, from: NaiveDate, to: NaiveDate) -> Result<AdherenceSummary> {
         let plan_days = self.plan_vs_actual(from, to)?;
         let planned: Vec<(NaiveDate, String, Option<Sport>, f64)> = plan_days
             .iter()

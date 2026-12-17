@@ -76,7 +76,9 @@ pub struct MergePart {
 }
 
 /// A metadata section that can be resolved independently during a merge.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum MergeField {
     Name,
@@ -254,10 +256,8 @@ impl Library {
             MergeMode::Join => BTreeMap::new(),
         };
         let fields = propose_fields(&parts);
-        let field_choices: BTreeMap<MergeField, MergeFieldChoice> = fields
-            .iter()
-            .map(|f| (f.field, f.recommended))
-            .collect();
+        let field_choices: BTreeMap<MergeField, MergeFieldChoice> =
+            fields.iter().map(|f| (f.field, f.recommended)).collect();
         Ok(MergeSetup {
             plan: MergePlan {
                 mode,
@@ -774,11 +774,8 @@ pub(crate) fn field_value_of(a: &Activity, field: MergeField) -> (MergeFieldValu
             if f.keywords.is_empty() {
                 (String::new(), true, String::new())
             } else {
-                let mut sorted: Vec<String> = f
-                    .keywords
-                    .iter()
-                    .map(|k| k.to_ascii_lowercase())
-                    .collect();
+                let mut sorted: Vec<String> =
+                    f.keywords.iter().map(|k| k.to_ascii_lowercase()).collect();
                 sorted.sort();
                 (f.keywords.join(", "), false, sorted.join("|"))
             }
@@ -865,7 +862,10 @@ fn propose_fields(parts: &[Part]) -> Vec<MergeFieldProposal> {
                 (MergeFieldChoice::Part { activity: chosen }, false, reason)
             } else {
                 // Real conflict: multiple parts have differing non-empty values.
-                let edited_other = non_empty.iter().copied().find(|&i| i != 0 && values[i].edited);
+                let edited_other = non_empty
+                    .iter()
+                    .copied()
+                    .find(|&i| i != 0 && values[i].edited);
                 let gc_incoming = non_empty.iter().copied().find(|&i| {
                     i != 0 && parts[i].activity.fields.format == SourceFormat::GoldenCheetah
                 });
@@ -979,9 +979,9 @@ fn summary(
             .or_else(|| fields().find_map(|a| a.workout_zone)),
     };
     let workout_code = match field_choices.get(&MergeField::WorkoutCode) {
-        Some(MergeFieldChoice::Part { .. }) => pick_part(MergeField::WorkoutCode)
-            .workout_code
-            .clone(),
+        Some(MergeFieldChoice::Part { .. }) => {
+            pick_part(MergeField::WorkoutCode).workout_code.clone()
+        }
         _ => b
             .workout_code
             .clone()
@@ -997,10 +997,9 @@ fn summary(
     for field in MergeField::ALL {
         let key = field.edit_key();
         let kept_edited = match field_choices.get(&field) {
-            Some(MergeFieldChoice::Part { .. }) => pick_part(field)
-                .edited_fields
-                .iter()
-                .any(|k| k == key),
+            Some(MergeFieldChoice::Part { .. }) => {
+                pick_part(field).edited_fields.iter().any(|k| k == key)
+            }
             _ => fields().any(|a| a.edited_fields.iter().any(|k| k == key)),
         };
         if kept_edited {

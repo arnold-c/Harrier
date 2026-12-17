@@ -527,6 +527,8 @@ export type SegmentInfo = {
 	confirmed?: boolean,
 	/**  `true` when this segment covers an entire activity GPS route. */
 	is_route?: boolean,
+	/**  Places the segment passes, where it starts first ("Toronto, Ontario, CA"). */
+	places?: string[],
 };
 
 /**

@@ -9,10 +9,10 @@
   import type { Sport } from "../../api/client";
   import { onActions } from "../../app/actions";
   import { MERGE_CTA_LABEL, mergeFieldHighlights, openDuplicateMerge, pendingMergesByActivity } from "../../app/review";
-  import { SPORT_COLOURS, SPORT_LABELS, SUB_SPORTS, activityDate, activityTime, subSportKey, subSportLabel } from "../../lib/format";
+  import { SPORT_COLOURS, SPORT_LABELS, SUB_SPORTS, activityDate, activityTime, placesSummary, subSportKey, subSportLabel } from "../../lib/format";
   import { makeContext } from "../../layout/context";
   import { askConfirm, askText, notify } from "../../lib/ask";
-  import { sessionSkippedRouteActivities, skipRouteForNow } from "../../lib/segments";
+  import { candidateFor, dropCandidate, routeCandidates, sessionSkippedRouteActivities, skipRouteForNow } from "../../lib/segments";
   import PageView from "../../layout/PageView.svelte";
   import { activityDetail, bumpData, clearActivitySelection, dataVersion, selectedSegment, tab, units, xAxis } from "../../state/context";
   import SelectionStrip from "./SelectionStrip.svelte";
@@ -57,6 +57,10 @@
     if ($sessionSkippedRouteActivities.has(d.activity.id)) return false;
     return d.channels.includes("lat") && d.channels.includes("lon") && (d.activity.distance_m ?? 0) >= 200;
   });
+  /** The discovered route candidate this activity follows, when route discovery found one. */
+  const candidate = $derived(activity ? candidateFor($routeCandidates, activity.id) : null);
+  /** Activities the proposal speaks for: the candidate's group, else this one. */
+  const proposalIds = $derived(candidate?.matched_activity_ids ?? (activity ? [activity.id] : []));
   let routeName = $state("");
   let routeSubSport = $state("");
   let routeBusy = $state(false);
@@ -67,7 +71,7 @@
     if (!a || routeForActivityId === a.id) return;
     routeForActivityId = a.id;
     routeName = a.name;
-    routeSubSport = a.sub_sport ?? "";
+    routeSubSport = a.sub_sport ?? candidate?.common_sub_sport ?? "";
   });
 
   async function acceptRouteProposal() {
@@ -79,6 +83,7 @@
         routeName.trim() || activity.name,
         routeSubSport.trim() || null,
       );
+      dropCandidate(activity.id);
       notify(`Route “${created.segment.name}” created; matching against your history…`);
       bumpData();
     } catch (e) {
@@ -92,7 +97,8 @@
     if (!activity) return;
     routeBusy = true;
     try {
-      await api.segmentsSkipRouteProposal(activity.id, true);
+      for (const aid of proposalIds) await api.segmentsSkipRouteProposal(aid, true);
+      dropCandidate(activity.id);
       bumpData();
     } catch (e) {
       error = errorMessage(e);
@@ -312,6 +318,11 @@
     {#if showRouteProposal && activity}
       <div class="route-proposal-box row" role="region" aria-label="Create full-route segment">
         <strong>Track this GPS route?</strong>
+        {#if candidate}
+          <span class="muted route-context" title={candidate.places.join(" → ")}>
+            {candidate.match_count > 1 ? `Followed by ${candidate.match_count} activities` : "Not repeated yet"}{#if candidate.places.length} · {placesSummary(candidate.places)}{/if}
+          </span>
+        {/if}
         <input
           class="route-name-input"
           type="text"
@@ -329,19 +340,24 @@
           {#each subSports as sub (sub)}
             <option value={sub}>{subSportLabel(sub)}</option>
           {/each}
+          {#if routeSubSport && !subSports.includes(routeSubSport)}
+            <option value={routeSubSport}>{subSportLabel(routeSubSport)}</option>
+          {/if}
         </select>
         <button type="button" class="primary" disabled={routeBusy} onclick={acceptRouteProposal}>Create route</button>
         <button
           type="button"
           disabled={routeBusy}
-          onclick={() => skipRouteForNow(activity.id)}
+          onclick={() => skipRouteForNow(proposalIds)}
           title="Hide for this session; offered again later"
         >Skip for now</button>
         <button
           type="button"
           disabled={routeBusy}
           onclick={skipRoutePermanently}
-          title="Never suggest a route for this activity again"
+          title={proposalIds.length > 1
+            ? `Never suggest this route for its ${proposalIds.length} activities again`
+            : "Never suggest a route for this activity again"}
         >Skip permanently</button>
       </div>
     {/if}
@@ -545,5 +561,13 @@
   .route-name-input {
     min-width: 160px;
     flex: 1 1 180px;
+  }
+  .route-context {
+    flex: 1 1 100%;
+    order: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: calc(11.5px * var(--font-scale, 1));
   }
 </style>

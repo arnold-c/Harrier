@@ -198,8 +198,7 @@ impl Library {
             Err(e) => return failed(e.to_string()),
         };
         let hash = originals::hash(&bytes);
-        if harrier_store::imports::is_ignored(&self.conn(), self.athlete(), &hash)
-            .unwrap_or(false)
+        if harrier_store::imports::is_ignored(&self.conn(), self.athlete(), &hash).unwrap_or(false)
         {
             return vec![ImportReport {
                 path: shown,
@@ -214,11 +213,11 @@ impl Library {
         let mut reports = Vec::with_capacity(file.activities.len());
         let mut keep_orig = false;
         for (i, n) in file.activities.into_iter().enumerate() {
-            let outcome = self
-                .store_gc_activity(n, policy)
-                .unwrap_or_else(|e| ImportOutcome::Failed {
-                    error: e.to_string(),
-                });
+            let outcome =
+                self.store_gc_activity(n, policy)
+                    .unwrap_or_else(|e| ImportOutcome::Failed {
+                        error: e.to_string(),
+                    });
             if matches!(
                 outcome,
                 ImportOutcome::Imported { .. }
@@ -274,10 +273,8 @@ impl Library {
             DuplicatePolicy::Merge => {
                 let staged_id = insert(&mut conn, &n, Stage::Review)?;
                 drop(conn);
-                let setup = self.suggest_merge(
-                    crate::merge::MergeMode::Combine,
-                    &[existing, staged_id],
-                )?;
+                let setup =
+                    self.suggest_merge(crate::merge::MergeMode::Combine, &[existing, staged_id])?;
                 let preview_id = self.preview_merge(&setup.plan, None)?;
                 self.commit_merge(preview_id, &[existing, staged_id], true)?;
                 Ok(ImportOutcome::Replaced {

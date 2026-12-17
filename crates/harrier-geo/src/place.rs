@@ -8,10 +8,14 @@
 
 use std::sync::OnceLock;
 
+use harrier_core::geo::haversine_m;
 use reverse_geocoder::ReverseGeocoder;
 
 /// Seconds between the fixes looked up along a 1 Hz track.
 pub const PLACE_SAMPLE_S: usize = 60;
+
+/// Metres between the points looked up along a segment polyline.
+pub const PLACE_SAMPLE_M: f64 = 500.0;
 
 fn geocoder() -> &'static ReverseGeocoder {
     static GEOCODER: OnceLock<ReverseGeocoder> = OnceLock::new();
@@ -40,18 +44,43 @@ pub fn place_at(lat: f64, lon: f64) -> Option<String> {
 pub fn places_along(lat: &[f32], lon: &[f32]) -> Vec<String> {
     let fixes = crate::fixes(lat, lon);
     let last = fixes.len().saturating_sub(1);
-    let mut out: Vec<String> = Vec::new();
-    for place in fixes
-        .iter()
-        .enumerate()
-        .filter(|(k, _)| k % PLACE_SAMPLE_S == 0 || *k == last)
-        .filter_map(|(_, (_, la, lo))| place_at(*la, *lo))
-    {
-        if !out.contains(&place) {
-            out.push(place);
+    distinct_places(
+        fixes
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| k % PLACE_SAMPLE_S == 0 || *k == last)
+            .map(|(_, (_, la, lo))| (*la, *lo)),
+    )
+}
+
+/// The distinct places a `[lat, lon]` polyline (a segment's geometry)
+/// passes, in order: its first point, one point every [`PLACE_SAMPLE_M`]
+/// metres, and its last point.
+pub fn places_along_polyline(polyline: &[[f64; 2]]) -> Vec<String> {
+    let last = polyline.len().saturating_sub(1);
+    let mut since = f64::INFINITY;
+    let sampled = polyline.iter().enumerate().filter_map(|(k, p)| {
+        if k > 0 {
+            let q = polyline[k - 1];
+            since += haversine_m(q[0], q[1], p[0], p[1]);
         }
-    }
-    out
+        (since >= PLACE_SAMPLE_M || k == last).then(|| {
+            since = 0.0;
+            (p[0], p[1])
+        })
+    });
+    distinct_places(sampled)
+}
+
+fn distinct_places(points: impl Iterator<Item = (f64, f64)>) -> Vec<String> {
+    points
+        .filter_map(|(la, lo)| place_at(la, lo))
+        .fold(Vec::new(), |mut out, place| {
+            if !out.contains(&place) {
+                out.push(place);
+            }
+            out
+        })
 }
 
 #[cfg(test)]
@@ -82,5 +111,18 @@ mod tests {
             vec!["North York, Ontario, CA", "Toronto, Ontario, CA"]
         );
         assert!(places_along(&[], &[]).is_empty());
+    }
+
+    #[test]
+    fn lists_each_place_a_polyline_passes_once() {
+        // North York to downtown Toronto, sparse points like a simplified line.
+        let line: Vec<[f64; 2]> = (0..=12)
+            .map(|i| [43.77 - 0.01 * i as f64, -79.41])
+            .collect();
+        assert_eq!(
+            places_along_polyline(&line),
+            vec!["North York, Ontario, CA", "Toronto, Ontario, CA"]
+        );
+        assert!(places_along_polyline(&[]).is_empty());
     }
 }

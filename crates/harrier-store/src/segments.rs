@@ -88,7 +88,12 @@ pub fn rename_segment(conn: &Connection, id: i64, name: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn update_segment_sport(conn: &Connection, id: i64, sport: Sport, confirmed: bool) -> Result<()> {
+pub fn update_segment_sport(
+    conn: &Connection,
+    id: i64,
+    sport: Sport,
+    confirmed: bool,
+) -> Result<()> {
     conn.execute(
         "UPDATE segment SET sport = ?2, confirmed = ?3 WHERE id = ?1",
         params![id, sport.as_str(), i32::from(confirmed)],
@@ -96,11 +101,7 @@ pub fn update_segment_sport(conn: &Connection, id: i64, sport: Sport, confirmed:
     Ok(())
 }
 
-pub fn update_segment_sub_sport(
-    conn: &Connection,
-    id: i64,
-    sub_sport: Option<&str>,
-) -> Result<()> {
+pub fn update_segment_sub_sport(conn: &Connection, id: i64, sub_sport: Option<&str>) -> Result<()> {
     let cleaned = sub_sport.map(str::trim).filter(|s| !s.is_empty());
     conn.execute(
         "UPDATE segment SET sub_sport = ?2 WHERE id = ?1",
@@ -358,6 +359,45 @@ pub fn common_sub_sport(conn: &Connection, segment: i64) -> Result<Option<String
         .optional()?)
 }
 
+/// A partial segment ridden inside a route: on how many of the route's
+/// efforts it was matched, and where along the route it starts on average.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct RouteSegmentLink {
+    pub segment_id: i64,
+    /// Route efforts that contain an effort on this segment.
+    pub effort_count: u32,
+    /// Mean seconds from the start of the route effort to the segment effort.
+    pub mean_offset_s: f64,
+}
+
+/// The partial segments ridden inside efforts on route `route`, in the order
+/// they come along it. An effort counts when it lies within a route effort on
+/// the same activity (with `slack_s` of leeway at either end).
+pub fn route_segments(
+    conn: &Connection,
+    route: i64,
+    slack_s: f64,
+) -> Result<Vec<RouteSegmentLink>> {
+    let mut stmt = conn.prepare(
+        "SELECT e.segment_id, COUNT(DISTINCT r.id), AVG(e.start_s - r.start_s)
+         FROM segment_effort r
+         JOIN segment_effort e ON e.activity_id = r.activity_id AND e.segment_id != r.segment_id
+         JOIN segment s ON s.id = e.segment_id
+         WHERE r.segment_id = ?1 AND s.is_route = 0
+           AND e.start_s >= r.start_s - ?2 AND e.end_s <= r.end_s + ?2
+         GROUP BY e.segment_id
+         ORDER BY AVG(e.start_s - r.start_s), e.segment_id",
+    )?;
+    let rows = stmt.query_map(params![route, slack_s], |r| {
+        Ok(RouteSegmentLink {
+            segment_id: r.get(0)?,
+            effort_count: r.get(1)?,
+            mean_offset_s: r.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Whether `activity` matches at least one full-route segment (`is_route = 1`).
 pub fn activity_has_route_segment(conn: &Connection, activity: ActivityId) -> Result<bool> {
     let found: i32 = conn.query_row(
@@ -455,7 +495,9 @@ pub fn activity_search_index(
              JOIN activity a ON a.id = s.activity_id
              WHERE a.athlete_id = ?1 AND a.staged = 0",
         )?;
-        let rows = stmt.query_map([athlete], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+        let rows = stmt.query_map([athlete], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?;
         for row in rows {
             let (aid, raw) = row?;
             let key = raw.strip_prefix("field:").unwrap_or(&raw).to_string();
@@ -476,7 +518,9 @@ pub fn activity_search_index(
              WHERE a.athlete_id = ?1 AND a.staged = 0
              ORDER BY e.segment_id",
         )?;
-        let rows = stmt.query_map([athlete], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
+        let rows = stmt.query_map([athlete], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+        })?;
         for row in rows {
             let (aid, sid) = row?;
             let entry = by_id.entry(aid).or_default();
@@ -550,15 +594,54 @@ mod tests {
         assert_eq!(e[0].date, NaiveDate::from_ymd_opt(2025, 5, 1));
         assert_eq!(e[0].segment_name.as_deref(), Some("Climb"));
         assert!(e[0].activity_name.is_some());
-        assert_eq!(effort_summary(&conn, s).unwrap(), (2, Some(380.0), Some(390.0)));
+        assert_eq!(
+            effort_summary(&conn, s).unwrap(),
+            (2, Some(380.0), Some(390.0))
+        );
         assert_eq!(activity_efforts(&conn, a).unwrap().len(), 2);
         update_segment_sub_sport(&conn, s, Some("gravel")).unwrap();
-        assert_eq!(segment(&conn, s).unwrap().sub_sport.as_deref(), Some("gravel"));
+        assert_eq!(
+            segment(&conn, s).unwrap().sub_sport.as_deref(),
+            Some("gravel")
+        );
         set_route_proposal_skipped(&conn, a, true).unwrap();
         assert!(is_route_proposal_skipped(&conn, a).unwrap());
+        // A route over the whole ride contains the climb; the climb contains nothing.
+        let route = insert_segment(
+            &conn,
+            1,
+            &SegmentRow {
+                name: "Loop".into(),
+                is_route: true,
+                ..row.clone()
+            },
+        )
+        .unwrap();
+        replace_efforts(
+            &conn,
+            route,
+            a,
+            &[SegmentEffort {
+                segment_id: route,
+                start_s: 0.0,
+                end_s: 3600.0,
+                ..effort(3600.0)
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            route_segments(&conn, route, 5.0).unwrap(),
+            vec![RouteSegmentLink {
+                segment_id: s,
+                effort_count: 1,
+                mean_offset_s: 100.0
+            }]
+        );
+        assert!(route_segments(&conn, s, 5.0).unwrap().is_empty());
         rename_segment(&conn, s, "Big climb").unwrap();
         assert_eq!(segment(&conn, s).unwrap().name, "Big climb");
         delete_segment(&conn, s).unwrap();
+        delete_segment(&conn, route).unwrap();
         assert!(segments(&conn, 1).unwrap().is_empty());
     }
 }

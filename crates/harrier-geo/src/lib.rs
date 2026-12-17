@@ -10,7 +10,7 @@ pub mod route;
 pub mod segment;
 
 pub use index::BoundsIndex;
-pub use place::{place_at, places_along};
+pub use place::{place_at, places_along, places_along_polyline};
 pub use route::{Bounds, Route, bounds, route};
 pub use segment::{
     Gate, Segment, SegmentMatch, create_segment, create_segment_from_points, match_segment,

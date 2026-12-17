@@ -7,10 +7,12 @@ use harrier_core::geo::ascent_with_hysteresis;
 use harrier_core::{ActivityId, Channel, Sport, Streams};
 use harrier_geo::{
     Bounds, BoundsIndex, Route, Segment, create_segment, create_segment_from_points, match_segment,
-    route,
+    places_along_polyline, route,
 };
 use harrier_metrics::series;
-use harrier_store::segments::{self as repo, ActivitySearchEntry, SegmentEffort, SegmentRow};
+use harrier_store::segments::{
+    self as repo, ActivitySearchEntry, RouteSegmentLink, SegmentEffort, SegmentRow,
+};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -48,7 +50,14 @@ pub struct SegmentInfo {
     /// `true` when this segment covers an entire activity GPS route.
     #[serde(default)]
     pub is_route: bool,
+    /// Places the segment passes, where it starts first ("Toronto, Ontario, CA").
+    #[serde(default)]
+    pub places: Vec<String>,
 }
+
+/// Seconds of leeway when deciding whether a segment effort lies within a
+/// route effort, since both gates are interpolated separately.
+const ROUTE_CONTAINS_SLACK_S: f64 = 5.0;
 
 /// A proposed full-route segment discovered from unrouted GPS activities.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -63,6 +72,42 @@ pub struct RouteCandidate {
     /// Number of unrouted same-sport GPS activities following this route (including `activity_id`).
     pub match_count: u32,
     pub matched_activity_ids: Vec<ActivityId>,
+    /// Most frequent sub-sport across the matched activities.
+    pub common_sub_sport: Option<String>,
+    /// Places the route passes, where it starts first.
+    pub places: Vec<String>,
+    /// The simplified track, `[lat, lon]` points, for a preview.
+    pub polyline: Vec<[f64; 2]>,
+}
+
+/// Points kept in a route candidate's preview track.
+const PREVIEW_POINTS: usize = 200;
+
+/// At most about `max` evenly spaced points of `line`, keeping both ends.
+fn thinned(line: &[[f64; 2]], max: usize) -> Vec<[f64; 2]> {
+    let step = line.len().div_ceil(max.max(1)).max(1);
+    let last = line.len().saturating_sub(1);
+    line.iter()
+        .enumerate()
+        .filter(|(k, _)| k % step == 0 || *k == last)
+        .map(|(_, p)| *p)
+        .collect()
+}
+
+/// The most frequent non-empty value, ties to the first seen.
+fn most_common<'a>(values: impl Iterator<Item = &'a str>) -> Option<String> {
+    let mut counts: Vec<(&str, usize)> = Vec::new();
+    for v in values.filter(|v| !v.is_empty()) {
+        match counts.iter_mut().find(|(k, _)| *k == v) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((v, 1)),
+        }
+    }
+    counts
+        .into_iter()
+        .rev()
+        .max_by_key(|&(_, n)| n)
+        .map(|(v, _)| v.to_string())
 }
 
 fn to_box(b: Bounds) -> repo::Box4 {
@@ -148,6 +193,7 @@ impl Library {
         let conn = self.conn();
         let (effort_count, best_s, mean_s) = repo::effort_summary(&conn, id)?;
         let common_sub_sport = repo::common_sub_sport(&conn, id)?;
+        let places = places_along_polyline(&geometry.polyline);
         Ok(SegmentInfo {
             id,
             name: row.name,
@@ -163,7 +209,18 @@ impl Library {
             mean_s,
             confirmed: row.confirmed,
             is_route: row.is_route,
+            places,
         })
+    }
+
+    /// The partial segments ridden inside a route's efforts, in the order
+    /// they come along it.
+    pub fn route_segments(&self, route: i64) -> Result<Vec<RouteSegmentLink>> {
+        Ok(repo::route_segments(
+            &self.conn(),
+            route,
+            ROUTE_CONTAINS_SLACK_S,
+        )?)
     }
 
     pub fn segments(&self) -> Result<Vec<SegmentInfo>> {
@@ -252,21 +309,11 @@ impl Library {
         sub_sport: Option<String>,
     ) -> Result<SegmentInfo> {
         let s = self.streams(activity, &[Channel::Lat, Channel::Lon])?;
-        let len = s
-            .get(Channel::Lat)
-            .map(|v| v.len())
-            .unwrap_or(0);
+        let len = s.get(Channel::Lat).map(|v| v.len()).unwrap_or(0);
         if len < 2 {
             return Err(ServiceError::Invalid("activity has no GPS track".into()));
         }
-        self.create_segment_with_options(
-            activity,
-            0.0,
-            (len - 1) as f64,
-            name,
-            sub_sport,
-            true,
-        )
+        self.create_segment_with_options(activity, 0.0, (len - 1) as f64, name, sub_sport, true)
     }
 
     /// Imports a segment from raw `(lat, lon)` coordinates (e.g. GoldenCheetah
@@ -372,7 +419,16 @@ impl Library {
             let efforts: Vec<SegmentEffort> = spans
                 .into_iter()
                 .map(|(start_s, end_s)| {
-                    effort_from(&seg, id, inferred_sport, false, activity, &streams, start_s, end_s)
+                    effort_from(
+                        &seg,
+                        id,
+                        inferred_sport,
+                        false,
+                        activity,
+                        &streams,
+                        start_s,
+                        end_s,
+                    )
                 })
                 .collect();
             repo::replace_efforts(&self.conn(), id, activity, &efforts)?;
@@ -408,11 +464,7 @@ impl Library {
     }
 
     /// Updates a segment's explicit sub-sport link (`None` clears it).
-    pub fn set_segment_sub_sport(
-        &self,
-        id: i64,
-        sub_sport: Option<String>,
-    ) -> Result<SegmentInfo> {
+    pub fn set_segment_sub_sport(&self, id: i64, sub_sport: Option<String>) -> Result<SegmentInfo> {
         repo::update_segment_sub_sport(&self.conn(), id, sub_sport.as_deref())?;
         self.segment(id)
     }
@@ -508,6 +560,10 @@ impl Library {
                 }
             }
 
+            let sub_sports: Vec<Option<String>> = matched_ids
+                .iter()
+                .map(|id| self.activity(*id).ok().and_then(|a| a.fields.sub_sport))
+                .collect();
             out.push(RouteCandidate {
                 activity_id: aid,
                 name: act.fields.name.clone(),
@@ -518,6 +574,13 @@ impl Library {
                 gain_m: seg.gain_m,
                 match_count: matched_ids.len() as u32,
                 matched_activity_ids: matched_ids,
+                common_sub_sport: most_common(sub_sports.iter().flatten().map(String::as_str)),
+                places: if act.fields.places.is_empty() {
+                    places_along_polyline(&seg.polyline)
+                } else {
+                    act.fields.places.clone()
+                },
+                polyline: thinned(&seg.polyline, PREVIEW_POINTS),
             });
             if out.len() >= cap {
                 break;
@@ -580,7 +643,11 @@ impl Library {
         };
         let efforts: Vec<SegmentEffort> = found
             .iter()
-            .map(|m| effort_from(seg, seg_id, sport, confirmed, activity, &streams, m.start_s, m.end_s))
+            .map(|m| {
+                effort_from(
+                    seg, seg_id, sport, confirmed, activity, &streams, m.start_s, m.end_s,
+                )
+            })
             .collect();
         repo::replace_efforts(&self.conn(), seg_id, activity, &efforts)?;
         Ok(efforts.len())
@@ -633,7 +700,8 @@ impl Library {
                 .expanded(seg.geometry.start_gate.radius_m)
                 .intersects(&bounds)
             {
-                total += self.match_one(seg.id, seg.sport, seg.confirmed, &seg.geometry, activity)?;
+                total +=
+                    self.match_one(seg.id, seg.sport, seg.confirmed, &seg.geometry, activity)?;
             }
         }
         Ok(total)
@@ -644,6 +712,24 @@ impl Library {
 mod tests {
     use super::*;
     use crate::DuplicatePolicy;
+
+    #[test]
+    fn thinning_keeps_both_ends() {
+        let line: Vec<[f64; 2]> = (0..1001).map(|i| [i as f64, 0.0]).collect();
+        let t = thinned(&line, 200);
+        assert!(t.len() <= 201, "{}", t.len());
+        assert_eq!(t.first(), line.first());
+        assert_eq!(t.last(), line.last());
+        assert_eq!(thinned(&line[..3], 200).len(), 3);
+        assert!(thinned(&[], 200).is_empty());
+    }
+
+    #[test]
+    fn most_common_ties_to_the_first_seen() {
+        let v = ["", "road", "gravel", "gravel", "road"];
+        assert_eq!(most_common(v.into_iter()).as_deref(), Some("road"));
+        assert_eq!(most_common(["", ""].into_iter()), None);
+    }
 
     #[test]
     fn segment_from_a_ride_matches_that_ride() {
@@ -684,12 +770,29 @@ mod tests {
         let discovered = lib.discover_route_candidates(20).unwrap();
         assert_eq!(discovered.len(), 1);
         assert_eq!(discovered[0].activity_id, id);
+        assert!(!discovered[0].places.is_empty());
+        let preview = &discovered[0].polyline;
+        assert!(
+            preview.len() > 10 && preview.len() <= PREVIEW_POINTS + 1,
+            "{}",
+            preview.len()
+        );
 
         let route_seg = lib
             .create_route_segment(id, "Full Ride Route", Some("road".into()))
             .unwrap();
         assert!(route_seg.is_route);
         assert_eq!(route_seg.sub_sport.as_deref(), Some("road"));
+        assert!(!route_seg.places.is_empty());
+        // The climb lies inside the ride's route, about an hour in.
+        let inside = lib.route_segments(route_seg.id).unwrap();
+        assert_eq!(inside.len(), 1, "{inside:?}");
+        assert_eq!(inside[0].segment_id, seg.id);
+        assert!(
+            (inside[0].mean_offset_s - 3600.0).abs() < 60.0,
+            "{inside:?}"
+        );
+        assert!(lib.route_segments(seg.id).unwrap().is_empty());
         assert!(lib.activity_has_route_segment(id).unwrap());
         // Once covered by a route segment, it is no longer proposed again.
         assert!(lib.discover_route_candidates(20).unwrap().is_empty());

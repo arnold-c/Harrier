@@ -303,6 +303,12 @@ export const commands = {
 	/**  Plan text read into phases, or the line that could not be read. */
 	planTextParse: (text: string, options?: InvokeOptions) => __TAURI_INVOKE<ParsedPhases>("plan_text_parse", { text }, options),
 	planTextPrint: (phases: PlanPhase[], options?: InvokeOptions) => __TAURI_INVOKE<string>("plan_text_print", { phases }, options),
+	/**  Findings about the plan from today to `to`. */
+	planChecks: (to: string, options?: InvokeOptions) => __TAURI_INVOKE<PlanCheck[]>("plan_checks", { to }, options),
+	/**  Planned workouts before today, from `from`, that nothing did. */
+	plannedMissed: (from: string, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView[]>("planned_missed", { from }, options),
+	/**  Skips, moves or shifts a planned workout; returns what moved. */
+	plannedReschedule: (id: number, how: Reschedule, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView[]>("planned_reschedule", { id, how }, options),
 };
 
 /** Events */
@@ -709,6 +715,8 @@ export type ChartScriptError = {
 	column: number,
 	message: string,
 };
+
+export type CheckKind = "ramp" | "load_jump" | "hard_days" | "monotony" | "easy_share" | "availability" | "race_form";
 
 /**  How closely an activity followed its planned workout. */
 export type Compliance = {
@@ -1666,6 +1674,15 @@ export type PartLaps = {
 /**  What a phase is for. */
 export type PhaseKind = "base" | "build" | "peak" | "taper" | "race" | "recovery" | "transition";
 
+/**  One finding about the plan. */
+export type PlanCheck = {
+	/**  The day, or the first day of the week, it is about. */
+	date: string,
+	kind: CheckKind,
+	severity: Severity,
+	message: string,
+};
+
 /**  A run of weeks with one purpose. */
 export type PlanPhase = {
 	name: string,
@@ -1963,6 +1980,21 @@ export type RequestEnvelope = {
 	request: DataRequest,
 };
 
+/**  What to do with a missed planned workout. */
+export type Reschedule = 
+/**  Mark it skipped. */
+{ action: "skip" } | 
+/**
+ *  Move it to the first day from today with nothing planned that
+ *  availability allows.
+ */
+{ action: "next_free_day" } | 
+/**
+ *  Move it and every later workout of its plan (or every later planned
+ *  workout, without a plan) still to do by `days`, from today on.
+ */
+{ action: "shift"; days: number };
+
 /**  A target in absolute units. */
 export type ResolvedTarget = {
 	measure: Measure,
@@ -2169,6 +2201,8 @@ export type SetRow = {
 	date: string,
 	set: StrengthSet,
 };
+
+export type Severity = "info" | "warning";
 
 /**  Solver backend selection. */
 export type SolverMode = "milp" | "beam_search";

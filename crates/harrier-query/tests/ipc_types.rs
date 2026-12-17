@@ -135,6 +135,8 @@ fn ipc_types() -> Types {
         .register::<harrier_workout::plan::TrainingPlan>()
         .register::<harrier_service::plans::PlanView>()
         .register::<harrier_service::plans::ParsedPhases>()
+        .register::<harrier_service::checks::PlanCheck>()
+        .register::<harrier_service::checks::Reschedule>()
 }
 
 #[test]

@@ -2,6 +2,7 @@
 
 use chrono::{NaiveDate, NaiveTime};
 use harrier_core::Sport;
+use harrier_service::checks::{PlanCheck, Reschedule};
 use harrier_service::planned::{EditScope, PlannedView};
 use harrier_service::plans::{ParsedPhases, PlanView};
 use harrier_service::workouts::{self, ParsedSteps, WorkoutPreview};
@@ -250,4 +251,29 @@ pub fn plan_text_parse(state: State<'_, AppState>, text: String) -> AppResult<Pa
 #[specta::specta]
 pub fn plan_text_print(state: State<'_, AppState>, phases: Vec<PlanPhase>) -> AppResult<String> {
     Ok(state.lib.print_plan_text(&phases)?)
+}
+
+/// Findings about the plan from today to `to`.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plan_checks(state: State<'_, AppState>, to: NaiveDate) -> AppResult<Vec<PlanCheck>> {
+    Ok(state.lib.plan_checks(to)?)
+}
+
+/// Planned workouts before today, from `from`, that nothing did.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn planned_missed(state: State<'_, AppState>, from: NaiveDate) -> AppResult<Vec<PlannedView>> {
+    Ok(state.lib.missed_planned(from)?)
+}
+
+/// Skips, moves or shifts a planned workout; returns what moved.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn planned_reschedule(
+    state: State<'_, AppState>,
+    id: i64,
+    how: Reschedule,
+) -> AppResult<Vec<PlannedView>> {
+    Ok(state.lib.reschedule_planned(id, how)?)
 }

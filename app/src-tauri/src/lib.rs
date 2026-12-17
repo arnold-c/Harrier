@@ -180,6 +180,9 @@ fn specta_builder() -> Builder<tauri::Wry> {
             training::plans_save_as_template,
             training::plan_text_parse,
             training::plan_text_print,
+            training::plan_checks,
+            training::planned_missed,
+            training::planned_reschedule,
             menu::set_menu_shortcuts,
         ])
         .events(collect_events![

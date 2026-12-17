@@ -18,6 +18,7 @@
   import TodayPanel from "../plan/TodayPanel.svelte";
   import WorkoutLibrary from "../workouts/WorkoutLibrary.svelte";
   import PlannedEditor from "../workouts/PlannedEditor.svelte";
+  import PlanAlerts from "./PlanAlerts.svelte";
   import { plannedChipText } from "../../lib/workouts";
 
   let { focus }: { focus: string | null } = $props();
@@ -121,6 +122,7 @@
     class="planned"
     class:done={p.planned.activity_id != null}
     class:skipped={p.planned.status === "skipped"}
+    class:missed={p.planned.date < today && p.planned.activity_id == null && p.planned.status !== "skipped"}
     style:border-color={SPORT_COLOURS[p.workout.sport]}
     style:color={SPORT_COLOURS[p.workout.sport]}
     title={`Planned: ${p.workout.name}${p.linked ? "" : " (edited for this day)"}${p.planned.notes ? ` — ${p.planned.notes}` : ""}. Drag to move, Alt-drag to copy.`}
@@ -149,6 +151,7 @@
     <button class:active={showLibrary} onclick={toggleLibrary} title="Show the workout library">Workouts</button>
   </div>
   {#if error}<p class="error">{error}</p>{/if}
+  <PlanAlerts to={span.to} />
 
   <div class="grid" class:week={mode === "week"}>
     {#each weekdayNames(weekStart) as d (d)}<div class="head">{d}</div>{/each}
@@ -332,6 +335,9 @@
   .planned.done {
     border-style: solid;
     opacity: 0.6;
+  }
+  .planned.missed {
+    outline: 1px solid var(--danger);
   }
   .planned.skipped {
     text-decoration: line-through;

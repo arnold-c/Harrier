@@ -749,6 +749,20 @@ cannot be finished from the sandbox.
   text on the right (synced through `plan_text_print`/`parse`), and a
   strip of week volume factors. Built-in templates open read-only with
   “Save as new template”.
+- **Plan checks** (`service/checks.rs`, Review: the thresholds are
+  constants there) run over the combined Coggan PMC carried through the
+  plan and the planned workouts still to do from today to the end of the
+  calendar's range: CTL gain over 8 a week; weekly load above the
+  previous week × the planner's `max_ramp_pct`; two days back to back
+  with a planned IF ≥ 0.85 and ≥ 30 min; Foster monotony (mean ÷ SD of
+  daily load) over 2; weeks of ≥ 3 h with under 70 % of planned time at
+  IF ≤ 0.75; days over the planner's availability (or marked
+  unavailable); TSB on A/B event days outside −10 to +25.
+- **Missed sessions**: planned before today, not done, not skipped. The
+  calendar outlines them and lists the last two weeks' with Next free
+  day (first day from today with nothing planned that availability
+  allows), Shift plan +1 day (it, and later workouts of its plan still to
+  do; without a plan, all later unplanned-by-plan ones) and Skip.
 - `commands/training.rs` was written without compiling the Tauri crate;
   its `bindings.ts` entries were copied from the `ipc_types` export.
 

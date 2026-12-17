@@ -11,6 +11,7 @@ pub mod chart_scripts;
 pub mod compliance;
 mod custom;
 pub mod duplicates;
+pub mod forecast;
 pub mod gc_import;
 pub mod import;
 pub mod jobs;

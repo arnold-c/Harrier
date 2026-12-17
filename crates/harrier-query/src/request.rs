@@ -126,6 +126,10 @@ pub enum DataRequest {
         /// The load score built-in lenses sum; Coggan's by default.
         #[serde(default)]
         load_model: LoadModel,
+        /// Add planned workouts still to do from today on as estimated load,
+        /// marking those days projected.
+        #[serde(default)]
+        include_planned: bool,
     },
     MeanMax {
         channel: Channel,

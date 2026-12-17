@@ -4,15 +4,15 @@
 
 import * as d3 from "d3";
 import type { Aggregation, DataRequest, LoadModel, Sport, Stat, StrengthMeasure } from "../api/bindings";
-import { SPORT_COLOURS, metric, parseDate, weight } from "../lib/format";
+import { SPORT_COLOURS, addDays, isoDate, metric, parseDate, weight } from "../lib/format";
 import { nameOf, unitOf } from "../lib/metrics";
 import type { ChartContext, ChartType, DataResult } from "./types";
 import { attachTimeInteraction, drawAnnotations, esc, errors, frame, message, pick, plotClip } from "./util";
 
 const SPORTS: Sport[] = ["bike", "run", "swim", "walk", "hike", "row", "ski", "strength", "other"];
 
-function annotationsRequest(ctx: ChartContext): DataRequest {
-  return { kind: "annotations", from: ctx.range?.from ?? null, to: ctx.range?.to ?? null };
+function annotationsRequest(ctx: ChartContext, to: string | null = ctx.range?.to ?? null): DataRequest {
+  return { kind: "annotations", from: ctx.range?.from ?? null, to };
 }
 
 /** Shared mount scaffolding: keeps data, config, size and optional x-zoom, re-renders. */
@@ -86,6 +86,8 @@ function timeScale(ctx: ChartContext, dates: Date[], width: number): d3.ScaleTim
 type PmcConfig = {
   lenses: string[];
   load_models: LoadModel[];
+  project_planned: boolean;
+  days_ahead: number;
   show_annotations: boolean;
   ctl_days: number;
   atl_days: number;
@@ -102,6 +104,22 @@ export const LOAD_MODEL_LABELS: Record<LoadModel, string> = {
   trimp_raw: "TRIMP (raw)",
 };
 const MODEL_COLOURS: Record<LoadModel, string> = { coggan: "var(--ctl)", skiba: "#59a14f", trimp: "#b07aa1", trimp_raw: "#9c755f" };
+
+/**
+ * The last day a PMC asks for: the range's end, or with planned workouts
+ * projected, at least `days_ahead` days past today.
+ */
+export function pmcEnd(c: Pick<PmcConfig, "project_planned" | "days_ahead">, rangeTo: string, today = isoDate(new Date())): string {
+  if (!c.project_planned) return rangeTo;
+  const ahead = addDays(today, Math.max(0, c.days_ahead ?? 0));
+  return ahead > rangeTo ? ahead : rangeTo;
+}
+
+/** Points up to the first projected one, and from the last actual one on. */
+function splitProjected<T extends { projected?: boolean }>(pts: T[]): [T[], T[]] {
+  const i = pts.findIndex((p) => p.projected);
+  return i < 0 ? [pts, []] : [pts.slice(0, i), pts.slice(Math.max(0, i - 1))];
+}
 
 /** The load models a PMC config compares, Coggan's alone by default. */
 function modelsOf(c: PmcConfig): LoadModel[] {
@@ -128,27 +146,40 @@ export const pmc: ChartType<PmcConfig> = {
         title: "Load models",
         items: { type: "string", enum: LOAD_MODELS, enumTitles: LOAD_MODELS.map((m) => LOAD_MODEL_LABELS[m]) },
       },
+      project_planned: { type: "boolean", title: "Project planned workouts" },
+      days_ahead: { type: "number", title: "Days ahead to project" },
       show_annotations: { type: "boolean", title: "Show events and notes" },
       ctl_days: { type: "number", title: "Fitness τ (days)" },
       atl_days: { type: "number", title: "Fatigue τ (days)" },
       lift_scale: { type: "number", title: "Lifting load scale" },
     },
   },
-  defaultConfig: { lenses: ["combined"], load_models: ["coggan"], show_annotations: true, ctl_days: 42, atl_days: 7, lift_scale: 1 },
+  defaultConfig: {
+    lenses: ["combined"],
+    load_models: ["coggan"],
+    project_planned: true,
+    days_ahead: 42,
+    show_annotations: true,
+    ctl_days: 42,
+    atl_days: 7,
+    lift_scale: 1,
+  },
   requests(c, ctx) {
     if (!ctx.range) return [];
+    const to = pmcEnd(c, ctx.range.to);
     const reqs: DataRequest[] = c.lenses.flatMap((lens) =>
       modelsOf(c).map((load_model) => ({
         kind: "pmc" as const,
         lens,
         from: ctx.range!.from,
-        to: ctx.range!.to,
+        to,
         constants: { ctl_days: c.ctl_days, atl_days: c.atl_days },
         lift_scale: c.lift_scale,
         load_model,
+        include_planned: c.project_planned ?? false,
       })),
     );
-    if (c.show_annotations) reqs.push(annotationsRequest(ctx));
+    if (c.show_annotations) reqs.push(annotationsRequest(ctx, to));
     return reqs;
   },
   mount(el, data, config, ctx) {
@@ -188,9 +219,14 @@ export const pmc: ChartType<PmcConfig> = {
         points: s.points.map((p) => ({ ...p, d: parseDate(p.date), ms: parseDate(p.date).getTime() })),
       }));
       const dates = parsedSeries[0].points.map((p) => p.d);
-      const baseX = isAllTime
-        ? d3.scaleTime().domain(d3.extent(dates) as [Date, Date]).range([0, w])
-        : timeScale(ctx, dates, w);
+      const projecting = parsedSeries.some((s) => s.points.some((p) => p.projected));
+      const baseX =
+        isAllTime || projecting
+          ? d3
+              .scaleTime()
+              .domain([isAllTime || !ctx.range ? dates[0] : parseDate(ctx.range.from), dates[dates.length - 1]])
+              .range([0, w])
+          : timeScale(ctx, dates, w);
       const x = zoom ? d3.scaleTime().domain(zoom).range([0, w]) : baseX;
       const [xMinMs, xMaxMs] = x.domain().map((d) => d.getTime());
 
@@ -224,15 +260,36 @@ export const pmc: ChartType<PmcConfig> = {
         .attr("width", bw)
         .attr("y", (p) => y(p.load))
         .attr("height", (p) => Math.max(0, y(0) - y(p.load)))
-        .attr("fill", "var(--grid)");
+        .attr("fill", (p) => (p.projected ? "var(--accent)" : "var(--grid)"))
+        .attr("opacity", (p) => (p.projected ? 0.35 : 1));
+
+      if (projecting) {
+        const firstProjected = parsedSeries[0].points.find((p) => p.projected);
+        if (firstProjected) {
+          body
+            .append("line")
+            .attr("class", "today")
+            .attr("x1", x(firstProjected.d))
+            .attr("x2", x(firstProjected.d))
+            .attr("y1", 0)
+            .attr("y2", h)
+            .attr("stroke", "var(--muted)")
+            .attr("stroke-dasharray", "2 3");
+        }
+      }
 
       const line = (key: "ctl" | "atl" | "tsb") =>
         d3.line<(typeof allVis)[0]>().x((p) => x(p.d)).y((p) => y(p[key]));
       parsedSeries.forEach((s) => {
         const colour = s.colour;
-        body.append("path").datum(s.points).attr("fill", "none").attr("stroke", colour).attr("stroke-width", 2).attr("d", line("ctl"));
-        body.append("path").datum(s.points).attr("fill", "none").attr("stroke", "var(--atl)").attr("stroke-opacity", 0.7).attr("d", line("atl"));
-        body.append("path").datum(s.points).attr("fill", "none").attr("stroke", "var(--tsb)").attr("stroke-dasharray", "3 2").attr("d", line("tsb"));
+        splitProjected(s.points).forEach((pts, part) => {
+          if (pts.length === 0) return;
+          const planned = part === 1;
+          const opacity = planned ? 0.6 : 1;
+          body.append("path").datum(pts).attr("class", planned ? "projected" : "actual").attr("fill", "none").attr("stroke", colour).attr("stroke-width", 2).attr("stroke-opacity", opacity).attr("stroke-dasharray", planned ? "6 3" : null).attr("d", line("ctl"));
+          body.append("path").datum(pts).attr("fill", "none").attr("stroke", "var(--atl)").attr("stroke-opacity", 0.7 * opacity).attr("stroke-dasharray", planned ? "6 3" : null).attr("d", line("atl"));
+          body.append("path").datum(pts).attr("fill", "none").attr("stroke", "var(--tsb)").attr("stroke-opacity", opacity).attr("stroke-dasharray", planned ? "1 3" : "3 2").attr("d", line("tsb"));
+        });
       });
 
       const last = visibleSeries.map((s) => ({ lens: s.label, p: s.points[s.points.length - 1] }));
@@ -291,7 +348,7 @@ export const pmc: ChartType<PmcConfig> = {
           return {
             xPx,
             markers,
-            html: `<div style="font-weight:600;margin-bottom:3px">${esc(primary.date)}</div>${rowsHtml}`,
+            html: `<div style="font-weight:600;margin-bottom:3px">${esc(primary.date)}${primary.projected ? " (planned)" : ""}</div>${rowsHtml}`,
           };
         },
       });

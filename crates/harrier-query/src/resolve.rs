@@ -91,6 +91,7 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
             constants,
             lift_scale,
             load_model,
+            include_planned,
         } => {
             let lens = match lens {
                 LensSpec::Named(name) => {
@@ -99,8 +100,14 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
                 }
                 LensSpec::Custom(l) => l.clone(),
             };
+            let k = constants.unwrap_or_default();
+            let points = if *include_planned {
+                lib.pmc_with_plan(&lens, *from, *to, k, chrono::Local::now().date_naive())?
+            } else {
+                lib.pmc(&lens, *from, *to, k)?
+            };
             DataResult::Pmc {
-                points: lib.pmc(&lens, *from, *to, constants.unwrap_or_default())?,
+                points,
                 lens: lens.name,
                 load_model: *load_model,
             }

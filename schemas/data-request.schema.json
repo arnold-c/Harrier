@@ -105,7 +105,8 @@
               "properties": { "ctl_days": { "type": "number" }, "atl_days": { "type": "number" } }
             },
             "lift_scale": { "type": ["number", "null"] },
-            "load_model": { "enum": ["coggan", "skiba", "trimp", "trimp_raw"] }
+            "load_model": { "enum": ["coggan", "skiba", "trimp", "trimp_raw"] },
+            "include_planned": { "type": "boolean" }
           },
           "required": ["kind", "lens", "from", "to"]
         },

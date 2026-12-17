@@ -713,6 +713,16 @@ cannot be finished from the sandbox.
   actual ÷ planned load (clamped 0.5–2) of planned workouts done in the
   previous 180 days, by library workout (≥ 2 matches) else by sport
   (≥ 3); the PMC forecast multiplies planned load by it.
+- **PMC forecast**: `pmc` requests take `include_planned`; the service
+  (`forecast.rs`) adds planned workouts still to do from today on
+  (not done, not skipped), each lens source taking the estimate in the
+  model its metric belongs to (`load` Coggan, `load_skiba` Skiba,
+  `hrtss`, `trimp`, `session_rpe_load`; custom metrics add nothing),
+  times the calibration factor, and marks those days `projected`. The
+  PMC tile projects by default (“Project planned workouts”, “Days ahead
+  to project”, default 42) and draws projected lines dashed with planned
+  load bars tinted and a line at today; tiles saved before keep their
+  old behaviour until the setting is ticked.
 - `commands/training.rs` was written without compiling the Tauri crate;
   its `bindings.ts` entries were copied from the `ipc_types` export.
 

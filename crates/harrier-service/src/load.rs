@@ -111,6 +111,11 @@ impl Library {
         to: NaiveDate,
         k: PmcConstants,
     ) -> Result<Vec<PmcPoint>> {
+        Ok(pmc::pmc(&self.daily_load(lens, to)?, from, to, k))
+    }
+
+    /// A lens's load per day of activities up to `to`.
+    pub fn daily_load(&self, lens: &Lens, to: NaiveDate) -> Result<BTreeMap<NaiveDate, f64>> {
         let mut daily: BTreeMap<NaiveDate, f64> = BTreeMap::new();
         let conn = self.conn();
         for src in &lens.sources {
@@ -125,7 +130,7 @@ impl Library {
                 *daily.entry(row.date).or_default() += row.value * src.scale;
             }
         }
-        Ok(pmc::pmc(&daily, from, to, k))
+        Ok(daily)
     }
 
     /// The best-effort curve over a date range (or one activity), optionally

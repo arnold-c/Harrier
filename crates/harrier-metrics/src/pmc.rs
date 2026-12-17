@@ -122,6 +122,9 @@ pub struct PmcPoint {
     pub atl: f64,
     /// Yesterday's CTL minus yesterday's ATL.
     pub tsb: f64,
+    /// The load is planned, not done.
+    #[serde(default)]
+    pub projected: bool,
 }
 
 /// Runs the model from the first load (or `from`) through `to`, returning
@@ -151,6 +154,7 @@ pub fn pmc(
                 ctl,
                 atl,
                 tsb,
+                projected: false,
             });
         }
     }

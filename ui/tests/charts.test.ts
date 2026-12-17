@@ -124,9 +124,35 @@ describe("segment charts", () => {
 describe("overview charts", () => {
   it("pmc asks for each lens and annotations in the range", () => {
     const c = chartType("pmc")!;
-    const reqs = c.requests({ ...c.defaultConfig, lenses: ["bike", "lift"] }, ctx());
+    const reqs = c.requests({ ...c.defaultConfig, lenses: ["bike", "lift"], project_planned: false }, ctx());
     expect(reqs.map((r) => r.kind)).toEqual(["pmc", "pmc", "annotations"]);
-    expect(reqs[1]).toMatchObject({ lens: "lift", from: "2025-01-01", to: "2025-06-30", load_model: "coggan" });
+    expect(reqs[1]).toMatchObject({ lens: "lift", from: "2025-01-01", to: "2025-06-30", load_model: "coggan", include_planned: false });
+  });
+
+  it("pmc projects planned workouts past the range when asked", async () => {
+    const { pmcEnd } = await import("../src/charts/trends");
+    expect(pmcEnd({ project_planned: true, days_ahead: 42 }, "2025-06-30", "2025-06-20")).toBe("2025-08-01");
+    expect(pmcEnd({ project_planned: true, days_ahead: 7 }, "2025-06-30", "2025-06-20")).toBe("2025-06-30");
+    expect(pmcEnd({ project_planned: false, days_ahead: 42 }, "2025-06-30", "2025-06-20")).toBe("2025-06-30");
+    const c = chartType("pmc")!;
+    const reqs = c.requests(c.defaultConfig, ctx());
+    expect(reqs[0]).toMatchObject({ kind: "pmc", include_planned: true });
+    expect(reqs[reqs.length - 1]).toMatchObject({ kind: "annotations", to: (reqs[0] as { to: string }).to });
+  });
+
+  it("pmc draws planned days dashed", () => {
+    const el = document.createElement("div");
+    const c = chartType("pmc")!;
+    const points = [
+      { date: "2025-01-01", load: 80, ctl: 40, atl: 55, tsb: -15, projected: false },
+      { date: "2025-01-02", load: 60, ctl: 41, atl: 56, tsb: -15, projected: false },
+      { date: "2025-01-03", load: 90, ctl: 42, atl: 60, tsb: -15, projected: true },
+      { date: "2025-01-04", load: 0, ctl: 41, atl: 52, tsb: -18, projected: true },
+    ];
+    const chart = c.mount(el, [{ kind: "pmc" as const, lens: "combined", points }], c.defaultConfig, ctx());
+    expect(el.querySelectorAll("path.projected").length).toBe(1);
+    expect(el.querySelector("line.today")).not.toBeNull();
+    chart.destroy();
   });
 
   it("pmc asks for each lens under each load model it compares", () => {

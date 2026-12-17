@@ -129,7 +129,12 @@ lens: LensSpec; from: string; to: string; constants?: PmcConstants | null;
 /**  Scale for session-RPE in built-in lenses; default 1. */
 lift_scale?: number | null; 
 /**  The load score built-in lenses sum; Coggan's by default. */
-load_model?: LoadModel } | { kind: "mean-max"; channel: StreamChannel; scope: CurveScope; sports?: Sport[]; units?: PowerUnits } | { kind: "cp-fit"; fit?: number | null; 
+load_model?: LoadModel; 
+/**
+ *  Add planned workouts still to do from today on as estimated load,
+ *  marking those days projected.
+ */
+include_planned?: boolean } | { kind: "mean-max"; channel: StreamChannel; scope: CurveScope; sports?: Sport[]; units?: PowerUnits } | { kind: "cp-fit"; fit?: number | null; 
 /**  The active fit for this sport when `fit` is unset. */
 sport?: Sport | null; 
 /**  Optional start of viewed range when resolving the active CP. */
@@ -416,6 +421,8 @@ export type PmcPoint = {
 	atl: number,
 	/**  Yesterday's CTL minus yesterday's ATL. */
 	tsb: number,
+	/**  The load is planned, not done. */
+	projected?: boolean,
 };
 
 export type PowerUnits = "watts" | "watts_per_kg";

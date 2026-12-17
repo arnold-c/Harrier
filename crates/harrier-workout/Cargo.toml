@@ -1,0 +1,18 @@
+[package]
+name = "harrier-workout"
+description = "Structured workouts, their text format, target resolution, load estimates and plan templates for Harrier."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+harrier-core.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+specta.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

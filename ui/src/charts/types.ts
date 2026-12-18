@@ -42,6 +42,13 @@ export type ActivityInfo = { id: number; sport: Sport; date: string; sub_sport?:
 /** A stretch of an activity in seconds after its start, such as a lap. */
 export type SecondsRange = { start_s: number; end_s: number };
 
+/**
+ * A lap, part, test interval or segment effort chosen in a list. `key`
+ * names it alike in every list: "lap:<idx>", "part:<idx>", "test:<id>",
+ * "seg:<effort id>".
+ */
+export type ChosenRange = SecondsRange & { key: string; label: string };
+
 /** The segment a chart on a segment page shows. */
 export type SegmentScope = { id: number; sport: Sport; sub_sport?: string | null };
 
@@ -95,6 +102,17 @@ export interface ChartContext {
    */
   hoverRange?: Readable<SecondsRange | null>;
   setHoverRange?(range: SecondsRange | null): void;
+  /**
+   * The laps and segments chosen in any list, shared by every page of the
+   * activity. Built-in charts only, for now.
+   */
+  chosen?: Readable<ChosenRange[]>;
+  /**
+   * Chooses laps or segments: selects `range` (their span in x-axis units)
+   * and zooms the plots to it; no items clears the selection and the zoom.
+   * `setSelection` (a range of one's own) unchooses them.
+   */
+  choose?(items: ChosenRange[], range: [number, number] | null): void;
   setZoom?(range: [number, number] | null): void;
   openActivity(id: number): void;
   /** Set on activity pages. */

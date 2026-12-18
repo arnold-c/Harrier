@@ -7,7 +7,8 @@ import { nameOf, unitOf } from "../lib/metrics";
 import type { DecodedSeries } from "../api/raw";
 import { SPORT_COLOURS, activityTime, distance, duration, metric, rirText, speed, weight } from "../lib/format";
 import { nestLaps } from "./laps";
-import type { ChartContext, ChartType } from "./types";
+import type { ChartContext, ChartType, ChosenRange } from "./types";
+import { applyChoice, chooseByClick } from "./choice";
 import { errors, esc, message, pick } from "./util";
 
 /** A table; `attrs` gives rows attributes, such as a part's style above its laps. */
@@ -19,9 +20,9 @@ function tableHtml(head: string[], rows: string[][], numeric: boolean[] = [], at
   </table>`;
 }
 
-/** Row attributes marking the stretch of seconds a row covers, for hovering. */
-function spanAttrs(r: { start_s: number; end_s: number }, style = ""): string {
-  return `data-start="${r.start_s}" data-end="${r.end_s}"${style ? ` style="${style}"` : ""}`;
+/** Row attributes marking the stretch of seconds a row covers and its key, for hovering and choosing it. */
+function spanAttrs(r: ChosenRange, style = ""): string {
+  return `data-key="${esc(r.key)}" data-start="${r.start_s}" data-end="${r.end_s}" style="cursor:pointer;user-select:none;${style}"`;
 }
 
 /** Inline styles of a part's row and of the laps nested under it. */
@@ -90,6 +91,27 @@ export const lapsTable: ChartType<Record<string, never>> = {
         ]
       : [],
   mount(el, data, _config, ctx) {
+    /** The laps and segments chosen in any list of the activity's pages. */
+    let chosen: ChosenRange[] = [];
+    /** Whether the plots have a selection, which Clear also clears. */
+    let selected = false;
+    let anchor: string | null = null;
+    /** Each table's rows in order, for shift-click runs. */
+    let groups: { laps: ChosenRange[]; segments: ChosenRange[] } = { laps: [], segments: [] };
+    let distance: ArrayLike<number> | null = null;
+    /** Rows' own backgrounds, to restore when unchosen. */
+    const baseBackground = new WeakMap<HTMLElement, string>();
+
+    /** Shows which rows are chosen, and Clear while any are. */
+    function markChosen() {
+      el.querySelectorAll<HTMLTableRowElement>("tr[data-key]").forEach((tr) => {
+        if (!baseBackground.has(tr)) baseBackground.set(tr, tr.style.background);
+        tr.style.background = chosen.some((c) => c.key === tr.dataset.key) ? "var(--selection)" : baseBackground.get(tr)!;
+      });
+      const clear = el.querySelector<HTMLButtonElement>("button.laps-clear");
+      if (clear) clear.style.visibility = chosen.length > 0 || selected ? "visible" : "hidden";
+    }
+
     function render(d: typeof data) {
       const laps: Lap[] = pick(d, "laps")?.laps ?? [];
       const efforts: SegmentEffort[] = pick(d, "activity-efforts")?.efforts ?? [];
@@ -109,6 +131,12 @@ export const lapsTable: ChartType<Record<string, never>> = {
       const { nested, loose } = nestLaps(laps, parts);
       const lapRows: string[][] = [];
       const lapAttrs: string[] = [];
+      const lapItems: ChosenRange[] = [];
+      const item = (key: string, label: string, r: { start_s: number; end_s: number }): ChosenRange => {
+        const it = { key, label, start_s: r.start_s, end_s: r.end_s };
+        lapItems.push(it);
+        return it;
+      };
       for (const { part, laps: own } of nested) {
         const colour = part.sport ? SPORT_COLOURS[part.sport] : "var(--muted)";
         lapRows.push([
@@ -116,16 +144,24 @@ export const lapsTable: ChartType<Record<string, never>> = {
           ...rangeCells(series, part.start_s, part.end_s, ctx, part.sport ?? undefined),
           ...(isTest ? [""] : []),
         ]);
-        lapAttrs.push(spanAttrs(part, PART_ROW));
+        lapAttrs.push(spanAttrs(item(`part:${part.idx}`, part.name, part), PART_ROW));
         own.forEach((l, k) => {
           lapRows.push(lapRow(l, `<span style="padding-left:16px">Lap ${k + 1}</span>`, part.sport));
-          lapAttrs.push(spanAttrs(l));
+          lapAttrs.push(spanAttrs(item(`lap:${l.idx}`, `Lap ${k + 1}`, l)));
         });
       }
       for (const l of parts.length ? loose : laps) {
         lapRows.push(lapRow(l, String(l.idx + 1)));
-        lapAttrs.push(spanAttrs(l));
+        lapAttrs.push(spanAttrs(item(`lap:${l.idx}`, `Lap ${l.idx + 1}`, l)));
       }
+      const effortItems: ChosenRange[] = efforts.map((e) => ({
+        key: `seg:${e.id}`,
+        label: e.segment_name ?? `Segment ${e.segment_id}`,
+        start_s: e.start_s,
+        end_s: e.end_s,
+      }));
+      groups = { laps: lapItems, segments: effortItems };
+      distance = series.get("distance")?.y ?? null;
       const effortRows = efforts.map((e) => {
         const name = esc(e.segment_name ?? `Segment ${e.segment_id}`);
         const label =
@@ -134,23 +170,51 @@ export const lapsTable: ChartType<Record<string, never>> = {
             : name;
         return [label, ...rangeCells(series, e.start_s, e.end_s, ctx), e.vam === null ? "–" : `${Math.round(e.vam)} m/h`];
       });
-      el.innerHTML = `<div style="overflow:auto;height:100%">${[
+      const bar = `<div style="display:flex;justify-content:flex-end;padding:2px 6px 0"><button type="button" class="laps-clear" title="Unchoose the laps and segments and show the whole activity">Clear</button></div>`;
+      el.innerHTML = `<div style="overflow:auto;height:100%">${bar}${[
         lapRows.length ? tableHtml([parts.length ? "Part / lap" : "Lap", ...RANGE_HEAD, ...(isTest ? [""] : [])], lapRows, [...numeric, false], lapAttrs) : "",
         efforts.length
-          ? `<h4 style="margin:10px 8px 4px">Segments</h4>${tableHtml(["Segment", ...RANGE_HEAD, "VAM"], effortRows, [...numeric, true], efforts.map((e) => spanAttrs(e)))}`
+          ? `<h4 style="margin:10px 8px 4px">Segments</h4>${tableHtml(["Segment", ...RANGE_HEAD, "VAM"], effortRows, [...numeric, true], effortItems.map((e) => spanAttrs(e)))}`
           : "",
       ].join("")}</div>`;
       // Hovering a row lights its stretch up on the plots and the map.
+      // Clicking one chooses it for every page (shift-click for a run,
+      // cmd/ctrl-click to add; again, unchooses it).
       el.querySelectorAll<HTMLTableRowElement>("tr[data-start]").forEach((tr) => {
         tr.onmouseenter = () => ctx.setHoverRange?.({ start_s: Number(tr.dataset.start), end_s: Number(tr.dataset.end) });
         tr.onmouseleave = () => ctx.setHoverRange?.(null);
+        tr.onclick = (e) => {
+          const key = tr.dataset.key;
+          if (!key || (e.target as HTMLElement).closest("button")) return;
+          const group = key.startsWith("seg:") ? groups.segments : groups.laps;
+          anchor = chooseByClick(ctx, chosen, anchor, group, key, e, distance);
+        };
       });
       el.querySelectorAll<HTMLButtonElement>("button[data-lap]").forEach((b) => {
         b.onclick = () => ctx.actions?.addTestIntervalLap(Number(b.dataset.lap));
       });
+      const clear = el.querySelector<HTMLButtonElement>("button.laps-clear");
+      if (clear) clear.onclick = () => applyChoice(ctx, [], null);
+      markChosen();
     }
     render(data);
-    return { update: (d) => render(d), resize() {}, destroy: () => void (el.innerHTML = "") };
+    const unchosen = ctx.chosen?.subscribe((c) => {
+      chosen = c;
+      markChosen();
+    });
+    const unselected = ctx.selection.subscribe((s) => {
+      selected = s !== null;
+      markChosen();
+    });
+    return {
+      update: (d) => render(d),
+      resize() {},
+      destroy: () => {
+        unchosen?.();
+        unselected();
+        el.innerHTML = "";
+      },
+    };
   },
 };
 

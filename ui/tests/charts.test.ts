@@ -2,7 +2,8 @@ import { get, readable, writable } from "svelte/store";
 import { describe, expect, it } from "vitest";
 import { chartType } from "../src/charts/registry";
 import { aetVerdict, offersAnt, zoneLabel } from "../src/charts/activity-summary";
-import type { ChartContext } from "../src/charts/types";
+import type { ChartContext, ChosenRange } from "../src/charts/types";
+import { padRange } from "../src/charts/laps";
 import { nearestIndex, smooth, zoneBands, zoneKindOf, zoneRange, zoomAfterUpdate } from "../src/charts/util";
 
 function ctx(over: Partial<ChartContext> = {}): ChartContext {
@@ -242,12 +243,32 @@ describe("laps and a group's parts", () => {
       { kind: "activity-efforts" as const, efforts: [] },
     ];
     const hovered: ({ start_s: number; end_s: number } | null)[] = [];
-    const t = c.mount(el, data, {}, ctx({ setHoverRange: (r) => hovered.push(r) }));
+    const chosen = writable<ChosenRange[]>([]);
+    const choices: ([number, number] | null)[] = [];
+    const choose = (items: ChosenRange[], range: [number, number] | null) => {
+      chosen.set(items);
+      choices.push(range);
+    };
+    const t = c.mount(el, data, {}, ctx({ setHoverRange: (r) => hovered.push(r), chosen, choose }));
     const trs = [...el.querySelectorAll<HTMLTableRowElement>("tbody tr")];
     expect(trs.map((tr) => tr.querySelector("td")!.textContent!.trim())).toEqual(["Swim", "T1", "Bike", "Lap 1", "Lap 2"]);
     trs[3].dispatchEvent(new MouseEvent("mouseenter"));
     trs[3].dispatchEvent(new MouseEvent("mouseleave"));
     expect(hovered).toEqual([{ start_s: 690, end_s: 1290 }, null]);
+    // Clicking a row chooses it for every page; shift-click adds the run to it.
+    trs[3].click();
+    expect(get(chosen).map((r) => r.key)).toEqual(["lap:1"]);
+    expect(choices.at(-1)).toEqual([690, 1290]);
+    expect(trs[3].style.background).toBe("var(--selection)");
+    trs[4].dispatchEvent(new MouseEvent("click", { shiftKey: true }));
+    expect(get(chosen).map((r) => r.label)).toEqual(["Lap 1", "Lap 2"]);
+    // Chosen elsewhere shows here, and Clear unchooses.
+    chosen.set([{ key: "part:0", label: "Swim", start_s: 0, end_s: 600 }]);
+    expect(trs[0].style.background).toBe("var(--selection)");
+    expect(trs[3].style.background).not.toBe("var(--selection)");
+    el.querySelector<HTMLButtonElement>("button.laps-clear")!.click();
+    expect(get(chosen)).toEqual([]);
+    expect(choices.at(-1)).toBeNull();
     t.destroy();
   });
 
@@ -266,11 +287,17 @@ describe("laps and a group's parts", () => {
     const selections: ([number, number] | null)[] = [];
     const zooms: ([number, number] | null)[] = [];
     const hoverRange = writable<{ start_s: number; end_s: number } | null>(null);
+    const chosen = writable<ChosenRange[]>([]);
+    const choose = (items: ChosenRange[], range: [number, number] | null) => {
+      chosen.set(items);
+      selections.push(range);
+      zooms.push(range ? padRange(range) : null);
+    };
     const chart = c.mount(
       el,
       [streams, { kind: "laps" as const, laps, parts }, distStreams],
       c.defaultConfig,
-      ctx({ setSelection: (s) => selections.push(s), setZoom: (z) => zooms.push(z), hoverRange, setHoverRange: (r) => hoverRange.set(r) }),
+      ctx({ setSelection: (s) => selections.push(s), setZoom: (z) => zooms.push(z), hoverRange, setHoverRange: (r) => hoverRange.set(r), chosen, choose }),
     );
     chart.resize(800, 300);
     // The laps table sits left of the plots.
@@ -296,6 +323,15 @@ describe("laps and a group's parts", () => {
     rows[4].click();
     expect(selections.at(-1)).toEqual([1290, 1890]);
     expect(zooms.at(-1)).toEqual([1260, 1920]);
+    expect(get(chosen)).toEqual([{ key: "lap:2", label: "Lap 2", start_s: 1290, end_s: 1890 }]);
+    const chosenRow = () => [...el.querySelectorAll<HTMLElement>(".laps-panel .lap-row")].find((r) => r.style.background === "var(--selection)");
+    expect(chosenRow()?.dataset.key).toBe("lap:2");
+    // Laps chosen in another list show here too, and Clear unchooses them.
+    chosen.set([{ key: "part:0", label: "Swim", start_s: 0, end_s: 600 }]);
+    expect(chosenRow()?.dataset.key).toBe("part:0");
+    [...el.querySelectorAll<HTMLButtonElement>(".laps-panel button")].find((b) => b.textContent === "Clear")!.click();
+    expect(get(chosen)).toEqual([]);
+    expect(zooms.at(-1)).toBeNull();
     // Folding the table gives the plots its width.
     el.querySelector<HTMLButtonElement>(".laps-toggle")!.click();
     expect(el.querySelectorAll(".laps-panel .lap-row")).toHaveLength(0);

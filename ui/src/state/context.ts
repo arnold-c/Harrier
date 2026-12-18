@@ -10,6 +10,8 @@ import type { EffortChoice } from "../lib/efforts";
 import { addDays, isoDate } from "../lib/format";
 import type { Units } from "../lib/format";
 import { DEFAULT_UNIT_PREFS, unitsFor } from "../lib/units";
+import { padRange } from "../charts/laps";
+import type { ChosenRange } from "../charts/types";
 import type { UnitPrefs, UnitsFor } from "../lib/units";
 
 export type Tab = "activities" | "overview" | "calendar" | "plan" | "segments" | "athlete";
@@ -205,6 +207,28 @@ export const selection: Writable<[number, number] | null> = writable(null);
 export const zoomRange: Writable<[number, number] | null> = writable(null);
 /** The lap, part or segment effort the pointer is over in a list, in seconds. */
 export const hoverRange: Writable<{ start_s: number; end_s: number } | null> = writable(null);
+/** The laps and segments chosen in any list of the activity's pages; their span is the selection. */
+export const chosenRanges: Writable<ChosenRange[]> = writable([]);
+
+/** Chooses laps or segments, selecting their span `range` (x-axis units) and zooming the plots to it. */
+export function chooseRanges(items: ChosenRange[], range: [number, number] | null): void {
+  const span = items.length > 0 ? range : null;
+  chosenRanges.set(items);
+  selection.set(span);
+  zoomRange.set(span ? padRange(span) : null);
+}
+
+/** Clears the selection, the laps chosen and the zoom to them. */
+export function clearSelection(): void {
+  chooseRanges([], null);
+}
+
+// The selection and zoom are in x-axis units, so switching the axis clears them.
+let shownAxis: XAxis | null = null;
+xAxis.subscribe((x) => {
+  if (shownAxis !== null && x !== shownAxis) clearSelection();
+  shownAxis = x;
+});
 
 /** The segment shown on the Segments tab. */
 export const selectedSegment: Writable<number | null> = writable(null);
@@ -324,6 +348,7 @@ export function clearActivitySelection(): void {
   selection.set(null);
   zoomRange.set(null);
   hoverRange.set(null);
+  chosenRanges.set([]);
 }
 
 /** Snapshot helper for code outside components. */

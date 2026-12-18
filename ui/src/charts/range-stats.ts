@@ -1,17 +1,18 @@
 // The numbers of a stretch of an activity (distance, pace or speed, HR,
 // power, ...), shown under the lap lists of the plots and the map: the lap
-// or segment the pointer is over, else the selection (a chosen lap or a
-// brushed range), else the whole activity. Built-in charts only, as it
-// reads `range_stats` through the host's actions.
+// or segment the pointer is over, else the laps chosen in any list, else
+// a brushed selection, else the whole activity. Built-in charts only, as
+// it reads `range_stats` through the host's actions.
 
 import type { RangeStats, Sport } from "../api/bindings";
 import { distance, duration, elevation, speed } from "../lib/format";
 import type { Units } from "../lib/format";
-import type { ChartContext, SecondsRange } from "./types";
+import type { ChartContext, ChosenRange, SecondsRange } from "./types";
+import { chosenLabel, chosenSpan } from "./choice";
 import { esc, nearestIndex } from "./util";
 
 /** The stretch the pane shows, in seconds after the start, or null for the whole activity. */
-export type Focus = { kind: "hover" | "selection"; range: SecondsRange } | null;
+export type Focus = { kind: "hover" | "chosen" | "selection"; range: SecondsRange; label?: string | null } | null;
 
 /** The pane's rows: a label and its value, for the numbers the stretch has. */
 export function statRows(s: RangeStats, units: Units, sport: Sport | null | undefined): { label: string; value: string }[] {
@@ -62,19 +63,22 @@ export function rangeStatsPane(ctx: ChartContext, opts: StatsPaneOptions): { el:
   const sport = ctx.activity.sport;
   const cache = new Map<string, Promise<RangeStats>>();
   let hovered: SecondsRange | null = null;
+  let chosen: ChosenRange[] = [];
   let selected: [number, number] | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let seq = 0;
 
   const focus = (): Focus => {
     if (hovered) return { kind: "hover", range: hovered };
+    const span = chosenSpan(chosen);
+    if (span) return { kind: "chosen", range: span, label: chosenLabel(chosen) };
     const s = selected ? selectionSeconds(selected, ctx.xAxis, opts.distance()) : null;
     return s && s.end_s > s.start_s ? { kind: "selection", range: s } : null;
   };
 
   const title = (f: Focus): string => {
     if (!f) return "Whole activity";
-    const name = opts.labelFor?.(f.range);
+    const name = f.label ?? opts.labelFor?.(f.range);
     if (name) return name;
     const span = `${duration(f.range.start_s)}–${duration(f.range.end_s)}`;
     return f.kind === "selection" ? `Selection ${span}` : span;
@@ -116,6 +120,14 @@ export function rangeStatsPane(ctx: ChartContext, opts: StatsPaneOptions): { el:
     subs.push(
       ctx.hoverRange.subscribe((r) => {
         hovered = r;
+        soon();
+      }),
+    );
+  }
+  if (ctx.chosen) {
+    subs.push(
+      ctx.chosen.subscribe((c) => {
+        chosen = c;
         soon();
       }),
     );

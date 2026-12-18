@@ -10,7 +10,8 @@
   import { nearestIndex } from "../../charts/util";
   import { escapeClose } from "../../lib/escape";
   import { SUB_SPORTS, activityDate, distance, duration, subSportKey, subSportLabel } from "../../lib/format";
-  import { activityDetail, bumpData, selection, sportUnits, xAxis } from "../../state/context";
+  import { activityDetail, bumpData, chosenRanges, clearSelection, selection, sportUnits, xAxis } from "../../state/context";
+  import { chosenLabel } from "../../charts/choice";
   import { activityActions } from "../../layout/context";
   import { notify } from "../../lib/ask";
   import { thresholdProposal } from "../../app/athlete";
@@ -139,8 +140,8 @@
     onActions({
       // Nothing selected leaves Escape to anything else that uses it.
       "selection-clear": () => {
-        if ($selection === null) return false;
-        selection.set(null);
+        if ($selection === null && $chosenRanges.length === 0) return false;
+        clearSelection();
       },
       "selection-segment": () => $activityDetail?.channels.includes("lat") && createSegment(),
       "selection-test": () => $activityDetail?.activity.is_test && addTest(),
@@ -153,7 +154,7 @@
   {@const u = $sportUnits(a.sport, a.sub_sport)}
   <div class="strip panel row">
     <!-- Its numbers show under the lap lists of the plots and the map. -->
-    <b>Selection</b>
+    <b>{chosenLabel($chosenRanges) ?? "Selection"}</b>
     <span>{duration(stats.duration_s)}</span>
     {#if stats.distance_m}<span>{distance(stats.distance_m, u, 2)}</span>{/if}
     {#if stats.drift}
@@ -171,7 +172,7 @@
     {/if}
     {#if a.is_test}<button onclick={addTest}>Add as test interval</button>{/if}
     {#if $activityDetail.channels.includes("lat")}<button onclick={createSegment}>Create segment</button>{/if}
-    <button onclick={() => selection.set(null)} title={`Clear the selection${shortcutHint($bindings, "selection-clear")}`}>Clear</button>
+    <button onclick={clearSelection} title={`Clear the selection${shortcutHint($bindings, "selection-clear")}`}>Clear</button>
   </div>
 {/if}
 {#if error}<p class="error">{error}</p>{/if}

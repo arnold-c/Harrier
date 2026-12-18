@@ -50,6 +50,12 @@ export function rangeToX(
   return Number.isFinite(a) && Number.isFinite(b) && b >= a ? [a, b] : null;
 }
 
+/** A range with a margin of 5 % each side, to zoom to it. */
+export function padRange(r: [number, number]): [number, number] {
+  const pad = (r[1] - r[0]) * 0.05;
+  return [r[0] - pad, r[1] + pad];
+}
+
 /** Metres covered over a range, from the distance a second; null without distance. */
 export function coveredMetres(r: { start_s: number; end_s: number }, distance: ArrayLike<number> | null): number | null {
   const range = rangeToX(r, "distance", distance);

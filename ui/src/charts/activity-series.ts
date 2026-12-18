@@ -13,12 +13,13 @@ import * as d3 from "d3";
 import type { Unsubscriber } from "svelte/store";
 import type { DataRequest, Lap, PowerUnits, StreamKey } from "../api/bindings";
 import { SPORT_COLOURS, distance as distanceText, duration } from "../lib/format";
-import { coveredMetres, nestLaps, rangeToX } from "./laps";
+import { coveredMetres, nestLaps, padRange, rangeToX } from "./laps";
 import { rangeStatsPane } from "./range-stats";
+import { applyChoice, chooseByClick } from "./choice";
 import type { DecodedSeries } from "../api/raw";
 import { mergeFieldHighlights } from "../app/review";
 import type { MergeEmphasis } from "../lib/merge";
-import type { ChartContext, ChartType, DataResult, SecondsRange } from "./types";
+import type { ChartContext, ChartType, ChosenRange, DataResult, SecondsRange } from "./types";
 import {
   ZONE_COLOURS,
   cssVar,
@@ -136,8 +137,10 @@ export const activitySeries: ChartType<SeriesConfig> = {
     let plotsLeft = 0;
     let height = el.clientHeight || 300;
     let lapsOpen = true;
-    /** The lap or part chosen in the table, by key, and its x range. */
-    let chosenLap: { key: string; range: [number, number] } | null = null;
+    /** The laps and segments chosen in any list of the activity's pages. */
+    let chosen: ChosenRange[] = [];
+    /** The row shift-click ranges start from. */
+    let anchor: string | null = null;
     // The shared zoom (set from the map) and the shown zoom, which the
     // wheel also changes.
     let sharedZoom: [number, number] | null = null;
@@ -234,44 +237,43 @@ export const activitySeries: ChartType<SeriesConfig> = {
     const lapsWidth = () =>
       cfg.lap_table !== false && (lapRows().length > 0 || ctx.actions) ? (lapsOpen ? LAPS_OPEN_W : LAPS_FOLDED_W) : 0;
 
-    /** Selects a lap or part and zooms to it; again, clears both. */
-    function chooseLap(key: string, r: { start_s: number; end_s: number }) {
-      if (chosenLap?.key === key) {
-        chosenLap = null;
-        ctx.setSelection(null);
-        if (ctx.setZoom) ctx.setZoom(null);
-        else zoomTo(null);
-        drawLaps();
-        return;
-      }
-      const range = toX(r);
-      if (!range) return;
-      chosenLap = { key, range };
-      ctx.setSelection(range);
-      const pad = (range[1] - range[0]) * 0.05;
-      const z: [number, number] = [range[0] - pad, range[1] + pad];
-      if (ctx.setZoom) ctx.setZoom(z);
-      else zoomTo(z);
-      drawLaps();
+    /**
+     * Chooses a lap or part for every page of the activity (shift-click for
+     * a run, cmd/ctrl-click to add); clicking the only one chosen unchooses
+     * it. The plots zoom to the choice.
+     */
+    function chooseLap(key: string, e: MouseEvent) {
+      anchor = chooseByClick(ctx, chosen, anchor, lapRows(), key, e, distance());
     }
 
     function drawLaps() {
       const w = lapsWidth();
-      lapsPanel.style.display = w > 0 ? "block" : "none";
+      lapsPanel.style.display = w > 0 ? "flex" : "none";
       lapsPanel.style.width = `${w}px`;
       lapsPanel.innerHTML = "";
       if (w === 0) return;
-      const head = document.createElement("button");
-      head.type = "button";
-      head.className = "laps-toggle";
-      head.title = lapsOpen ? "Fold the laps table" : "Show the laps table";
-      head.textContent = lapsOpen ? "▾ Laps" : "▸";
-      Object.assign(head.style, { width: "100%", textAlign: "left", border: "none", background: "none", padding: "3px 4px", fontWeight: "600" });
-      head.onclick = () => {
+      const head = document.createElement("div");
+      Object.assign(head.style, { flex: "none", display: "flex", alignItems: "center" });
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "laps-toggle";
+      toggle.title = lapsOpen ? "Fold the laps table" : "Show the laps table";
+      toggle.textContent = lapsOpen ? "▾ Laps" : "▸";
+      Object.assign(toggle.style, { flex: "1", textAlign: "left", border: "none", background: "none", padding: "3px 4px", fontWeight: "600" });
+      toggle.onclick = () => {
         lapsOpen = !lapsOpen;
         render();
       };
-      Object.assign(head.style, { flex: "none" });
+      head.appendChild(toggle);
+      if (lapsOpen && (chosen.length > 0 || sel)) {
+        const clear = document.createElement("button");
+        clear.type = "button";
+        clear.textContent = "Clear";
+        clear.title = "Unchoose the laps, clear the selection and show the whole activity";
+        Object.assign(clear.style, { padding: "0 6px", margin: "0 4px", fontSize: "inherit" });
+        clear.onclick = () => applyChoice(ctx, [], null);
+        head.appendChild(clear);
+      }
       lapsPanel.appendChild(head);
       if (!lapsOpen) return;
       lapsList.innerHTML = "";
@@ -292,7 +294,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
         const metres = coveredMetres(r, dist);
         const len = metres && metres > 0 ? ` · ${distanceText(metres, ctx.units, 2)}` : "";
         row.innerHTML = `<span class="lap-name">${esc(r.label)}</span><span class="lap-len">${duration(r.end_s - r.start_s)}${len}</span>`;
-        const chosen = chosenLap?.key === r.key;
+        const on = chosen.some((c) => c.key === r.key);
         Object.assign(row.style, {
           display: "flex",
           justifyContent: "space-between",
@@ -301,11 +303,12 @@ export const activitySeries: ChartType<SeriesConfig> = {
           padding: r.part ? "3px 4px" : "2px 4px 2px 16px",
           fontWeight: r.part ? "600" : "normal",
           borderLeft: `3px solid ${r.colour ?? "transparent"}`,
-          background: chosen ? "var(--selection)" : r.part ? "color-mix(in srgb, var(--accent) 8%, transparent)" : "transparent",
+          background: on ? "var(--selection)" : r.part ? "color-mix(in srgb, var(--accent) 8%, transparent)" : "transparent",
+          userSelect: "none",
         });
         row.dataset.start = String(r.start_s);
         row.dataset.end = String(r.end_s);
-        row.onclick = () => chooseLap(r.key, r);
+        row.onclick = (e) => chooseLap(r.key, e);
         row.onmouseenter = () => ctx.setHoverRange?.({ start_s: r.start_s, end_s: r.end_s });
         row.onmouseleave = () => ctx.setHoverRange?.(null);
         lapsList.appendChild(row);
@@ -551,9 +554,14 @@ export const activitySeries: ChartType<SeriesConfig> = {
         })
         .on("pointerup", () => {
           if (drag !== null && dragNow !== null && Math.abs(x(dragNow) - x(drag)) > 3) {
-            ctx.setSelection([Math.min(drag, dragNow), Math.max(drag, dragNow)]);
-          } else {
-            ctx.setSelection(null);
+            // A brushed range is selected and zoomed to, as a chosen lap is.
+            const range: [number, number] = [Math.min(drag, dragNow), Math.max(drag, dragNow)];
+            ctx.setSelection(range);
+            if (ctx.setZoom) ctx.setZoom(padRange(range));
+            else zoomTo(padRange(range));
+          } else if (sel || chosen.length > 0) {
+            // A click clears the selection and zooms back out, as Escape does.
+            applyChoice(ctx, [], null);
           }
           drag = null;
           dragNow = null;
@@ -606,7 +614,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
           .append("g")
           .attr("class", "part")
           .style("cursor", "pointer")
-          .on("click", () => chooseLap(`part:${p.idx}`, p))
+          .on("click", (e: MouseEvent) => chooseLap(`part:${p.idx}`, e))
           .on("mouseenter", () => ctx.setHoverRange?.({ start_s: p.start_s, end_s: p.end_s }))
           .on("mouseleave", () => ctx.setHoverRange?.(null));
         bar
@@ -617,7 +625,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
           .attr("height", PARTS_H - 4)
           .attr("rx", 2)
           .attr("fill", p.sport ? SPORT_COLOURS[p.sport] : "var(--muted)")
-          .attr("opacity", chosenLap && chosenLap.key !== `part:${p.idx}` ? 0.45 : 0.9);
+          .attr("opacity", chosen.length > 0 && !chosen.some((c) => c.key === `part:${p.idx}`) ? 0.45 : 0.9);
         if (b - a > 36) {
           bar
             .append("text")
@@ -746,20 +754,24 @@ export const activitySeries: ChartType<SeriesConfig> = {
         drawHover(h);
       }),
       ctx.selection.subscribe((s) => {
+        // The table's Clear shows while there is a selection.
+        const toggled = (sel === null) !== (s === null);
         sel = s;
         drawSelection(s);
-        // Another selection unpicks the chosen lap; clearing it (Escape)
-        // also zooms back out of the lap.
-        if (chosenLap && (!s || s[0] !== chosenLap.range[0] || s[1] !== chosenLap.range[1])) {
-          chosenLap = null;
-          if (!s) {
-            if (ctx.setZoom) ctx.setZoom(null);
-            else zoomTo(null);
-          }
-          drawLaps();
-        }
+        if (toggled) drawLaps();
       }),
     ];
+    if (ctx.chosen) {
+      // Laps chosen here or in another list (the map's, the laps table's).
+      subs.push(
+        ctx.chosen.subscribe((c) => {
+          chosen = c;
+          if (!c.some((r) => r.key === anchor)) anchor = c.at(-1)?.key ?? null;
+          drawLaps();
+          if (panels.length > 0 && lapsData().parts.length > 0) drawAxes();
+        }),
+      );
+    }
     if (ctx.hoverRange) {
       subs.push(
         ctx.hoverRange.subscribe((r) => {

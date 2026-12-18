@@ -10,6 +10,8 @@ import type { ActivityInfo, ChartContext, HostActions, SegmentScope } from "../c
 import {
   activityDetail,
   bumpData,
+  chooseRanges,
+  chosenRanges,
   effortChoice,
   hover,
   hoverMarks,
@@ -95,12 +97,15 @@ export function makeContext(scope: ContextScope, opts: { builtin: boolean } = { 
     hover,
     selection,
     setHover: (x) => hover.set(x),
-    setSelection: (r) => selection.set(r),
-    setXAxis: (m: XAxis) => {
-      selection.set(null);
-      zoomRange.set(null);
-      xAxis.set(m);
+    // A range of one's own is no longer the chosen laps.
+    setSelection: (r) => {
+      chosenRanges.set([]);
+      selection.set(r);
     },
+    chosen: chosenRanges,
+    choose: chooseRanges,
+    // The selection and zoom are in x-axis units, so they clear (state/context.ts).
+    setXAxis: (m: XAxis) => xAxis.set(m),
     zoom: zoomRange,
     hoverMarks,
     setHoverMarks: (xs) => hoverMarks.set(xs),

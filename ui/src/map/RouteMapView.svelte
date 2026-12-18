@@ -11,17 +11,18 @@
   // segment lists its other efforts, filtered by date or fastest N, which
   // replay side by side from a common start.
   import { onMount, untrack } from "svelte";
+  import { writable } from "svelte/store";
   import type { Readable } from "svelte/store";
   import type { Map as MapLibre } from "maplibre-gl";
   import type { DataRequest, Lap, SegmentEffort, TestInterval } from "../api/bindings";
   import { nestLaps } from "../charts/laps";
   import { rangeStatsPane } from "../charts/range-stats";
-  import type { ChartContext, DataResult } from "../charts/types";
+  import type { ChartContext, ChosenRange, DataResult } from "../charts/types";
   import { nearestIndex, pick } from "../charts/util";
   import { NO_FILTER, effortColour, filterEfforts } from "../lib/efforts";
   import type { EffortFilter } from "../lib/efforts";
   import { SPORT_COLOURS, distance, duration } from "../lib/format";
-  import { clickSelect, modifiersOf } from "../lib/selection";
+  import { applyChoice, chooseByClick } from "../charts/choice";
   import { PLAIN_ROUTE, RouteLayer, createMap, mapStyle } from "./maplibre";
   import { mergeFieldHighlights } from "../app/review";
   import { createClock } from "../lib/clock";
@@ -91,8 +92,12 @@
     })),
   );
 
+  // The laps and segments chosen here or in another list of the activity's
+  // pages (the plots', the laps table's), shared so each shows the others'.
+  const chosenStore = untrack(() => ctx.chosen) ?? writable<ChosenRange[]>([]);
+  const selectionStore = untrack(() => ctx.selection);
   /** Keys of the chosen items, in the order chosen; that order sets their colours. */
-  let chosen = $state<string[]>([]);
+  const chosen = $derived($chosenStore.map((c) => c.key));
   /** The item shift-click ranges start from. */
   let anchor: string | null = null;
   const chosenItems = $derived(chosen.map((k) => [...intervals, ...segments].find((i) => i.key === k)).filter((i): i is Item => !!i));
@@ -112,33 +117,19 @@
     return v !== undefined && Number.isFinite(v) ? v : seconds;
   }
 
-  /** Zooms the map and the plots to the chosen items, or back out. */
-  function frame() {
-    const items = chosenItems;
-    if (items.length === 0) {
-      ctx.setZoom?.(null);
-      if (route && hasTrack) layer?.fit(route.coordinates);
-      return;
-    }
-    const [a, b] = [Math.min(...items.map((i) => i.start_s)), Math.max(...items.map((i) => i.end_s))];
-    const [x0, x1] = [xAt(a), xAt(b)];
-    const pad = (x1 - x0) * 0.05;
-    ctx.setZoom?.([x0 - pad, x1 + pad]);
-    if (route) layer?.fit(items.flatMap((i) => routeSlice(route, i.start_s, i.end_s)));
-  }
-
-  /** Plain click selects only `key`, shift-click the range from the anchor within `group`, cmd/ctrl-click toggles. */
+  /**
+   * Chooses items for every page of the activity: plain click only `key`
+   * (again, none), shift-click the run from the anchor within `group`,
+   * cmd/ctrl-click adds or removes. The plots zoom to them and the map
+   * frames them.
+   */
   function choose(key: string, group: Item[], e: MouseEvent) {
-    const sel = clickSelect({ chosen, anchor }, group.map((i) => i.key), key, modifiersOf(e));
-    chosen = sel.chosen;
-    anchor = sel.anchor;
-    frame();
+    anchor = chooseByClick(ctx, $chosenStore, anchor, group, key, e, series.get("distance") ?? null);
   }
 
   function clearChosen() {
-    chosen = [];
     anchor = null;
-    frame();
+    applyChoice(ctx, [], null);
   }
 
   /** What a stretch is called when it is one of the panel's items. */
@@ -264,8 +255,6 @@
   let layer: RouteLayer | null = null;
   let ready = $state(false);
   let drawnLength = -1;
-  /** Whether the map is zoomed to the plots' selection, to zoom back out when it clears. */
-  let fittedToSelection = false;
 
   /** The x value (seconds or metres) of route point `i`. */
   function xOf(i: number): number | null {
@@ -336,6 +325,32 @@
     layer.highlight(r ? items.map((i) => ({ coords: routeSlice(r, i.start_s, i.end_s), colour: colourOf(i.key) })) : []);
   });
 
+  /** The stretch of route the plots' selection covers. */
+  const selectedStretch = $derived.by((): LngLat[] => {
+    const [r, sel] = [route, $selectionStore];
+    if (!r || !sel) return [];
+    const [a, b] = [pointAt(sel[0]), pointAt(sel[1])];
+    return a !== null && b !== null ? r.coordinates.slice(a, b + 1) : [];
+  });
+
+  // Mark a brushed selection; chosen items show in their own colours.
+  $effect(() => {
+    const stretch = chosenItems.length > 0 ? [] : selectedStretch;
+    if (!ready || !layer) return;
+    layer.select(stretch);
+  });
+
+  // Frame the chosen items, else the selection, else the whole route,
+  // whichever page or list chose them. After the route is drawn.
+  $effect(() => {
+    const r = route;
+    const items = chosenItems;
+    const stretch = selectedStretch;
+    if (!ready || !layer || !r || r.coordinates.length < 2) return;
+    const target = items.length > 0 ? items.flatMap((i) => routeSlice(r, i.start_s, i.end_s)) : stretch.length >= 2 ? stretch : null;
+    untrack(() => layer!.frame(target, r.coordinates));
+  });
+
   onMount(() => {
     let destroyed = false;
     const unsubs: (() => void)[] = [
@@ -378,34 +393,12 @@
           const i = x === null ? null : pointAt(x);
           layer?.hover(route && i !== null ? route.coordinates[i] : null);
         }),
-        ctx.selection.subscribe((sel) => {
-          if (!route) return;
-          if (!sel) {
-            layer?.select([]);
-            // Back out to what the map showed before the selection.
-            if (fittedToSelection) {
-              fittedToSelection = false;
-              const items = chosenItems;
-              layer?.fit(items.length > 0 ? items.flatMap((i) => routeSlice(route!, i.start_s, i.end_s)) : route.coordinates);
-            }
-            return;
-          }
-          const [a, b] = [pointAt(sel[0]), pointAt(sel[1])];
-          const stretch = a !== null && b !== null ? route.coordinates.slice(a, b + 1) : [];
-          layer?.select(stretch);
-          // Zoom to the selection, as to a chosen lap.
-          if (stretch.length >= 2) {
-            layer?.fit(stretch);
-            fittedToSelection = true;
-          }
-        }),
       );
     });
     return () => {
       destroyed = true;
       clock.pause();
       unsubs.forEach((u) => u());
-      if (chosen.length > 0) ctx.setZoom?.(null);
       map?.remove();
     };
   });
@@ -420,7 +413,7 @@
     <aside>
       <div class="row head">
         <b class="grow">Intervals and segments</b>
-        {#if chosen.length > 0}<button onclick={clearChosen} title="Show the whole activity">Clear</button>{/if}
+        {#if chosen.length > 0 || $selectionStore}<button onclick={clearChosen} title="Unchoose the laps and segments, clear the selection and show the whole activity">Clear</button>{/if}
         <button onclick={() => (panelOpen = false)} title="Hide this panel">‹</button>
       </div>
       <!-- The lists scroll above the numbers of the hovered item or the selection. -->

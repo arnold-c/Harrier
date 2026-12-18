@@ -142,6 +142,9 @@ export class RouteLayer {
   private riders: Rider[] = [];
   private emphasis: RouteEmphasis = PLAIN_ROUTE;
   private hovered: Coords = [];
+  private selected: Coords = [];
+  /** What the map is zoomed to besides the whole route, kept for when the route is drawn again. */
+  private framed: Coords | null = null;
 
   constructor(private map: MapLibre) {}
 
@@ -169,7 +172,7 @@ export class RouteLayer {
         paint: { "line-width": 6, "line-color": "#d1495b" },
       });
       this.paintEmphasis();
-      map.addSource("route-selection", { type: "geojson", data: line([]) });
+      map.addSource("route-selection", { type: "geojson", data: line(this.selected) });
       map.addLayer({ id: "route-selection", type: "line", source: "route-selection", paint: { "line-width": 8, "line-color": "#2f6fb0", "line-opacity": 0.6 } });
       map.addSource("route-hovered", { type: "geojson", data: line(this.hovered) });
       map.addLayer({
@@ -194,7 +197,7 @@ export class RouteLayer {
         source: "route-riders",
         paint: { "circle-radius": 6, "circle-color": ["get", "colour"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 },
       });
-      if (fit) this.fit(coords, false);
+      if (fit) this.fit(this.framed && this.framed.length > 0 ? this.framed : coords, false);
     };
     if (map.isStyleLoaded()) apply();
     else map.once("load", apply);
@@ -205,6 +208,12 @@ export class RouteLayer {
     if (coords.length === 0) return;
     const b = coords.reduce((acc, c) => acc.extend(c), new LngLatBounds(coords[0], coords[0]));
     this.map.fitBounds(b, { padding: 32, animate, maxZoom: 17 });
+  }
+
+  /** Zooms to `target`, such as the chosen laps, or with null to the whole route `whole`. */
+  frame(target: Coords | null, whole: Coords): void {
+    this.framed = target && target.length > 0 ? target : null;
+    this.fit(this.framed ?? whole);
   }
 
   /** Draws stretches of the route in their own colours, replacing the last ones. */
@@ -250,6 +259,7 @@ export class RouteLayer {
   }
 
   select(coords: Coords): void {
+    this.selected = coords;
     const src = this.map.getSource("route-selection") as GeoJSONSource | undefined;
     src?.setData(line(coords));
   }

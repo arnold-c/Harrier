@@ -88,13 +88,21 @@
     }
   }
 
-  async function removePlan(v: PlanView) {
-    if (!(await askConfirm(`Delete “${v.plan.name}” and its workouts still to do?`, { action: "Delete", danger: true }))) return;
+  /**
+   * Takes a plan off the calendar: its workouts still to do go, and the
+   * plan leaves the plans in use. Done, past and edited days stay, and the
+   * template it came from is untouched. True when it was removed.
+   */
+  async function removePlan(v: PlanView): Promise<boolean> {
+    const ask = `Remove “${v.plan.name}” from the calendar? Its workouts still to do are taken off; done, past and edited days stay, and its template is kept.`;
+    if (!(await askConfirm(ask, { action: "Remove", danger: true }))) return false;
     try {
       await api.plansDelete(v.plan.id!);
       bumpData();
+      return true;
     } catch (e) {
       error = errorMessage(e);
+      return false;
     }
   }
 
@@ -127,11 +135,11 @@
     };
     const out: PlanAction[] = [
       {
-        label: "Delete plan",
+        label: "Remove from calendar",
+        title: "Take this plan's workouts still to do off the calendar; its template is kept",
         danger: true,
         run: async () => {
-          await removePlan(v);
-          editing = null;
+          if (await removePlan(v)) editing = null;
         },
       },
       {
@@ -274,6 +282,11 @@
                 >
               {/each}
               <button onclick={() => (editing = { kind: "plan", view: v })}>Edit</button>
+              <button
+                class="danger"
+                title="Take this plan's workouts still to do off the calendar; its template is kept"
+                onclick={() => removePlan(v)}>Remove from calendar</button
+              >
             </div>
           {:else}
             <p class="muted">No plans yet. Make one from a template.</p>

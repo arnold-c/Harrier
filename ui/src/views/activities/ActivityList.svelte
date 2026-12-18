@@ -1056,6 +1056,16 @@
     if (shown !== $selectedActivity) select(shown);
   }
 
+  /**
+   * Keeps a Shift- or Cmd-click from selecting the rows' text; the list
+   * still takes the focus, for the arrow keys.
+   */
+  function pressRow(e: MouseEvent) {
+    if (!(e.shiftKey || e.metaKey || e.ctrlKey)) return;
+    e.preventDefault();
+    listEl?.focus({ preventScroll: true });
+  }
+
   let menu = $state<{ x: number; y: number } | null>(null);
   const plan = $derived(planGrouping(chosen, $groups));
   const groupLabel = $derived.by(() => {
@@ -1539,6 +1549,7 @@
     class:selected={c.id === $selectedActivity}
     class:picked={pickedSet.has(c.id)}
     class:open
+    onmousedown={pressRow}
     onclick={(e) => clickRow(e, c.id)}
     oncontextmenu={(e) => openMenu(e, c.id)}
   >
@@ -1576,6 +1587,7 @@
         class:picked={pickedSet.has(a.id)}
         class:has-unconfirmed={unconfirmedActivityIds.has(a.id)}
         class:has-pending-merge={!!pendingMerge}
+        onmousedown={pressRow}
         onclick={(e) => clickRow(e, a.id)}
         oncontextmenu={(e) => openMenu(e, a.id)}
       >
@@ -2116,13 +2128,6 @@
   li.group-row.open {
     border-left: 3px solid var(--accent);
   }
-  li.picked {
-    background: color-mix(in srgb, var(--selection) 70%, transparent);
-    box-shadow: inset 3px 0 0 var(--accent);
-  }
-  li.picked.selected {
-    background: var(--selection);
-  }
   .menu-catcher {
     position: fixed;
     inset: 0;
@@ -2246,5 +2251,28 @@
   .kw {
     max-width: 35%;
     font-style: italic;
+  }
+  /* Picked rows show over the merge, segment and group tints, as the
+     selected row does; they come last so they win over those. */
+  li.picked {
+    background: color-mix(in srgb, var(--selection) 70%, transparent);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  li.has-pending-merge.picked {
+    background: color-mix(in srgb, var(--selection) 62%, rgba(234, 88, 12, 0.22));
+    box-shadow:
+      inset 4px 0 0 #ea580c,
+      inset 7px 0 0 var(--accent);
+  }
+  li.has-unconfirmed.picked {
+    box-shadow:
+      inset 3px 0 0 #d97706,
+      inset 6px 0 0 var(--accent);
+  }
+  li.picked.selected {
+    background: var(--selection);
+  }
+  li.has-pending-merge.picked.selected {
+    background: color-mix(in srgb, var(--selection) 72%, rgba(234, 88, 12, 0.28));
   }
 </style>

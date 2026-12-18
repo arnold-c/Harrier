@@ -332,7 +332,7 @@
               >
             </div>
           {:else}
-            <p class="muted">No plans yet. Make one from a template.</p>
+            <p class="muted">No plans yet. Add a template to the calendar below.</p>
           {/each}
 
           <h4>New plan</h4>
@@ -346,7 +346,7 @@
               {#each races as e (e.id)}<option value={e.id}>End on {e.date} · {e.name}</option>{/each}
             </select>
             {#if applyEvent === ""}<input type="date" bind:value={applyStart} title="The plan's first day, on any day of the week; its weeks run from that weekday" />{/if}
-            <button class="primary" disabled={!applyTemplate} onclick={apply}>Make plan</button>
+            <button class="primary" disabled={!applyTemplate} onclick={apply} title="Lay the template's workouts out on the calendar as a plan">Add to calendar</button>
           </div>
         </div>
         <div>

@@ -65,6 +65,33 @@ describe("colour themes", () => {
     expect(button("Redo").disabled).toBe(true);
   });
 
+  it("edits the theme's stream colours in their own section, with undo", async () => {
+    await saveTheme(mine);
+    component = mount(ColourThemes, { target: document.body });
+    await tick();
+    button("Edit").click();
+    await tick();
+    const streams = () => get(userThemes).find((t) => t.id === "mine")?.streams ?? {};
+    expect(document.querySelector('section[aria-label="Stream colours of Mine"]')).not.toBeNull();
+
+    type(input("Heart rate colour"), "#112233");
+    await settle();
+    expect(streams()).toEqual({ hr: "#112233" });
+
+    const name = input("Field name");
+    name.value = "stance_time";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+    await tick();
+    button("Add").click();
+    await settle();
+    expect(Object.keys(streams())).toEqual(["hr", "stance_time"]);
+    expect(input("Stance time colour")).not.toBeNull();
+
+    button("Undo").click();
+    await settle();
+    expect(streams()).toEqual({ hr: "#112233" });
+  });
+
   it("shows built-in colours read only in a sidebar that starts closed", async () => {
     await saveTheme(mine);
     component = mount(ColourThemes, { target: document.body });

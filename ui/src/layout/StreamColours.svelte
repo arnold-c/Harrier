@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Colours of streams, one picker each: in Settings for every plot, and in
-  // a plot tile's settings for the streams it shows. A stream without a
+  // Colours of streams, one picker each: in a colour theme for every plot,
+  // and in a plot tile's settings for the streams it shows. A stream without a
   // colour of its own shows `fallback`'s; Reset goes back to it.
   import type { StreamKey } from "../api/bindings";
   import { streamLabel } from "../charts/util";
@@ -30,6 +30,7 @@
     <label class="stream">
       <input
         type="color"
+        aria-label={`${streamLabel(key)} colour`}
         value={toHex(value[key] ?? fallback(key))}
         oninput={(e) => onpreview?.(withStreamColour(value, key, read(e)))}
         onchange={(e) => onchange(withStreamColour(value, key, read(e)))}

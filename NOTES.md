@@ -716,9 +716,13 @@ cannot be finished from the sandbox.
   priorities and the calendar's sport totals still use built-in sports
   only. The list's sport filter reads own sports in the browser (the
   backend filters by built-in sport).
-- **Stream colours** (setting `stream_colours`, Settings → Appearance):
-  colours of channels, and of file fields added by name, for every plot,
-  curve and chart script; an activity plot tile's `colours` setting
+- **Stream colours** (a colour theme's `streams`, edited in their own
+  section of the theme editor, Settings → Appearance): colours of
+  channels, and of file fields added by name, for every plot, curve and
+  chart script, by stream key; streams a theme leaves out keep their
+  usual colours, as both built-in themes do. The current theme's are
+  applied by `followThemeStreams` in `lib/theme-streams.ts` (tiles redraw through `paletteVersion`
+  only when they change). An activity plot tile's `colours` setting
   (format `stream-colours`) colours its own streams over those.
 - **Editing several activities** (list right-click → Edit details, action
   `activity-edit-picked`; `lib/bulk-edit.ts`): only the ticked fields

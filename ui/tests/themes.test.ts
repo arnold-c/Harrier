@@ -1,6 +1,9 @@
 import { get } from "svelte/store";
 import { describe, expect, it } from "vitest";
 import { appearance, currentTheme, deleteTheme, saveTheme, setAppearance, startAppearance } from "../src/lib/appearance";
+import { DEFAULT_CHANNEL_COLOURS, streamColour } from "../src/charts/util";
+import { paletteVersion } from "../src/lib/palette";
+import { followThemeStreams } from "../src/lib/theme-streams";
 import {
   BUILTIN_THEMES,
   DEFAULT_APPEARANCE,
@@ -12,6 +15,7 @@ import {
   parseThemes,
   themeColours,
   themeDeclarations,
+  themeStreams,
   withRgb,
 } from "../src/lib/themes";
 import type { ColourTheme } from "../src/lib/themes";
@@ -54,7 +58,9 @@ describe("colour themes", () => {
 
   it("parses themes, keeping only known, valid colours", () => {
     const t = parseTheme({ id: "x", name: " X ", scheme: "dark", colours: { bg: "#000", fg: "nonsense", wat: "#fff" } });
-    expect(t).toEqual({ id: "x", name: "X", scheme: "dark", colours: { bg: "#000" } });
+    expect(t).toEqual({ id: "x", name: "X", scheme: "dark", colours: { bg: "#000" }, streams: {} });
+    const s = parseTheme({ ...mine, streams: { hr: "#112233", power: "red", "": "#000000" } });
+    expect(s?.streams).toEqual({ hr: "#112233" });
     expect(parseTheme({ id: "x", name: "X", scheme: "sepia", colours: {} })).toBeNull();
     expect(parseTheme("x")).toBeNull();
     expect(parseThemes([mine, { ...mine, id: "sepia" }, null]).map((t) => t.id)).toEqual(["mine"]);
@@ -69,6 +75,12 @@ describe("colour themes", () => {
     const copy = copyTheme(sepia, "Copy", "c");
     expect(copy).toMatchObject({ id: "c", name: "Copy", scheme: "light" });
     expect(copy.colours).toEqual(sepia.colours);
+    expect(copyTheme({ ...mine, streams: { hr: "#112233" } }, "Copy", "c").streams).toEqual({ hr: "#112233" });
+  });
+
+  it("built-in themes keep every stream's usual colour", () => {
+    for (const t of BUILTIN_THEMES) expect(themeStreams(t)).toEqual({});
+    expect(themeStreams(mine)).toEqual({});
   });
 
   it("keeps a colour's opacity when a picker sets its hue", () => {
@@ -89,5 +101,22 @@ describe("appearance", () => {
     await deleteTheme("mine");
     expect(get(appearance).light).toBe("sepia");
     expect(get(currentTheme).id).toBe("sepia");
+  });
+
+  it("colours streams with the current theme, redrawing charts only when they change", async () => {
+    await setAppearance({ mode: "light", light: "sepia", dark: "dark" });
+    const stop = followThemeStreams();
+    expect(streamColour("hr")).toBe(DEFAULT_CHANNEL_COLOURS.hr);
+    const before = get(paletteVersion);
+    await saveTheme({ ...mine, streams: { hr: "#112233" } });
+    await setAppearance({ ...get(appearance), light: "mine" });
+    expect(streamColour("hr")).toBe("#112233");
+    const after = get(paletteVersion);
+    expect(after).toBeGreaterThan(before);
+    await saveTheme({ ...mine, colours: { bg: "#dddddd" }, streams: { hr: "#112233" } });
+    expect(get(paletteVersion)).toBe(after);
+    await deleteTheme("mine");
+    expect(streamColour("hr")).toBe(DEFAULT_CHANNEL_COLOURS.hr);
+    stop();
   });
 });

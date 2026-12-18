@@ -42,7 +42,6 @@
   import { loadTileDefaults } from "../layout/tile-defaults";
   import { restoreAppearance } from "../lib/appearance";
   import { restoreSports } from "../lib/sports.svelte";
-  import { restoreStreamColours } from "../lib/stream-colours";
   import { FONT_STEPS, fontScale, restoreDisplay, restoreUnits, setFontScale, setUnits, setZoom, stepFrom, zoom } from "../lib/display";
   import { get } from "svelte/store";
   import type { Tab } from "../state/context";
@@ -180,7 +179,6 @@
     restoreDisplay().catch(() => {});
     restoreAppearance().catch(() => {});
     restoreSports().catch(() => {});
-    restoreStreamColours().catch(() => {});
     loadTileDefaults().catch(() => {});
     loadBindings().catch(() => {});
     loadPlannerPrefs().catch(() => {});

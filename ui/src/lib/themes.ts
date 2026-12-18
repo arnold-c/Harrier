@@ -3,9 +3,11 @@
 // takes them from the built-in theme of its scheme, so themes saved before a
 // colour was added still work. Which theme shows is chosen by appearance
 // preferences: a theme for light mode, one for dark mode, and whether to
-// follow the system or always use one of them.
+// follow the system or always use one of them. A theme also colours data
+// streams; streams it leaves out keep their usual colours.
 
 import * as d3 from "d3";
+import { parseStreamColours } from "./stream-colours";
 
 export type Scheme = "light" | "dark";
 
@@ -37,6 +39,8 @@ export type ColourTheme = {
   name: string;
   scheme: Scheme;
   colours: Partial<Colours>;
+  /** Colours of data streams, by stream key; others keep their usual colours. */
+  streams?: Record<string, string>;
 };
 
 /** Which themes show: one per scheme, and the scheme to use. */
@@ -84,9 +88,10 @@ const DARK: Colours = {
   ...LOAD,
 };
 
+// Both built-in themes keep every stream's usual colour.
 export const BUILTIN_THEMES: readonly ColourTheme[] = [
-  { id: "sepia", name: "Sepia", scheme: "light", colours: SEPIA },
-  { id: "dark", name: "Dark", scheme: "dark", colours: DARK },
+  { id: "sepia", name: "Sepia", scheme: "light", colours: SEPIA, streams: {} },
+  { id: "dark", name: "Dark", scheme: "dark", colours: DARK, streams: {} },
 ];
 
 export const DEFAULT_APPEARANCE: Appearance = { mode: "system", light: "sepia", dark: "dark" };
@@ -100,6 +105,11 @@ export function isBuiltin(id: string): boolean {
 /** Every colour of `theme`, missing ones from its scheme's built-in theme. */
 export function themeColours(theme: ColourTheme): Colours {
   return { ...BASE[theme.scheme], ...theme.colours };
+}
+
+/** The stream colours `theme` sets. */
+export function themeStreams(theme: ColourTheme): Record<string, string> {
+  return theme.streams ?? {};
 }
 
 /** The built-in themes, then the user's. */
@@ -127,14 +137,14 @@ export function isColour(v: unknown): v is string {
 const isScheme = (v: unknown): v is Scheme => v === "light" || v === "dark";
 const COLOUR_KEYS = new Set<string>(THEME_COLOURS.map((c) => c.key));
 
-/** A theme from stored or pasted JSON, keeping only known, valid colours; null when it is not one. */
+/** A theme from stored or pasted JSON, keeping only known, valid colours and stream colours; null when it is not one. */
 export function parseTheme(raw: unknown): ColourTheme | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   if (typeof r.id !== "string" || !r.id || typeof r.name !== "string" || !isScheme(r.scheme)) return null;
   const given = r.colours && typeof r.colours === "object" ? Object.entries(r.colours) : [];
   const colours = Object.fromEntries(given.filter(([k, v]) => COLOUR_KEYS.has(k) && isColour(v))) as Partial<Colours>;
-  return { id: r.id, name: r.name.trim() || "Untitled", scheme: r.scheme, colours };
+  return { id: r.id, name: r.name.trim() || "Untitled", scheme: r.scheme, colours, streams: parseStreamColours(r.streams) };
 }
 
 /** User themes from storage, dropping invalid ones and any that reuse a built-in id. */
@@ -153,9 +163,9 @@ export function parseAppearance(raw: unknown): Appearance {
   };
 }
 
-/** A new user theme copying every colour of `from`. */
+/** A new user theme copying every colour and stream colour of `from`. */
 export function copyTheme(from: ColourTheme, name: string, id: string): ColourTheme {
-  return { id, name, scheme: from.scheme, colours: themeColours(from) };
+  return { id, name, scheme: from.scheme, colours: themeColours(from), streams: { ...themeStreams(from) } };
 }
 
 /** `colour` with the red, green and blue of `hex`, keeping its opacity (colour pickers have none). */

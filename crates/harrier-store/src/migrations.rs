@@ -40,6 +40,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/032_hidden_templates.sql")),
         M::up(include_str!("migrations/033_plan_start_any_day.sql")),
         M::up(include_str!("migrations/034_opengym_exercise_names.sql")),
+        M::up(include_str!("migrations/035_activity_groups.sql")),
     ])
 }
 

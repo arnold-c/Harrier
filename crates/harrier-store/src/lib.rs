@@ -7,6 +7,7 @@ pub mod activities;
 pub mod calendar;
 pub mod codec;
 pub mod cp;
+pub mod groups;
 pub mod imports;
 pub mod metrics;
 mod migrations;

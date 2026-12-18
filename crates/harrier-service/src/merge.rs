@@ -218,7 +218,17 @@ impl Library {
                     "a merge preview cannot be merged again".into(),
                 ));
             }
+            Stage::Group => {
+                return Err(ServiceError::Invalid(
+                    "a group's combined activity cannot be merged".into(),
+                ));
+            }
         }
+        self.load_part(id)
+    }
+
+    /// An activity with everything a merge places.
+    pub(crate) fn load_part(&self, id: ActivityId) -> Result<Part> {
         Ok(Part {
             activity: self.activity(id)?,
             streams: self.streams(id, &[])?,
@@ -345,7 +355,7 @@ impl Library {
             let drop = match stage {
                 Stage::Review => true,
                 Stage::Library => delete_sources,
-                Stage::MergePreview => false,
+                Stage::MergePreview | Stage::Group => false,
             };
             if drop {
                 self.ignore_file_of(id, IgnoreReason::Merged)?;

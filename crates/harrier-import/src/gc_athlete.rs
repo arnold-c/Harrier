@@ -838,6 +838,7 @@ pub fn parse_seasons_xml(bytes: &[u8]) -> Result<(Vec<Season>, Vec<Event>)> {
                         priority: ev.priority,
                         sport: None,
                         activity_id: None,
+                        group_id: None,
                         notes: ev.notes,
                     });
                 }

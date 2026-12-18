@@ -92,7 +92,7 @@ pub fn events(
     to: Option<NaiveDate>,
 ) -> Result<Vec<Event>> {
     let mut stmt = conn.prepare(
-        "SELECT id, date, name, kind, priority, sport, activity_id, notes FROM event
+        "SELECT id, date, name, kind, priority, sport, activity_id, notes, group_id FROM event
          WHERE athlete_id = ?1 AND date >= ?2 AND date <= ?3 ORDER BY date, id",
     )?;
     let (from, to) = bounds(from, to);
@@ -106,10 +106,11 @@ pub fn events(
             r.get::<_, Option<String>>(5)?,
             r.get::<_, Option<i64>>(6)?,
             r.get::<_, String>(7)?,
+            r.get::<_, Option<i64>>(8)?,
         ))
     })?;
     rows.map(|row| {
-        let (id, date, name, kind, priority, sport, activity_id, notes) = row?;
+        let (id, date, name, kind, priority, sport, activity_id, notes, group_id) = row?;
         Ok(Event {
             id: Some(id),
             date: parse_date(&date)?,
@@ -118,6 +119,7 @@ pub fn events(
             priority: priority.map(|p| p.parse()).transpose()?,
             sport: sport.map(|s| s.parse::<Sport>()).transpose()?,
             activity_id,
+            group_id,
             notes,
         })
     })
@@ -131,16 +133,16 @@ pub fn upsert_event(conn: &Connection, athlete: AthleteId, e: &Event) -> Result<
         Some(id) => {
             conn.execute(
                 "UPDATE event SET date = ?2, name = ?3, kind = ?4, priority = ?5, sport = ?6, activity_id = ?7,
-                   notes = ?8 WHERE id = ?1",
-                params![id, e.date.to_string(), e.name, e.kind.as_str(), priority, sport, e.activity_id, e.notes],
+                   notes = ?8, group_id = ?9 WHERE id = ?1",
+                params![id, e.date.to_string(), e.name, e.kind.as_str(), priority, sport, e.activity_id, e.notes, e.group_id],
             )?;
             Ok(id)
         }
         None => {
             conn.execute(
-                "INSERT INTO event (athlete_id, date, name, kind, priority, sport, activity_id, notes)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![athlete, e.date.to_string(), e.name, e.kind.as_str(), priority, sport, e.activity_id, e.notes],
+                "INSERT INTO event (athlete_id, date, name, kind, priority, sport, activity_id, notes, group_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![athlete, e.date.to_string(), e.name, e.kind.as_str(), priority, sport, e.activity_id, e.notes, e.group_id],
             )?;
             Ok(conn.last_insert_rowid())
         }
@@ -319,6 +321,7 @@ mod tests {
             priority: Some(Priority::A),
             sport: Some(Sport::Bike),
             activity_id: None,
+            group_id: None,
             notes: String::new(),
         };
         let eid = upsert_event(&conn, 1, &e).unwrap();

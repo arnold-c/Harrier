@@ -385,6 +385,7 @@ mod tests {
             priority: Some(Priority::A),
             sport: Some(Sport::Run),
             activity_id: None,
+            group_id: None,
             notes: String::new(),
         })
         .unwrap();

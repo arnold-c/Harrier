@@ -83,6 +83,8 @@ pub enum Stage {
     Review,
     /// A merge being previewed; deleted unless the merge is committed.
     MergePreview,
+    /// Built from an activity group's parts for the group's page.
+    Group,
 }
 
 impl Stage {
@@ -91,6 +93,7 @@ impl Stage {
             Stage::Library => 0,
             Stage::Review => 1,
             Stage::MergePreview => 2,
+            Stage::Group => 3,
         }
     }
 
@@ -99,6 +102,7 @@ impl Stage {
             0 => Ok(Stage::Library),
             1 => Ok(Stage::Review),
             2 => Ok(Stage::MergePreview),
+            3 => Ok(Stage::Group),
             _ => Err(StoreError::Invalid(format!("unknown stage {code}"))),
         }
     }

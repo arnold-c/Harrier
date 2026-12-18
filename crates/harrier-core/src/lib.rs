@@ -7,6 +7,7 @@ pub mod activity;
 pub mod calendar;
 pub mod channel;
 pub mod geo;
+pub mod group;
 pub mod profile;
 pub mod raw;
 pub mod routine;
@@ -17,6 +18,7 @@ pub mod units;
 
 pub use activity::{Activity, ActivityId, AthleteId, Lap, NewActivity};
 pub use channel::{Channel, FieldInfo, StreamKey};
+pub use group::{ActivityGroup, GroupId, GroupMember, MemberRole};
 pub use profile::{
     Athlete, BodyMetric, DerivedRef, Profile, Threshold, ThresholdKind, ZoneBound, ZoneKind,
     ZonePriority, ZoneRef, ZoneSet, zone_index,

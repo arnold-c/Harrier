@@ -76,6 +76,9 @@ pub struct Event {
     pub sport: Option<Sport>,
     /// Set once a race or test has happened.
     pub activity_id: Option<ActivityId>,
+    /// Set once a race done in parts, such as a triathlon, has happened.
+    #[serde(default)]
+    pub group_id: Option<crate::GroupId>,
     pub notes: String,
 }
 

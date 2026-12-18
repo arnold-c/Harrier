@@ -422,6 +422,7 @@ mod tests {
             priority: Some(harrier_core::calendar::Priority::C),
             sport: Some(Sport::Run),
             activity_id: None,
+            group_id: None,
             notes: String::new(),
         })
         .unwrap();

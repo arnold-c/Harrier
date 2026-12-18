@@ -27,6 +27,7 @@ pub mod one_planner;
 pub mod originals;
 pub mod pages;
 pub mod places;
+pub mod plan_import;
 pub mod planned;
 pub mod planner;
 pub mod plans;

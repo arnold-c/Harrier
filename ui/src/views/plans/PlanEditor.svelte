@@ -8,7 +8,7 @@
   // the library workout itself, or as a new workout the slot then uses. A
   // slot can also get a workout made from scratch. The caller supplies the
   // save actions.
-  import { onDestroy } from "svelte";
+  import { onDestroy, type Snippet } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { Event, LibraryWorkout, ParseError, PlanPhase, PlanSpec, PlannedView } from "../../api/bindings";
   import { askText, notify } from "../../lib/ask";
@@ -62,6 +62,7 @@
     workouts,
     readonly = false,
     note = null,
+    header,
     actions,
     onclose,
   }: {
@@ -76,6 +77,8 @@
     workouts: LibraryWorkout[];
     readonly?: boolean;
     note?: string | null;
+    /** More under the note, such as how an imported plan was laid out. */
+    header?: Snippet;
     actions: Action[];
     onclose: () => void;
   } = $props();
@@ -340,6 +343,7 @@
     <button onclick={onclose} title="Back to the plans and templates; unsaved changes are dropped">Close</button>
   </div>
   {#if note}<p class="muted">{note}</p>{/if}
+  {@render header?.()}
   {#if error}<p class="error">{error}</p>{/if}
 
   <div class="fields">

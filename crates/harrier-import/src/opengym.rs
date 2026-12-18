@@ -10,6 +10,7 @@ pub mod catalogue;
 mod from_backup;
 mod from_csv;
 pub mod plan;
+pub mod routines;
 
 use chrono::{
     DateTime, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, Offset, TimeZone, Utc,
@@ -34,6 +35,12 @@ pub fn looks_like_backup(bytes: &[u8]) -> bool {
 /// Reads a backup, naming catalogue exercises from the bundled catalogue.
 pub fn parse_backup(bytes: &[u8]) -> Result<Vec<RawActivity>> {
     activities(from_backup::parse(bytes, catalogue::Catalogue::bundled())?)
+}
+
+/// Reads the routines and schedule of a backup or plan file, naming
+/// catalogue exercises from the bundled catalogue.
+pub fn parse_routines(bytes: &[u8]) -> Result<routines::Routines> {
+    routines::parse(bytes, catalogue::Catalogue::bundled())
 }
 
 fn activities(workouts: Vec<Workout>) -> Result<Vec<RawActivity>> {

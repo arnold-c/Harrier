@@ -5,6 +5,7 @@ use harrier_core::Sport;
 use harrier_service::checks::{PlanCheck, Reschedule};
 use harrier_service::export::{LiftingApp, LiftingExport};
 use harrier_service::ics::{CalendarFeed, CalendarFeedStatus};
+use harrier_service::plan_import::{ImportSchedule, PlanImport};
 use harrier_service::planned::{EditScope, PlannedView};
 use harrier_service::plans::{ParsedPhases, PlanView};
 use harrier_service::workouts::{self, ParsedSteps, WorkoutPreview};
@@ -212,6 +213,20 @@ pub fn plan_templates_hidden(state: State<'_, AppState>) -> AppResult<Vec<String
 #[specta::specta]
 pub fn plan_templates_restore_builtins(state: State<'_, AppState>) -> AppResult<()> {
     Ok(state.lib.restore_builtin_templates()?)
+}
+
+/// Reads an openGym backup or plan file into library workouts and an
+/// unsaved plan template, laid out by `schedule` or as openGym runs it.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plan_templates_import_opengym(
+    state: State<'_, AppState>,
+    path: String,
+    schedule: Option<ImportSchedule>,
+) -> AppResult<PlanImport> {
+    Ok(state
+        .lib
+        .import_opengym_plan_file(std::path::Path::new(&path), schedule)?)
 }
 
 /// Deletes a custom template, or leaves a built-in one out of the list.

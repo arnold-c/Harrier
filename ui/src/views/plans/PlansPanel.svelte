@@ -9,9 +9,9 @@
   // a new template, or over its own when asked. A plan's strength sessions
   // export to openGym or Liftosaur from this week on.
   import { api, errorMessage, inTauri } from "../../api/client";
-  import type { Event, LibraryWorkout, LiftingApp, PlanTemplate, PlanView } from "../../api/bindings";
+  import type { Event, ImportSchedule, LibraryWorkout, LiftingApp, PlanImport, PlanTemplate, PlanView } from "../../api/bindings";
   import { askConfirm, askText, notify, tell } from "../../lib/ask";
-  import { saveFile } from "../../lib/dialog";
+  import { pickFile, saveFile } from "../../lib/dialog";
   import {
     LIFTING_APPS,
     copyName,
@@ -44,7 +44,8 @@
 
   type Editing =
     | { kind: "plan"; view: PlanView }
-    | { kind: "template"; template: PlanTemplate };
+    | { kind: "template"; template: PlanTemplate }
+    | { kind: "import"; result: PlanImport; path: string };
   let editing = $state<Editing | null>(null);
 
   async function reload() {
@@ -83,6 +84,28 @@
       const copy = await api.planTemplatesSave({ id: "", builtin: false, derived_from: t.id, spec: { ...t.spec, name } });
       await reload();
       editing = { kind: "template", template: copy };
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  const SCHEDULE_LABELS: Record<ImportSchedule, string> = {
+    weekly: "Weekly schedule",
+    rotation: "Rotation of days",
+  };
+
+  /**
+   * Imports an openGym backup or plan file (asking for it when no path is
+   * given) as a template to review, laid out by `schedule` or as openGym
+   * runs it.
+   */
+  async function importOpengym(path?: string, schedule: ImportSchedule | null = null) {
+    try {
+      const file = path ?? (await pickFile("openGym backup or plan file", ["json"]));
+      if (!file) return;
+      const result = await api.planTemplatesImportOpengym(file, schedule);
+      await reload();
+      editing = { kind: "import", result, path: file };
     } catch (e) {
       error = errorMessage(e);
     }
@@ -286,6 +309,33 @@
     actions={planActions(v)}
     onclose={() => (editing = null)}
   />
+{:else if editing?.kind === "import"}
+  {@const imp = editing}
+  {#key imp.result}
+    <PlanEditor
+      title={`Imported from openGym: ${imp.result.template.spec.name}`}
+      note={`${imp.result.workouts} routine${imp.result.workouts === 1 ? "" : "s"} saved to your workout library. Review the plan, then save it as a template.`}
+      spec={imp.result.template.spec}
+      {events}
+      {workouts}
+      actions={[{ label: "Save template", primary: true, run: (d) => saved(() => api.planTemplatesSave({ ...imp.result.template, spec: d.spec })) }]}
+      onclose={() => (editing = null)}
+    >
+      {#snippet header()}
+        {#if imp.result.schedules.length > 1}
+          <label class="row">
+            Lay out by
+            <select value={imp.result.schedule} onchange={(e) => importOpengym(imp.path, (e.target as HTMLSelectElement).value as ImportSchedule)}>
+              {#each imp.result.schedules as s, i (s)}
+                <option value={s}>{SCHEDULE_LABELS[s]}{i === 0 ? " (as openGym runs it)" : ""}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+        {#each imp.result.notes as n (n)}<p class="muted">{n}</p>{/each}
+      {/snippet}
+    </PlanEditor>
+  {/key}
 {:else if editing?.kind === "template"}
   {@const t = editing.template}
   <PlanEditor
@@ -364,6 +414,7 @@
             </button>
           {/if}
           <button onclick={() => (editing = { kind: "template", template: { id: "", builtin: false, derived_from: null, spec: newSpec() } })}>New template</button>
+          <button onclick={() => importOpengym()} title="Make a template from the routines and schedule in an openGym backup or shared plan file">Import from openGym…</button>
         </div>
       </div>
     </section>

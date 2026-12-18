@@ -302,6 +302,11 @@ export const commands = {
 	planTemplatesHidden: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("plan_templates_hidden", undefined, options),
 	/**  Lists every deleted built-in template again. */
 	planTemplatesRestoreBuiltins: (options?: InvokeOptions) => __TAURI_INVOKE<null>("plan_templates_restore_builtins", undefined, options),
+	/**
+	 *  Reads an openGym backup or plan file into library workouts and an
+	 *  unsaved plan template, laid out by `schedule` or as openGym runs it.
+	 */
+	planTemplatesImportOpengym: (path: string, schedule: ImportSchedule | null, options?: InvokeOptions) => __TAURI_INVOKE<PlanImport>("plan_templates_import_opengym", { path, schedule }, options),
 	plansList: (options?: InvokeOptions) => __TAURI_INVOKE<PlanView[]>("plans_list", undefined, options),
 	/**  Saves a plan and lays its workouts out from today on. */
 	plansSave: (plan: TrainingPlan, options?: InvokeOptions) => __TAURI_INVOKE<PlanView>("plans_save", { plan }, options),
@@ -1272,6 +1277,16 @@ export type ImportReport = {
 	outcome: ImportOutcome,
 };
 
+/**  How the imported plan lays out its routines. */
+export type ImportSchedule = 
+/**  On fixed weekdays, every week. */
+"weekly" | 
+/**
+ *  Routines and rest days in turn, day after day, over the weeks it
+ *  takes to come back round to Monday.
+ */
+"rotation";
+
 /**  One interval block inside an endurance template, scaled as % of CP. */
 export type IntervalBlock = {
 	label: string,
@@ -1784,6 +1799,19 @@ export type PlanCheck = {
 	kind: CheckKind,
 	severity: Severity,
 	message: string,
+};
+
+/**  An imported plan template, not yet saved, and what came with it. */
+export type PlanImport = {
+	template: PlanTemplate,
+	/**  The schedule laid out. */
+	schedule: ImportSchedule,
+	/**  Every schedule the file has, the one the app runs first. */
+	schedules: ImportSchedule[],
+	/**  Library workouts made or updated, one per routine. */
+	workouts: number,
+	/**  What did not carry over, and how it was laid out. */
+	notes: string[],
 };
 
 /**  A run of weeks with one purpose. */

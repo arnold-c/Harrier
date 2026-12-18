@@ -38,7 +38,7 @@ pub(super) fn looks_like(bytes: &[u8]) -> bool {
     head == Some(&b'{') && has(b"\"workouts\"") && has(b"\"customEx\"")
 }
 
-fn list<'a>(v: Option<&'a Value>) -> impl Iterator<Item = &'a Map<String, Value>> {
+pub(super) fn list<'a>(v: Option<&'a Value>) -> impl Iterator<Item = &'a Map<String, Value>> {
     v.and_then(Value::as_array)
         .into_iter()
         .flatten()
@@ -47,7 +47,7 @@ fn list<'a>(v: Option<&'a Value>) -> impl Iterator<Item = &'a Map<String, Value>
 
 /// A number, as the app reads one (`Number(x)`): a JSON number or a
 /// numeric string.
-fn num(m: &Map<String, Value>, key: &str) -> Option<f64> {
+pub(super) fn num(m: &Map<String, Value>, key: &str) -> Option<f64> {
     match m.get(key)? {
         Value::Number(n) => n.as_f64(),
         Value::String(s) => s.trim().parse().ok(),
@@ -56,7 +56,7 @@ fn num(m: &Map<String, Value>, key: &str) -> Option<f64> {
     .filter(|v: &f64| v.is_finite())
 }
 
-fn text<'a>(m: &'a Map<String, Value>, key: &str) -> &'a str {
+pub(super) fn text<'a>(m: &'a Map<String, Value>, key: &str) -> &'a str {
     m.get(key).and_then(Value::as_str).map_or("", str::trim)
 }
 
@@ -65,7 +65,7 @@ fn positive(v: Option<f64>) -> Option<f64> {
 }
 
 /// The profile's names for exercises and routines.
-struct Names<'a> {
+pub(super) struct Names<'a> {
     catalogue: &'a Catalogue,
     custom: HashMap<&'a str, &'a str>,
     merged: HashMap<&'a str, &'a str>,
@@ -73,7 +73,7 @@ struct Names<'a> {
 }
 
 impl<'a> Names<'a> {
-    fn new(state: &'a Map<String, Value>, catalogue: &'a Catalogue) -> Self {
+    pub(super) fn new(state: &'a Map<String, Value>, catalogue: &'a Catalogue) -> Self {
         let by_id = |key: &str, name: &str| {
             list(state.get(key))
                 .filter_map(|m| Some((m.get("id")?.as_str()?, text(m, name))))
@@ -109,7 +109,7 @@ impl<'a> Names<'a> {
         cur
     }
 
-    fn exercise(&self, id: &'a str) -> String {
+    pub(super) fn exercise(&self, id: &'a str) -> String {
         let id = self.merged_into(id);
         match self.custom.get(id) {
             Some(name) if !name.is_empty() => name.to_string(),

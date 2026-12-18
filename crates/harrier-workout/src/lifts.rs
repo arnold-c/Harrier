@@ -8,12 +8,17 @@
 //! a set is that exercise's rest. Warm-up steps are warm-up sets; unnamed
 //! warm-ups (a jog, a row) and cool-downs are left out. Weights, RPE and
 //! RIR targets carry over (RIR as RPE 10 − RIR); other targets do not.
+//!
+//! [`workout`] goes the other way, so lifts from a gym app become a
+//! strength workout that reads back as the same lifts.
 
+use harrier_core::Sport;
 use harrier_core::routine::{Amount, Lift, LiftSet};
 use harrier_core::strength::rpe_from_rir;
 
 use crate::model::{
-    StepIntensity, StepLength, TargetKind, Workout, WorkoutBlock, WorkoutItem, WorkoutStep,
+    StepIntensity, StepLength, StepTarget, TargetKind, ValueRange, Workout, WorkoutBlock,
+    WorkoutItem, WorkoutStep,
 };
 
 /// The lifts of `w`, in order.
@@ -29,6 +34,125 @@ pub fn lifts(w: &Workout) -> Vec<Lift> {
         }
     }
     b.finish()
+}
+
+/// Lifts as a strength workout named `name`: an exercise's warm-ups as
+/// warm-up steps, its sets as a block repeated once per set (or one step
+/// each when they differ) with its rest after each, and a superset as one
+/// block of its exercises repeated for its rounds. A set's target is its
+/// weight, else its RPE.
+pub fn workout(name: &str, description: &str, lifts: &[Lift]) -> Workout {
+    let mut items = Vec::new();
+    let mut i = 0;
+    while i < lifts.len() {
+        let group = &lifts[i].superset;
+        let n = match group {
+            Some(g) => lifts[i..]
+                .iter()
+                .take_while(|l| l.superset.as_ref() == Some(g))
+                .count(),
+            None => 1,
+        };
+        let these = &lifts[i..i + n];
+        for l in these {
+            items.extend(l.warmups.iter().map(|s| set_step(&l.name, s, true, None)));
+        }
+        items.push(match group {
+            Some(g) => superset_block(g, these),
+            None => lift_block(&these[0]),
+        });
+        i += n;
+    }
+    Workout {
+        name: name.to_string(),
+        sport: Sport::Strength,
+        sub_sport: None,
+        description: description.to_string(),
+        pool_length_m: None,
+        items,
+    }
+}
+
+fn lift_block(l: &Lift) -> WorkoutItem {
+    let note = Some(l.note.as_str()).filter(|n| !n.trim().is_empty());
+    let alike = l.sets.windows(2).all(|w| w[0] == w[1]);
+    let (repeat, sets): (u32, &[LiftSet]) = if alike && !l.sets.is_empty() {
+        (l.sets.len() as u32, &l.sets[..1])
+    } else {
+        (1, &l.sets)
+    };
+    let mut items = Vec::new();
+    for (k, s) in sets.iter().enumerate() {
+        items.push(set_step(&l.name, s, false, note.filter(|_| k == 0)));
+        items.extend(rest_step(l.rest_s));
+    }
+    WorkoutItem::Block(WorkoutBlock {
+        label: Some(l.name.clone()),
+        repeat,
+        items,
+    })
+}
+
+fn superset_block(group: &str, lifts: &[Lift]) -> WorkoutItem {
+    let rounds = lifts.iter().map(|l| l.sets.len()).max().unwrap_or(1).max(1);
+    let mut items = Vec::new();
+    for l in lifts {
+        if let Some(s) = l.sets.first() {
+            let note = Some(l.note.as_str()).filter(|n| !n.trim().is_empty());
+            items.push(set_step(&l.name, s, false, note));
+        }
+    }
+    items.extend(rest_step(lifts.last().and_then(|l| l.rest_s)));
+    WorkoutItem::Block(WorkoutBlock {
+        label: Some(group.to_string()),
+        repeat: rounds as u32,
+        items,
+    })
+}
+
+fn set_step(name: &str, s: &LiftSet, warmup: bool, note: Option<&str>) -> WorkoutItem {
+    let length = match s.amount {
+        Amount::Reps(r) => StepLength::Reps { reps: r },
+        Amount::Seconds(sec) => StepLength::Time {
+            seconds: sec as f64,
+        },
+        Amount::Metres(m) => StepLength::Distance { metres: m },
+        Amount::Max => StepLength::Open,
+    };
+    let target = match (s.weight_kg, s.rpe) {
+        (Some(kg), _) => Some((TargetKind::Weight, kg)),
+        (None, Some(rpe)) => Some((TargetKind::Rpe, rpe)),
+        _ => None,
+    }
+    .map(|(kind, v)| StepTarget {
+        kind,
+        range: ValueRange::single(v),
+        ramp: false,
+    });
+    WorkoutItem::Step(WorkoutStep {
+        label: Some(name.to_string()),
+        length,
+        intensity: if warmup {
+            StepIntensity::Warmup
+        } else {
+            StepIntensity::Active
+        },
+        target,
+        cadence: None,
+        note: note.map(str::to_string),
+    })
+}
+
+fn rest_step(rest_s: Option<u32>) -> Option<WorkoutItem> {
+    let s = rest_s.filter(|s| *s > 0)?;
+    Some(WorkoutItem::Step(WorkoutStep {
+        label: Some("Rest".into()),
+        length: StepLength::Time { seconds: s as f64 },
+        intensity: StepIntensity::Rest,
+        target: None,
+        cadence: None,
+        note: None,
+    }))
 }
 
 /// A step read as part of a lift.
@@ -367,6 +491,53 @@ mod tests {
         let l = lifts_of("Warmup\n- Band pull-apart 15reps");
         assert_eq!(l[0].sets, vec![reps(15, None, None)]);
         assert!(l[0].warmups.is_empty());
+    }
+
+    #[test]
+    fn lifts_become_a_workout_that_reads_back_as_them() {
+        let lift = |name: &str, sets: Vec<LiftSet>, rest: u32| Lift {
+            name: name.into(),
+            sets,
+            rest_s: Some(rest),
+            ..Lift::default()
+        };
+        let mut squat = lift(
+            "Barbell Full Squat",
+            vec![reps(8, Some(61.2), None); 3],
+            150,
+        );
+        squat.warmups = vec![reps(6, Some(20.4), None), reps(8, Some(43.1), None)];
+        squat.note = "brace".into();
+        let bench = lift(
+            "Barbell Bench Press",
+            vec![
+                reps(8, Some(52.2), None),
+                reps(6, Some(55.0), None),
+                reps(5, None, Some(10.0)),
+            ],
+            120,
+        );
+        let mut curl = lift("Barbell Curl", vec![reps(10, Some(29.5), None); 2], 0);
+        curl.superset = Some("Arms".into());
+        let mut raise = lift(
+            "Dumbbell Lateral Raise",
+            vec![reps(12, Some(6.8), None); 2],
+            90,
+        );
+        raise.superset = Some("Arms".into());
+        let plank = lift(
+            "Front Plank",
+            vec![LiftSet {
+                amount: Amount::Seconds(60),
+                weight_kg: None,
+                rpe: None,
+            }],
+            60,
+        );
+        let all = vec![squat, bench, curl, raise, plank];
+        let w = workout("Full Body A", "From openGym", &all);
+        assert_eq!((w.sport, w.name.as_str()), (Sport::Strength, "Full Body A"));
+        assert_eq!(lifts(&w), all);
     }
 
     #[test]

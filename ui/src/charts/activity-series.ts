@@ -14,6 +14,7 @@ import type { Unsubscriber } from "svelte/store";
 import type { DataRequest, Lap, PowerUnits, StreamKey } from "../api/bindings";
 import { SPORT_COLOURS, distance as distanceText, duration } from "../lib/format";
 import { coveredMetres, nestLaps, rangeToX } from "./laps";
+import { rangeStatsPane } from "./range-stats";
 import type { DecodedSeries } from "../api/raw";
 import { mergeFieldHighlights } from "../app/review";
 import type { MergeEmphasis } from "../lib/merge";
@@ -170,6 +171,8 @@ export const activitySeries: ChartType<SeriesConfig> = {
       whiteSpace: "nowrap",
     });
     el.appendChild(tooltip);
+    // The laps table: the list of laps above the numbers of the lap hovered
+    // or the selection, which stay in view however long the list is.
     const lapsPanel = document.createElement("div");
     lapsPanel.className = "laps-panel";
     Object.assign(lapsPanel.style, {
@@ -177,11 +180,15 @@ export const activitySeries: ChartType<SeriesConfig> = {
       top: "0",
       left: "0",
       bottom: "0",
-      overflow: "auto",
+      display: "flex",
+      flexDirection: "column",
+      overflow: "hidden",
       borderRight: "1px solid var(--border)",
       background: "var(--panel)",
       fontSize: "calc(11px * var(--font-scale, 1))",
     });
+    const lapsList = document.createElement("div");
+    Object.assign(lapsList.style, { flex: "1 1 auto", minHeight: "0", overflow: "auto" });
     el.appendChild(lapsPanel);
 
     /** The laps, and a group's parts, from the results. */
@@ -220,7 +227,12 @@ export const activitySeries: ChartType<SeriesConfig> = {
       ];
     }
 
-    const lapsWidth = () => (cfg.lap_table !== false && lapRows().length > 0 ? (lapsOpen ? LAPS_OPEN_W : LAPS_FOLDED_W) : 0);
+    /** What a stretch is called when it is one of the table's rows. */
+    const labelFor = (r: SecondsRange) => lapRows().find((l) => Math.abs(l.start_s - r.start_s) < 1 && Math.abs(l.end_s - r.end_s) < 1)?.label ?? null;
+    const stats = rangeStatsPane(ctx, { distance, labelFor });
+    /** Shown with laps to list, or for the numbers (built-in charts only). */
+    const lapsWidth = () =>
+      cfg.lap_table !== false && (lapRows().length > 0 || ctx.actions) ? (lapsOpen ? LAPS_OPEN_W : LAPS_FOLDED_W) : 0;
 
     /** Selects a lap or part and zooms to it; again, clears both. */
     function chooseLap(key: string, r: { start_s: number; end_s: number }) {
@@ -259,10 +271,21 @@ export const activitySeries: ChartType<SeriesConfig> = {
         lapsOpen = !lapsOpen;
         render();
       };
+      Object.assign(head.style, { flex: "none" });
       lapsPanel.appendChild(head);
       if (!lapsOpen) return;
+      lapsList.innerHTML = "";
+      lapsPanel.append(lapsList, stats.el);
       const dist = distance();
-      for (const r of lapRows()) {
+      const rows = lapRows();
+      if (rows.length === 0) {
+        const none = document.createElement("p");
+        none.className = "muted";
+        Object.assign(none.style, { margin: "2px 6px" });
+        none.textContent = "No laps.";
+        lapsList.appendChild(none);
+      }
+      for (const r of rows) {
         const row = document.createElement("div");
         row.className = "lap-row";
         row.dataset.key = r.key;
@@ -285,7 +308,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
         row.onclick = () => chooseLap(r.key, r);
         row.onmouseenter = () => ctx.setHoverRange?.({ start_s: r.start_s, end_s: r.end_s });
         row.onmouseleave = () => ctx.setHoverRange?.(null);
-        lapsPanel.appendChild(row);
+        lapsList.appendChild(row);
       }
       markHoveredRow();
     }
@@ -784,6 +807,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
       },
       destroy() {
         clearTimeout(refetch);
+        stats.destroy();
         subs.forEach((u) => u());
         el.innerHTML = "";
       },

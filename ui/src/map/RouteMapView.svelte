@@ -15,6 +15,7 @@
   import type { Map as MapLibre } from "maplibre-gl";
   import type { DataRequest, Lap, SegmentEffort, TestInterval } from "../api/bindings";
   import { nestLaps } from "../charts/laps";
+  import { rangeStatsPane } from "../charts/range-stats";
   import type { ChartContext, DataResult } from "../charts/types";
   import { nearestIndex, pick } from "../charts/util";
   import { NO_FILTER, effortColour, filterEfforts } from "../lib/efforts";
@@ -140,6 +141,18 @@
     frame();
   }
 
+  /** What a stretch is called when it is one of the panel's items. */
+  function labelFor(r: { start_s: number; end_s: number }): string | null {
+    return [...intervals, ...segments].find((i) => Math.abs(i.start_s - r.start_s) < 1 && Math.abs(i.end_s - r.end_s) < 1)?.label ?? null;
+  }
+
+  /** Places the numbers of the hovered item or the selection under the panel's lists. */
+  function statsPane(node: HTMLElement) {
+    const pane = rangeStatsPane(ctx, { distance: () => series.get("distance") ?? null, labelFor });
+    node.appendChild(pane.el);
+    return { destroy: pane.destroy };
+  }
+
   // --- Other efforts and the replay -----------------------------------------
 
   let others = $state.raw<SegmentEffort[]>([]);
@@ -251,6 +264,8 @@
   let layer: RouteLayer | null = null;
   let ready = $state(false);
   let drawnLength = -1;
+  /** Whether the map is zoomed to the plots' selection, to zoom back out when it clears. */
+  let fittedToSelection = false;
 
   /** The x value (seconds or metres) of route point `i`. */
   function xOf(i: number): number | null {
@@ -365,9 +380,24 @@
         }),
         ctx.selection.subscribe((sel) => {
           if (!route) return;
-          if (!sel) return layer?.select([]);
+          if (!sel) {
+            layer?.select([]);
+            // Back out to what the map showed before the selection.
+            if (fittedToSelection) {
+              fittedToSelection = false;
+              const items = chosenItems;
+              layer?.fit(items.length > 0 ? items.flatMap((i) => routeSlice(route!, i.start_s, i.end_s)) : route.coordinates);
+            }
+            return;
+          }
           const [a, b] = [pointAt(sel[0]), pointAt(sel[1])];
-          layer?.select(a !== null && b !== null ? route.coordinates.slice(a, b + 1) : []);
+          const stretch = a !== null && b !== null ? route.coordinates.slice(a, b + 1) : [];
+          layer?.select(stretch);
+          // Zoom to the selection, as to a chosen lap.
+          if (stretch.length >= 2) {
+            layer?.fit(stretch);
+            fittedToSelection = true;
+          }
         }),
       );
     });
@@ -393,6 +423,8 @@
         {#if chosen.length > 0}<button onclick={clearChosen} title="Show the whole activity">Clear</button>{/if}
         <button onclick={() => (panelOpen = false)} title="Hide this panel">‹</button>
       </div>
+      <!-- The lists scroll above the numbers of the hovered item or the selection. -->
+      <div class="lists">
       {#each [{ name: "Intervals", items: intervals, empty: "No laps." }, { name: "Segments", items: segments, empty: "No segments on this activity." }] as group (group.name)}
         <h5>{group.name}</h5>
         {#each group.items as it (it.key)}
@@ -463,6 +495,8 @@
           </ol>
         {/if}
       {/if}
+      </div>
+      <div class="stats-slot" use:statsPane></div>
     </aside>
   {:else}
     <button class="open" onclick={() => (panelOpen = true)} title="Show intervals and segments">☰</button>
@@ -482,16 +516,26 @@
   aside {
     width: 240px;
     flex: none;
-    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
     border-right: 1px solid var(--border);
-    padding: 4px 6px;
     font-size: calc(12px * var(--font-scale, 1));
   }
   .head {
-    position: sticky;
-    top: 0;
+    flex: none;
     background: var(--panel);
-    padding-bottom: 2px;
+    padding: 4px 6px 2px;
+  }
+  .lists {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 0 6px 4px;
+  }
+  /* The numbers' pane sizes itself against the panel. */
+  .stats-slot {
+    display: contents;
   }
   .head button {
     padding: 0 6px;

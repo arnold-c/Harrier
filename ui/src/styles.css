@@ -176,6 +176,43 @@ th.num {
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
 }
 
+/* Numbers of the lap, segment or selection under the lap lists of the
+   plots and the map; see charts/range-stats.ts. */
+.range-stats {
+  flex: none;
+  max-height: 55%;
+  overflow: auto;
+  padding: 4px 6px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  font-variant-numeric: tabular-nums;
+}
+.range-stats:empty {
+  display: none;
+}
+.range-stats .rs-title {
+  font-weight: 600;
+  margin-bottom: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.range-stats .rs-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 8px;
+}
+.range-stats .rs-label {
+  color: var(--muted);
+}
+.range-stats .rs-value {
+  text-align: right;
+  white-space: nowrap;
+}
+.range-stats p {
+  margin: 0;
+}
+
 /* Words the Settings search found; see lib/settings-search.ts. */
 ::highlight(settings-search) {
   background: rgba(255, 200, 0, 0.45);

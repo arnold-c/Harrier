@@ -63,6 +63,7 @@ export function activityActions(id: number): HostActions {
     },
     workoutCodes: () => api.workoutCodes(),
     proposeThresholds: (p) => thresholdProposal.set(p),
+    rangeStats: (startS, endS) => api.rangeStats(id, startS, endS),
     async addTestIntervalRange(startS, endS) {
       const t = await api.testIntervalAddRange(id, startS, endS);
       await reload();

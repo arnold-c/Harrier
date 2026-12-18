@@ -5,11 +5,11 @@
   // the range's mean HR, power and grade-adjusted pace).
   import { onMount } from "svelte";
   import { api, errorMessage, getStreams } from "../../api/client";
-  import { onActions } from "../../app/actions";
+  import { bindings, onActions, shortcutHint } from "../../app/actions";
   import type { RangeStats } from "../../api/client";
   import { nearestIndex } from "../../charts/util";
   import { escapeClose } from "../../lib/escape";
-  import { SUB_SPORTS, activityDate, distance, duration, elevation, speed, subSportKey, subSportLabel } from "../../lib/format";
+  import { SUB_SPORTS, activityDate, distance, duration, subSportKey, subSportLabel } from "../../lib/format";
   import { activityDetail, bumpData, selection, sportUnits, xAxis } from "../../state/context";
   import { activityActions } from "../../layout/context";
   import { notify } from "../../lib/ask";
@@ -152,16 +152,10 @@
   {@const a = $activityDetail.activity}
   {@const u = $sportUnits(a.sport, a.sub_sport)}
   <div class="strip panel row">
+    <!-- Its numbers show under the lap lists of the plots and the map. -->
     <b>Selection</b>
     <span>{duration(stats.duration_s)}</span>
-    {#if stats.distance_m !== null}<span>{distance(stats.distance_m, u, 2)}</span>{/if}
-    {#if stats.distance_m}<span>{speed(stats.distance_m / stats.duration_s, u, a.sport)}</span>{/if}
-    {#if ch("hr")?.avg}<span>HR {Math.round(ch("hr")!.avg!)} / {Math.round(ch("hr")!.max!)}</span>{/if}
-    {#if ch("power")?.avg}<span>{Math.round(ch("power")!.avg!)} W</span>{/if}
-    {#if stats.np}<span>NP {Math.round(stats.np)} W</span>{/if}
-    {#if stats.np_wkg}<span>{stats.np_wkg.toFixed(2)} W/kg</span>{/if}
-    {#if stats.ascent_m}<span>↑ {elevation(stats.ascent_m, u)}</span>{/if}
-    {#if stats.vam && stats.ascent_m && stats.ascent_m > 20}<span>VAM {Math.round(stats.vam)} m/h</span>{/if}
+    {#if stats.distance_m}<span>{distance(stats.distance_m, u, 2)}</span>{/if}
     {#if stats.drift}
       <span title={`HR drift between the selection's halves, on ${stats.drift.basis === "power" ? "power" : "grade-adjusted pace"}. 3.5–5 % marks the aerobic threshold.`}>
         Drift {stats.drift.percent.toFixed(1)} %
@@ -177,7 +171,7 @@
     {/if}
     {#if a.is_test}<button onclick={addTest}>Add as test interval</button>{/if}
     {#if $activityDetail.channels.includes("lat")}<button onclick={createSegment}>Create segment</button>{/if}
-    <button onclick={() => selection.set(null)}>Clear</button>
+    <button onclick={() => selection.set(null)} title={`Clear the selection${shortcutHint($bindings, "selection-clear")}`}>Clear</button>
   </div>
 {/if}
 {#if error}<p class="error">{error}</p>{/if}

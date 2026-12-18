@@ -5,7 +5,7 @@
 import type { Readable, Writable } from "svelte/store";
 import type { ReplayClock } from "../lib/clock";
 import type { EffortChoice } from "../lib/efforts";
-import type { ActivityDetail, ActivityPatch, DataRequest, Sport, TestInterval, XAxis } from "../api/bindings";
+import type { ActivityDetail, ActivityPatch, DataRequest, RangeStats, Sport, TestInterval, XAxis } from "../api/bindings";
 import type { DecodedResult } from "../api/raw";
 import type { Units } from "../lib/format";
 import type { UnitsFor } from "../lib/units";
@@ -56,6 +56,8 @@ export interface HostActions {
   workoutCodes(): Promise<string[]>;
   /** Offers thresholds measured on the activity for saving. */
   proposeThresholds(p: ThresholdProposal): void;
+  /** The numbers of a stretch of the activity, in seconds after its start. */
+  rangeStats(startS: number, endS: number): Promise<RangeStats>;
 }
 
 export interface ChartContext {

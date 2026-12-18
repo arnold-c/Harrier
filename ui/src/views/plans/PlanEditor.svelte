@@ -38,6 +38,7 @@
     type PlanAction as Action,
     type SlotRef,
   } from "../../lib/plans";
+  import CalendarWithDetail from "../plan/CalendarWithDetail.svelte";
   import PlanCalendar from "../plan/PlanCalendar.svelte";
   import PlanForecast from "../plan/PlanForecast.svelte";
   import WorkoutDetail from "../plan/WorkoutDetail.svelte";
@@ -409,20 +410,23 @@
   <h4>Calendar</h4>
   {#if previewError}<p class="error">{previewError}</p>{/if}
   {#if calendarStart}
-    <div class="calendar-row" class:with-detail={selected !== null}>
-      <PlanCalendar
-        {entries}
-        {marks}
-        bind:span
-        bind:anchor
-        home={calendarStart}
-        homeLabel="Plan start"
-        selected={selectedKey}
-        onselect={(e) => (selectedKey = selectedKey === e.key ? null : e.key)}
-      />
-      {#if selected}
-        {@const v = selected}
-        <div class="detail-col">
+    {@const home = calendarStart}
+    <CalendarWithDetail open={selected !== null}>
+      {#snippet calendar()}
+        <PlanCalendar
+          {entries}
+          {marks}
+          bind:span
+          bind:anchor
+          {home}
+          homeLabel="Plan start"
+          selected={selectedKey}
+          onselect={(e) => (selectedKey = selectedKey === e.key ? null : e.key)}
+        />
+      {/snippet}
+      {#snippet detail()}
+        {#if selected}
+          {@const v = selected}
           <WorkoutDetail view={v} onclose={() => (selectedKey = null)}>
             {#snippet actions()}
               {#if !readonly && v.planned.workout_id}
@@ -444,11 +448,9 @@
               </span>
             </label>
           {/if}
-        </div>
-      {:else}
-        <p class="muted hint">Click a workout to see it.</p>
-      {/if}
-    </div>
+        {/if}
+      {/snippet}
+    </CalendarWithDetail>
   {:else}
     <p class="muted">Choose a start or an event to end on to lay the plan out.</p>
   {/if}
@@ -491,24 +493,6 @@
   }
   .plan-editor > h4 {
     margin: 6px 0 0;
-  }
-  .calendar-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-    align-items: start;
-  }
-  .calendar-row.with-detail {
-    grid-template-columns: minmax(0, 2.2fr) minmax(260px, 1fr);
-  }
-  .hint {
-    margin: 0;
-  }
-  .detail-col {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 0;
   }
   .slot-workout {
     display: flex;

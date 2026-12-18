@@ -38,6 +38,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/030_races_variants.sql")),
         M::up(include_str!("migrations/031_template_replaces.sql")),
         M::up(include_str!("migrations/032_hidden_templates.sql")),
+        M::up(include_str!("migrations/033_plan_start_any_day.sql")),
     ])
 }
 
@@ -67,6 +68,34 @@ mod tests {
                 {"percent": 81.0, "of": "lthr"},
                 {"percent": 90.5, "of": "lthr"},
             ])
+        );
+    }
+
+    #[test]
+    fn plans_made_before_start_on_their_mondays() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let m = migrations();
+        m.to_version(&mut conn, 32).unwrap();
+        for start in ["2026-03-02", "2026-03-04", "2026-03-08", "2026-03-09"] {
+            conn.execute(
+                "INSERT INTO training_plan (athlete_id, name, spec_json, start_date, created_at)
+                 VALUES (1, 'p', '{}', ?1, 0)",
+                [start],
+            )
+            .unwrap();
+        }
+        m.to_latest(&mut conn).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT start_date FROM training_plan ORDER BY id")
+            .unwrap();
+        let starts: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            starts,
+            ["2026-03-02", "2026-03-02", "2026-03-02", "2026-03-09"]
         );
     }
 }

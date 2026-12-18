@@ -33,6 +33,7 @@
     startForEnd,
     today,
     totalWeeks,
+    weekdayOf,
     weeksOf,
     type PlanAction as Action,
     type SlotRef,
@@ -126,7 +127,7 @@
 
   // The calendar opens on the plan's first week, and follows a new start.
   $effect(() => {
-    if (calendarStart) anchor = mondayOf(calendarStart);
+    if (calendarStart) anchor = calendarStart;
   });
 
   // Lay the draft out again when it or a workout it uses changes.
@@ -293,7 +294,9 @@
           {#each events as ev (ev.id)}<option value={ev.id}>{ev.date} · {ev.priority ? `${ev.priority} · ` : ""}{ev.name}</option>{/each}
         </select>
       </label>
-      <label>Starts <input type="date" bind:value={planStart} placeholder={effectiveStart ?? ""} /></label>
+      <label title="The plan's first day, on any day of the week; its weeks run from that weekday">
+        Starts on <input type="date" bind:value={planStart} placeholder={effectiveStart ?? ""} />
+      </label>
     {:else}
       <label title="Templates have no dates; the calendar below lays this one out from here">
         Preview from <input type="date" bind:value={previewStart} />
@@ -302,7 +305,8 @@
     <label class="wide">Description <textarea rows="2" bind:value={draft.description} disabled={readonly}></textarea></label>
   </div>
   <p class="muted">
-    {totalWeeks(draft)} weeks{#if effectiveStart}: {effectiveStart} to {planEnd(draft, effectiveStart)}{/if}.
+    {totalWeeks(draft)} weeks{#if effectiveStart}: {DAY_NAMES[weekdayOf(effectiveStart)]} {effectiveStart} to {DAY_NAMES[weekdayOf(planEnd(draft, effectiveStart))]}
+      {planEnd(draft, effectiveStart)}, each week running {DAY_NAMES[weekdayOf(effectiveStart)]} to {DAY_NAMES[(weekdayOf(effectiveStart) + 6) % 7]}{/if}.
     {#if isPlan}Saving lays workouts out again from today; days you edited, did or skipped stay.{/if}
   </p>
 
@@ -372,8 +376,8 @@
       {#if weeks.length}
         <h4>Weeks</h4>
         <div class="weeks">
-          {#each weeks as w (w.monday)}
-            <div class="week" title={`${w.monday} · ${w.phase} · ×${w.factor}`}>
+          {#each weeks as w (w.start)}
+            <div class="week" title={`${w.start} · ${w.phase} · ×${w.factor}`}>
               <div class="bar" style:height="{Math.min(100, w.factor * 60)}%" class:easy={w.factor < 1}></div>
             </div>
           {/each}
@@ -411,7 +415,7 @@
         {marks}
         bind:span
         bind:anchor
-        home={mondayOf(calendarStart)}
+        home={calendarStart}
         homeLabel="Plan start"
         selected={selectedKey}
         onselect={(e) => (selectedKey = selectedKey === e.key ? null : e.key)}

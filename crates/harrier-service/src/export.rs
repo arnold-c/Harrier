@@ -8,7 +8,6 @@ use harrier_core::Sport;
 use harrier_core::routine::{Programme, ProgrammeWeek, Session};
 use harrier_import::opengym::catalogue::Catalogue;
 use harrier_import::{ExportFile, liftosaur, opengym};
-use harrier_workout::plan::monday_of;
 use harrier_workout::{Context, PlannedStatus, Workout, fit, lifts};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -78,24 +77,24 @@ impl Library {
         Ok(paths)
     }
 
-    /// The strength sessions plan `id` lays out from the week of `from` on,
-    /// week by week, as planned on the calendar (edits and moves included,
-    /// skipped ones left out). Weeks before the first session and after
-    /// the last are dropped.
+    /// The strength sessions plan `id` lays out from its week holding
+    /// `from` on, week by week of the plan, as planned on the calendar
+    /// (edits and moves included, skipped ones left out). Weeks before the
+    /// first session and after the last are dropped.
     pub fn plan_programme(&self, id: i64, from: NaiveDate) -> Result<Programme> {
         let plan = self.plan_one(id)?;
-        let first = monday_of(plan.start);
-        let start = first.max(monday_of(from));
+        let first = plan.start;
+        let start = first + Duration::weeks((from - first).num_days().div_euclid(7).max(0));
         let end = plan.spec.end_for_start(plan.start);
         let mut weeks: Vec<ProgrammeWeek> = Vec::new();
-        let mut monday = start;
-        while monday <= end {
-            let index = ((monday - first).num_days() / 7) as u32;
+        let mut week_start = start;
+        while week_start <= end {
+            let index = ((week_start - first).num_days() / 7) as u32;
             weeks.push(ProgrammeWeek {
                 deload: plan.spec.is_recovery_week(index),
                 sessions: Vec::new(),
             });
-            monday += Duration::days(7);
+            week_start += Duration::days(7);
         }
         for v in self.planned(start, end)? {
             if v.planned.plan_id != Some(id)
@@ -108,7 +107,7 @@ impl Library {
             if lifts.is_empty() {
                 continue;
             }
-            let week = ((monday_of(v.planned.date) - start).num_days() / 7) as usize;
+            let week = ((v.planned.date - start).num_days() / 7) as usize;
             weeks[week].sessions.push(Session {
                 weekday: v.planned.date.weekday().num_days_from_monday() as u8,
                 name: v.workout.name.clone(),
@@ -163,6 +162,7 @@ impl Library {
 mod tests {
     use super::*;
     use chrono::{Duration, Local};
+    use harrier_workout::plan::monday_of;
 
     #[test]
     fn exports_planned_workouts_to_a_folder() {

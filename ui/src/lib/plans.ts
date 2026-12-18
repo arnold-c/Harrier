@@ -1,6 +1,6 @@
 // Plan editing helpers: new phases and slots, the week pattern as text,
-// and a plan's weeks and dates (weeks start on Monday, as in
-// crates/harrier-workout/src/plan.rs).
+// and a plan's weeks and dates. A plan's weeks run from its start day,
+// whatever weekday that is, as in crates/harrier-workout/src/plan.rs.
 
 import type { LiftingApp, LiftingExport, PhaseKind, PlanPhase, PlanSlot, PlanSpec, PlanTemplate } from "../api/bindings";
 import { addDays, isoDate, parseDate } from "./format";
@@ -73,22 +73,27 @@ export function mondayOf(date: string): string {
 
 /** A plan's last day for a start. */
 export function planEnd(spec: PlanSpec, start: string): string {
-  return addDays(mondayOf(start), totalWeeks(spec) * 7 - 1);
+  return addDays(start, totalWeeks(spec) * 7 - 1);
 }
 
-/** The start that puts `end` (an event) in the plan's last week. */
+/** The start that makes `end` (an event) the plan's last day. */
 export function startForEnd(spec: PlanSpec, end: string): string {
-  return addDays(mondayOf(end), -7 * Math.max(0, totalWeeks(spec) - 1));
+  return addDays(end, -Math.max(0, totalWeeks(spec) * 7 - 1));
 }
 
-/** One row per week: its Monday, phase and volume factor before progression. */
-export function weeksOf(spec: PlanSpec, start: string): { monday: string; phase: string; factor: number }[] {
-  let monday = mondayOf(start);
-  const out: { monday: string; phase: string; factor: number }[] = [];
+/** Weekday of a date as slots number them, 0 for Monday. */
+export function weekdayOf(date: string): number {
+  return (parseDate(date).getDay() + 6) % 7;
+}
+
+/** One row per week of the plan: its first day, phase and volume factor before progression. */
+export function weeksOf(spec: PlanSpec, start: string): { start: string; phase: string; factor: number }[] {
+  let first = start;
+  const out: { start: string; phase: string; factor: number }[] = [];
   for (const p of spec.phases) {
     for (let w = 0; w < p.weeks; w++) {
-      out.push({ monday, phase: p.name, factor: p.pattern.length ? p.pattern[w % p.pattern.length] : 1 });
-      monday = addDays(monday, 7);
+      out.push({ start: first, phase: p.name, factor: p.pattern.length ? p.pattern[w % p.pattern.length] : 1 });
+      first = addDays(first, 7);
     }
   }
   return out;
@@ -100,7 +105,7 @@ export function phaseMarks(spec: PlanSpec, start: string): { date: string; text:
     const starts = i === 0 || all[i - 1].phase !== w.phase;
     const easy = w.factor < 1 ? `recovery week ×${w.factor}` : "";
     const text = [starts ? `${w.phase} starts` : "", easy].filter(Boolean).join(" · ");
-    return text ? [{ date: w.monday, text }] : [];
+    return text ? [{ date: w.start, text }] : [];
   });
 }
 
@@ -127,10 +132,10 @@ export type SlotRef = { phase: number; slot: number };
  * `date` (at `time`) from, or null when none does.
  */
 export function slotOf(spec: PlanSpec, start: string, date: string, workoutId: string, time: string | null): SlotRef | null {
-  const days = Math.round((parseDate(date).getTime() - parseDate(mondayOf(start)).getTime()) / 86_400_000);
+  const days = Math.round((parseDate(date).getTime() - parseDate(start).getTime()) / 86_400_000);
   if (days < 0) return null;
   let week = Math.floor(days / 7);
-  const day = days % 7;
+  const day = weekdayOf(date);
   for (const [phase, p] of spec.phases.entries()) {
     if (week < p.weeks) {
       const slot = p.slots.findIndex((s) => s.day === day && s.workout_id === workoutId && (s.time ?? null) === time);

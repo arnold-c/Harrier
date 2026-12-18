@@ -569,6 +569,29 @@ mod tests {
     }
 
     #[test]
+    fn plans_start_on_the_day_chosen() {
+        let (_dir, lib) = lib();
+        // Mondays and Thursdays, from a Wednesday.
+        let start =
+            harrier_workout::plan::monday_of(today() + Duration::days(7)) + Duration::days(2);
+        let v = lib
+            .apply_plan_template("builtin:strength-maintenance-4", None, Some(start), None)
+            .unwrap();
+        assert_eq!((v.plan.start, v.end), (start, start + Duration::days(27)));
+        let rows = lib.planned(start - Duration::days(7), v.end).unwrap();
+        assert_eq!(rows.len(), 8);
+        assert_eq!(
+            rows[0].planned.date,
+            start + Duration::days(1),
+            "the Thursday after"
+        );
+        assert!(
+            rows.iter()
+                .all(|r| r.planned.date >= start && r.planned.date <= v.end)
+        );
+    }
+
+    #[test]
     fn deleted_built_ins_leave_the_list_until_restored() {
         let (_dir, lib) = lib();
         let id = "builtin:run-10k-10";

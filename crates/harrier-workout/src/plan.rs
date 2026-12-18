@@ -1,7 +1,8 @@
 //! Plan templates: phases of weeks with a repeating load pattern, weekly
 //! slots of library workouts, and a progression of volume and intensity
 //! from one load week to the next. Generating a plan lays its slots out on
-//! dates with the scales each week calls for.
+//! dates with the scales each week calls for. A plan's weeks run from its
+//! start, whatever day that is, so nothing is laid out before it.
 
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime, Weekday};
 use serde::{Deserialize, Serialize};
@@ -48,7 +49,7 @@ impl PhaseKind {
 /// One workout on one day of every week of a phase.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct PlanSlot {
-    /// Days after the week's Monday, 0 to 6.
+    /// Weekday, 0 (Monday) to 6 (Sunday).
     pub day: u8,
     #[serde(default)]
     pub time: Option<NaiveTime>,
@@ -102,7 +103,7 @@ pub struct TrainingPlan {
     #[serde(default)]
     pub template_id: Option<String>,
     pub spec: PlanSpec,
-    /// The first week holds this day.
+    /// The plan's first day; its weeks run from this day's weekday.
     pub start: NaiveDate,
     /// The event it builds to.
     #[serde(default)]
@@ -155,17 +156,18 @@ impl PlanSpec {
         self.phases.iter().map(|p| p.weeks).sum()
     }
 
-    /// Every slot on its date, the plan's first week starting on the
-    /// Monday of `start`'s week.
+    /// Every slot on its date. The plan's weeks run from `start`, and each
+    /// slot falls on its weekday within each week, so the first workout is
+    /// the first slot on or after `start`.
     pub fn generate(&self, start: NaiveDate) -> Vec<PlannedSlot> {
-        let mut monday = monday_of(start);
+        let mut week_start = start;
         let mut out = Vec::new();
         for (i, phase) in self.phases.iter().enumerate() {
             for week in 0..phase.weeks {
                 for slot in &phase.slots {
                     let (volume_scale, intensity_scale) = phase.scales(slot, week);
                     out.push(PlannedSlot {
-                        date: monday + Duration::days(slot.day.min(6) as i64),
+                        date: week_start + Duration::days(days_to(week_start, slot.day)),
                         time: slot.time,
                         workout_id: slot.workout_id.clone(),
                         volume_scale,
@@ -174,7 +176,7 @@ impl PlanSpec {
                         week,
                     });
                 }
-                monday += Duration::days(7);
+                week_start += Duration::days(7);
             }
         }
         out.sort_by(|a, b| (a.date, a.time).cmp(&(b.date, b.time)));
@@ -194,14 +196,14 @@ impl PlanSpec {
         false
     }
 
-    /// The start that puts `end` (an event) in the plan's last week.
+    /// The start that makes `end` (an event) the plan's last day.
     pub fn start_for_end(&self, end: NaiveDate) -> NaiveDate {
-        monday_of(end) - Duration::weeks(self.total_weeks().saturating_sub(1) as i64)
+        end - Duration::days((7 * self.total_weeks() as i64 - 1).max(0))
     }
 
     /// The plan's last day for a start.
     pub fn end_for_start(&self, start: NaiveDate) -> NaiveDate {
-        monday_of(start) + Duration::weeks(self.total_weeks() as i64) - Duration::days(1)
+        start + Duration::weeks(self.total_weeks() as i64) - Duration::days(1)
     }
 
     /// Every library workout the plan uses.
@@ -215,6 +217,12 @@ impl PlanSpec {
         ids.dedup();
         ids
     }
+}
+
+/// Days from `from` to the next weekday `day` (0 for Monday), 0 when
+/// `from` is one.
+fn days_to(from: NaiveDate, day: u8) -> i64 {
+    (day.min(6) as i64 - from.weekday().num_days_from_monday() as i64).rem_euclid(7)
 }
 
 /// The Monday of `d`'s week.
@@ -280,7 +288,7 @@ mod tests {
     #[test]
     fn load_weeks_progress_and_recovery_weeks_drop() {
         let s = spec();
-        let days = s.generate(d(3, 4)); // a Wednesday; weeks start on Monday 2 March
+        let days = s.generate(d(3, 2)); // a Monday
         assert_eq!(days.len(), 5 * 2 + 1);
         assert_eq!(days[0].date, d(3, 3));
         let a: Vec<(f64, f64)> = days
@@ -308,11 +316,32 @@ mod tests {
     }
 
     #[test]
+    fn weeks_run_from_any_start_day() {
+        let s = spec();
+        // A Wednesday: weeks run Wednesday to Tuesday, nothing before it.
+        let days = s.generate(d(3, 4));
+        assert_eq!(days.len(), 5 * 2 + 1);
+        assert!(days.iter().all(|x| x.date >= d(3, 4)));
+        assert_eq!((days[0].date, days[0].workout_id.as_str()), (d(3, 7), "b"));
+        let first_a = days.iter().find(|x| x.workout_id == "a").unwrap();
+        assert_eq!(
+            (first_a.date, first_a.week),
+            (d(3, 10), 0),
+            "Tuesday ends the first week"
+        );
+        let c = days.last().unwrap();
+        assert_eq!((c.date, c.phase, c.week), (d(4, 8), 1, 0));
+        assert!(c.date <= s.end_for_start(d(3, 4)));
+    }
+
+    #[test]
     fn plans_end_on_their_event() {
         let s = spec();
+        // A Thursday: the plan's weeks run Friday to Thursday.
         let start = s.start_for_end(d(4, 9));
-        assert_eq!(start, d(3, 2));
-        assert_eq!(s.end_for_start(start), d(4, 12));
+        assert_eq!(start, d(2, 27));
+        assert_eq!(s.end_for_start(start), d(4, 9));
+        assert!(s.generate(start).iter().all(|x| x.date <= d(4, 9)));
         assert_eq!(s.workout_ids(), vec!["a", "b", "c"]);
     }
 

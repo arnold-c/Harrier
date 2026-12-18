@@ -1812,7 +1812,7 @@ export type PlanRunRow = {
 
 /**  One workout on one day of every week of a phase. */
 export type PlanSlot = {
-	/**  Days after the week's Monday, 0 to 6. */
+	/**  Weekday, 0 (Monday) to 6 (Sunday). */
 	day: number,
 	time?: string | null,
 	/**  A library workout id. */
@@ -2563,7 +2563,7 @@ export type TrainingPlan = {
 	/**  The template it was made from. */
 	template_id?: string | null,
 	spec: PlanSpec,
-	/**  The first week holds this day. */
+	/**  The plan's first day; its weeks run from this day's weekday. */
 	start: string,
 	/**  The event it builds to. */
 	event_id?: number | null,

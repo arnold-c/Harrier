@@ -14,6 +14,7 @@ import {
   slotOf,
   startForEnd,
   templateKind,
+  weekdayOf,
   weeksOf,
 } from "../src/lib/plans";
 
@@ -24,24 +25,27 @@ describe("plan helpers", () => {
     expect(parsePattern(" ")).toBeNull();
   });
 
-  it("dates plans by Monday weeks like the backend", () => {
+  it("runs a plan's weeks from its start day like the backend", () => {
     // 2026-03-04 is a Wednesday.
     expect(mondayOf("2026-03-04")).toBe("2026-03-02");
+    expect(weekdayOf("2026-03-04")).toBe(2);
+    expect(weekdayOf("2026-03-08")).toBe(6);
     const spec = { ...newSpec(), phases: [{ ...newPhase(), weeks: 5 }, { ...newPhase("taper"), weeks: 1, pattern: [0.5] }] };
-    expect(planEnd(spec, "2026-03-04")).toBe("2026-04-12");
-    expect(startForEnd(spec, "2026-04-09")).toBe("2026-03-02");
+    expect(planEnd(spec, "2026-03-04")).toBe("2026-04-14");
+    expect(startForEnd(spec, "2026-04-09")).toBe("2026-02-27");
+    expect(planEnd(spec, startForEnd(spec, "2026-04-09"))).toBe("2026-04-09");
     const weeks = weeksOf(spec, "2026-03-04");
     expect(weeks.length).toBe(6);
-    expect(weeks[3]).toEqual({ monday: "2026-03-23", phase: "Base", factor: 0.6 });
+    expect(weeks[3]).toEqual({ start: "2026-03-25", phase: "Base", factor: 0.6 });
     expect(weeks[5].phase).toBe("Taper");
   });
 
   it("marks where phases start and their easier weeks", () => {
     const spec = { ...newSpec(), phases: [{ ...newPhase(), weeks: 4, name: "Base" }, { ...newPhase("build"), weeks: 2, pattern: [1] }] };
     expect(phaseMarks(spec, "2026-03-04")).toEqual([
-      { date: "2026-03-02", text: "Base starts" },
-      { date: "2026-03-23", text: "recovery week ×0.6" },
-      { date: "2026-03-30", text: "Build starts" },
+      { date: "2026-03-04", text: "Base starts" },
+      { date: "2026-03-25", text: "recovery week ×0.6" },
+      { date: "2026-04-01", text: "Build starts" },
     ]);
   });
 
@@ -66,7 +70,8 @@ describe("plan helpers", () => {
     const base = { ...newPhase(), weeks: 2, slots: [newSlot("a", 1), { ...newSlot("a", 1), time: "18:00:00" }, newSlot("b", 5)] };
     const build = { ...newPhase("build"), weeks: 1, slots: [newSlot("b", 5)] };
     const spec = { ...newSpec(), phases: [base, build] };
-    // Starts the week of Monday 2026-03-02.
+    // From Wednesday 2026-03-04, so weeks run Wednesday to Tuesday.
+    expect(slotOf(spec, "2026-03-04", "2026-03-07", "b", null)).toEqual({ phase: 0, slot: 2 });
     expect(slotOf(spec, "2026-03-04", "2026-03-10", "a", null)).toEqual({ phase: 0, slot: 0 });
     expect(slotOf(spec, "2026-03-04", "2026-03-10", "a", "18:00:00")).toEqual({ phase: 0, slot: 1 });
     expect(slotOf(spec, "2026-03-04", "2026-03-14", "b", null)).toEqual({ phase: 0, slot: 2 });

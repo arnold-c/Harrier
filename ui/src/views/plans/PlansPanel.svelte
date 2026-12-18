@@ -345,7 +345,7 @@
               <option value="">Start on…</option>
               {#each races as e (e.id)}<option value={e.id}>End on {e.date} · {e.name}</option>{/each}
             </select>
-            {#if applyEvent === ""}<input type="date" bind:value={applyStart} />{/if}
+            {#if applyEvent === ""}<input type="date" bind:value={applyStart} title="The plan's first day, on any day of the week; its weeks run from that weekday" />{/if}
             <button class="primary" disabled={!applyTemplate} onclick={apply}>Make plan</button>
           </div>
         </div>

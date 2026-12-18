@@ -1,12 +1,17 @@
 // Helpers shared by the built-in charts.
 
 import * as d3 from "d3";
-import type { StreamChannel as Channel, StreamKey, XAxis, ZoneKind, ZoneSet } from "../api/bindings";
-import type { DataResult } from "./types";
+import type { StreamChannel as Channel, Sport, StreamKey, XAxis, ZoneKind, ZoneSet } from "../api/bindings";
+import type { ChartContext, DataResult } from "./types";
 import { duration } from "../lib/format";
 import type { Units } from "../lib/format";
 import { currentFontScale } from "../lib/display";
 import { fieldColour, fieldLabel } from "../scripts/runtime.js";
+
+/** Units for a chart filtered to `sports`: that sport's if there is just one, else the page's. */
+export function unitsForSports(ctx: Pick<ChartContext, "units" | "unitsFor">, sports: readonly Sport[]): Units {
+  return sports.length === 1 ? ctx.unitsFor(sports[0]) : ctx.units;
+}
 
 export const CHANNEL_COLOURS: Partial<Record<Channel, string>> = {
   hr: "#d1495b",
@@ -267,6 +272,14 @@ export interface TimeInteractionOptions {
   onZoom: (domain: [Date, Date] | null) => void;
   /** Optional hover callback: return tooltip payload for the hovered date, or null to hide. */
   tooltip?: (date: Date, xPx: number) => TimeTooltipPayload | null;
+}
+
+/**
+ * A date chart's x-zoom after an update: kept when only its data refreshed
+ * (an event added, an import), cleared when its settings changed.
+ */
+export function zoomAfterUpdate<C>(zoom: [Date, Date] | null, before: C, after: C): [Date, Date] | null {
+  return JSON.stringify(before) === JSON.stringify(after) ? zoom : null;
 }
 
 /**

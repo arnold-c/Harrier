@@ -14,7 +14,7 @@
     type SourceKind,
   } from "../../lib/thresholds";
   import { boundText, boundValue, isFixed, kindUnit, valueText } from "../../lib/zone-rules";
-  import { bumpData, dataVersion, units } from "../../state/context";
+  import { bumpData, dataVersion, sportUnits } from "../../state/context";
   import ZoneSetEditor from "./ZoneSetEditor.svelte";
   import ZoneTemplatePicker from "./ZoneTemplatePicker.svelte";
 
@@ -101,8 +101,9 @@
     if (!b || isFixed(b)) return null;
     const v = boundValue(b, { thresholds, sport: z.sport, sub: z.sub_sport, date: z.valid_from });
     if (v === null) return null;
-    const txt = valueText(z.kind, v, $units);
-    return txt ? `${txt} ${kindUnit(z.kind, $units)}` : null;
+    const u = $sportUnits(z.sport, z.sub_sport);
+    const txt = valueText(z.kind, v, u);
+    return txt ? `${txt} ${kindUnit(z.kind, u)}` : null;
   }
 
   function isGenericZoneName(name: string | undefined, index: number): boolean {
@@ -181,9 +182,9 @@
                             type="button"
                             class="zone-cell-btn"
                             onclick={() => (editing = $state.snapshot(z))}
-                            title={`${name ?? `Z${zi + 1}`}: starts at ${boundText(bound, z.kind, $units)}${resolved ? ` (${resolved})` : ""} — click to edit`}
+                            title={`${name ?? `Z${zi + 1}`}: starts at ${boundText(bound, z.kind, $sportUnits(z.sport, z.sub_sport))}${resolved ? ` (${resolved})` : ""} — click to edit`}
                           >
-                            <span class="zone-bound">{boundText(bound, z.kind, $units)}</span>
+                            <span class="zone-bound">{boundText(bound, z.kind, $sportUnits(z.sport, z.sub_sport))}</span>
                             {#if resolved}
                               <span class="zone-sub">{resolved}</span>
                             {:else if !isGenericZoneName(name, zi)}

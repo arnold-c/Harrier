@@ -3,11 +3,12 @@ import { describe, expect, it } from "vitest";
 import { chartType } from "../src/charts/registry";
 import { aetVerdict, offersAnt, zoneLabel } from "../src/charts/activity-summary";
 import type { ChartContext } from "../src/charts/types";
-import { nearestIndex, smooth, zoneBands, zoneKindOf, zoneRange } from "../src/charts/util";
+import { nearestIndex, smooth, zoneBands, zoneKindOf, zoneRange, zoomAfterUpdate } from "../src/charts/util";
 
 function ctx(over: Partial<ChartContext> = {}): ChartContext {
   return {
     units: "metric",
+    unitsFor: () => "metric",
     theme: "light",
     xAxis: "time",
     hover: readable(null),
@@ -134,10 +135,18 @@ describe("overview charts", () => {
     expect(pmcEnd({ project_planned: true, days_ahead: 42 }, "2025-06-30", "2025-06-20")).toBe("2025-08-01");
     expect(pmcEnd({ project_planned: true, days_ahead: 7 }, "2025-06-30", "2025-06-20")).toBe("2025-06-30");
     expect(pmcEnd({ project_planned: false, days_ahead: 42 }, "2025-06-30", "2025-06-20")).toBe("2025-06-30");
+    // A season that ended before today keeps its own end.
+    expect(pmcEnd({ project_planned: true, days_ahead: 42 }, "2025-06-30", "2025-07-15")).toBe("2025-06-30");
     const c = chartType("pmc")!;
     const reqs = c.requests(c.defaultConfig, ctx());
     expect(reqs[0]).toMatchObject({ kind: "pmc", include_planned: true });
     expect(reqs[reqs.length - 1]).toMatchObject({ kind: "annotations", to: (reqs[0] as { to: string }).to });
+  });
+
+  it("date charts keep their zoom when only the data refreshes", () => {
+    const zoom: [Date, Date] = [new Date("2025-02-01"), new Date("2025-03-01")];
+    expect(zoomAfterUpdate(zoom, { lenses: ["combined"] }, { lenses: ["combined"] })).toBe(zoom);
+    expect(zoomAfterUpdate(zoom, { lenses: ["combined"] }, { lenses: ["bike"] })).toBeNull();
   });
 
   it("pmc draws planned days dashed", () => {

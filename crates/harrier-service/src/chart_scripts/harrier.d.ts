@@ -61,6 +61,7 @@ export interface Readable<T> {
 
 /** Where the chart is shown, shared hover and selection, and extra reads. */
 export interface Context {
+  /** Units for the page's activity or segment, with any override for its sport; the general units elsewhere. */
   units: "metric" | "imperial";
   theme: "light" | "dark";
   /** The activity plots' x axis; hover and selection are in its units. */

@@ -40,7 +40,7 @@
   import { loadPlugins } from "../plugins/host";
   import { loadChartScripts, watchChartScripts } from "../scripts/host";
   import { loadTileDefaults } from "../layout/tile-defaults";
-  import { FONT_STEPS, fontScale, restoreDisplay, setFontScale, setUnits, setZoom, stepFrom, zoom } from "../lib/display";
+  import { FONT_STEPS, fontScale, restoreDisplay, restoreUnits, setFontScale, setUnits, setZoom, stepFrom, zoom } from "../lib/display";
   import { get } from "svelte/store";
   import type { Tab } from "../state/context";
   import { loadPlannerPrefs } from "../state/planner";
@@ -153,7 +153,7 @@
 
   onMount(() => {
     if (!inTauri()) return;
-    api.settingsGet("units").then((u) => (u === "imperial" || u === "metric") && units.set(u));
+    restoreUnits().catch(() => {});
     api
       .settingsGet("overview_seasons_reversed")
       .then((v) => typeof v === "boolean" && seasonsReversed.set(v))

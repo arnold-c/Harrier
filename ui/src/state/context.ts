@@ -8,6 +8,8 @@ import { NO_CHOICE } from "../lib/efforts";
 import type { EffortChoice } from "../lib/efforts";
 import { addDays, isoDate } from "../lib/format";
 import type { Units } from "../lib/format";
+import { DEFAULT_UNIT_PREFS, unitsFor } from "../lib/units";
+import type { UnitPrefs, UnitsFor } from "../lib/units";
 
 export type Tab = "activities" | "overview" | "calendar" | "plan" | "segments" | "athlete";
 /** Tabs whose right side is a page of tiles. */
@@ -148,7 +150,11 @@ defaultOverviewRange.subscribe((v) => {
 });
 
 export const tab: Writable<Tab> = writable("activities");
-export const units: Writable<Units> = writable("metric");
+export const unitPrefs: Writable<UnitPrefs> = writable(DEFAULT_UNIT_PREFS);
+/** The general units, for what belongs to no sport: body weight, height. */
+export const units: Readable<Units> = derived(unitPrefs, (p) => p.general);
+/** Units for a sport and sub-sport, with their overrides: `$sportUnits(a.sport, a.sub_sport)`. */
+export const sportUnits: Readable<UnitsFor> = derived(unitPrefs, (p): UnitsFor => (sport, subSport) => unitsFor(p, sport, subSport));
 export const theme: Writable<Theme> = writable(prefersDark() ? "dark" : "light");
 
 /** The selected activity id and its loaded detail. */

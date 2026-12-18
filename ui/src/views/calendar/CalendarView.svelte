@@ -14,7 +14,7 @@
   import type { Span, WeekStart } from "../../lib/calendar";
   import { SPORT_COLOURS, SPORT_LABELS, distance, duration, isoDate, weight } from "../../lib/format";
   import { openActivity } from "../../layout/context";
-  import { bumpData, dataVersion, units } from "../../state/context";
+  import { bumpData, dataVersion, sportUnits, units } from "../../state/context";
   import { draggable, dropzone, type DragPayload } from "../../lib/drag";
   import { pickFolder } from "../../lib/dialog";
   import { notify } from "../../lib/ask";
@@ -126,12 +126,13 @@
     }
   }
 
+  /** A sport's totals, or all sports' with a null sport; tonnage is always in strength's units. */
   function totalLine(t: SportTotal): string {
     const parts = [duration(t.duration_s)];
-    if (t.distance_m > 0) parts.push(distance(t.distance_m, $units));
+    if (t.distance_m > 0) parts.push(distance(t.distance_m, $sportUnits(t.sport)));
     if (t.load > 0) parts.push(`${Math.round(t.load)} load`);
     if (t.sets > 0) parts.push(`${t.sets} sets`);
-    if (t.tonnage_kg > 0) parts.push(weight(t.tonnage_kg, $units, 0));
+    if (t.tonnage_kg > 0) parts.push(weight(t.tonnage_kg, $sportUnits(t.sport ?? "strength"), 0));
     return parts.join(" · ");
   }
 </script>

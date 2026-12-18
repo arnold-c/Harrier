@@ -6,7 +6,7 @@
   import { makeContext } from "../../layout/context";
   import PageView from "../../layout/PageView.svelte";
   import SplitView from "../../layout/SplitView.svelte";
-  import { dataVersion, rangeChoice, units } from "../../state/context";
+  import { dataVersion, rangeChoice, unitPrefs } from "../../state/context";
   import { openOverlay } from "../../state/history";
   import SeasonPane from "./SeasonPane.svelte";
 
@@ -17,7 +17,7 @@
   );
 
   const ctx = $derived.by(() => {
-    void $units;
+    void $unitPrefs;
     return makeContext({
       activity: null,
       range: $rangeChoice.range,

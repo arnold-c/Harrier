@@ -19,6 +19,7 @@ import {
   pick,
   plotClip,
   zoneRange,
+  zoomAfterUpdate,
 } from "./util";
 
 type ZoneHistoryConfig = {
@@ -135,20 +136,21 @@ export const zoneHistory: ChartType<ZoneHistoryConfig> = {
       const yBottom = state.config.zone_kind === "power" ? 0 : Math.max(0, minPos * 0.75);
       const y = d3.scaleLinear().domain([yBottom, yTop]).nice().range([h, 0]);
 
+      const units = ctx.unitsFor(state.config.sport);
       const disp =
         state.config.zone_kind === "power"
-          ? channelDisplay("power", ctx.units)
+          ? channelDisplay("power", units)
           : state.config.zone_kind === "hr"
-            ? channelDisplay("hr", ctx.units)
-            : channelDisplay("speed", ctx.units);
+            ? channelDisplay("hr", units)
+            : channelDisplay("speed", units);
 
       const fmtVal = (v: number): string => {
         if (state.config.zone_kind === "pace") {
           if (v <= 0) return "–";
-          const per = ctx.units === "imperial" ? 1609.344 / v : 1000 / v;
+          const per = units === "imperial" ? 1609.344 / v : 1000 / v;
           const m = Math.floor(per / 60);
           const sec = Math.round(per % 60);
-          return `${m}:${String(sec).padStart(2, "0")} ${ctx.units === "imperial" ? "/mi" : "/km"}`;
+          return `${m}:${String(sec).padStart(2, "0")} ${units === "imperial" ? "/mi" : "/km"}`;
         }
         return `${Math.round(disp.scale(v))} ${disp.unit}`;
       };
@@ -276,7 +278,7 @@ export const zoneHistory: ChartType<ZoneHistoryConfig> = {
             const col = ZONE_COLOURS[i % ZONE_COLOURS.length];
             const name = seg.zone_names[i] ?? `Z${i + 1}`;
             lines.push(
-              `<div><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${col};margin-right:5px"></span>${esc(name)}: <b>${esc(zoneRange(state.config.zone_kind, { from: fromV, to: toV }, ctx.units))}</b></div>`,
+              `<div><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${col};margin-right:5px"></span>${esc(name)}: <b>${esc(zoneRange(state.config.zone_kind, { from: fromV, to: toV }, ctx.unitsFor(state.config.sport)))}</b></div>`,
             );
           }
           const markers =
@@ -291,9 +293,9 @@ export const zoneHistory: ChartType<ZoneHistoryConfig> = {
     draw();
     return {
       update(d: DataResult[], c: ZoneHistoryConfig) {
+        state.zoom = zoomAfterUpdate(state.zoom, state.config, c);
         state.data = d;
         state.config = c;
-        state.zoom = null;
         draw();
       },
       resize(w: number, h: number) {

@@ -26,6 +26,8 @@
   } from "../../state/context";
   import type { CustomRangeDef } from "../../state/context";
   import { activeOverlay, closeOverlay, openOverlay, replaceRangeChoice } from "../../state/history";
+  import { openActivity } from "../../layout/context";
+  import ActivityLinkPicker from "./ActivityLinkPicker.svelte";
   import SeasonGanttModal from "./SeasonGanttModal.svelte";
 
   let { onfitcp, oncptimeline }: { onfitcp: () => void; oncptimeline?: () => void } = $props();
@@ -415,6 +417,10 @@
       <li class="row">
         <span class="prio prio-{e.priority ?? 'C'}">{e.priority ?? ""}</span>
         <span class="grow">{e.name} <span class="muted">{e.date} · {e.kind}</span></span>
+        {#if e.activity_id !== null}
+          {@const id = e.activity_id}
+          <button class="mini" onclick={() => openActivity(id)} title="Open the linked activity">↗</button>
+        {/if}
         <button class="mini" onclick={() => (editingEvent = { ...e })}>✎</button>
         <button class="mini danger" onclick={() => deleteEvent(e)}>✕</button>
       </li>
@@ -527,7 +533,7 @@
           {#each Object.entries(SPORT_LABELS) as [k, l] (k)}<option value={k as Sport}>{l}</option>{/each}
         </select>
       </label>
-      <label>Linked activity id <input type="number" bind:value={editingEvent.activity_id} /></label>
+      <label>Linked activity <ActivityLinkPicker date={editingEvent.date} bind:value={editingEvent.activity_id} /></label>
       <label>Notes <textarea rows="3" bind:value={editingEvent.notes}></textarea></label>
       <div class="row"><span class="grow"></span><button onclick={() => (editingEvent = null)}>Cancel</button><button class="primary" onclick={saveEvent}>Save</button></div>
     </div>

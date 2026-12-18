@@ -20,7 +20,7 @@
     skipRouteForNow,
     visibleCandidates,
   } from "../../lib/segments";
-  import { bumpData, selectedActivity, tab, units } from "../../state/context";
+  import { bumpData, selectedActivity, sportUnits, tab } from "../../state/context";
   import TrackPreview from "./TrackPreview.svelte";
 
   let { onclose }: { onclose: () => void } = $props();
@@ -155,8 +155,8 @@
                 </div>
                 <div class="muted meta">
                   <span>{SPORT_LABELS[c.sport]}{#if shownSub} · {subSportLabel(shownSub)}{/if}</span>
-                  <span>· {distance(c.length_m, $units, 2)}</span>
-                  <span>· ↑ {elevation(c.gain_m, $units)}</span>
+                  <span>· {distance(c.length_m, $sportUnits(c.sport, shownSub), 2)}</span>
+                  <span>· ↑ {elevation(c.gain_m, $sportUnits(c.sport, shownSub))}</span>
                   <span>· {c.date}</span>
                   {#if c.match_count > 1}
                     <span class="match-pill">{c.match_count} matching activities</span>

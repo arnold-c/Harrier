@@ -1,9 +1,9 @@
 <script lang="ts">
-  // General settings: units, zoom, text size, first day of the week, and defaults.
+  // General settings: zoom, text size, first day of the week, and defaults.
   import { onMount } from "svelte";
   import { api, inTauri } from "../../api/client";
   import type { Season, Value } from "../../api/client";
-  import { FONT_STEPS, ZOOM_STEPS, fontScale, setFontScale, setUnits, setZoom, zoom } from "../../lib/display";
+  import { FONT_STEPS, ZOOM_STEPS, fontScale, setFontScale, setZoom, zoom } from "../../lib/display";
   import { flattenSeasonTree } from "../../lib/seasons";
   import {
     ROLLING,
@@ -17,7 +17,6 @@
     parseDefaultOverviewRangeKey,
     resolveDefaultOverviewRange,
     seasonsReversed,
-    units,
   } from "../../state/context";
   import type { CpAnchor } from "../../state/context";
   import { replaceRangeChoice } from "../../state/history";
@@ -93,12 +92,6 @@
 <h3>General</h3>
 <FeedbackLine {feedback} />
 <div class="fields">
-  <label>Units
-    <select value={$units} onchange={(e) => feedback.run(() => setUnits((e.target as HTMLSelectElement).value as "metric" | "imperial"))}>
-      <option value="metric">Metric</option>
-      <option value="imperial">Imperial</option>
-    </select>
-  </label>
   <label>Zoom
     <select value={$zoom} onchange={(e) => setZoom(Number((e.target as HTMLSelectElement).value))} title="Scales everything. Its keyboard shortcuts are under Shortcuts">
       {#each ZOOM_STEPS as z (z)}<option value={z}>{Math.round(z * 100)}%</option>{/each}

@@ -11,15 +11,17 @@
   import { SPORT_LABELS } from "../../lib/format";
   import { THRESHOLD_KINDS, fromInput, inputUnit, toInput } from "../../lib/thresholds";
   import type { ThresholdProposal } from "../../lib/thresholds";
-  import { bumpData, units } from "../../state/context";
+  import { bumpData, sportUnits } from "../../state/context";
 
   let { proposal, onclose }: { proposal: ThresholdProposal; onclose: () => void } = $props();
 
   type Scope = "all" | "sport" | "sub";
   const p = untrack(() => proposal);
+  /** Values are typed in the activity's units, whatever scope they are saved for. */
+  const units = $sportUnits(p.sport, p.sub_sport);
   let scope = $state<Scope>("sport");
   let date = $state(p.date);
-  let rows = $state(p.values.map((v) => ({ kind: v.kind, text: toInput(v.kind, v.value, $units), on: true })));
+  let rows = $state(p.values.map((v) => ({ kind: v.kind, text: toInput(v.kind, v.value, units), on: true })));
   let error = $state<string | null>(null);
 
   const label = (k: string) => THRESHOLD_KINDS.find((t) => t.kind === k)?.label ?? k;
@@ -27,10 +29,10 @@
   async function save() {
     const sport: Sport | null = scope === "all" ? null : p.sport;
     const sub = scope === "sub" ? p.sub_sport : null;
-    const chosen = rows.filter((r) => r.on).map((r) => ({ kind: r.kind, value: fromInput(r.kind, r.text, $units) }));
+    const chosen = rows.filter((r) => r.on).map((r) => ({ kind: r.kind, value: fromInput(r.kind, r.text, units) }));
     const bad = chosen.find((r) => r.value === null);
     if (bad) {
-      error = `Enter ${label(bad.kind)} in ${inputUnit(bad.kind, $units)}.`;
+      error = `Enter ${label(bad.kind)} in ${inputUnit(bad.kind, units)}.`;
       return;
     }
     try {
@@ -56,7 +58,7 @@
         {#each rows as r (r.kind)}
           <tr>
             <td><label><input type="checkbox" bind:checked={r.on} /> {label(r.kind)}</label></td>
-            <td><input class="value" bind:value={r.text} disabled={!r.on} /> {inputUnit(r.kind, $units)}</td>
+            <td><input class="value" bind:value={r.text} disabled={!r.on} /> {inputUnit(r.kind, units)}</td>
           </tr>
         {/each}
       </tbody>

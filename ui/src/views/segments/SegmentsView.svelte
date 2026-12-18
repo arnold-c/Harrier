@@ -33,7 +33,7 @@
   import { makeContext } from "../../layout/context";
   import PageView from "../../layout/PageView.svelte";
   import SplitView from "../../layout/SplitView.svelte";
-  import { bumpData, dataVersion, effortChoice, selectedSegment, units } from "../../state/context";
+  import { bumpData, dataVersion, effortChoice, selectedSegment, sportUnits, unitPrefs } from "../../state/context";
   import RouteDiscoveryDialog from "./RouteDiscoveryDialog.svelte";
 
   const OTHER_SUB_SPORT = "*other";
@@ -56,8 +56,13 @@
   let maxDurText = $state("");
   let unconfirmedOnly = $state(false);
 
-  const lengthUnitFactor = $derived($units === "imperial" ? 1609.344 : 1000);
-  const lengthUnitLabel = $derived($units === "imperial" ? "mi" : "km");
+  const filterSport = $derived((sportSub.split("/")[0] || "") as Sport | "");
+  const filterSubSport = $derived(sportSub.split("/")[1] ?? "");
+
+  // Lengths are typed in the units of the sport filtered by, if any.
+  const filterUnits = $derived($sportUnits(filterSport || null, filterSubSport || null));
+  const lengthUnitFactor = $derived(filterUnits === "imperial" ? 1609.344 : 1000);
+  const lengthUnitLabel = $derived(filterUnits === "imperial" ? "mi" : "km");
 
   function parsePositive(text: string, factor: number): number | null {
     const t = text.trim();
@@ -66,8 +71,6 @@
     return Number.isFinite(n) && n >= 0 ? n * factor : null;
   }
 
-  const filterSport = $derived((sportSub.split("/")[0] || "") as Sport | "");
-  const filterSubSport = $derived(sportSub.split("/")[1] ?? "");
 
   const activeFilterCount = $derived(
     (kindFilter !== "all" ? 1 : 0) +
@@ -137,6 +140,7 @@
   });
 
   const selected = $derived(segments.find((s) => s.id === $selectedSegment) ?? null);
+  const selectedUnits = $derived(selected ? $sportUnits(selected.sport, effectiveSubSport(selected)) : $sportUnits());
 
   // The route whose segments the nested sidebar lists. Selecting a route opens
   // it; selecting one of its segments drills down and keeps it; selecting any
@@ -231,12 +235,12 @@
 
   // Rebuild the chart context only when what charts see changes, not on
   // rename or new effort count.
-  const info = $derived(selected ? `${selected.id}|${selected.sport}` : "");
+  const info = $derived(selected ? `${selected.id}|${selected.sport}|${effectiveSubSport(selected) ?? ""}` : "");
   const ctx = $derived.by(() => {
-    void $units;
+    void $unitPrefs;
     if (!info) return null;
-    const [id, sport] = info.split("|");
-    return makeContext({ activity: null, range: null, season: null, segment: { id: Number(id), sport: sport as Sport } });
+    const [id, sport, sub] = info.split("|");
+    return makeContext({ activity: null, range: null, season: null, segment: { id: Number(id), sport: sport as Sport, sub_sport: sub || null } });
   });
 
   async function rename() {
@@ -397,7 +401,7 @@
               {#if s.confirmed === false}<span class="badge">suggested</span>{/if}
             </div>
             <div class="muted item-meta">
-              {SPORT_LABELS[s.sport]}{#if effSub} · {subSportLabel(effSub)}{/if} · {distance(s.length_m, $units, 2)} · {s.avg_grade.toFixed(1)}% · {s.effort_count} efforts{#if s.mean_s} · avg {duration(s.mean_s)}{:else if s.best_s} · best {duration(s.best_s)}{/if}
+              {SPORT_LABELS[s.sport]}{#if effSub} · {subSportLabel(effSub)}{/if} · {distance(s.length_m, $sportUnits(s.sport, effSub), 2)} · {s.avg_grade.toFixed(1)}% · {s.effort_count} efforts{#if s.mean_s} · avg {duration(s.mean_s)}{:else if s.best_s} · best {duration(s.best_s)}{/if}
             </div>
             {#if s.places?.length}
               <div class="muted item-meta item-places" title={s.places.join(" → ")}>{placesSummary(s.places)}</div>
@@ -444,7 +448,7 @@
                 {#if segment.confirmed === false}<span class="badge">suggested</span>{/if}
               </div>
               <div class="muted item-meta">
-                {distance(segment.length_m, $units, 2)} · {segment.avg_grade.toFixed(1)}%{#if segment.best_s} · best {duration(segment.best_s)}{/if}
+                {distance(segment.length_m, $sportUnits(segment.sport, effectiveSubSport(segment)), 2)} · {segment.avg_grade.toFixed(1)}%{#if segment.best_s} · best {duration(segment.best_s)}{/if}
               </div>
               <div class="muted item-meta" title="Route efforts that include this segment, and how far into the route it starts on average">
                 on {link.effort_count} of {routeContext.effort_count} · starts at {duration(link.mean_offset_s)}
@@ -497,7 +501,7 @@
           <option value={OTHER_SUB_SPORT}>Other…</option>
         </select>
         <span class="muted">
-          {SPORT_LABELS[selected.sport]} · {distance(selected.length_m, $units, 2)} · ↑ {elevation(selected.gain_m, $units)} · {selected.avg_grade.toFixed(1)}%{#if selected.mean_s} · avg {duration(selected.mean_s)}{/if}
+          {SPORT_LABELS[selected.sport]} · {distance(selected.length_m, selectedUnits, 2)} · ↑ {elevation(selected.gain_m, selectedUnits)} · {selected.avg_grade.toFixed(1)}%{#if selected.mean_s} · avg {duration(selected.mean_s)}{/if}
         </span>
         <button onclick={rename}>Rename</button>
         <button onclick={rematch}>Rematch</button>

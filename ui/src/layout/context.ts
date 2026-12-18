@@ -4,6 +4,7 @@ import { get } from "svelte/store";
 import { api, inTauri, resolve } from "../api/client";
 import { createClock } from "../lib/clock";
 import { thresholdProposal } from "../app/athlete";
+import { unitsFor } from "../lib/units";
 import type { ActivityPatch, XAxis } from "../api/client";
 import type { ActivityInfo, ChartContext, HostActions, SegmentScope } from "../charts/types";
 import {
@@ -16,7 +17,7 @@ import {
   selection,
   tab,
   theme,
-  units,
+  unitPrefs,
   xAxis,
   zoomRange,
 } from "../state/context";
@@ -79,8 +80,11 @@ export function activityActions(id: number): HostActions {
 }
 
 export function makeContext(scope: ContextScope, opts: { builtin: boolean } = { builtin: true }): ChartContext {
+  const prefs = get(unitPrefs);
+  const page = scope.activity ?? scope.segment;
   return {
-    units: get(units),
+    units: unitsFor(prefs, page?.sport, page?.sub_sport),
+    unitsFor: (sport, subSport) => unitsFor(prefs, sport, subSport),
     theme: get(theme),
     xAxis: get(xAxis),
     hover,

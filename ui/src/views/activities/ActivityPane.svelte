@@ -14,7 +14,7 @@
   import { askConfirm, askText, notify } from "../../lib/ask";
   import { candidateFor, dropCandidate, routeCandidates, sessionSkippedRouteActivities, skipRouteForNow } from "../../lib/segments";
   import PageView from "../../layout/PageView.svelte";
-  import { activityDetail, bumpData, clearActivitySelection, dataVersion, selectedSegment, tab, units, xAxis } from "../../state/context";
+  import { activityDetail, bumpData, clearActivitySelection, dataVersion, selectedSegment, tab, unitPrefs, xAxis } from "../../state/context";
   import SelectionStrip from "./SelectionStrip.svelte";
 
   let {
@@ -161,7 +161,7 @@
   );
   const ctx = $derived.by(() => {
     void $xAxis;
-    void $units;
+    void $unitPrefs;
     if (!info) return null;
     const [aid, sport, date, sub] = info.split("|");
     return makeContext({ activity: { id: Number(aid), sport: sport as Sport, date, sub_sport: sub || null }, range: null, season: null });

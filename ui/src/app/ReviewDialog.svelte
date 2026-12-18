@@ -10,7 +10,7 @@
   import type { ReviewFilters } from "../lib/matching";
   import { byStart, guessMode, labelAsGroup, labelProblems, mergeGroups, suggestGroups, tidyLabel } from "../lib/merge";
   import { tickedRange } from "../lib/selection";
-  import { units } from "../state/context";
+  import { sportUnits } from "../state/context";
   import {
     MERGE_CTA_LABEL,
     acceptStaged,
@@ -268,7 +268,7 @@
                 </td>
                 <td>{activityTime(a.start_utc, a.tz_offset_s)}</td>
                 <td>{duration(a.duration_s)}</td>
-                <td>{a.distance_m ? distance(a.distance_m, $units) : ""}</td>
+                <td>{a.distance_m ? distance(a.distance_m, $sportUnits(a.sport, a.sub_sport)) : ""}</td>
                 <td class="muted file" title={a.source_path ?? ""}>{[a.device, fileName(a.source_path)].filter(Boolean).join(" · ")}</td>
               </tr>
             {/each}

@@ -48,7 +48,7 @@
     sessionSkippedRouteActivities,
     visibleCandidates,
   } from "../../lib/segments";
-  import { activityListLimit, dataVersion, selectedActivity, units } from "../../state/context";
+  import { activityListLimit, dataVersion, selectedActivity, sportUnits } from "../../state/context";
   import PeriodPicker from "./PeriodPicker.svelte";
 
   const STREAM_OPTIONS: { key: string; label: string }[] = [
@@ -1439,7 +1439,7 @@
           <div class="muted row">
             <span class="grow">{activityTime(a.start_utc, a.tz_offset_s)}</span>
             <span>{duration(a.duration_s)}</span>
-            {#if a.distance_m}<span>{distance(a.distance_m, $units)}</span>{/if}
+            {#if a.distance_m}<span>{distance(a.distance_m, $sportUnits(a.sport, a.sub_sport))}</span>{/if}
           </div>
           {#if a.workout_zone || a.workout_code || a.places.length || (a.keywords?.length ?? 0) > 0}
             <div class="muted row">

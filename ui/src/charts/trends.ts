@@ -7,7 +7,18 @@ import type { Aggregation, DataRequest, LoadModel, Sport, Stat, StrengthMeasure 
 import { SPORT_COLOURS, addDays, isoDate, metric, parseDate, weight } from "../lib/format";
 import { nameOf, unitOf } from "../lib/metrics";
 import type { ChartContext, ChartType, DataResult } from "./types";
-import { attachTimeInteraction, drawAnnotations, esc, errors, frame, message, pick, plotClip } from "./util";
+import {
+  attachTimeInteraction,
+  drawAnnotations,
+  esc,
+  errors,
+  frame,
+  message,
+  pick,
+  plotClip,
+  unitsForSports,
+  zoomAfterUpdate,
+} from "./util";
 
 const SPORTS: Sport[] = ["bike", "run", "swim", "walk", "hike", "row", "ski", "strength", "other"];
 
@@ -43,9 +54,9 @@ function chart<C>(
   draw(state);
   return {
     update(d: DataResult[], c: C) {
+      state.zoom = zoomAfterUpdate(state.zoom, state.config, c);
       state.data = d;
       state.config = c;
-      state.zoom = null;
       draw(state);
     },
     resize(w: number, h: number) {
@@ -107,10 +118,11 @@ const MODEL_COLOURS: Record<LoadModel, string> = { coggan: "var(--ctl)", skiba: 
 
 /**
  * The last day a PMC asks for: the range's end, or with planned workouts
- * projected, at least `days_ahead` days past today.
+ * projected and the range reaching today, at least `days_ahead` days past
+ * today. A range that ended before today is never stretched.
  */
 export function pmcEnd(c: Pick<PmcConfig, "project_planned" | "days_ahead">, rangeTo: string, today = isoDate(new Date())): string {
-  if (!c.project_planned) return rangeTo;
+  if (!c.project_planned || rangeTo < today) return rangeTo;
   const ahead = addDays(today, Math.max(0, c.days_ahead ?? 0));
   return ahead > rangeTo ? ahead : rangeTo;
 }
@@ -427,9 +439,10 @@ export const metricTrend: ChartType<TrendConfig> = {
       const [lo, hi] = d3.extent(refPts, (p) => p.value) as [number, number];
       const y = d3.scaleLinear().domain(config.style === "bar" ? [Math.min(0, lo), Math.max(lo + 1, hi)] : [lo - (hi - lo) * 0.08, hi + (hi - lo) * 0.08 || hi + 1]).nice().range([h, 0]);
       const unit = unitOf(config.metric);
+      const units = unitsForSports(ctx, config.sports);
       g.append("g").attr("class", "grid").call(d3.axisLeft(y).tickSize(-w).tickFormat(() => ""));
       g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(Math.max(2, w / 90)));
-      g.append("g").call(d3.axisLeft(y).ticks(5).tickFormat((v) => metric(Number(v), unit, ctx.units)));
+      g.append("g").call(d3.axisLeft(y).ticks(5).tickFormat((v) => metric(Number(v), unit, units)));
       const clipId = plotClip(svg, w, h);
       const body = g.append("g").attr("clip-path", `url(#${clipId})`);
       const colour = (p: (typeof pts)[0]) => (p.sport ? SPORT_COLOURS[p.sport] : "var(--accent)");
@@ -446,7 +459,7 @@ export const metricTrend: ChartType<TrendConfig> = {
           .attr("height", (p) => Math.abs(y(p.value) - y(0)))
           .attr("fill", colour)
           .append("title")
-          .text((p) => `${p.date}: ${metric(p.value, unit, ctx.units)}${p.count > 1 ? ` (${p.count})` : ""}`);
+          .text((p) => `${p.date}: ${metric(p.value, unit, units)}${p.count > 1 ? ` (${p.count})` : ""}`);
       } else {
         if (config.style === "line") {
           body.append("path").datum(pts).attr("fill", "none").attr("stroke", "var(--accent)").attr("d", d3.line<(typeof pts)[0]>().x((p) => x(p.d)).y((p) => y(p.value)));
@@ -462,7 +475,7 @@ export const metricTrend: ChartType<TrendConfig> = {
           .style("cursor", (p) => (p.activity_id ? "pointer" : "default"))
           .on("click", (_e, p) => p.activity_id && ctx.openActivity(p.activity_id))
           .append("title")
-          .text((p) => `${p.date}: ${metric(p.value, unit, ctx.units)}`);
+          .text((p) => `${p.date}: ${metric(p.value, unit, units)}`);
       }
       const roll = rollingMean(pts.map((p) => ({ date: p.d, value: p.value })), config.rolling);
       if (roll.length) {
@@ -485,7 +498,7 @@ export const metricTrend: ChartType<TrendConfig> = {
           return {
             xPx: x(pt.d),
             markers: [{ cy: y(pt.value), colour: colour(pt) }],
-            html: `<div style="font-weight:600">${esc(pt.date)}</div><div>${esc(nameOf(config.metric))}: <b>${esc(metric(pt.value, unit, ctx.units))}</b>${pt.count > 1 ? ` (${pt.count})` : ""}</div>`,
+            html: `<div style="font-weight:600">${esc(pt.date)}</div><div>${esc(nameOf(config.metric))}: <b>${esc(metric(pt.value, unit, units))}</b>${pt.count > 1 ? ` (${pt.count})` : ""}</div>`,
           };
         },
       });
@@ -531,8 +544,10 @@ export const scatter: ChartType<ScatterConfig> = {
       const x = d3.scaleLinear().domain(d3.extent(rows, xv) as [number, number]).nice().range([0, w]);
       const y = d3.scaleLinear().domain(d3.extent(rows, yv) as [number, number]).nice().range([h, 0]);
       const [ux, uy] = [unitOf(config.x_metric), unitOf(config.y_metric)];
-      g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(5).tickFormat((v) => metric(Number(v), ux, ctx.units)));
-      g.append("g").call(d3.axisLeft(y).ticks(5).tickFormat((v) => metric(Number(v), uy, ctx.units)));
+      const rowUnits = (r: (typeof rows)[0]) => ctx.unitsFor(r.activity.sport, r.activity.sub_sport);
+      const units = unitsForSports(ctx, config.sports);
+      g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(5).tickFormat((v) => metric(Number(v), ux, units)));
+      g.append("g").call(d3.axisLeft(y).ticks(5).tickFormat((v) => metric(Number(v), uy, units)));
       g.append("text").attr("x", w).attr("y", h + 28).attr("text-anchor", "end").text(nameOf(config.x_metric));
       g.append("text").attr("x", 4).attr("y", 8).text(nameOf(config.y_metric));
       const times = rows.map((r) => new Date(r.activity.start_utc).getTime());
@@ -547,7 +562,7 @@ export const scatter: ChartType<ScatterConfig> = {
         .style("cursor", "pointer")
         .on("click", (_e, r) => ctx.openActivity(r.activity.id))
         .append("title")
-        .text((r) => `${r.activity.name}: ${metric(xv(r), ux, ctx.units)}, ${metric(yv(r), uy, ctx.units)}`);
+        .text((r) => `${r.activity.name}: ${metric(xv(r), ux, rowUnits(r))}, ${metric(yv(r), uy, rowUnits(r))}`);
     });
   },
 };
@@ -588,7 +603,7 @@ export const weightTrend: ChartType<WeightConfig> = {
       const [lo, hi] = d3.extent(refPts, (p) => p.value) as [number, number];
       const pad = (hi - lo) * 0.1 || 1;
       const y = d3.scaleLinear().domain([lo - pad, hi + pad]).nice().range([h, 0]);
-      const fmt = (v: number) => (config.kind === "weight" ? weight(v, ctx.units) : d3.format(",.1f")(v));
+      const fmt = (v: number) => (config.kind === "weight" ? weight(v, ctx.unitsFor()) : d3.format(",.1f")(v));
       g.append("g").attr("class", "grid").call(d3.axisLeft(y).tickSize(-w).tickFormat(() => ""));
       g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(Math.max(2, w / 90)));
       g.append("g").call(d3.axisLeft(y).ticks(5).tickFormat((v) => fmt(Number(v))));
@@ -665,7 +680,7 @@ export const strengthProgress: ChartType<StrengthConfig> = {
       svg.attr("width", width).attr("height", height);
       const x = timeScale(ctx, pts.map((p) => p.d), w);
       const y = d3.scaleLinear().domain([0, (d3.max(pts, (p) => p.value) ?? 1) * 1.1]).nice().range([h, 0]);
-      const fmt = (v: number) => (config.measure === "e1rm_ratio" ? `${v.toFixed(2)}×` : weight(v, ctx.units, 0));
+      const fmt = (v: number) => (config.measure === "e1rm_ratio" ? `${v.toFixed(2)}×` : weight(v, ctx.unitsFor("strength"), 0));
       g.append("g").attr("class", "grid").call(d3.axisLeft(y).tickSize(-w).tickFormat(() => ""));
       g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).ticks(Math.max(2, w / 90)));
       g.append("g").call(d3.axisLeft(y).ticks(5).tickFormat((v) => fmt(Number(v))));

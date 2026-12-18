@@ -176,7 +176,7 @@ export const activityTable: ChartType<TableConfig> = {
         rows.map((r) => [
           activityTime(r.activity.start_utc, r.activity.tz_offset_s),
           `<a href="#" data-open="${r.activity.id}">${esc(r.activity.name)}</a>`,
-          ...cfg.metrics.map((m) => metric(r.metrics[m], unitOf(m), ctx.units, r.activity.sport)),
+          ...cfg.metrics.map((m) => metric(r.metrics[m], unitOf(m), ctx.unitsFor(r.activity.sport, r.activity.sub_sport), r.activity.sport)),
         ]),
         [false, false, ...cfg.metrics.map(() => true)],
       );

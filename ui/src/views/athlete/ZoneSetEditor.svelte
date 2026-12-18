@@ -21,7 +21,7 @@
     valueText,
   } from "../../lib/zone-rules";
   import type { Where } from "../../lib/zone-rules";
-  import { units } from "../../state/context";
+  import { sportUnits } from "../../state/context";
 
   let {
     zoneSet,
@@ -43,7 +43,8 @@
 
   const where = $derived<Where>({ thresholds, sport: editing.sport, sub: editing.sub_sport, date: editing.valid_from });
   const values = $derived(editing.bounds.map((b) => boundValue(b, where)));
-  const unit = $derived(kindUnit(editing.kind, $units));
+  const units = $derived($sportUnits(editing.sport, editing.sub_sport));
+  const unit = $derived(kindUnit(editing.kind, units));
   const rising = $derived(values.every((v, i) => i === 0 || v === null || values[i - 1] === null || v > values[i - 1]!));
   const missing = $derived(neededThresholds(editing.bounds).filter((k) => !boundValue({ percent: 100, of: k }, where)));
 
@@ -71,7 +72,7 @@
   /** Takes a value typed in the kind's unit; blank is the open bottom. */
   function setValue(i: number, text: string) {
     const b = editing.bounds[i];
-    const value = text.trim() ? parseValue(editing.kind, text, $units) : 0;
+    const value = text.trim() ? parseValue(editing.kind, text, units) : 0;
     const percent = value === null || isFixed(b) ? null : percentFor(b.of, value, where);
     if (value === null || (!isFixed(b) && percent === null)) {
       error = `Enter the value in ${unit}.`;
@@ -134,7 +135,7 @@
             <td class="num">
               <input
                 class="value"
-                value={values[i] === null ? "" : valueText(editing.kind, values[i]!, $units)}
+                value={values[i] === null ? "" : valueText(editing.kind, values[i]!, units)}
                 placeholder={editing.kind === "pace" && values[i] === 0 ? "slowest" : "–"}
                 disabled={values[i] === null}
                 onchange={(e) => setValue(i, (e.target as HTMLInputElement).value)}

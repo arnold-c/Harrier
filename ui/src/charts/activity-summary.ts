@@ -181,6 +181,8 @@ export const activitySummary: ChartType<Config> = {
       const a = detail.activity;
       const m = detail.metrics;
       const u = ctx.units;
+      // Body weight is the athlete's, in the general units whatever the sport.
+      const bodyUnits = ctx.unitsFor();
       const activeFields = highlights?.previewId === a.id ? highlights.fields : null;
       const hl = (field: MergeField): MergeFieldHighlight | null => {
         const h = activeFields?.[field];
@@ -233,7 +235,7 @@ export const activitySummary: ChartType<Config> = {
                 <select class="rpe" aria-label="RPE">${options(RPES, String(a.rpe ?? ""))}</select>${hlBadge("rpe")}
               </span>
               <span class="mf-inline${hlClass("weight")}${emClass("weight")}" title="${esc(hl("weight")?.tooltip ?? "")}">
-                ${weightField(a.weight_kg, m.weight, u)}${hlBadge("weight")}
+                ${weightField(a.weight_kg, m.weight, bodyUnits)}${hlBadge("weight")}
               </span>
               <span class="mf-inline${hlClass("is_test")}${emClass("is_test")}" title="${esc(hl("is_test")?.tooltip ?? "")}">
                 <label><input type="checkbox" class="is-test" ${a.is_test ? "checked" : ""}> Test effort</label>${hlBadge("is_test")}
@@ -331,9 +333,9 @@ export const activitySummary: ChartType<Config> = {
       }
       const weight = q<HTMLInputElement>(".weight-kg");
       weight.onchange = () => {
-        if (weight.value === weightText(a.weight_kg, u)) return;
+        if (weight.value === weightText(a.weight_kg, bodyUnits)) return;
         const v = Number(weight.value);
-        actions.updateActivity({ weight_kg: weight.value && v > 0 ? toKg(v, u) : null });
+        actions.updateActivity({ weight_kg: weight.value && v > 0 ? toKg(v, bodyUnits) : null });
       };
       const useZone = el.querySelector<HTMLButtonElement>(".use-zone");
       if (useZone) useZone.onclick = () => actions.updateActivity({ workout_zone: m.suggested_zone });

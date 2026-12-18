@@ -8,6 +8,7 @@ import type { ChartContext } from "../src/charts/types";
 function mockCtx(): ChartContext {
   return {
     units: "metric",
+    unitsFor: () => "metric",
     theme: "light",
     xAxis: "time",
     hover: readable(null),

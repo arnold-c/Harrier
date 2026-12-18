@@ -7,7 +7,7 @@
   import { askConfirm } from "../lib/ask";
   import { escapeClose } from "../lib/escape";
   import { SPORT_LABELS, distance, duration } from "../lib/format";
-  import { bumpData, selectedSegment, tab, units } from "../state/context";
+  import { bumpData, selectedSegment, sportUnits, tab } from "../state/context";
 
   let {
     segments,
@@ -121,7 +121,7 @@
                     {/each}
                   </select>
                 </td>
-                <td class="num">{distance(s.length_m, $units, 2)}</td>
+                <td class="num">{distance(s.length_m, $sportUnits(sportFor(s), s.sub_sport), 2)}</td>
                 <td class="num">{s.effort_count}</td>
                 <td class="num">{s.best_s ? duration(s.best_s) : "–"}</td>
                 <td class="actions-cell">

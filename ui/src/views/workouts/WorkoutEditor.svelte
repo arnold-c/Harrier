@@ -13,7 +13,7 @@
   import { notify } from "../../lib/ask";
   import { SPORT_LABELS, SUB_SPORTS, distance, duration, subSportLabel } from "../../lib/format";
   import { cloneWorkout, type EditorAction } from "../../lib/workouts";
-  import { units } from "../../state/context";
+  import { sportUnits } from "../../state/context";
   import StepList from "./StepList.svelte";
   import WorkoutChart from "./WorkoutChart.svelte";
 
@@ -169,7 +169,7 @@
       <WorkoutChart steps={preview.steps} {sport} />
       <p class="summary">
         {duration(preview.estimate.duration_s)}
-        {#if preview.estimate.distance_m > 0}· {distance(preview.estimate.distance_m, $units)}{/if}
+        {#if preview.estimate.distance_m > 0}· {distance(preview.estimate.distance_m, $sportUnits(sport, draft.workout.sub_sport))}{/if}
         {#if sport === "strength"}
           · sRPE load {Math.round(preview.estimate.session_rpe_load)}
         {:else}

@@ -10,7 +10,7 @@
   import { nearestIndex } from "../../charts/util";
   import { escapeClose } from "../../lib/escape";
   import { SUB_SPORTS, activityDate, distance, duration, elevation, speed, subSportKey, subSportLabel } from "../../lib/format";
-  import { activityDetail, bumpData, selection, units, xAxis } from "../../state/context";
+  import { activityDetail, bumpData, selection, sportUnits, xAxis } from "../../state/context";
   import { activityActions } from "../../layout/context";
   import { notify } from "../../lib/ask";
   import { thresholdProposal } from "../../app/athlete";
@@ -146,16 +146,17 @@
 
 {#if stats && $activityDetail}
   {@const a = $activityDetail.activity}
+  {@const u = $sportUnits(a.sport, a.sub_sport)}
   <div class="strip panel row">
     <b>Selection</b>
     <span>{duration(stats.duration_s)}</span>
-    {#if stats.distance_m !== null}<span>{distance(stats.distance_m, $units, 2)}</span>{/if}
-    {#if stats.distance_m}<span>{speed(stats.distance_m / stats.duration_s, $units, a.sport)}</span>{/if}
+    {#if stats.distance_m !== null}<span>{distance(stats.distance_m, u, 2)}</span>{/if}
+    {#if stats.distance_m}<span>{speed(stats.distance_m / stats.duration_s, u, a.sport)}</span>{/if}
     {#if ch("hr")?.avg}<span>HR {Math.round(ch("hr")!.avg!)} / {Math.round(ch("hr")!.max!)}</span>{/if}
     {#if ch("power")?.avg}<span>{Math.round(ch("power")!.avg!)} W</span>{/if}
     {#if stats.np}<span>NP {Math.round(stats.np)} W</span>{/if}
     {#if stats.np_wkg}<span>{stats.np_wkg.toFixed(2)} W/kg</span>{/if}
-    {#if stats.ascent_m}<span>↑ {elevation(stats.ascent_m, $units)}</span>{/if}
+    {#if stats.ascent_m}<span>↑ {elevation(stats.ascent_m, u)}</span>{/if}
     {#if stats.vam && stats.ascent_m && stats.ascent_m > 20}<span>VAM {Math.round(stats.vam)} m/h</span>{/if}
     {#if stats.drift}
       <span title={`HR drift between the selection's halves, on ${stats.drift.basis === "power" ? "power" : "grade-adjusted pace"}. 3.5–5 % marks the aerobic threshold.`}>

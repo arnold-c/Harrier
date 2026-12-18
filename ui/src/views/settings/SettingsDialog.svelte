@@ -21,11 +21,12 @@
   import PlanTabSettings from "./PlanTabSettings.svelte";
   import CalendarFeedSettings from "./CalendarFeedSettings.svelte";
   import Plugins from "./Plugins.svelte";
+  import UnitSettings from "./UnitSettings.svelte";
 
   let { tab, onclose }: { tab: SettingsTab; onclose: () => void } = $props();
 
   const SECTIONS: Record<SettingsTab, Component[]> = {
-    general: [GeneralSettings],
+    general: [GeneralSettings, UnitSettings],
     library: [LibrarySettings],
     import: [AutoImportSettings, MatchSettings, MergeSettings],
     maps: [MapSettings],

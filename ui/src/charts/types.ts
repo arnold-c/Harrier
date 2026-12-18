@@ -8,6 +8,7 @@ import type { EffortChoice } from "../lib/efforts";
 import type { ActivityDetail, ActivityPatch, DataRequest, Sport, TestInterval, XAxis } from "../api/bindings";
 import type { DecodedResult } from "../api/raw";
 import type { Units } from "../lib/format";
+import type { UnitsFor } from "../lib/units";
 import type { ThresholdProposal } from "../lib/thresholds";
 
 export type { DecodedResult as DataResult } from "../api/raw";
@@ -38,7 +39,7 @@ export type Theme = "light" | "dark";
 export type ActivityInfo = { id: number; sport: Sport; date: string; sub_sport?: string | null };
 
 /** The segment a chart on a segment page shows. */
-export type SegmentScope = { id: number; sport: Sport };
+export type SegmentScope = { id: number; sport: Sport; sub_sport?: string | null };
 
 /** Writes only built-in charts may perform; plugins never get these. */
 export interface HostActions {
@@ -54,7 +55,13 @@ export interface HostActions {
 }
 
 export interface ChartContext {
+  /** Units for the page's activity or segment, or the general units elsewhere. */
   units: Units;
+  /**
+   * Units for a sport and sub-sport, with the user's overrides; the general
+   * units without a sport. For charts spanning several sports.
+   */
+  unitsFor: UnitsFor;
   theme: Theme;
   /** Shared x axis mode of activity plots, when the chart was asked for data. */
   xAxis: XAxis;

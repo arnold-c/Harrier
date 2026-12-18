@@ -5,7 +5,7 @@ import * as d3 from "d3";
 import type { StreamChannel as Channel, DataRequest, PowerUnits, Sport } from "../api/bindings";
 import { duration } from "../lib/format";
 import type { ChartContext, ChartType, DataResult } from "./types";
-import { CHANNEL_COLOURS, ZONE_COLOURS, channelDisplay, errors, frame, message, pick, zoneBands, zoneKindOf, zoneRange } from "./util";
+import { CHANNEL_COLOURS, ZONE_COLOURS, channelDisplay, errors, frame, message, pick, unitsForSports, zoneBands, zoneKindOf, zoneRange } from "./util";
 
 const SPORTS: Sport[] = ["bike", "run", "swim", "walk", "hike", "row", "ski", "strength", "other"];
 
@@ -89,7 +89,8 @@ export const meanMax: ChartType<CurveConfig> = {
       const ticks = [1, 5, 15, 60, 300, 1200, 3600, 7200, 14400].filter((t) => t <= x.domain()[1]);
       g.append("g").attr("class", "grid").call(d3.axisLeft(y).tickSize(-w).tickFormat(() => ""));
       g.append("g").attr("transform", `translate(0,${h})`).call(d3.axisBottom(x).tickValues(ticks).tickFormat((t) => duration(Number(t))));
-      const disp = channelDisplay(cfg.channel, ctx.units, cfg.units === "watts_per_kg");
+      const units = cfg.scope === "activity" ? ctx.units : unitsForSports(ctx, cfg.sports);
+      const disp = channelDisplay(cfg.channel, units, cfg.units === "watts_per_kg");
       g.append("g").call(d3.axisLeft(y).ticks(5).tickFormat((v) => d3.format("~r")(Number(disp.scale(Number(v)).toPrecision(3)))));
       const line = d3.line<readonly [number, number]>().x((p) => x(p[0])).y((p) => y(p[1]));
       curves.forEach((cv, i) => {

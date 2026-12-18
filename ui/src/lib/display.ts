@@ -3,13 +3,16 @@
 //   as `ui_zoom`;
 // - text size scales only text, through the `--font-scale` CSS variable,
 //   saved as `ui_font_scale`;
-// - units, metric or imperial, saved as `units`.
+// - units, metric or imperial, saved as `units`, with overrides for
+//   sports and sub-sports saved as `units_overrides` (see units.ts).
 
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { writable } from "svelte/store";
+import { get, writable } from "svelte/store";
 import { api, inTauri } from "../api/client";
-import { units } from "../state/context";
+import type { Sport } from "../api/bindings";
+import { unitPrefs } from "../state/context";
 import type { Units } from "./format";
+import { isUnits, parseOverrides, withOverride } from "./units";
 
 export const ZOOM_STEPS = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
 export const FONT_STEPS = [0.85, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.75];
@@ -43,9 +46,22 @@ export async function setFontScale(s: number, save = true): Promise<void> {
   if (save && inTauri()) await api.settingsSet("ui_font_scale", step);
 }
 
+/** Sets the general units, used wherever no override applies. */
 export async function setUnits(u: Units): Promise<void> {
-  units.set(u);
+  unitPrefs.update((p) => ({ ...p, general: u }));
   if (inTauri()) await api.settingsSet("units", u);
+}
+
+/** Sets or, with `null`, removes the units of a sport or one of its sub-sports. */
+export async function setUnitOverride(sport: Sport, subSport: string | null, u: Units | null): Promise<void> {
+  const overrides = withOverride(get(unitPrefs).overrides, sport, subSport, u);
+  unitPrefs.update((p) => ({ ...p, overrides }));
+  if (inTauri()) await api.settingsSet("units_overrides", overrides);
+}
+
+export async function restoreUnits(): Promise<void> {
+  const [general, overrides] = await Promise.all([api.settingsGet("units"), api.settingsGet("units_overrides")]);
+  unitPrefs.update((p) => ({ general: isUnits(general) ? general : p.general, overrides: parseOverrides(overrides) }));
 }
 
 export async function restoreDisplay(): Promise<void> {

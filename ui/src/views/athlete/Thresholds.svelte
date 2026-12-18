@@ -20,12 +20,15 @@
     type ThresholdDateRow,
     type ThresholdSportTable,
   } from "../../lib/thresholds";
-  import { bumpData, dataVersion, units } from "../../state/context";
+  import { bumpData, dataVersion, sportUnits } from "../../state/context";
+  import type { Units } from "../../lib/format";
   import { openOverlay } from "../../state/history";
 
   let thresholds = $state<Threshold[]>([]);
   let error = $state<string | null>(null);
-  let editing = $state<{ t: Threshold; text: string } | null>(null);
+  /** The threshold being edited, with the units its text is typed in, which stay put if its sport changes. */
+  let editing = $state<{ t: Threshold; text: string; units: Units } | null>(null);
+  const unitsOf = (t: Pick<Threshold, "sport" | "sub_sport">) => $sportUnits(t.sport, t.sub_sport);
 
   $effect(() => {
     void $dataVersion;
@@ -42,18 +45,20 @@
     editing = {
       t: { id: null, sport, sub_sport, kind, value: 0, valid_from, source: "manual" },
       text: "",
+      units: $sportUnits(sport, sub_sport),
     };
   }
 
   function editCell(t: Threshold) {
-    editing = { t: { ...t }, text: toInput(t.kind, t.value, $units) };
+    const units = unitsOf(t);
+    editing = { t: { ...t }, text: toInput(t.kind, t.value, units), units };
   }
 
   async function save() {
     if (!editing) return;
-    const value = fromInput(editing.t.kind, editing.text, $units);
+    const value = fromInput(editing.t.kind, editing.text, editing.units);
     if (value === null) {
-      error = `Enter the value in ${inputUnit(editing.t.kind, $units)}.`;
+      error = `Enter the value in ${inputUnit(editing.t.kind, editing.units)}.`;
       return;
     }
     try {
@@ -67,7 +72,7 @@
   }
 
   async function removeItem(t: Threshold) {
-    if (!t.id || !(await askConfirm(`Delete ${label(t.kind)} (${toInput(t.kind, t.value, $units)} ${inputUnit(t.kind, $units)}) from ${t.valid_from}?`, { action: "Delete", danger: true }))) {
+    if (!t.id || !(await askConfirm(`Delete ${label(t.kind)} (${toInput(t.kind, t.value, unitsOf(t))} ${inputUnit(t.kind, unitsOf(t))}) from ${t.valid_from}?`, { action: "Delete", danger: true }))) {
       return;
     }
     try {
@@ -122,6 +127,7 @@
 
   <div class="section-body">
     {#each tables as table (table.key)}
+      {@const u = unitsOf(table)}
       <div class="sport-block">
         <div class="row sport-head">
           <h4 class="grow">{sportHeading(table.sport, table.sub_sport)}</h4>
@@ -139,7 +145,7 @@
               {#each table.columns as kind (kind)}
                 <th class="num" title={label(kind)}>
                   {THRESHOLD_SHORT_LABELS[kind]}
-                  <span class="th-unit">{inputUnit(kind, $units)}</span>
+                  <span class="th-unit">{inputUnit(kind, u)}</span>
                 </th>
               {/each}
               <th class="col-actions"></th>
@@ -164,9 +170,9 @@
                           type="button"
                           class="cell-edit"
                           onclick={() => editCell(item)}
-                          title={`Edit ${label(kind)} (${toInput(kind, item.value, $units)} ${inputUnit(kind, $units)} · ${item.source})`}
+                          title={`Edit ${label(kind)} (${toInput(kind, item.value, u)} ${inputUnit(kind, u)} · ${item.source})`}
                         >
-                          {toInput(kind, item.value, $units)}
+                          {toInput(kind, item.value, u)}
                         </button>
                         <button
                           type="button"
@@ -222,7 +228,7 @@
           {#each THRESHOLD_KINDS as k (k.kind)}<option value={k.kind}>{k.label}</option>{/each}
         </select>
       </label>
-      <label>Value ({inputUnit(editing.t.kind, $units)}) <input bind:value={editing.text} /></label>
+      <label>Value ({inputUnit(editing.t.kind, editing.units)}) <input bind:value={editing.text} /></label>
       <label>Valid from <input type="date" bind:value={editing.t.valid_from} /></label>
       <div class="row"><span class="grow"></span><button type="button" onclick={() => (editing = null)}>Cancel</button><button type="button" class="primary" onclick={save}>Save</button></div>
     </div>

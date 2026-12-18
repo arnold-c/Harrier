@@ -7,7 +7,7 @@ import type { CpFitSpan, DataRequest, KalmanCpPoint, Sport } from "../api/bindin
 import { CP_MODEL_COLOURS, CP_MODEL_LABELS, type CpModelKind } from "../lib/cp-timeline";
 import { parseDate } from "../lib/format";
 import type { ChartType, DataResult } from "./types";
-import { attachTimeInteraction, drawAnnotations, esc, errors, frame, message, pick, plotClip } from "./util";
+import { attachTimeInteraction, drawAnnotations, esc, errors, frame, message, pick, plotClip, zoomAfterUpdate } from "./util";
 
 const Z80 = 1.28155;
 
@@ -404,9 +404,9 @@ export const kalmanCp: ChartType<KalmanCpConfig> = {
     draw();
     return {
       update(d: DataResult[], c: KalmanCpConfig) {
+        state.zoom = zoomAfterUpdate(state.zoom, state.config, c);
         state.data = d;
         state.config = c;
-        state.zoom = null;
         draw();
       },
       resize(w: number, h: number) {

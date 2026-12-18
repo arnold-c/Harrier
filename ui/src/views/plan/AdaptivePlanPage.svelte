@@ -1,17 +1,19 @@
 <script lang="ts">
-  // The adaptive plan: its calendar two weeks or a month at a time, with
-  // pinned vs solver-chosen days, test and goal markers; the selected day's
-  // targets and reasons with swap/skip; the capacity forecast under the plan
+  // The adaptive plan: its calendar, with pinned vs solver-chosen days,
+  // test and goal markers; beside it the selected day's sessions as
+  // workouts (profile chart and steps), targets and reasons, with swap/skip; the capacity forecast under the plan
   // with epoch confirm/dismiss; and prediction-vs-actual calibration.
   import { api, errorMessage, inTauri } from "../../api/client";
-  import type { BacktestReport, CapacitySeries, EpochStatus, GoalRow, PlannedDay, SessionTemplate, TodayPlan } from "../../api/bindings";
+  import type { BacktestReport, CapacitySeries, EpochStatus, GoalRow, PlannedDay, PlannedView, SessionTemplate, TodayPlan } from "../../api/bindings";
   import { openSettings } from "../../app/settings";
   import type { Span } from "../../lib/calendar";
   import { solveDays, type CalendarEntry } from "../../lib/plan-calendar";
   import { bumpData, dataVersion } from "../../state/context";
   import CapacityPicker from "./CapacityPicker.svelte";
   import ForecastChart from "./ForecastChart.svelte";
+  import CalendarWithDetail from "./CalendarWithDetail.svelte";
   import PlanCalendar from "./PlanCalendar.svelte";
+  import WorkoutDetail from "./WorkoutDetail.svelte";
   import { selectedCapacity } from "./capacity";
 
   let todayPlan = $state<TodayPlan | null>(null);
@@ -19,6 +21,8 @@
   let templates = $state<SessionTemplate[]>([]);
   let goals = $state<GoalRow[]>([]);
   let selectedDay = $state<PlannedDay | null>(null);
+  /** The selected day's sessions as workouts, to show their steps. */
+  let dayWorkouts = $state<PlannedView[]>([]);
   let backtest = $state<BacktestReport | null>(null);
   let busy = $state(false);
   let statusMsg = $state<string | null>(null);
@@ -53,6 +57,21 @@
       .capacitiesGet(cap, null, null, true)
       .then((s) => (capSeries = s))
       .catch((e) => (err = errorMessage(e)));
+  });
+
+  // The selected day's workouts, whenever the day or the plan changes.
+  $effect(() => {
+    void $dataVersion;
+    void todayPlan;
+    const date = selectedDay?.date;
+    dayWorkouts = [];
+    if (!date || !inTauri()) return;
+    let current = true;
+    api
+      .planDayWorkouts(date)
+      .then((v) => current && (dayWorkouts = v))
+      .catch((e) => (err = errorMessage(e)));
+    return () => (current = false);
   });
 
   const entries = $derived<CalendarEntry[]>(
@@ -180,70 +199,84 @@
   {/if}
 
   {#if todayPlan && anchor}
-    <PlanCalendar
-      {entries}
-      marks={goals
-        .filter((g) => g.date)
-        .map((g) => ({ date: g.date!, text: `Goal${g.target_value !== null ? ` ${Math.round(g.target_value)}` : ""} · ${g.capacity}`, strong: true }))}
-      bind:span
-      bind:anchor
-      {home}
-      homeLabel="Plan start"
-      selected={selectedDay?.date ?? null}
-      onselect={(e) => (selectedDay = todayPlan?.plan.days.find((d) => d.date === e.date) ?? null)}
-    />
-  {/if}
+    {@const days = todayPlan.plan.days}
+    <CalendarWithDetail open={selectedDay !== null} hint="Click a day to see its session.">
+      {#snippet calendar()}
+        <PlanCalendar
+          {entries}
+          marks={goals
+            .filter((g) => g.date)
+            .map((g) => ({ date: g.date!, text: `Goal${g.target_value !== null ? ` ${Math.round(g.target_value)}` : ""} · ${g.capacity}`, strong: true }))}
+          bind:span
+          bind:anchor
+          {home}
+          homeLabel="Plan start"
+          selected={selectedDay?.date ?? null}
+          onselect={(e) => (selectedDay = selectedDay?.date === e.date ? null : (days.find((d) => d.date === e.date) ?? null))}
+        />
+      {/snippet}
+      {#snippet detail()}
+        {#if selectedDay}
+          {@const day = selectedDay}
+          <section class="inspector">
+            <div class="row">
+              <h3 class="grow">
+                {weekdayLabel(day.date)} {day.date}
+                {#if day.committed}<span class="tag committed">Committed</span>{/if}
+              </h3>
+              <button onclick={() => (selectedDay = null)} title="Close">✕</button>
+            </div>
+            <p class="targets">
+              <b>{day.template_name}</b>{#if day.secondary_template_name} + {day.secondary_template_name}{/if} · {Math.round(day.predicted_load.tss)} TSS
+              {#if !day.pinned}<span class="muted">· suggested</span>{/if}
+            </p>
+            <p class="targets">{day.predicted_load.target_summary}</p>
+            <div class="swap-box">
+              <label>
+                Swap day:
+                <select
+                  disabled={busy}
+                  onchange={(e) => {
+                    const v = (e.currentTarget as HTMLSelectElement).value;
+                    if (v) swapSelected(v);
+                  }}
+                >
+                  {#each templates as t (t.id)}
+                    <option value={t.id} selected={t.id === day.template_id}>{t.name}</option>
+                  {/each}
+                </select>
+              </label>
+              <button disabled={busy || day.template_id === "rest"} onclick={() => swapSelected("rest")}>Skip (Rest)</button>
+              <button
+                disabled={busy || day.template_id === "rest" || day.template_id.startsWith("planned:")}
+                title="Put this day's session on the calendar"
+                onclick={() => accept(day.date, day.date)}
+              >
+                Put on calendar
+              </button>
+            </div>
+          </section>
 
-  <!-- Selected day inspector -->
-  {#if selectedDay}
-    <section class="inspector">
-      <div class="ins-head">
-        <div>
-          <h3>
-            {weekdayLabel(selectedDay.date)} {selectedDay.date} — {selectedDay.template_name}
-            {#if selectedDay.committed}<span class="tag committed">Committed</span>{/if}
-          </h3>
-          <p class="targets">{selectedDay.predicted_load.target_summary}</p>
-        </div>
-        <div class="swap-box">
-          <label>
-            Swap day:
-            <select
-              disabled={busy}
-              onchange={(e) => {
-                const v = (e.currentTarget as HTMLSelectElement).value;
-                if (v) swapSelected(v);
-              }}
-            >
-              {#each templates as t (t.id)}
-                <option value={t.id} selected={t.id === selectedDay.template_id}>{t.name}</option>
-              {/each}
-            </select>
-          </label>
-          <button disabled={busy || selectedDay.template_id === "rest"} onclick={() => swapSelected("rest")}>
-            Skip (Rest)
-          </button>
-          <button
-            disabled={busy || selectedDay.template_id === "rest" || selectedDay.template_id.startsWith("planned:")}
-            title="Put this day's session on the calendar"
-            onclick={() => accept(selectedDay!.date, selectedDay!.date)}
-          >
-            Put on calendar
-          </button>
-        </div>
-      </div>
-
-      <div class="reasons">
-        {#if selectedDay.explanation.binding_constraint}
-          <p><strong>Binding constraint:</strong> {selectedDay.explanation.binding_constraint}</p>
-        {/if}
-        <ul>
-          {#each selectedDay.explanation.applied_rules as rule}
-            <li>{rule}</li>
+          {#each dayWorkouts as v, i (i)}
+            <WorkoutDetail view={v} />
+          {:else}
+            {#if day.template_id === "rest"}<p class="muted">Rest day.</p>{/if}
           {/each}
-        </ul>
-      </div>
-    </section>
+
+          <section class="reasons">
+            <h4>Why this day</h4>
+            {#if day.explanation.binding_constraint}
+              <p><strong>Binding constraint:</strong> {day.explanation.binding_constraint}</p>
+            {/if}
+            <ul>
+              {#each day.explanation.applied_rules as rule}
+                <li>{rule}</li>
+              {/each}
+            </ul>
+          </section>
+        {/if}
+      {/snippet}
+    </CalendarWithDetail>
   {/if}
 
   <!-- Capacity forecast & Prediction-vs-Actual charts -->
@@ -365,20 +398,22 @@
     color: #2e7d32;
     margin-left: 6px;
   }
-  .inspector {
+  .inspector,
+  .reasons {
     border: 1px solid var(--border);
     border-radius: 8px;
-    padding: 12px 14px;
-  }
-  .ins-head {
+    padding: 8px 10px;
     display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
-    gap: 12px;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 4px;
   }
-  .ins-head h3 {
-    margin: 0 0 4px 0;
+  .inspector h3,
+  .reasons h4 {
+    margin: 0;
+  }
+  .reasons p {
+    margin: 0;
+    font-size: 0.85rem;
   }
   .targets {
     margin: 0;
@@ -387,7 +422,8 @@
   }
   .swap-box {
     display: flex;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 6px;
     align-items: center;
   }
   .reasons ul {

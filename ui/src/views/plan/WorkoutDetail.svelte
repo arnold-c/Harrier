@@ -8,7 +8,7 @@
   import { SPORT_COLOURS, SPORT_LABELS, duration, parseDate } from "../../lib/format";
   import WorkoutChart from "../workouts/WorkoutChart.svelte";
 
-  let { view, actions, onclose }: { view: PlannedView; actions?: Snippet; onclose: () => void } = $props();
+  let { view, actions, onclose }: { view: PlannedView; actions?: Snippet; onclose?: () => void } = $props();
 
   let preview = $state<WorkoutPreview | null>(null);
   let text = $state("");
@@ -37,7 +37,7 @@
   <div class="row">
     <h4 class="grow">{w.name}</h4>
     {@render actions?.()}
-    <button onclick={onclose} title="Close">✕</button>
+    {#if onclose}<button onclick={onclose} title="Close">✕</button>{/if}
   </div>
   <p class="muted">
     {day}{#if view.planned.time} · {view.planned.time.slice(0, 5)}{/if} · {SPORT_LABELS[w.sport]}

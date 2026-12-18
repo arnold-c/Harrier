@@ -10,6 +10,7 @@ use harrier_core::{Sport, ThresholdKind, ZoneRef};
 use harrier_model::library::{
     IntervalBlock, LoadLevel, SessionTemplate, SystemTags, TemplateContents,
 };
+use harrier_model::plan::PlannedDay;
 use harrier_store::planner as planner_repo;
 use harrier_workout::{
     PlannedSource, PlannedStatus, PlannedWorkout, StepIntensity, StepLength, StepTarget,
@@ -273,22 +274,75 @@ impl Library {
             if taken.contains(&day.date) || day.template_id.starts_with(PLANNED_PREFIX) {
                 continue;
             }
-            let ids = std::iter::once(&day.template_id).chain(day.secondary_template_id.as_ref());
-            for id in ids {
-                let Some(w) = templates
-                    .iter()
-                    .find(|t| &t.id == id)
-                    .and_then(workout_from_template)
-                else {
-                    continue;
-                };
-                let mut p = PlannedWorkout::own(day.date, w);
-                p.source = PlannedSource::Solver;
+            for p in suggestions(day, &templates) {
                 out.push(self.save_planned(&p)?);
             }
         }
         Ok(out)
     }
+
+    /// What the latest adaptive plan has on `date` as workouts: the planned
+    /// workouts a fixed day stands for, or its suggested sessions as
+    /// unsaved planned workouts. A planned workout the planner also
+    /// suggests on another day comes as an unsaved copy on that day. Empty
+    /// on a rest day or one it does not plan.
+    pub fn plan_day_workouts(&self, date: NaiveDate) -> Result<Vec<PlannedView>> {
+        let Some(run) = planner_repo::latest_plan_run(&self.conn(), self.athlete())? else {
+            return Ok(Vec::new());
+        };
+        let Some(day) = run.days.iter().find(|d| d.date == date) else {
+            return Ok(Vec::new());
+        };
+        if let Some(ids) = day.template_id.strip_prefix(PLANNED_PREFIX) {
+            let ids: Vec<i64> = ids.split('+').filter_map(|s| s.parse().ok()).collect();
+            let (first, last) = (run.days[0].date, run.days[run.days.len() - 1].date);
+            return Ok(self
+                .planned(first, last)?
+                .into_iter()
+                .filter(|v| v.planned.id.is_some_and(|id| ids.contains(&id)))
+                .map(|v| {
+                    if v.planned.date == date {
+                        v
+                    } else {
+                        suggested_copy(v, date)
+                    }
+                })
+                .collect());
+        }
+        self.planned_views(suggestions(day, &self.templates_list()?))
+    }
+}
+
+/// Planned workout `v` as the planner suggests it again on `date`.
+fn suggested_copy(v: PlannedView, date: NaiveDate) -> PlannedView {
+    PlannedView {
+        planned: PlannedWorkout {
+            id: None,
+            date,
+            status: PlannedStatus::Planned,
+            activity_id: None,
+            source: PlannedSource::Solver,
+            plan_id: None,
+            ..v.planned
+        },
+        compliance: None,
+        ..v
+    }
+}
+
+/// A plan day's suggested sessions (its template, then any second one) as
+/// planned workouts of their own, not yet saved. Rest suggests none.
+fn suggestions(day: &PlannedDay, templates: &[SessionTemplate]) -> Vec<PlannedWorkout> {
+    std::iter::once(&day.template_id)
+        .chain(day.secondary_template_id.as_ref())
+        .filter_map(|id| templates.iter().find(|t| &t.id == id))
+        .filter_map(workout_from_template)
+        .map(|w| {
+            let mut p = PlannedWorkout::own(day.date, w);
+            p.source = PlannedSource::Solver;
+            p
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -363,6 +417,30 @@ mod tests {
         let day = run.days.iter().find(|d| d.date == *date).unwrap();
         assert_eq!(day.template_id, t.id, "the solver kept the planned day");
         assert!(day.pinned);
+
+        // A day's workouts: the planned one for the fixed day, else what
+        // the planner suggests, unsaved.
+        let fixed = lib.plan_day_workouts(*date).unwrap();
+        assert_eq!(fixed.len(), 1);
+        assert_eq!(fixed[0].planned.id, placed.planned.id);
+        for d in run.days.iter().filter(|d| d.date != *date) {
+            let views = lib.plan_day_workouts(d.date).unwrap();
+            assert_eq!(
+                views.is_empty(),
+                d.template_id == "rest",
+                "{}",
+                d.template_id
+            );
+            assert!(views.iter().all(|v| v.planned.id.is_none()
+                && v.planned.date == d.date
+                && v.planned.source == PlannedSource::Solver
+                && !v.workout.items.is_empty()));
+        }
+        assert!(
+            lib.plan_day_workouts(start + Duration::days(60))
+                .unwrap()
+                .is_empty()
+        );
 
         let accepted = lib
             .accept_suggestions(start, start + Duration::days(6))

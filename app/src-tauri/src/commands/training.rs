@@ -330,6 +330,17 @@ pub fn plan_accept(
     Ok(state.lib.accept_suggestions(from, to)?)
 }
 
+/// What the adaptive plan has on `date` as workouts: the planned ones a
+/// fixed day stands for, or its suggestions, unsaved.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plan_day_workouts(
+    state: State<'_, AppState>,
+    date: NaiveDate,
+) -> AppResult<Vec<PlannedView>> {
+    Ok(state.lib.plan_day_workouts(date)?)
+}
+
 /// Tapers the planned workouts before an event by its priority, or takes
 /// the taper off; returns those changed.
 #[tauri::command(async)]

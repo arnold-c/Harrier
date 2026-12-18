@@ -331,6 +331,11 @@ export const commands = {
 	 */
 	planAccept: (from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView[]>("plan_accept", { from, to }, options),
 	/**
+	 *  What the adaptive plan has on `date` as workouts: the planned ones a
+	 *  fixed day stands for, or its suggestions, unsaved.
+	 */
+	planDayWorkouts: (date: string, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView[]>("plan_day_workouts", { date }, options),
+	/**
 	 *  Tapers the planned workouts before an event by its priority, or takes
 	 *  the taper off; returns those changed.
 	 */

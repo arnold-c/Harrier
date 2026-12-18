@@ -31,6 +31,15 @@ dev library="":
 bundle:
     yarn tauri build --target universal-apple-darwin
 
+# Build the app for this Mac and install it, replacing any older copy
+# (macOS), e.g. `just install` or `just install ~/Applications`.
+install dest="/Applications":
+    yarn install
+    yarn tauri build --bundles app
+    mkdir -p "{{dest}}"
+    rm -rf "{{dest}}/Harrier.app"
+    cp -R target/release/bundle/macos/Harrier.app "{{dest}}/"
+
 # Import a folder into a library with the CLI, e.g. `just seed ./activities /tmp/lib`.
 seed folder library:
     cargo run -p harrier-cli -- --library {{library}} import {{folder}}

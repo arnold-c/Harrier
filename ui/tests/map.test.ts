@@ -35,4 +35,15 @@ describe("route colouring", () => {
     expect(styleFor("https://tiles.example/style.json", "k1")).toBe("https://tiles.example/style.json?key=k1");
     expect(typeof styleFor("", null)).toBe("object");
   });
+
+  it("uses dark mode's style in dark mode, else light mode's", async () => {
+    const { styleFor, styleUrlFor } = await import("../src/map/maplibre");
+    expect(styleUrlFor("light", "https://l", "https://d")).toBe("https://l");
+    expect(styleUrlFor("dark", "https://l", "https://d")).toBe("https://d");
+    expect(styleUrlFor("dark", "https://l", " ")).toBe("https://l");
+    expect(styleUrlFor("dark", "https://l", null)).toBe("https://l");
+    // Without a style, a plain background in the scheme's colours.
+    const background = (s: unknown) => (s as { layers: { paint: Record<string, string> }[] }).layers[0].paint["background-color"];
+    expect(background(styleFor(null, null, "dark"))).not.toBe(background(styleFor(null, null, "light")));
+  });
 });

@@ -83,7 +83,7 @@ export const segmentMap: ChartType<NoConfig> = {
     container.style.cssText = "position:absolute;inset:0";
     el.appendChild(container);
     const removeControls = controlsBox(el, clock);
-    mapStyle().then((style) => {
+    mapStyle(ctx.theme).then((style) => {
       if (destroyed) return;
       map = createMap(container, style);
       layer = new RouteLayer(map);

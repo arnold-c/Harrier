@@ -39,6 +39,7 @@ just icons                 # once: generate app icons (Tauri CLI via yarn)
 just dev                   # run the app (macOS)
 just dev /tmp/harrier-test # run it on another library folder
 just bundle                # universal .app and .dmg (macOS)
+just install               # build and install in /Applications (macOS)
 ```
 
 The CLI works on any platform:

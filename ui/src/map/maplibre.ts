@@ -8,18 +8,21 @@ import type { GeoJSONSource, StyleSpecification } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import * as d3 from "d3";
 import { api, inTauri } from "../api/client";
+import type { Scheme } from "../lib/themes";
 
 // MapLibre finds its worker next to its own module by default, which fails
 // once Vite has bundled it (and under the tauri:// scheme). Point it at the
 // worker file Vite emits instead.
 setWorkerUrl(workerUrl);
 
-/** A plain background, used when no tile style is configured. */
-const BLANK: StyleSpecification = {
+const blank = (colour: string): StyleSpecification => ({
   version: 8,
   sources: {},
-  layers: [{ id: "background", type: "background", paint: { "background-color": "#e8e8e3" } }],
-};
+  layers: [{ id: "background", type: "background", paint: { "background-color": colour } }],
+});
+
+/** Plain backgrounds for each colour scheme, used when no tile style is configured. */
+const BLANK: Record<Scheme, StyleSpecification> = { light: blank("#e8e8e3"), dark: blank("#2c2c2e") };
 
 /**
  * A Mapbox style as raster tiles from the Static Tiles API. Mapbox vector
@@ -50,21 +53,26 @@ export function mapboxRaster(styleId: string, token: string): StyleSpecification
  *   Mapbox access token: Mapbox raster tiles;
  * - any other style.json URL: used as is, with the key added as `?key=`
  *   (MapTiler, Stadia and similar);
- * - nothing: a plain background.
+ * - nothing: a plain background for the colour scheme.
  */
-export function styleFor(url: string | null, key: string | null): string | StyleSpecification {
+export function styleFor(url: string | null, key: string | null, scheme: Scheme = "light"): string | StyleSpecification {
   const u = url?.trim();
-  if (!u) return BLANK;
+  if (!u) return BLANK[scheme];
   const mapbox = /^mapbox:\/\/styles\/([^/?]+\/[^/?]+)/.exec(u) ?? /^https:\/\/api\.mapbox\.com\/styles\/v1\/([^/?]+\/[^/?]+)/.exec(u);
-  if (mapbox) return key ? mapboxRaster(mapbox[1], key.trim()) : BLANK;
+  if (mapbox) return key ? mapboxRaster(mapbox[1], key.trim()) : BLANK[scheme];
   return key ? `${u}${u.includes("?") ? "&" : "?"}key=${encodeURIComponent(key.trim())}` : u;
 }
 
-export async function mapStyle(): Promise<string | StyleSpecification> {
-  if (!inTauri()) return BLANK;
-  const url = (await api.settingsGet("map_style_url")) as string | null;
-  const key = (await api.settingsGet("map_api_key")) as string | null;
-  return styleFor(url, key);
+/** The style URL for `scheme`: dark mode's when set, else light mode's. */
+export function styleUrlFor(scheme: Scheme, light: string | null, dark: string | null): string | null {
+  return scheme === "dark" && dark?.trim() ? dark : light;
+}
+
+/** The configured map style for the colour scheme in use (`ctx.theme`). */
+export async function mapStyle(scheme: Scheme): Promise<string | StyleSpecification> {
+  if (!inTauri()) return BLANK[scheme];
+  const [light, dark, key] = (await Promise.all(["map_style_url", "map_style_url_dark", "map_api_key"].map((k) => api.settingsGet(k)))) as (string | null)[];
+  return styleFor(styleUrlFor(scheme, light, dark), key, scheme);
 }
 
 export function createMap(container: HTMLElement, style: string | StyleSpecification): MapLibre {

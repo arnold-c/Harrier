@@ -589,6 +589,9 @@ cannot be finished from the sandbox.
   scheme serving the frame would let the app CSP stay strict; worth doing
   before opening plugins to others.
 - Maps: a configured MapLibre style URL and key, or a plain background.
+  Light and dark mode each have a style (`map_style_url`,
+  `map_style_url_dark`, which falls back to light mode's); maps use the
+  one for `ctx.theme`, switching as tiles remount on a theme change.
 - **No `prompt`/`confirm`/`alert`.** The macOS web view returns null from
   `window.prompt` and does not show `confirm` reliably, so the UI asks
   through `lib/ask.ts` (`askText`, `askConfirm`, shown by

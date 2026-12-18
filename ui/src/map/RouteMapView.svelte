@@ -361,7 +361,7 @@
     ];
     if (ctx.actions) unsubs.push(ctx.actions.detail.subscribe((d) => (tests = d?.test_intervals ?? [])));
     if (ctx.hoverRange) unsubs.push(ctx.hoverRange.subscribe((h) => (hovered = h)));
-    mapStyle().then((style) => {
+    mapStyle(ctx.theme).then((style) => {
       if (destroyed || !mapEl) return;
       map = createMap(mapEl, style);
       layer = new RouteLayer(map);

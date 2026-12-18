@@ -291,6 +291,11 @@ export const commands = {
 	planTemplatesList: (options?: InvokeOptions) => __TAURI_INVOKE<PlanTemplate[]>("plan_templates_list", undefined, options),
 	/**  Saves a custom plan template (a new one when its id is empty). */
 	planTemplatesSave: (template: PlanTemplate, options?: InvokeOptions) => __TAURI_INVOKE<PlanTemplate>("plan_templates_save", { template }, options),
+	/**
+	 *  Saves phases over a built-in template, which stays as it was; the
+	 *  saved one is listed in its place until deleted.
+	 */
+	planTemplatesReplaceBuiltin: (id: string, spec: PlanSpec, options?: InvokeOptions) => __TAURI_INVOKE<PlanTemplate>("plan_templates_replace_builtin", { id, spec }, options),
 	planTemplatesDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("plan_templates_delete", { id }, options),
 	plansList: (options?: InvokeOptions) => __TAURI_INVOKE<PlanView[]>("plans_list", undefined, options),
 	/**  Saves a plan and lays its workouts out from today on. */
@@ -1828,6 +1833,11 @@ export type PlanTemplate = {
 	builtin: boolean,
 	/**  The template (or plan's template) it was saved from. */
 	derived_from?: string | null,
+	/**
+	 *  The built-in template this custom one is saved over: listed in its
+	 *  place until deleted, which brings the built-in back.
+	 */
+	replaces?: string | null,
 	spec: PlanSpec,
 };
 

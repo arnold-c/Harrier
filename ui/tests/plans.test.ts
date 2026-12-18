@@ -5,10 +5,13 @@ import {
   mondayOf,
   newPhase,
   newSpec,
+  findTemplate,
+  newTemplateName,
   parsePattern,
   phaseMarks,
   planEnd,
   startForEnd,
+  templateKind,
   weeksOf,
 } from "../src/lib/plans";
 
@@ -38,6 +41,23 @@ describe("plan helpers", () => {
       { date: "2026-03-23", text: "recovery week ×0.6" },
       { date: "2026-03-30", text: "Build starts" },
     ]);
+  });
+
+  it("tells built-in, edited built-in and custom templates apart", () => {
+    const spec = newSpec();
+    const builtin = { id: "builtin:x", builtin: true, spec };
+    const over = { id: "7", builtin: false, replaces: "builtin:x", spec };
+    const mine = { id: "8", builtin: false, spec };
+    expect([builtin, over, mine].map(templateKind)).toEqual(["built-in", "edited built-in", "custom"]);
+    expect(findTemplate([over, mine], "builtin:x")).toBe(over);
+    expect(findTemplate([over, mine], "8")).toBe(mine);
+    expect(findTemplate([over, mine], null)).toBeUndefined();
+  });
+
+  it("offers a copy's name unless the draft was renamed", () => {
+    expect(newTemplateName("Base 12", "Base 12")).toBe("Base 12 (copy)");
+    expect(newTemplateName("Base 12", "My base")).toBe("My base");
+    expect(newTemplateName("Base 12", " ")).toBe("Base 12 (copy)");
   });
 
   it("names and sums up lifting exports", () => {

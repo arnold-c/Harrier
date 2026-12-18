@@ -173,6 +173,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             training::planned_link_activity,
             training::plan_templates_list,
             training::plan_templates_save,
+            training::plan_templates_replace_builtin,
             training::plan_templates_delete,
             training::plans_list,
             training::plans_save,

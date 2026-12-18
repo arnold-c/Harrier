@@ -36,6 +36,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/028_planned_matching.sql")),
         M::up(include_str!("migrations/029_plans.sql")),
         M::up(include_str!("migrations/030_races_variants.sql")),
+        M::up(include_str!("migrations/031_template_replaces.sql")),
     ])
 }
 

@@ -2,7 +2,7 @@
 // and a plan's weeks and dates (weeks start on Monday, as in
 // crates/harrier-workout/src/plan.rs).
 
-import type { LiftingApp, LiftingExport, PhaseKind, PlanPhase, PlanSlot, PlanSpec } from "../api/bindings";
+import type { LiftingApp, LiftingExport, PhaseKind, PlanPhase, PlanSlot, PlanSpec, PlanTemplate } from "../api/bindings";
 import { addDays, isoDate, parseDate } from "./format";
 
 /** What the plan editor hands its save actions. */
@@ -102,6 +102,21 @@ export function phaseMarks(spec: PlanSpec, start: string): { date: string; text:
     const text = [starts ? `${w.phase} starts` : "", easy].filter(Boolean).join(" · ");
     return text ? [{ date: w.monday, text }] : [];
   });
+}
+
+/** What a template is: built in, a custom one saved over a built-in, or the user's own. */
+export function templateKind(t: PlanTemplate): "built-in" | "edited built-in" | "custom" {
+  return t.builtin ? "built-in" : t.replaces ? "edited built-in" : "custom";
+}
+
+/** The name offered for a new template saved from one named `original`, now named `current`. */
+export function newTemplateName(original: string, current: string): string {
+  return current.trim() && current !== original ? current : `${original} (copy)`;
+}
+
+/** The template with id `id`, or the one saved over it when `id` is a built-in's. */
+export function findTemplate(templates: PlanTemplate[], id: string | null | undefined): PlanTemplate | undefined {
+  return templates.find((t) => t.id === id) ?? templates.find((t) => t.replaces === id);
 }
 
 export function today(): string {

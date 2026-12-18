@@ -17,6 +17,10 @@ pub struct PlanTemplate {
     /// The template (or plan's template) it was saved from.
     #[serde(default)]
     pub derived_from: Option<String>,
+    /// The built-in template this custom one is saved over: listed in its
+    /// place until deleted, which brings the built-in back.
+    #[serde(default)]
+    pub replaces: Option<String>,
     pub spec: PlanSpec,
 }
 
@@ -67,6 +71,7 @@ pub fn builtin_templates() -> Vec<PlanTemplate> {
             id: format!("builtin:{slug}"),
             builtin: true,
             derived_from: None,
+            replaces: None,
             spec: PlanSpec {
                 name: name.to_string(),
                 description: description.to_string(),

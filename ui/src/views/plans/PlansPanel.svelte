@@ -2,20 +2,25 @@
   // The manual planner: plans in use with their progress, making a plan
   // from a template (from a start date or ending on an event), the template
   // library, and the capacity forecast under the calendar. A plan or
-  // template opens in its editor in place of the lists. Built-in templates
-  // are read-only; a plan keeps its own copy of its template and saves back
-  // only as a new template, or over its own custom one when asked. A plan's
-  // strength sessions export to openGym or Liftosaur from this week on.
+  // template opens in its editor in place of the lists. Any template can be
+  // edited and saved as a named copy, or over itself; saving over a
+  // built-in keeps the original, which comes back when the saved one is
+  // reset. A plan keeps its own copy of its template and saves back only as
+  // a new template, or over its own when asked. A plan's strength sessions
+  // export to openGym or Liftosaur from this week on.
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { Event, LibraryWorkout, LiftingApp, PlanTemplate, PlanView } from "../../api/bindings";
-  import { askConfirm, notify, tell } from "../../lib/ask";
+  import { askConfirm, askText, notify, tell } from "../../lib/ask";
   import { saveFile } from "../../lib/dialog";
   import {
     LIFTING_APPS,
+    findTemplate,
     liftingFileName,
     liftingSummary,
     newSpec,
+    newTemplateName,
     startForEnd,
+    templateKind,
     today,
     type PlanAction,
     type PlanDraft,
@@ -62,7 +67,10 @@
   });
 
   const races = $derived(events.filter((e) => e.kind === "race" || e.kind === "target"));
-  const templateName = (id: string | null | undefined) => templates.find((t) => t.id === id)?.spec.name ?? id ?? "none";
+  const templateName = (id: string | null | undefined) => findTemplate(templates, id)?.spec.name ?? id ?? "none";
+
+  /** Asks for a new template's name; null when cancelled. */
+  const askName = (original: string, d: PlanDraft) => askText("Name of the new template", newTemplateName(original, d.spec.name));
 
   async function apply() {
     try {
@@ -127,18 +135,23 @@
         },
       },
       {
-        label: "Save as new template",
-        title: "Add these phases to the template library",
+        label: "Save as new template…",
+        title: "Save the plan, and add its phases to the template library under a name",
         run: async (d) => {
+          const name = await askName(templateName(v.plan.template_id), d);
+          if (!name) return;
           await save(d);
-          await saveAsTemplate(v, false, d.spec.name);
+          await saveAsTemplate(v, false, name);
         },
       },
     ];
-    if (v.plan.template_id && !v.plan.template_id.startsWith("builtin:")) {
+    if (v.plan.template_id) {
+      const builtin = v.plan.template_id.startsWith("builtin:") && !findTemplate(templates, v.plan.template_id)?.replaces;
       out.push({
         label: "Overwrite template",
-        title: `Replace “${templateName(v.plan.template_id)}” with these phases`,
+        title: builtin
+          ? `Save the plan, and save its phases over the built-in “${templateName(v.plan.template_id)}” (the original can be brought back)`
+          : `Save the plan, and replace “${templateName(v.plan.template_id)}” with its phases`,
         run: async (d) => {
           await save(d);
           await saveAsTemplate(v, true);
@@ -149,35 +162,60 @@
     return out;
   }
 
+  /** Saves a template's draft and goes back to the lists. */
+  async function saved(f: () => Promise<PlanTemplate>) {
+    const t = await f();
+    notify(`Saved template “${t.spec.name}”.`);
+    editing = null;
+    await reload();
+  }
+
   function templateActions(t: PlanTemplate): PlanAction[] {
-    const saveNew = async (d: PlanDraft) => {
-      await api.planTemplatesSave({ id: "", builtin: false, derived_from: t.id || null, spec: d.spec });
-      editing = null;
-      await reload();
-    };
-    if (t.builtin) return [{ label: "Save as new template", primary: true, run: saveNew }];
-    const out: PlanAction[] = [{ label: "Save as new template", run: saveNew }];
-    if (t.id) {
-      out.unshift({
-        label: "Delete",
+    const kind = templateKind(t);
+    if (!t.id) {
+      const save = (d: PlanDraft) => saved(() => api.planTemplatesSave({ ...t, spec: d.spec }));
+      return [{ label: "Save template", primary: true, run: save }];
+    }
+    const out: PlanAction[] = [];
+    if (kind !== "built-in") {
+      const reset = kind === "edited built-in";
+      out.push({
+        label: reset ? "Reset to built-in" : "Delete",
+        title: reset ? "Drop your changes and bring the built-in template back" : undefined,
         danger: true,
         run: async () => {
-          if (!(await askConfirm(`Delete template “${t.spec.name}”?`, { action: "Delete", danger: true }))) return;
+          const ask = reset ? `Drop your changes to “${t.spec.name}” and bring back the built-in?` : `Delete template “${t.spec.name}”?`;
+          if (!(await askConfirm(ask, { action: reset ? "Reset" : "Delete", danger: true }))) return;
           await api.planTemplatesDelete(t.id);
           editing = null;
           await reload();
         },
       });
-      out.push({
-        label: "Save template",
-        primary: true,
-        run: async (d) => {
-          await api.planTemplatesSave({ ...t, spec: d.spec });
-          editing = null;
-          await reload();
-        },
-      });
     }
+    out.push({
+      label: "Save as new template…",
+      title: "Add a copy under a name; this template stays as it was",
+      run: async (d) => {
+        const name = await askName(t.spec.name, d);
+        if (!name) return;
+        await saved(() => api.planTemplatesSave({ id: "", builtin: false, derived_from: t.id, spec: { ...d.spec, name } }));
+      },
+    });
+    out.push(
+      kind === "built-in"
+        ? {
+            label: "Save over built-in",
+            title: "Use these phases in place of the built-in template; it can be brought back with Reset",
+            primary: true,
+            run: (d) => saved(() => api.planTemplatesReplaceBuiltin(t.id, d.spec)),
+          }
+        : {
+            label: "Save template",
+            title: "Save over this template",
+            primary: true,
+            run: (d) => saved(() => api.planTemplatesSave({ ...t, spec: d.spec })),
+          },
+    );
     return out;
   }
 </script>
@@ -200,12 +238,15 @@
 {:else if editing?.kind === "template"}
   {@const t = editing.template}
   <PlanEditor
-    title={t.builtin ? `${t.spec.name} (built-in)` : t.id ? `Template: ${t.spec.name}` : "New template"}
-    note={t.builtin ? "Built-in templates are read-only; save a copy to change it." : null}
+    title={t.id ? `Template: ${t.spec.name}` : "New template"}
+    note={templateKind(t) === "built-in"
+      ? "A built-in template. Save your changes as a named copy, or over the built-in; the original can be brought back."
+      : templateKind(t) === "edited built-in"
+        ? "Your version of a built-in template. Reset brings the original back."
+        : null}
     spec={t.spec}
     {events}
     {workouts}
-    readonly={t.builtin}
     actions={templateActions(t)}
     onclose={() => (editing = null)}
   />
@@ -256,8 +297,8 @@
           <h4>Templates</h4>
           {#each templates as t (t.id)}
             <div class="row template">
-              <span class="grow" title={t.spec.description}>{t.spec.name} <span class="muted">{t.builtin ? "built-in" : "custom"}</span></span>
-              <button onclick={() => (editing = { kind: "template", template: t })}>{t.builtin ? "View" : "Edit"}</button>
+              <span class="grow" title={t.spec.description}>{t.spec.name} <span class="muted">{templateKind(t)}</span></span>
+              <button onclick={() => (editing = { kind: "template", template: t })}>Edit</button>
             </div>
           {/each}
           <button onclick={() => (editing = { kind: "template", template: { id: "", builtin: false, derived_from: null, spec: newSpec() } })}>New template</button>

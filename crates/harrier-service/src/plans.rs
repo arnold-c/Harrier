@@ -3,7 +3,9 @@
 //! out from today on. Editing a plan lays it out again, keeping planned
 //! workouts that were done, skipped, edited for their day or are past.
 //! Saving a plan as a template adds a new one unless an overwrite of its
-//! own custom template is asked for.
+//! own template is asked for. Built-in templates never change: saving
+//! over one stores a custom template listed in its place, and deleting
+//! that brings the built-in back.
 
 use std::collections::HashSet;
 
@@ -55,9 +57,22 @@ fn today() -> NaiveDate {
 }
 
 impl Library {
+    /// Built-in templates, each in place of the custom one saved over it,
+    /// then the other custom ones.
     pub fn plan_templates(&self) -> Result<Vec<PlanTemplate>> {
-        let mut all = builtin_templates();
-        all.extend(repo::templates(&self.conn(), self.athlete())?);
+        let (mut over, custom): (Vec<_>, Vec<_>) = repo::templates(&self.conn(), self.athlete())?
+            .into_iter()
+            .partition(|t| t.replaces.is_some());
+        let mut all: Vec<PlanTemplate> = builtin_templates()
+            .into_iter()
+            .map(
+                |b| match over.iter().position(|t| t.replaces == Some(b.id.clone())) {
+                    Some(i) => over.swap_remove(i),
+                    None => b,
+                },
+            )
+            .collect();
+        all.extend(custom);
         Ok(all)
     }
 
@@ -89,8 +104,30 @@ impl Library {
             self.athlete(),
             id,
             t.derived_from.as_deref(),
+            None,
             &t.spec,
         )?;
+        self.plan_template(&id.to_string())
+    }
+
+    /// Saves `spec` over built-in template `builtin`: the custom template
+    /// already saved over it, or a new one listed in its place.
+    pub fn replace_builtin_template(&self, builtin: &str, spec: &PlanSpec) -> Result<PlanTemplate> {
+        if builtin_template(builtin).is_none() {
+            return Err(ServiceError::Invalid(format!("no built-in plan {builtin}")));
+        }
+        self.check_spec(spec)?;
+        let conn = self.conn();
+        let existing = repo::replacement(&conn, self.athlete(), builtin)?;
+        let id = repo::save_template(
+            &conn,
+            self.athlete(),
+            existing,
+            Some(builtin),
+            Some(builtin),
+            spec,
+        )?;
+        drop(conn);
         self.plan_template(&id.to_string())
     }
 
@@ -236,8 +273,8 @@ impl Library {
     }
 
     /// Saves plan `id`'s phases as a template: a new one derived from the
-    /// plan's template, or with `overwrite`, in place of that template
-    /// when it is a custom one.
+    /// plan's template, or with `overwrite`, over that template (a built-in
+    /// one keeps its original, see [`Self::replace_builtin_template`]).
     pub fn save_plan_as_template(
         &self,
         id: i64,
@@ -250,10 +287,13 @@ impl Library {
             spec.name = n;
         }
         let target = match (&plan.template_id, overwrite) {
-            (Some(t), true) if !t.starts_with("builtin:") => t.clone(),
-            (_, true) => {
+            (Some(t), true) if t.starts_with("builtin:") => {
+                return self.replace_builtin_template(t, &spec);
+            }
+            (Some(t), true) => t.clone(),
+            (None, true) => {
                 return Err(ServiceError::Invalid(
-                    "only a custom template can be overwritten; save a new one".into(),
+                    "this plan has no template to overwrite; save a new one".into(),
                 ));
             }
             (_, false) => String::new(),
@@ -262,6 +302,7 @@ impl Library {
             id: target,
             builtin: false,
             derived_from: plan.template_id.clone(),
+            replaces: None,
             spec,
         })
     }
@@ -407,12 +448,7 @@ mod tests {
         let rows = lib.planned(start, again.end).unwrap();
         assert!(rows.iter().any(|r| r.workout.name == "Heavier"));
 
-        // Saving as a template adds one derived from the built-in; the
-        // built-in cannot be overwritten.
-        assert!(
-            lib.save_plan_as_template(again.plan.id.unwrap(), None, true)
-                .is_err()
-        );
+        // Saving as a template adds one derived from the built-in.
         let t = lib
             .save_plan_as_template(again.plan.id.unwrap(), Some("Mondays".into()), false)
             .unwrap();
@@ -454,6 +490,61 @@ mod tests {
         });
         assert_eq!(views.len(), 1);
         drop(dir);
+    }
+
+    #[test]
+    fn saving_over_a_built_in_lists_it_in_its_place_until_deleted() {
+        let (_dir, lib) = lib();
+        let id = "builtin:run-10k-10";
+        let builtin = lib.plan_template(id).unwrap();
+        let count = lib.plan_templates().unwrap().len();
+        let position = |lib: &Library, f: &dyn Fn(&PlanTemplate) -> bool| {
+            lib.plan_templates().unwrap().iter().position(f)
+        };
+        let at = position(&lib, &|t| t.id == id).unwrap();
+
+        let mut spec = builtin.spec.clone();
+        spec.description = "Mine".into();
+        let over = lib.replace_builtin_template(id, &spec).unwrap();
+        assert_eq!(over.replaces.as_deref(), Some(id));
+        assert!(!over.builtin);
+        assert_eq!(lib.plan_templates().unwrap().len(), count);
+        assert_eq!(
+            position(&lib, &|t| t.id == over.id),
+            Some(at),
+            "in its place"
+        );
+        assert_eq!(position(&lib, &|t| t.id == id), None);
+        assert_eq!(
+            lib.plan_template(id).unwrap(),
+            builtin,
+            "the built-in itself never changes"
+        );
+
+        // Saving over it again, from a plan too, changes the same one.
+        spec.description = "Mine again".into();
+        let again = lib.replace_builtin_template(id, &spec).unwrap();
+        assert_eq!(again.id, over.id);
+        let v = lib.apply_plan_template(id, None, None, None).unwrap();
+        let from_plan = lib
+            .save_plan_as_template(v.plan.id.unwrap(), None, true)
+            .unwrap();
+        assert_eq!(from_plan.id, over.id);
+        assert_eq!(from_plan.spec.description, builtin.spec.description);
+
+        // A named copy is a template of its own.
+        let copy = lib
+            .save_plan_as_template(v.plan.id.unwrap(), Some("Copy".into()), false)
+            .unwrap();
+        assert_eq!((copy.replaces, copy.spec.name.as_str()), (None, "Copy"));
+
+        lib.delete_plan_template(&over.id).unwrap();
+        assert_eq!(
+            position(&lib, &|t| t.id == id),
+            Some(at),
+            "the built-in is back"
+        );
+        assert!(lib.replace_builtin_template("builtin:nope", &spec).is_err());
     }
 
     #[test]

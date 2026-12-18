@@ -12,57 +12,68 @@ fn parse_date(s: &str) -> Result<NaiveDate> {
         .map_err(|_| StoreError::Invalid(format!("bad date {s}")))
 }
 
+type TemplateRow = (i64, Option<String>, Option<String>, String);
+
+const TEMPLATE_COLUMNS: &str = "id, derived_from, replaces, spec_json";
+
+fn template_row(r: &rusqlite::Row) -> rusqlite::Result<TemplateRow> {
+    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+}
+
+fn to_template((id, derived_from, replaces, spec): TemplateRow) -> Result<PlanTemplate> {
+    Ok(PlanTemplate {
+        id: id.to_string(),
+        builtin: false,
+        derived_from,
+        replaces,
+        spec: serde_json::from_str(&spec)?,
+    })
+}
+
 /// Custom templates by name; archived ones left out.
 pub fn templates(conn: &Connection, athlete: AthleteId) -> Result<Vec<PlanTemplate>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, derived_from, spec_json FROM plan_template
-         WHERE athlete_id = ?1 AND archived = 0 ORDER BY name COLLATE NOCASE",
-    )?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {TEMPLATE_COLUMNS} FROM plan_template
+         WHERE athlete_id = ?1 AND archived = 0 ORDER BY name COLLATE NOCASE"
+    ))?;
     let rows = stmt
-        .query_map([athlete], |r| {
-            Ok((
-                r.get::<_, i64>(0)?,
-                r.get::<_, Option<String>>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        })?
+        .query_map([athlete], template_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    rows.into_iter()
-        .map(|(id, derived_from, spec)| {
-            Ok(PlanTemplate {
-                id: id.to_string(),
-                builtin: false,
-                derived_from,
-                spec: serde_json::from_str(&spec)?,
-            })
-        })
-        .collect()
+    rows.into_iter().map(to_template).collect()
 }
 
 pub fn template(conn: &Connection, athlete: AthleteId, id: i64) -> Result<Option<PlanTemplate>> {
     conn.query_row(
-        "SELECT derived_from, spec_json FROM plan_template WHERE athlete_id = ?1 AND id = ?2",
+        &format!("SELECT {TEMPLATE_COLUMNS} FROM plan_template WHERE athlete_id = ?1 AND id = ?2"),
         params![athlete, id],
-        |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?)),
+        template_row,
     )
     .optional()?
-    .map(|(derived_from, spec)| {
-        Ok(PlanTemplate {
-            id: id.to_string(),
-            builtin: false,
-            derived_from,
-            spec: serde_json::from_str(&spec)?,
-        })
-    })
+    .map(to_template)
     .transpose()
 }
 
-/// Adds a template, or replaces custom template `id`; returns its id.
+/// The custom template saved over built-in `builtin`, if any.
+pub fn replacement(conn: &Connection, athlete: AthleteId, builtin: &str) -> Result<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT id FROM plan_template
+             WHERE athlete_id = ?1 AND replaces = ?2 AND archived = 0
+             ORDER BY id DESC LIMIT 1",
+            params![athlete, builtin],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Adds a template, saved over built-in `replaces` when given, or
+/// replaces custom template `id`; returns its id.
 pub fn save_template(
     conn: &Connection,
     athlete: AthleteId,
     id: Option<i64>,
     derived_from: Option<&str>,
+    replaces: Option<&str>,
     spec: &PlanSpec,
 ) -> Result<i64> {
     let json = serde_json::to_string(spec)?;
@@ -81,9 +92,9 @@ pub fn save_template(
         }
         None => {
             conn.execute(
-                "INSERT INTO plan_template (athlete_id, name, derived_from, spec_json, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![athlete, spec.name, derived_from, json, now],
+                "INSERT INTO plan_template (athlete_id, name, derived_from, replaces, spec_json, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![athlete, spec.name, derived_from, replaces, json, now],
             )?;
             Ok(conn.last_insert_rowid())
         }
@@ -211,13 +222,27 @@ mod tests {
     fn stores_templates_and_plans() {
         let conn = crate::open_in_memory().unwrap();
         let t = builtin_template("builtin:run-10k-10").unwrap();
-        let id = save_template(&conn, 1, None, Some(&t.id), &t.spec).unwrap();
+        let id = save_template(&conn, 1, None, Some(&t.id), None, &t.spec).unwrap();
         let saved = template(&conn, 1, id).unwrap().unwrap();
         assert_eq!(saved.spec, t.spec);
         assert_eq!(saved.derived_from.as_deref(), Some("builtin:run-10k-10"));
+        assert_eq!(saved.replaces, None);
         assert_eq!(templates(&conn, 1).unwrap().len(), 1);
+        assert_eq!(replacement(&conn, 1, &t.id).unwrap(), None);
+        let over = save_template(&conn, 1, None, Some(&t.id), Some(&t.id), &t.spec).unwrap();
+        assert_eq!(replacement(&conn, 1, &t.id).unwrap(), Some(over));
+        assert_eq!(
+            template(&conn, 1, over)
+                .unwrap()
+                .unwrap()
+                .replaces
+                .as_deref(),
+            Some("builtin:run-10k-10")
+        );
         archive_template(&conn, 1, id).unwrap();
+        archive_template(&conn, 1, over).unwrap();
         assert!(templates(&conn, 1).unwrap().is_empty());
+        assert_eq!(replacement(&conn, 1, &t.id).unwrap(), None);
 
         let p = TrainingPlan {
             id: None,

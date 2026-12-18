@@ -188,6 +188,18 @@ pub fn plan_templates_save(
     Ok(state.lib.save_plan_template(&template)?)
 }
 
+/// Saves phases over a built-in template, which stays as it was; the
+/// saved one is listed in its place until deleted.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plan_templates_replace_builtin(
+    state: State<'_, AppState>,
+    id: String,
+    spec: PlanSpec,
+) -> AppResult<PlanTemplate> {
+    Ok(state.lib.replace_builtin_template(&id, &spec)?)
+}
+
 #[tauri::command(async)]
 #[specta::specta]
 pub fn plan_templates_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {

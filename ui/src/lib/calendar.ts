@@ -93,6 +93,26 @@ export function inSpan(date: string, anchor: string, span: Span): boolean {
   return date >= isoDate(first) && date < isoDate(next);
 }
 
+/** Spans that can show days from more than one month, which shade alternate months to tell them apart. */
+const SHADED: Span[] = ["2w", "4w", "2mo", "3mo"];
+
+export type MonthShade = "active" | "other";
+
+const monthIndex = (date: string) => {
+  const d = parseDate(date);
+  return d.getFullYear() * 12 + d.getMonth();
+};
+
+/**
+ * How a shown day's month is shaded: like the anchor's (active) month, or
+ * like the months between, alternating from it; null in spans that show
+ * one month at most.
+ */
+export function monthShade(date: string, anchor: string, span: Span): MonthShade | null {
+  if (!SHADED.includes(span)) return null;
+  return (monthIndex(date) - monthIndex(anchor)) % 2 === 0 ? "active" : "other";
+}
+
 function shortDate(d: string, year: boolean): string {
   return parseDate(d).toLocaleDateString(undefined, { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) });
 }

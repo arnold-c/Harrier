@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayLabel, inSpan, monthRange, shift, shiftSpan, spanRange, spanTitle, weekOf, weekRange, weekdayNames, wheelSteps } from "../src/lib/calendar";
+import { dayLabel, inSpan, monthRange, monthShade, shift, shiftSpan, spanRange, spanTitle, weekOf, weekRange, weekdayNames, wheelSteps } from "../src/lib/calendar";
 
 describe("calendar ranges", () => {
   it("finds the start of the week", () => {
@@ -44,6 +44,17 @@ describe("calendar ranges", () => {
     expect(inSpan("2025-04-30", "2025-03-15", "2mo")).toBe(true);
     expect(inSpan("2025-05-01", "2025-03-15", "2mo")).toBe(false);
     expect(inSpan("2025-02-28", "2025-03-15", "2mo")).toBe(false);
+  });
+
+  it("shades alternate months from the active one in spans covering several", () => {
+    expect(monthShade("2025-03-31", "2025-03-05", "4w")).toBe("active");
+    expect(monthShade("2025-02-28", "2025-03-05", "4w")).toBe("other");
+    expect(monthShade("2026-01-01", "2025-11-15", "3mo")).toBe("active");
+    expect(monthShade("2025-12-31", "2025-11-15", "3mo")).toBe("other");
+    expect(monthShade("2025-10-31", "2025-11-15", "3mo")).toBe("other");
+    expect(monthShade("2025-04-01", "2025-03-01", "2mo")).toBe("other");
+    expect(monthShade("2025-02-01", "2025-02-01", "1mo")).toBeNull();
+    expect(monthShade("2025-02-01", "2025-02-01", "week")).toBeNull();
   });
 
   it("titles spans by their dates or months", () => {

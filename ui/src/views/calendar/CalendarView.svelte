@@ -9,11 +9,12 @@
   import { api, errorMessage, inTauri } from "../../api/client";
   import { onActions } from "../../app/actions";
   import type { CalendarDay, CalendarView, PlannedView, SportTotal } from "../../api/client";
-  import { SPANS, dayLabel, inSpan, shiftSpan, spanRange, spanTitle, weekdayNames } from "../../lib/calendar";
+  import { SPANS, dayLabel, inSpan, monthShade, shiftSpan, spanRange, spanTitle, weekdayNames } from "../../lib/calendar";
   import { wheelScroll } from "../../lib/wheel-scroll";
   import type { Span, WeekStart } from "../../lib/calendar";
   import { SPORT_COLOURS, SPORT_LABELS, distance, duration, isoDate, weight } from "../../lib/format";
   import { openActivity } from "../../layout/context";
+  import { currentTheme } from "../../lib/appearance";
   import { bumpData, dataVersion, sportUnits, units } from "../../state/context";
   import { draggable, dropzone, type DragPayload } from "../../lib/drag";
   import { pickFolder } from "../../lib/dialog";
@@ -82,6 +83,12 @@
   );
   const maxLoad = $derived(Math.max(1, ...(view?.days.map((d) => d.load) ?? [1])));
   const today = isoDate(new Date());
+
+  /**
+   * The month shade tinted with the text colour, which lightens in dark
+   * themes and darkens in light ones, so the active month is the brightest.
+   */
+  const tinted = $derived($currentTheme.scheme === "dark" ? "active" : "other");
 
   /** Hours the week view offers as drop slots. */
   const HOURS = Array.from({ length: 18 }, (_, i) => i + 5);
@@ -182,6 +189,7 @@
         <div
           class="day"
           class:other={!inSpan(day.date, anchor, mode)}
+          class:tinted={monthShade(day.date, anchor, mode) === tinted}
           class:today={day.date === today}
           onclick={() => (openDay = day)}
           use:dropzone={{ accepts: CALENDAR_DROPS, ondrop: (pl, copy) => drop(pl, copy, day.date, mode === "week" ? null : undefined) }}
@@ -298,6 +306,9 @@
   }
   .grid.week .day {
     min-height: 240px;
+  }
+  .day.tinted {
+    background: color-mix(in srgb, var(--fg) 6%, var(--panel));
   }
   .day.other {
     opacity: 0.5;

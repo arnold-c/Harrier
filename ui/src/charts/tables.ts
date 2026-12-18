@@ -5,7 +5,7 @@ import { get } from "svelte/store";
 import type { StreamChannel as Channel, Lap, SegmentEffort, StreamKey } from "../api/bindings";
 import { nameOf, unitOf } from "../lib/metrics";
 import type { DecodedSeries } from "../api/raw";
-import { activityTime, distance, duration, metric, speed, weight } from "../lib/format";
+import { activityTime, distance, duration, metric, rirText, speed, weight } from "../lib/format";
 import type { ChartContext, ChartType } from "./types";
 import { errors, esc, message, pick } from "./util";
 
@@ -126,7 +126,7 @@ export const setsTable: ChartType<Record<string, never>> = {
           set.reps === null ? "–" : String(set.reps),
           weight(set.load_kg, ctx.units),
           set.rpe === null ? "–" : String(set.rpe),
-          set.rir === null ? "–" : String(set.rir),
+          rirText(set.rir),
           set.warmup ? '<span class="muted">warm-up</span>' : "",
         ]),
         [true, false, true, true, true, true, false],

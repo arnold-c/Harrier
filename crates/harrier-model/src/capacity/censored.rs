@@ -307,8 +307,11 @@ pub fn rpe_to_pct_1rm(table: RpeTableKind, reps: u32, rpe: f64) -> f64 {
 
 /// Converts a strength set `(load_kg, reps, rpe, rir)` into `(e1rm_kg, obs_kind, noise_sd)`.
 ///
-/// Sets to failure (RPE >= 9.75 / RIR <= 0.25) are `Exact`; working sets with RPE >= 7.5
-/// are `SubMaximal` with noise scaling with RIR and rep count; easy sets become lower bounds.
+/// Sets to failure (RPE >= 9.75 / RIR <= 0.25) are `Exact`; working sets with RPE >= 7
+/// (RIR <= 3) are `SubMaximal` with noise scaling with RIR and rep count. Easier sets,
+/// such as openGym's "4+" RIR, say only that the lifter had at least that many reps
+/// left, so they become lower bounds: Epley at the reps done plus those in reserve.
+/// A set with no effort logged counts as RPE 8.
 pub fn strength_set_to_e1rm(
     table: RpeTableKind,
     load_kg: f64,
@@ -335,8 +338,10 @@ pub fn strength_set_to_e1rm(
             0.035 + 0.015 * rir_est + 0.004 * (reps.saturating_sub(1)) as f64,
         )
     } else {
-        // Easy set: only a conservative lower bound using Epley floor at load*(1 + reps/30).
-        let floor_e1rm = load_kg * (1.0 + reps as f64 / 30.0);
+        // Easy set: the reps in reserve are a floor, so Epley at reps + RIR
+        // is a floor too.
+        let in_reserve = rir.unwrap_or(rir_est).max(0.0);
+        let floor_e1rm = load_kg * (1.0 + (reps as f64 + in_reserve) / 30.0);
         return Some((floor_e1rm, ObservationKind::LowerBound, floor_e1rm * 0.05));
     };
 

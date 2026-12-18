@@ -47,6 +47,7 @@ struct Def {
     deps: Vec<String>,
     description: String,
     higher_is_better: bool,
+    version: u32,
 }
 
 fn def(key: impl Into<String>, name: impl Into<String>, unit: Unit, group: &'static str) -> Def {
@@ -59,6 +60,7 @@ fn def(key: impl Into<String>, name: impl Into<String>, unit: Unit, group: &'sta
         deps: vec![],
         description: String::new(),
         higher_is_better: true,
+        version: 1,
     }
 }
 
@@ -79,6 +81,11 @@ impl Def {
         self.higher_is_better = false;
         self
     }
+    /// Bumped when the formula changes, so cached values are computed again.
+    fn version(mut self, v: u32) -> Self {
+        self.version = v;
+        self
+    }
     fn f(self, f: impl Fn(&ActivityCtx) -> Option<f64> + Send + Sync + 'static) -> Box<dyn Metric> {
         Box::new(Builtin {
             info: MetricInfo {
@@ -87,7 +94,7 @@ impl Def {
                 unit: self.unit,
                 sports: self.sports,
                 depends_on: self.deps,
-                version: 1,
+                version: self.version,
                 group: self.group.into(),
                 description: self.description,
                 higher_is_better: self.higher_is_better,
@@ -732,10 +739,11 @@ fn strength() -> Vec<Box<dyn Metric>> {
             "strength",
         )
         .sports(&[Sport::Strength])
-        .about("Highest Epley e1RM of the session relative to body weight.")
+        .about("Highest Epley e1RM of the session relative to body weight, from each set's reps plus its reps in reserve.")
+        .version(2)
         .f(|c| {
             let best = working_sets(c)
-                .filter_map(|s| Some(formulas::e1rm(s.load_kg?, s.reps?)))
+                .filter_map(|s| Some(formulas::e1rm_set(s.load_kg?, s.reps?, s.rpe, s.rir)))
                 .reduce(f64::max)?;
             Some(best / c.weight_kg()?)
         }),
@@ -1001,7 +1009,8 @@ mod tests {
         assert_eq!(m["working_sets"], 2.0);
         assert_eq!(m["hard_sets"], 1.0);
         assert_eq!(m["total_reps"], 10.0);
-        assert!((m["best_e1rm_ratio"] - 100.0 * (1.0 + 5.0 / 30.0) / 75.0).abs() < 1e-9);
+        // The RPE 6 set, 4 reps in reserve, could have gone to 9 reps.
+        assert!((m["best_e1rm_ratio"] - 100.0 * (1.0 + 9.0 / 30.0) / 75.0).abs() < 1e-9);
 
         // Unrated, the sets' RPE and RIR stand in.
         o.activity.fields.rpe = None;

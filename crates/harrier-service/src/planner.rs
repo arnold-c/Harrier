@@ -1042,7 +1042,7 @@ impl Library {
         Ok(map)
     }
 
-    fn build_capacity_history(
+    pub(crate) fn build_capacity_history(
         &self,
         capacity: &str,
         from: NaiveDate,
@@ -1186,43 +1186,35 @@ impl Library {
             } else if capacity.starts_with("e1rm_") && act.fields.sport == Sport::Strength {
                 let target_slug = capacity.trim_start_matches("e1rm_").replace('_', "-");
                 let sets = harrier_store::strength::sets(&self.conn(), act.id).unwrap_or_default();
-                let mut best: Option<(f64, ObservationKind, f64, Option<f64>, Option<f64>)> = None;
-                for s in sets {
-                    if s.warmup {
-                        continue;
-                    }
-                    let ex_slug = harrier_core::strength::slug(&s.exercise_name);
-                    if ex_slug != target_slug {
-                        continue;
-                    }
-                    if let (Some(kg), Some(reps)) = (s.load_kg, s.reps) {
-                        if let Some((e1rm, kind, sd)) =
-                            strength_set_to_e1rm(settings.rpe_table, kg, reps, s.rpe, s.rir)
-                        {
-                            if best.as_ref().is_none_or(|b| e1rm > b.0) {
-                                // RPE carries the set's effort, RIR as RPE
-                                // when only RIR was logged.
-                                let rpe = harrier_core::strength::set_rpe(s.rpe, s.rir);
-                                best = Some((e1rm, kind, sd, rpe, s.rir));
-                            }
-                        }
-                    }
-                }
-                if let Some((e1rm, kind, sd, rpe, rir)) = best {
-                    obs_by_date
-                        .entry(act_date)
-                        .or_default()
-                        .push(CapacityObservation {
+                let observations = sets
+                    .iter()
+                    .filter(|s| !s.warmup && s.exercise_key == target_slug)
+                    .filter_map(|s| {
+                        let (e1rm, kind, sd) = strength_set_to_e1rm(
+                            settings.rpe_table,
+                            s.load_kg?,
+                            s.reps?,
+                            s.rpe,
+                            s.rir,
+                        )?;
+                        Some(CapacityObservation {
                             date: act_date,
                             value: e1rm,
                             kind,
-                            rpe,
-                            rir,
+                            // RPE carries the set's effort, RIR as RPE
+                            // when only RIR was logged.
+                            rpe: harrier_core::strength::set_rpe(s.rpe, s.rir),
+                            rir: s.rir,
                             noise_sd: Some(sd),
                             device_id: None,
                             duration_s: None,
-                        });
-                }
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                obs_by_date
+                    .entry(act_date)
+                    .or_default()
+                    .extend(session_strength_observations(observations));
             }
         }
 
@@ -1340,6 +1332,23 @@ fn load_thresholds(
     }
 }
 
+/// A session's e1RM observations of one lift, from those of its sets: the
+/// highest estimate from sets near or at failure, and the highest lower
+/// bound from easier sets (such as 4+ in reserve) when it says more, so an
+/// easy set neither stands in for a hard one nor is lost when it shows
+/// more strength.
+fn session_strength_observations(sets: Vec<CapacityObservation>) -> Vec<CapacityObservation> {
+    let best = |bound: bool| {
+        sets.iter()
+            .filter(|o| (o.kind == ObservationKind::LowerBound) == bound)
+            .max_by(|a, b| a.value.total_cmp(&b.value))
+            .cloned()
+    };
+    let estimate = best(false);
+    let floor = best(true).filter(|f| estimate.as_ref().is_none_or(|e| f.value > e.value));
+    estimate.into_iter().chain(floor).collect()
+}
+
 fn default_params_for(capacity: &str) -> StateParams {
     if capacity.contains("squat") || capacity.contains("deadlift") {
         StateParams::default_strength_lower()
@@ -1385,4 +1394,45 @@ pub fn _stack_helper(
     let w = StackedWeights::uniform(model_ids);
     let (m, sd, _) = w.predict(models, history, planned, planned.len().saturating_sub(1));
     (m, sd)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn obs(value: f64, kind: ObservationKind) -> CapacityObservation {
+        CapacityObservation {
+            date: NaiveDate::from_ymd_opt(2026, 12, 17).unwrap(),
+            value,
+            kind,
+            rpe: None,
+            rir: None,
+            noise_sd: None,
+            device_id: None,
+            duration_s: None,
+        }
+    }
+
+    #[test]
+    fn easy_sets_add_a_floor_only_when_it_says_more() {
+        let kinds = |v: Vec<CapacityObservation>| -> Vec<(f64, ObservationKind)> {
+            v.into_iter().map(|o| (o.value, o.kind)).collect()
+        };
+        use ObservationKind::*;
+        // The hard sets' best estimate, and the easy set's floor above it.
+        let got = session_strength_observations(vec![
+            obs(100.0, SubMaximal),
+            obs(104.0, SubMaximal),
+            obs(110.0, LowerBound),
+            obs(90.0, LowerBound),
+        ]);
+        assert_eq!(kinds(got), [(104.0, SubMaximal), (110.0, LowerBound)]);
+        // A floor below the estimate adds nothing.
+        let got = session_strength_observations(vec![obs(100.0, Exact), obs(95.0, LowerBound)]);
+        assert_eq!(kinds(got), [(100.0, Exact)]);
+        // Only easy sets: their floor.
+        let got = session_strength_observations(vec![obs(95.0, LowerBound)]);
+        assert_eq!(kinds(got), [(95.0, LowerBound)]);
+        assert!(session_strength_observations(vec![]).is_empty());
+    }
 }

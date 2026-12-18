@@ -125,6 +125,19 @@ fn rpe_tables_and_margin_curve_work_and_learn_from_pairs() {
     assert_eq!(kind_fail, ObservationKind::Exact);
     assert!(sd_fail < sd);
 
+    // openGym's "4+" RIR: a lower bound counting the reps in reserve, above
+    // what the same set to failure gives and above Epley at the reps done.
+    let (floor, kind_easy, _) =
+        strength_set_to_e1rm(RpeTableKind::TuchschererRts, 100.0, 8, None, Some(4.0)).unwrap();
+    assert_eq!(kind_easy, ObservationKind::LowerBound);
+    assert!(
+        (floor - 100.0 * (1.0 + 12.0 / 30.0)).abs() < 1e-9,
+        "floor = {floor}"
+    );
+    let (to_failure, _, _) =
+        strength_set_to_e1rm(RpeTableKind::TuchschererRts, 100.0, 8, None, Some(0.0)).unwrap();
+    assert!(floor > to_failure && floor > 100.0 * (1.0 + 8.0 / 30.0));
+
     // Athlete-specific bike/run RPE-to-margin curve learns from tests with logged RPE.
     // Suppose this athlete has ~4.5% headroom per RPE point below 10.
     let pairs = vec![

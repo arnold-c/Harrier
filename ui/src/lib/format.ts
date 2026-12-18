@@ -50,6 +50,15 @@ export function speed(mps: number | null | undefined, units: Units, sport?: Spor
   return units === "imperial" ? `${((mps * 3.6) / KM_PER_MI).toFixed(1)} mph` : `${(mps * 3.6).toFixed(1)} km/h`;
 }
 
+/** Reps in reserve from which a log says only "at least" (openGym's "4+"); RIR_CEILING in harrier-core. */
+export const RIR_CEILING = 4;
+
+/** A set's reps in reserve: "4+" at the ceiling or beyond, "–" when not logged. */
+export function rirText(rir: number | null | undefined): string {
+  if (rir == null) return "–";
+  return rir >= RIR_CEILING ? `${+rir.toFixed(1)}+` : String(+rir.toFixed(1));
+}
+
 export function weight(kg: number | null | undefined, units: Units, digits = 1): string {
   if (kg == null || !isFinite(kg)) return dash;
   return units === "imperial" ? `${(kg / KG_PER_LB).toFixed(digits)} lb` : `${kg.toFixed(digits)} kg`;

@@ -60,6 +60,23 @@ pub fn set_rpe(rpe: Option<f64>, rir: Option<f64>) -> Option<f64> {
     rpe.or_else(|| rir.map(rpe_from_rir))
 }
 
+/// Reps in reserve from which a logged RIR says only "at least this many":
+/// openGym's scale stops at 4, meaning 4 or more, and estimates further
+/// from failure are rough anyway.
+pub const RIR_CEILING: f64 = 4.0;
+
+/// A set's reps in reserve: its RIR, else its RPE as RIR.
+pub fn set_rir(rpe: Option<f64>, rir: Option<f64>) -> Option<f64> {
+    rir.or_else(|| rpe.map(|r| 10.0 - r)).map(|r| r.max(0.0))
+}
+
+/// The reps a set could have gone to: its reps plus its reps in reserve.
+/// A set with no effort logged counts as taken to failure. At
+/// [`RIR_CEILING`] or more it is a floor.
+pub fn reps_to_failure(reps: u32, rpe: Option<f64>, rir: Option<f64>) -> f64 {
+    reps as f64 + set_rir(rpe, rir).unwrap_or(0.0)
+}
+
 fn rated_work(sets: &[RawSet]) -> impl Iterator<Item = f64> + '_ {
     sets.iter()
         .filter(|s| !s.warmup)
@@ -100,6 +117,23 @@ mod tests {
             warmup,
             ..RawSet::default()
         }
+    }
+
+    #[test]
+    fn reps_in_reserve_add_to_the_reps() {
+        assert_eq!(reps_to_failure(8, None, Some(4.0)), 12.0);
+        assert_eq!(
+            reps_to_failure(8, Some(8.0), None),
+            10.0,
+            "RPE 8 is 2 in reserve"
+        );
+        assert_eq!(
+            reps_to_failure(8, Some(8.0), Some(1.0)),
+            9.0,
+            "RIR as logged wins"
+        );
+        assert_eq!(reps_to_failure(8, None, None), 8.0, "no effort: to failure");
+        assert_eq!(set_rir(Some(10.5), None), Some(0.0));
     }
 
     #[test]

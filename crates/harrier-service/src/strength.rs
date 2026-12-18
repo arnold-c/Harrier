@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use chrono::NaiveDate;
 use harrier_core::strength::{Exercise, StrengthSet, peak_rpe_from_sets};
 use harrier_core::{Activity, ActivityId, RawSet};
-use harrier_metrics::formulas::e1rm;
+use harrier_metrics::formulas::e1rm_set;
 use harrier_store::strength as repo;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -103,7 +103,7 @@ impl Library {
             .filter_map(|((date, activity_id), sets)| {
                 let best_e1rm = || {
                     sets.iter()
-                        .filter_map(|s| Some(e1rm(s.load_kg?, s.reps?)))
+                        .filter_map(|s| Some(e1rm_set(s.load_kg?, s.reps?, s.rpe, s.rir)))
                         .reduce(f64::max)
                 };
                 let value = match measure {
@@ -131,6 +131,7 @@ impl Library {
 mod tests {
     use super::*;
     use crate::{DuplicatePolicy, ImportOutcome};
+    use harrier_model::response::ObservationKind;
 
     const CSV: &str = "Workout DateTime,Program,Day Name,Exercise,Is Warmup Set?,Completed Reps,Completed RPE,Completed Weight Value,Completed Weight Unit
 2025-03-01T17:00:00Z,P,D1,Squat,1,5,,60,kg
@@ -157,7 +158,8 @@ mod tests {
             .strength_progress("back-squat", StrengthMeasure::E1rm, None, None)
             .unwrap();
         assert_eq!(p.len(), 2);
-        assert!((p[0].value - 100.0 * (1.0 + 5.0 / 30.0)).abs() < 1e-9);
+        // 5 reps at RPE 8 could have gone to 7.
+        assert!((p[0].value - 100.0 * (1.0 + 7.0 / 30.0)).abs() < 1e-9);
         assert!(p[1].value > p[0].value);
         let top = lib
             .strength_progress("back-squat", StrengthMeasure::TopLoad, None, None)
@@ -232,6 +234,59 @@ mod tests {
             .strength_progress("bench-press", StrengthMeasure::TopLoad, None, None)
             .unwrap();
         assert_eq!(top[0].value, 80.0, "warm-ups are ignored");
+    }
+
+    /// The real openGym exports in test-files: one full-body session logged
+    /// in lb with RIR, where 4 is openGym's "4 or more".
+    #[test]
+    fn real_opengym_exports_carry_rir_into_strength_and_capacity() {
+        let files = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files");
+        let csv = files.join("opengym-workouts-2026-12-18.csv");
+        let backup = files.join("opengym-backup-2026-12-18.json");
+        if !csv.is_file() || !backup.is_file() {
+            return;
+        }
+        let lb = 0.453_592_37;
+        for path in [csv, backup] {
+            let dir = tempfile::tempdir().unwrap();
+            let lib = Library::open(dir.path()).unwrap();
+            let bytes = std::fs::read(&path).unwrap();
+            let name = path.file_name().unwrap().to_str();
+            let reports = lib.import_bytes(&bytes, name, DuplicatePolicy::Ask).unwrap();
+            let ImportOutcome::Imported { id } = reports[0].outcome else {
+                panic!("{reports:?}")
+            };
+
+            // Squats count as back squats, with their RIR.
+            let squats: Vec<_> = lib
+                .strength_sets(id)
+                .unwrap()
+                .into_iter()
+                .filter(|s| s.exercise_key == "back-squat" && !s.warmup)
+                .collect();
+            let rir: Vec<_> = squats.iter().map(|s| s.rir).collect();
+            assert_eq!(rir, [Some(4.0), Some(4.0), Some(3.0)], "{}", path.display());
+
+            // 135 lb × 8 with 4 in reserve could have gone to 12 reps.
+            let e1rm = lib
+                .strength_progress("back-squat", StrengthMeasure::E1rm, None, None)
+                .unwrap();
+            assert!((e1rm[0].value - 135.0 * lb * (1.0 + 12.0 / 30.0)).abs() < 0.01);
+
+            // The capacity model takes the RIR 3 set as an estimate. The 4+
+            // sets only say e1RM is at least Epley at 12 reps (85.7 kg),
+            // which the estimate (86.6 kg) already passes, so they add
+            // nothing; to failure they would have counted as estimates of
+            // their own.
+            let day = e1rm[0].date;
+            let (history, ..) = lib
+                .build_capacity_history("e1rm_back_squat", day, day)
+                .unwrap();
+            let obs: Vec<_> = history.iter().flat_map(|d| d.observations.clone()).collect();
+            assert_eq!(obs.len(), 1, "{obs:?}");
+            assert_eq!((obs[0].kind, obs[0].rir), (ObservationKind::SubMaximal, Some(3.0)));
+            assert!(obs[0].value > 135.0 * lb * 1.4);
+        }
     }
 
     #[test]

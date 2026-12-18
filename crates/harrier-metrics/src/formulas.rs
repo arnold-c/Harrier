@@ -96,10 +96,26 @@ pub fn running_power(speed: f64, grade: f64, weight_kg: f64, height_m: f64) -> f
 
 /// Epley estimated one-rep max.
 pub fn e1rm(load_kg: f64, reps: u32) -> f64 {
-    if reps <= 1 {
+    epley(load_kg, reps as f64)
+}
+
+/// Epley estimated one-rep max of a set from the reps it could have gone
+/// to: its reps plus its reps in reserve (RPE as RIR where only RPE was
+/// logged), so a set left 4 short of failure counts for more than the same
+/// set taken to failure. A set with no effort logged counts as taken to
+/// failure.
+pub fn e1rm_set(load_kg: f64, reps: u32, rpe: Option<f64>, rir: Option<f64>) -> f64 {
+    epley(
+        load_kg,
+        harrier_core::strength::reps_to_failure(reps, rpe, rir),
+    )
+}
+
+fn epley(load_kg: f64, reps: f64) -> f64 {
+    if reps <= 1.0 {
         load_kg
     } else {
-        load_kg * (1.0 + reps as f64 / 30.0)
+        load_kg * (1.0 + reps / 30.0)
     }
 }
 
@@ -149,5 +165,9 @@ mod tests {
     fn epley() {
         assert_eq!(e1rm(100.0, 1), 100.0);
         assert!((e1rm(100.0, 10) - 133.333).abs() < 0.01);
+        assert_eq!(e1rm_set(100.0, 6, None, Some(4.0)), e1rm(100.0, 10));
+        assert_eq!(e1rm_set(100.0, 8, Some(8.0), None), e1rm(100.0, 10));
+        assert_eq!(e1rm_set(100.0, 10, None, None), e1rm(100.0, 10));
+        assert!(e1rm_set(100.0, 8, None, Some(4.0)) > e1rm_set(100.0, 8, None, Some(0.0)));
     }
 }

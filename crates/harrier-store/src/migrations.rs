@@ -39,6 +39,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/031_template_replaces.sql")),
         M::up(include_str!("migrations/032_hidden_templates.sql")),
         M::up(include_str!("migrations/033_plan_start_any_day.sql")),
+        M::up(include_str!("migrations/034_opengym_exercise_names.sql")),
     ])
 }
 
@@ -69,6 +70,60 @@ mod tests {
                 {"percent": 90.5, "of": "lthr"},
             ])
         );
+    }
+
+    #[test]
+    fn opengym_lifts_join_the_built_in_ones() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let m = migrations();
+        m.to_version(&mut conn, 33).unwrap();
+        // Sets imported before, under openGym's name (with no activity row
+        // behind them).
+        conn.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+        let id = crate::strength::resolve_exercise(&conn, "Barbell Full Squat").unwrap();
+        conn.execute(
+            "INSERT INTO strength_set (activity_id, exercise_id, set_idx, reps, load_kg, rir)
+             VALUES (1, ?1, 0, 8, 61.2, 4)",
+            [id],
+        )
+        .unwrap();
+        m.to_latest(&mut conn).unwrap();
+        let key: String = conn
+            .query_row(
+                "SELECT e.key FROM strength_set s JOIN exercise e ON e.id = s.exercise_id",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(key, "back-squat");
+        let gone: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM exercise WHERE key = 'barbell-full-squat'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(gone, 0);
+        // And new imports under those names land on the built-in lifts.
+        let squat = crate::strength::resolve_exercise(&conn, "Barbell Full Squat").unwrap();
+        let back: i64 = conn
+            .query_row(
+                "SELECT id FROM exercise WHERE key = 'back-squat'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(squat, back);
+        let press =
+            crate::strength::resolve_exercise(&conn, "Barbell Standing Military Press").unwrap();
+        let ohp: i64 = conn
+            .query_row(
+                "SELECT id FROM exercise WHERE key = 'overhead-press'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(press, ohp);
     }
 
     #[test]

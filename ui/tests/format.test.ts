@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { addDays, distance, duration, heightText, metric, parseHeight, speed, subSportKey, subSportLabel, weight } from "../src/lib/format";
+import { addDays, distance, duration, heightText, metric, parseHeight, rirText, speed, subSportKey, subSportLabel, weight } from "../src/lib/format";
 import { autoImportNews, nothingNewDetail, summarise } from "../src/app/import";
 import { rolling } from "../src/state/context";
 
 describe("formatting", () => {
+  it("shows reps in reserve at the ceiling as at least that many", () => {
+    expect(rirText(null)).toBe("–");
+    expect(rirText(0.5)).toBe("0.5");
+    expect(rirText(3)).toBe("3");
+    expect(rirText(4)).toBe("4+");
+    expect(rirText(5)).toBe("5+");
+  });
+
   it("formats durations", () => {
     expect(duration(59)).toBe("0:59");
     expect(duration(3725)).toBe("1:02:05");

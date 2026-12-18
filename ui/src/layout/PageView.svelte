@@ -5,6 +5,7 @@
   // edges pinned, and double-clicking its bar fills the free space around it
   // (again to restore it).
   import { onDestroy, onMount } from "svelte";
+  import type { Snippet } from "svelte";
   import { GridStack } from "gridstack";
   import "gridstack/dist/gridstack.min.css";
   import { api, errorMessage } from "../api/client";
@@ -27,7 +28,9 @@
   import { activeScope, effectiveConfig, kindKey, setTileDefault, tileDefaults, tileKey } from "./tile-defaults";
   import type { ConfigScope } from "./tile-defaults";
 
-  let { tab, ctx, version }: { tab: PageTab; ctx: ChartContext; version: number } = $props();
+  // `banner` shows under the page tabs, above the tiles, such as an
+  // activity's route proposal.
+  let { tab, ctx, version, banner }: { tab: PageTab; ctx: ChartContext; version: number; banner?: Snippet } = $props();
 
   let pages = $state<Page[]>([]);
   // Remember the page per tab, so changing activity, range, units or the
@@ -408,6 +411,8 @@
       <button onclick={() => (editing = true)} disabled={!spec}>Edit page</button>
     {/if}
   </div>
+
+  {@render banner?.()}
 
   {#if error}<p class="error">{error}</p>{/if}
 

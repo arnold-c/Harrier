@@ -328,52 +328,6 @@
       {#if deletable}<button class="danger" onclick={remove}>Delete</button>{/if}
     </header>
     <SelectionStrip />
-    {#if showRouteProposal && activity}
-      <div class="route-proposal-box row" role="region" aria-label="Create full-route segment">
-        <strong>Track this GPS route?</strong>
-        {#if candidate}
-          <span class="muted route-context" title={candidate.places.join(" → ")}>
-            {candidate.match_count > 1 ? `Followed by ${candidate.match_count} activities` : "Not repeated yet"}{#if candidate.places.length} · {placesSummary(candidate.places)}{/if}
-          </span>
-        {/if}
-        <input
-          class="route-name-input"
-          type="text"
-          bind:value={routeName}
-          placeholder={activity.name}
-          disabled={routeBusy}
-          aria-label="Proposed route name"
-        />
-        <select
-          aria-label="Proposed route sub-sport"
-          bind:value={routeSubSport}
-          disabled={routeBusy}
-        >
-          <option value="">No sub-sport</option>
-          {#each subSports as sub (sub)}
-            <option value={sub}>{subSportLabel(sub)}</option>
-          {/each}
-          {#if routeSubSport && !subSports.includes(routeSubSport)}
-            <option value={routeSubSport}>{subSportLabel(routeSubSport)}</option>
-          {/if}
-        </select>
-        <button type="button" class="primary" disabled={routeBusy} onclick={acceptRouteProposal}>Create route</button>
-        <button
-          type="button"
-          disabled={routeBusy}
-          onclick={() => skipRouteForNow(proposalIds)}
-          title="Hide for this session; offered again later"
-        >Skip for now</button>
-        <button
-          type="button"
-          disabled={routeBusy}
-          onclick={skipRoutePermanently}
-          title={proposalIds.length > 1
-            ? `Never suggest this route for its ${proposalIds.length} activities again`
-            : "Never suggest a route for this activity again"}
-        >Skip permanently</button>
-      </div>
-    {/if}
     {#if unconfirmedEfforts.length > 0}
       <div class="unconfirmed-box" role="region" aria-label="Unconfirmed segments">
         <div class="unconfirmed-head">
@@ -419,9 +373,59 @@
         </div>
       </div>
     {/if}
-    <PageView tab="activities" {ctx} {version} />
+    <PageView tab="activities" {ctx} {version} banner={routeProposal} />
   {/if}
 </section>
+
+<!-- Under the page tabs (Summary, Plots, Laps, ...), above the tiles. -->
+{#snippet routeProposal()}
+  {#if showRouteProposal && activity}
+    <div class="route-proposal-box row" role="region" aria-label="Create full-route segment">
+      <strong>Track this GPS route?</strong>
+      {#if candidate}
+        <span class="muted route-context" title={candidate.places.join(" → ")}>
+          {candidate.match_count > 1 ? `Followed by ${candidate.match_count} activities` : "Not repeated yet"}{#if candidate.places.length} · {placesSummary(candidate.places)}{/if}
+        </span>
+      {/if}
+      <input
+        class="route-name-input"
+        type="text"
+        bind:value={routeName}
+        placeholder={activity.name}
+        disabled={routeBusy}
+        aria-label="Proposed route name"
+      />
+      <select
+        aria-label="Proposed route sub-sport"
+        bind:value={routeSubSport}
+        disabled={routeBusy}
+      >
+        <option value="">No sub-sport</option>
+        {#each subSports as sub (sub)}
+          <option value={sub}>{subSportLabel(sub)}</option>
+        {/each}
+        {#if routeSubSport && !subSports.includes(routeSubSport)}
+          <option value={routeSubSport}>{subSportLabel(routeSubSport)}</option>
+        {/if}
+      </select>
+      <button type="button" class="primary" disabled={routeBusy} onclick={acceptRouteProposal}>Create route</button>
+      <button
+        type="button"
+        disabled={routeBusy}
+        onclick={() => skipRouteForNow(proposalIds)}
+        title="Hide for this session; offered again later"
+      >Skip for now</button>
+      <button
+        type="button"
+        disabled={routeBusy}
+        onclick={skipRoutePermanently}
+        title={proposalIds.length > 1
+          ? `Never suggest this route for its ${proposalIds.length} activities again`
+          : "Never suggest a route for this activity again"}
+      >Skip permanently</button>
+    </div>
+  {/if}
+{/snippet}
 
 <style>
   .main {

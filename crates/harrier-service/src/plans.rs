@@ -19,6 +19,7 @@ use harrier_workout::{
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::planned::PlannedView;
 use crate::{Library, Result, ServiceError};
 
 /// A plan with its dates and progress.
@@ -265,6 +266,18 @@ impl Library {
         })
     }
 
+    /// The planned workouts plan `spec` lays out from `start`, unsaved and
+    /// including past days, to see a plan or template before saving it.
+    /// Slots whose workout is not in the library are left out.
+    pub fn preview_plan(&self, spec: &PlanSpec, start: NaiveDate) -> Result<Vec<PlannedView>> {
+        let rows = spec
+            .generate(start)
+            .iter()
+            .map(|slot| slot_workout(slot, 0))
+            .collect();
+        self.planned_views(rows)
+    }
+
     /// Lays plan `plan` out from today on: replaces its replaceable planned
     /// workouts and adds every slot from today that a kept one does not
     /// already cover.
@@ -327,8 +340,8 @@ mod tests {
     use super::*;
     use crate::planned::EditScope;
     use chrono::Duration;
-    use harrier_core::Sport;
     use harrier_core::calendar::{Event, EventKind, Priority};
+    use harrier_core::{Sport, Threshold, ThresholdKind};
 
     fn lib() -> (tempfile::TempDir, Library) {
         let dir = tempfile::tempdir().unwrap();
@@ -441,6 +454,77 @@ mod tests {
         });
         assert_eq!(views.len(), 1);
         drop(dir);
+    }
+
+    #[test]
+    fn previewing_a_plan_saves_nothing() {
+        let (_dir, lib) = lib();
+        let t = lib.plan_template("builtin:strength-maintenance-4").unwrap();
+        let start = harrier_workout::plan::monday_of(today() - Duration::weeks(1));
+        let views = lib.preview_plan(&t.spec, start).unwrap();
+        assert_eq!(views.len(), t.spec.generate(start).len());
+        assert!(views.iter().all(|v| v.planned.id.is_none() && v.linked));
+        assert!(
+            views.iter().any(|v| v.planned.date < today()),
+            "past days too"
+        );
+        assert!(
+            views.iter().any(|v| v.planned.volume_scale != 1.0),
+            "scaled by the plan"
+        );
+        let end = t.spec.end_for_start(start);
+        assert!(lib.planned(start, end).unwrap().is_empty());
+    }
+
+    /// Forecast points of bike CP under the calendar with `spec` from `start`.
+    fn forecast(
+        lib: &Library,
+        spec: Option<&PlanSpec>,
+        start: NaiveDate,
+        replacing: Option<i64>,
+    ) -> Vec<crate::planner::CapacityPoint> {
+        lib.capacities_with_plan("bike_cp_curve", spec, Some(start), replacing)
+            .unwrap()
+            .points
+            .into_iter()
+            .filter(|p| p.is_forecast)
+            .collect()
+    }
+
+    #[test]
+    fn a_draft_plan_forecasts_capacity_as_if_saved() {
+        let (_dir, lib) = lib();
+        lib.upsert_threshold(&Threshold {
+            id: None,
+            sport: Some(Sport::Bike),
+            sub_sport: None,
+            kind: ThresholdKind::Ftp,
+            value: 250.0,
+            valid_from: today() - Duration::days(30),
+            source: "manual".into(),
+        })
+        .unwrap();
+        let t = lib.plan_template("builtin:bike-event-12").unwrap();
+        let start = harrier_workout::plan::monday_of(today() + Duration::days(7));
+
+        let calendar = forecast(&lib, None, start, None);
+        assert_eq!(calendar.len(), 28, "four weeks of an empty calendar");
+        assert_eq!(calendar[0].date, today() + Duration::days(1));
+
+        let draft = forecast(&lib, Some(&t.spec), start, None);
+        let last = draft.last().unwrap().date;
+        assert!(last > start + Duration::weeks(10) && last <= t.spec.end_for_start(start));
+        assert!(
+            (draft[27].mean - calendar[27].mean).abs() > 1e-6,
+            "the plan's workouts move the forecast"
+        );
+
+        // Once saved, editing it forecasts in place of its own workouts.
+        let v = lib
+            .apply_plan_template(&t.id, None, Some(start), None)
+            .unwrap();
+        assert_eq!(forecast(&lib, Some(&t.spec), start, v.plan.id), draft);
+        assert_eq!(forecast(&lib, None, start, None)[..28], draft[..28]);
     }
 
     #[test]

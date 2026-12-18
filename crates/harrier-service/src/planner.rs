@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use chrono::{Duration, NaiveDate, Utc};
+use chrono::{Duration, Local, NaiveDate, Utc};
 use harrier_core::{Channel, Profile, Sport, ThresholdKind};
 use harrier_model::backtest::{BacktestReport, run_backtest};
 use harrier_model::capacity::{KalmanState, StateParams, forecast_sequence, strength_set_to_e1rm};
@@ -13,7 +13,9 @@ use harrier_model::epochs::{Epoch, EpochStatus, HazardMarker, HazardPrior, detec
 use harrier_model::fit::{
     FilterOptions, HierarchicalPrior, evaluate_likelihood_with_options, fit_parameters,
 };
-use harrier_model::library::{LoadLevel, LoadVector, SessionTemplate, ThresholdSnapshot};
+use harrier_model::library::{
+    LoadLevel, LoadVector, SessionTemplate, ThresholdSnapshot, template_to_load,
+};
 use harrier_model::load::{
     LoadModel, LoadThresholds, SessionInput, StrengthSetInput, ThreeDimLoadModel,
     durability_efforts,
@@ -39,10 +41,15 @@ use harrier_store::planner::{
     self as store, CapacityEstimateRow, CapacityRecord, ForecastModelRow, GoalRow, PlanRunRow,
     PlannerSettings, PredictionRow,
 };
+use harrier_workout::{PlanSpec, PlannedStatus};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::one_planner::template_for_day;
 use crate::{Library, Result};
+
+/// Days a forecast under the calendar's planned workouts runs at least.
+const PLAN_FORECAST_MIN_DAYS: i64 = 28;
 
 /// Response for `plan_today`: tomorrow's session, targets, readiness indicator, and current plan.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -704,6 +711,51 @@ impl Library {
             Vec::new()
         };
         self.capacity_series(capacity, from, to, &planned)
+    }
+
+    /// Like [`Self::capacities_get`], but forecast under the planned
+    /// workouts on the calendar with plan `spec` laid out from `start` in
+    /// place of plan `replacing`'s workouts still to do: what the forecast
+    /// would be with the plan saved. Without a plan, under the calendar.
+    pub fn capacities_with_plan(
+        &self,
+        capacity: &str,
+        spec: Option<&PlanSpec>,
+        start: Option<NaiveDate>,
+        replacing: Option<i64>,
+    ) -> Result<CapacitySeries> {
+        let first = Local::now().date_naive() + Duration::days(1);
+        let draft = match (spec, start) {
+            (Some(spec), Some(start)) => self.preview_plan(spec, start)?,
+            _ => Vec::new(),
+        };
+        let end = draft
+            .iter()
+            .map(|v| v.planned.date)
+            .max()
+            .unwrap_or(first)
+            .max(first + Duration::days(PLAN_FORECAST_MIN_DAYS - 1));
+        let on_calendar = self.planned(first, end)?.into_iter().filter(|v| {
+            v.planned.status == PlannedStatus::Planned
+                && v.planned.activity_id.is_none()
+                && (replacing.is_none() || v.planned.plan_id != replacing)
+        });
+        let thresholds = self.threshold_snapshot_on(first)?;
+        let tag_levels = self.planner_settings()?.tag_levels;
+        let mut daily: BTreeMap<NaiveDate, LoadVector> = BTreeMap::new();
+        let mut day = first;
+        while day <= end {
+            daily.insert(day, LoadVector::zero());
+            day += Duration::days(1);
+        }
+        for v in on_calendar.chain(draft) {
+            if let Some(total) = daily.get_mut(&v.planned.date) {
+                let load = template_to_load(&template_for_day(&[&v]), &thresholds, &tag_levels);
+                *total = total.add(load.vector);
+            }
+        }
+        let planned: Vec<(NaiveDate, LoadVector)> = daily.into_iter().collect();
+        self.capacity_series(capacity, None, None, &planned)
     }
 
     /// Capacity history from `from` to `to`, forecast on through the

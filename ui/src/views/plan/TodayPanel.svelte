@@ -4,7 +4,7 @@
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { ReadinessBand, SessionTemplate, TodayPlan } from "../../api/bindings";
   import { SPORT_COLOURS } from "../../lib/format";
-  import { bumpData, dataVersion, tab } from "../../state/context";
+  import { bumpData, dataVersion, selectedPages, tab } from "../../state/context";
 
   let data = $state<TodayPlan | null>(null);
   let templates = $state<SessionTemplate[]>([]);
@@ -90,7 +90,12 @@
       {:else}
         <button disabled={busy} onclick={() => (swapping = true)}>Swap</button>
         <button disabled={busy || s.template_id === "rest"} onclick={() => swapTo("rest")}>Skip</button>
-        <button onclick={() => tab.set("plan")}>14-day plan</button>
+        <button
+          onclick={() => {
+            selectedPages.update((m) => ({ ...m, plan: "adaptive" }));
+            tab.set("plan");
+          }}>Adaptive plan</button
+        >
       {/if}
     </div>
   </section>

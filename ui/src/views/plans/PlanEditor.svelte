@@ -1,26 +1,34 @@
 <script lang="ts">
   // Edits a plan or plan template two ways at once, like the workout
   // editor: phases and their weekly slots, and the plan text. A plan also
-  // has a start, or an event to end on. The caller supplies the save
-  // actions.
+  // has a start, or an event to end on. Below them, the workouts the draft
+  // lays out on its calendar (a template from a preview start), each
+  // opening to show the workout itself, and the capacity forecast with the
+  // draft saved. The caller supplies the save actions.
   import { onDestroy } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
-  import type { Event, LibraryWorkout, ParseError, PlanPhase, PlanSpec } from "../../api/bindings";
-  import { escapeClose } from "../../lib/escape";
-  import { SPORT_LABELS } from "../../lib/format";
+  import type { Event, LibraryWorkout, ParseError, PlanPhase, PlanSpec, PlannedView } from "../../api/bindings";
+  import { SPORT_LABELS, addDays } from "../../lib/format";
+  import { plannedEntries, type PlanSpan } from "../../lib/plan-calendar";
   import {
     DAY_NAMES,
     PHASE_KINDS,
+    mondayOf,
     newPhase,
     newSlot,
     parsePattern,
     patternText,
+    phaseMarks,
     planEnd,
     startForEnd,
+    today,
     totalWeeks,
     weeksOf,
     type PlanAction as Action,
   } from "../../lib/plans";
+  import PlanCalendar from "../plan/PlanCalendar.svelte";
+  import PlanForecast from "../plan/PlanForecast.svelte";
+  import WorkoutDetail from "../plan/WorkoutDetail.svelte";
 
 
   let {
@@ -28,6 +36,7 @@
     spec,
     start = null,
     eventId = null,
+    planId = null,
     isPlan = false,
     events = [],
     workouts,
@@ -40,6 +49,8 @@
     spec: PlanSpec;
     start?: string | null;
     eventId?: number | null;
+    /** The saved plan being edited, whose workouts the draft replaces. */
+    planId?: number | null;
     isPlan?: boolean;
     events?: Event[];
     workouts: LibraryWorkout[];
@@ -61,12 +72,56 @@
   let error = $state<string | null>(null);
   let busy = $state(false);
   let parseTimer: ReturnType<typeof setTimeout> | undefined;
-  onDestroy(() => clearTimeout(parseTimer));
+  let previewTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => {
+    clearTimeout(parseTimer);
+    clearTimeout(previewTimer);
+  });
+
+  /** Where a template's calendar starts: next Monday. */
+  let previewStart = $state(addDays(mondayOf(today()), 7));
+  let preview = $state<PlannedView[]>([]);
+  let previewError = $state<string | null>(null);
+  let span = $state<PlanSpan>("1mo");
+  let anchor = $state(today());
+  let selectedKey = $state<string | null>(null);
 
   const sorted = $derived([...workouts].sort((a, b) => a.workout.sport.localeCompare(b.workout.sport) || a.workout.name.localeCompare(b.workout.name)));
   const event = $derived(events.find((e) => e.id === planEvent) ?? null);
   const effectiveStart = $derived(event && !planStart ? startForEnd(draft, event.date) : planStart);
   const weeks = $derived(effectiveStart ? weeksOf(draft, effectiveStart) : []);
+  /** Where the calendar lays the draft out from. */
+  const calendarStart = $derived(isPlan ? effectiveStart : previewStart);
+  const entries = $derived(plannedEntries(preview));
+  const selected = $derived.by(() => {
+    const i = entries.findIndex((e) => e.key === selectedKey);
+    return i >= 0 ? preview[i] : null;
+  });
+  const marks = $derived([
+    ...(calendarStart ? phaseMarks(draft, calendarStart) : []),
+    ...events.map((e) => ({ date: e.date, text: `${e.priority ? `${e.priority} · ` : ""}${e.name}`, strong: e.priority === "A" || e.id === planEvent })),
+  ]);
+
+  // The calendar opens on the plan's first week, and follows a new start.
+  $effect(() => {
+    if (calendarStart) anchor = mondayOf(calendarStart);
+  });
+
+  $effect(() => {
+    const spec = $state.snapshot(draft) as PlanSpec;
+    const from = calendarStart;
+    clearTimeout(previewTimer);
+    if (!from || !inTauri()) return;
+    previewTimer = setTimeout(() => {
+      api
+        .plansPreview(spec, from)
+        .then((v) => {
+          preview = v;
+          previewError = null;
+        })
+        .catch((e) => (previewError = errorMessage(e)));
+    }, 300);
+  });
 
   $effect(() => {
     const phases = $state.snapshot(draft.phases) as PlanPhase[];
@@ -110,143 +165,189 @@
   }
 </script>
 
-<div class="modal-backdrop" use:escapeClose={onclose}>
-  <div class="modal plan-editor">
-    <div class="row">
-      <h3 class="grow">{title}</h3>
-      <button onclick={onclose}>Close</button>
-    </div>
-    {#if note}<p class="muted">{note}</p>{/if}
-    {#if error}<p class="error">{error}</p>{/if}
+<section class="plan-editor">
+  <div class="row">
+    <h3 class="grow">{title}</h3>
+    {#each actions as a (a.label)}
+      <button class:primary={a.primary} class:danger={a.danger} title={a.title} disabled={busy} onclick={() => run(a)}>{a.label}</button>
+    {/each}
+    <button onclick={onclose} title="Back to the plans and templates; unsaved changes are dropped">Close</button>
+  </div>
+  {#if note}<p class="muted">{note}</p>{/if}
+  {#if error}<p class="error">{error}</p>{/if}
 
-    <div class="fields">
-      <label>Name <input bind:value={draft.name} disabled={readonly} /></label>
-      {#if isPlan}
-        <label
-          >Ends on event
-          <select value={planEvent ?? ""} onchange={(e) => (planEvent = (e.target as HTMLSelectElement).value ? Number((e.target as HTMLSelectElement).value) : null)}>
-            <option value="">None</option>
-            {#each events as ev (ev.id)}<option value={ev.id}>{ev.date} · {ev.priority ? `${ev.priority} · ` : ""}{ev.name}</option>{/each}
-          </select>
-        </label>
-        <label>Starts <input type="date" bind:value={planStart} placeholder={effectiveStart ?? ""} /></label>
-      {/if}
-      <label class="wide">Description <textarea rows="2" bind:value={draft.description} disabled={readonly}></textarea></label>
-    </div>
-    <p class="muted">
-      {totalWeeks(draft)} weeks{#if effectiveStart}: {effectiveStart} to {planEnd(draft, effectiveStart)}{/if}.
-      {#if isPlan}Saving lays workouts out again from today; days you edited, did or skipped stay.{/if}
-    </p>
+  <div class="fields">
+    <label>Name <input bind:value={draft.name} disabled={readonly} /></label>
+    {#if isPlan}
+      <label
+        >Ends on event
+        <select value={planEvent ?? ""} onchange={(e) => (planEvent = (e.target as HTMLSelectElement).value ? Number((e.target as HTMLSelectElement).value) : null)}>
+          <option value="">None</option>
+          {#each events as ev (ev.id)}<option value={ev.id}>{ev.date} · {ev.priority ? `${ev.priority} · ` : ""}{ev.name}</option>{/each}
+        </select>
+      </label>
+      <label>Starts <input type="date" bind:value={planStart} placeholder={effectiveStart ?? ""} /></label>
+    {:else}
+      <label title="Templates have no dates; the calendar below lays this one out from here">
+        Preview from <input type="date" bind:value={previewStart} />
+      </label>
+    {/if}
+    <label class="wide">Description <textarea rows="2" bind:value={draft.description} disabled={readonly}></textarea></label>
+  </div>
+  <p class="muted">
+    {totalWeeks(draft)} weeks{#if effectiveStart}: {effectiveStart} to {planEnd(draft, effectiveStart)}{/if}.
+    {#if isPlan}Saving lays workouts out again from today; days you edited, did or skipped stay.{/if}
+  </p>
 
-    <div class="panes">
-      <div class="pane">
-        {#each draft.phases as phase, i (i)}
-          <div class="phase">
-            <div class="row">
-              <input class="name" bind:value={phase.name} disabled={readonly} />
-              <select bind:value={phase.kind} disabled={readonly}>
-                {#each PHASE_KINDS as k (k.kind)}<option value={k.kind}>{k.label}</option>{/each}
-              </select>
-              <label class="muted"><input type="number" min="1" class="num" bind:value={phase.weeks} disabled={readonly} /> weeks</label>
-              {#if !readonly}
-                <span class="grow"></span>
-                <button title="Move up" onclick={() => movePhase(i, -1)}>↑</button>
-                <button title="Move down" onclick={() => movePhase(i, 1)}>↓</button>
-                <button title="Remove phase" onclick={() => (draft.phases = draft.phases.filter((_, j) => j !== i))}>✕</button>
-              {/if}
-            </div>
-            <div class="row">
-              <label class="muted"
-                >Week pattern
-                <input
-                  class="pattern"
-                  value={patternText(phase.pattern)}
-                  disabled={readonly}
-                  title="Volume factor of each week in turn; below 1 is a recovery week"
-                  onchange={(e) => {
-                    const p = parsePattern((e.target as HTMLInputElement).value);
-                    if (p) phase.pattern = p;
-                  }}
-                />
-              </label>
-              <label class="muted">Volume <input type="number" step="0.5" class="num" bind:value={phase.volume_pct} disabled={readonly} /> %/wk</label>
-              <label class="muted">Intensity <input type="number" step="0.5" class="num" bind:value={phase.intensity_pct} disabled={readonly} /> %/wk</label>
-            </div>
-            {#each phase.slots as slot, j (j)}
-              <div class="row slot">
-                <select bind:value={slot.day} disabled={readonly}>
-                  {#each DAY_NAMES as d, k (d)}<option value={k}>{d}</option>{/each}
-                </select>
-                <input
-                  type="time"
-                  value={slot.time?.slice(0, 5) ?? ""}
-                  disabled={readonly}
-                  onchange={(e) => {
-                    const v = (e.target as HTMLInputElement).value;
-                    slot.time = v ? `${v}:00` : null;
-                  }}
-                />
-                <select class="grow" bind:value={slot.workout_id} disabled={readonly}>
-                  {#each sorted as w (w.id)}<option value={w.id}>{SPORT_LABELS[w.workout.sport]} · {w.workout.name}</option>{/each}
-                </select>
-                <label class="muted" title="Untick to leave this workout out of the progression"><input type="checkbox" bind:checked={slot.progress} disabled={readonly} /> progress</label>
-                {#if !readonly}<button title="Remove" onclick={() => (phase.slots = phase.slots.filter((_, k) => k !== j))}>✕</button>{/if}
-              </div>
-            {/each}
-            {#if !readonly && sorted.length}
-              <button onclick={() => (phase.slots = [...phase.slots, newSlot(sorted[0].id)])}>+ Slot</button>
+  <div class="panes">
+    <div class="pane">
+      {#each draft.phases as phase, i (i)}
+        <div class="phase">
+          <div class="row">
+            <input class="name" bind:value={phase.name} disabled={readonly} />
+            <select bind:value={phase.kind} disabled={readonly}>
+              {#each PHASE_KINDS as k (k.kind)}<option value={k.kind}>{k.label}</option>{/each}
+            </select>
+            <label class="muted"><input type="number" min="1" class="num" bind:value={phase.weeks} disabled={readonly} /> weeks</label>
+            {#if !readonly}
+              <span class="grow"></span>
+              <button title="Move up" onclick={() => movePhase(i, -1)}>↑</button>
+              <button title="Move down" onclick={() => movePhase(i, 1)}>↓</button>
+              <button title="Remove phase" onclick={() => (draft.phases = draft.phases.filter((_, j) => j !== i))}>✕</button>
             {/if}
           </div>
-        {/each}
-        {#if !readonly}<button onclick={() => (draft.phases = [...draft.phases, newPhase("build")])}>+ Phase</button>{/if}
-
-        {#if weeks.length}
-          <h4>Weeks</h4>
-          <div class="weeks">
-            {#each weeks as w (w.monday)}
-              <div class="week" title={`${w.monday} · ${w.phase} · ×${w.factor}`}>
-                <div class="bar" style:height="{Math.min(100, w.factor * 60)}%" class:easy={w.factor < 1}></div>
-              </div>
-            {/each}
+          <div class="row">
+            <label class="muted"
+              >Week pattern
+              <input
+                class="pattern"
+                value={patternText(phase.pattern)}
+                disabled={readonly}
+                title="Volume factor of each week in turn; below 1 is a recovery week"
+                onchange={(e) => {
+                  const p = parsePattern((e.target as HTMLInputElement).value);
+                  if (p) phase.pattern = p;
+                }}
+              />
+            </label>
+            <label class="muted">Volume <input type="number" step="0.5" class="num" bind:value={phase.volume_pct} disabled={readonly} /> %/wk</label>
+            <label class="muted">Intensity <input type="number" step="0.5" class="num" bind:value={phase.intensity_pct} disabled={readonly} /> %/wk</label>
           </div>
-        {/if}
-      </div>
-      <div class="pane">
-        <h4>Text</h4>
-        <textarea
-          class="code"
-          spellcheck="false"
-          value={text}
-          readonly={readonly}
-          onfocus={() => (textFocused = true)}
-          onblur={() => (textFocused = false)}
-          oninput={(e) => onText((e.target as HTMLTextAreaElement).value)}
-        ></textarea>
-        {#if textError}
-          <p class="error">Line {textError.line}: {textError.message}</p>
-        {:else}
-          <p class="muted small">
-            <code>Phase "Base" 6w kind=base pattern=1,1,1,0.6 volume=+8%</code>, then slots like
-            <code>Tue 06:30 "Threshold 2×20"</code> or <code>Sat #builtin:bike-long-3h fixed</code>.
-          </p>
-        {/if}
-      </div>
-    </div>
-
-    <div class="row actions">
-      <span class="grow"></span>
-      {#each actions as a (a.label)}
-        <button class:primary={a.primary} class:danger={a.danger} title={a.title} disabled={busy} onclick={() => run(a)}>{a.label}</button>
+          {#each phase.slots as slot, j (j)}
+            <div class="row slot">
+              <select bind:value={slot.day} disabled={readonly}>
+                {#each DAY_NAMES as d, k (d)}<option value={k}>{d}</option>{/each}
+              </select>
+              <input
+                type="time"
+                value={slot.time?.slice(0, 5) ?? ""}
+                disabled={readonly}
+                onchange={(e) => {
+                  const v = (e.target as HTMLInputElement).value;
+                  slot.time = v ? `${v}:00` : null;
+                }}
+              />
+              <select class="grow" bind:value={slot.workout_id} disabled={readonly}>
+                {#each sorted as w (w.id)}<option value={w.id}>{SPORT_LABELS[w.workout.sport]} · {w.workout.name}</option>{/each}
+              </select>
+              <label class="muted" title="Untick to leave this workout out of the progression"><input type="checkbox" bind:checked={slot.progress} disabled={readonly} /> progress</label>
+              {#if !readonly}<button title="Remove" onclick={() => (phase.slots = phase.slots.filter((_, k) => k !== j))}>✕</button>{/if}
+            </div>
+          {/each}
+          {#if !readonly && sorted.length}
+            <button onclick={() => (phase.slots = [...phase.slots, newSlot(sorted[0].id)])}>+ Slot</button>
+          {/if}
+        </div>
       {/each}
+      {#if !readonly}<button onclick={() => (draft.phases = [...draft.phases, newPhase("build")])}>+ Phase</button>{/if}
+
+      {#if weeks.length}
+        <h4>Weeks</h4>
+        <div class="weeks">
+          {#each weeks as w (w.monday)}
+            <div class="week" title={`${w.monday} · ${w.phase} · ×${w.factor}`}>
+              <div class="bar" style:height="{Math.min(100, w.factor * 60)}%" class:easy={w.factor < 1}></div>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
+    <div class="pane">
+      <h4>Text</h4>
+      <textarea
+        class="code"
+        spellcheck="false"
+        value={text}
+        readonly={readonly}
+        onfocus={() => (textFocused = true)}
+        onblur={() => (textFocused = false)}
+        oninput={(e) => onText((e.target as HTMLTextAreaElement).value)}
+      ></textarea>
+      {#if textError}
+        <p class="error">Line {textError.line}: {textError.message}</p>
+      {:else}
+        <p class="muted small">
+          <code>Phase "Base" 6w kind=base pattern=1,1,1,0.6 volume=+8%</code>, then slots like
+          <code>Tue 06:30 "Threshold 2×20"</code> or <code>Sat #builtin:bike-long-3h fixed</code>.
+        </p>
+      {/if}
     </div>
   </div>
-</div>
+
+  <h4>Calendar</h4>
+  {#if previewError}<p class="error">{previewError}</p>{/if}
+  {#if calendarStart}
+    <div class="calendar-row" class:with-detail={selected !== null}>
+      <PlanCalendar
+        {entries}
+        {marks}
+        bind:span
+        bind:anchor
+        home={mondayOf(calendarStart)}
+        homeLabel="Plan start"
+        selected={selectedKey}
+        onselect={(e) => (selectedKey = selectedKey === e.key ? null : e.key)}
+      />
+      {#if selected}
+        <WorkoutDetail view={selected} onclose={() => (selectedKey = null)} />
+      {:else}
+        <p class="muted hint">Click a workout to see it.</p>
+      {/if}
+    </div>
+  {:else}
+    <p class="muted">Choose a start or an event to end on to lay the plan out.</p>
+  {/if}
+
+  <PlanForecast
+    spec={draft}
+    start={calendarStart}
+    replacing={planId}
+    note={isPlan
+      ? "With this plan saved as it is now: the calendar's planned workouts, with this draft's in place of the plan's own."
+      : `With this template made into a plan from ${previewStart}, alongside the workouts already planned on the calendar.`}
+  />
+</section>
 
 <style>
   .plan-editor {
-    width: min(1150px, 96vw);
-    max-height: 92vh;
-    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .plan-editor > h4 {
+    margin: 6px 0 0;
+  }
+  .calendar-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+  }
+  .calendar-row.with-detail {
+    grid-template-columns: minmax(0, 2.2fr) minmax(260px, 1fr);
+  }
+  .hint {
+    margin: 0;
   }
   .fields {
     display: grid;
@@ -319,8 +420,5 @@
   }
   .small {
     font-size: calc(11px * var(--font-scale, 1));
-  }
-  .actions {
-    margin-top: 8px;
   }
 </style>

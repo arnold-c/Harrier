@@ -1,10 +1,11 @@
 <script lang="ts">
-  // Training plans: plans in use with their progress, making a plan from a
-  // template (from a start date or ending on an event), and the template
-  // library. Built-in templates are read-only; a plan keeps its own copy of
-  // its template and saves back only as a new template, or over its own
-  // custom one when asked. A plan's strength sessions export to openGym or
-  // Liftosaur from this week on.
+  // The manual planner: plans in use with their progress, making a plan
+  // from a template (from a start date or ending on an event), the template
+  // library, and the capacity forecast under the calendar. A plan or
+  // template opens in its editor in place of the lists. Built-in templates
+  // are read-only; a plan keeps its own copy of its template and saves back
+  // only as a new template, or over its own custom one when asked. A plan's
+  // strength sessions export to openGym or Liftosaur from this week on.
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { Event, LibraryWorkout, LiftingApp, PlanTemplate, PlanView } from "../../api/bindings";
   import { askConfirm, notify, tell } from "../../lib/ask";
@@ -20,6 +21,7 @@
     type PlanDraft,
   } from "../../lib/plans";
   import { bumpData, dataVersion } from "../../state/context";
+  import PlanForecast from "../plan/PlanForecast.svelte";
   import PlanEditor from "./PlanEditor.svelte";
 
   let plans = $state<PlanView[]>([]);
@@ -180,60 +182,6 @@
   }
 </script>
 
-<section class="plans">
-  <div class="row">
-    <h3 class="grow">Training plans</h3>
-  </div>
-  {#if error}<p class="error">{error}</p>{/if}
-
-  <div class="cols">
-    <div>
-      <h4>In use</h4>
-      {#each plans as v (v.plan.id)}
-        <div class="plan row">
-          <div class="grow">
-            <b>{v.plan.name}</b>
-            <span class="muted">{v.plan.start} – {v.end} · from {templateName(v.plan.template_id)} · {v.done}/{v.planned} done</span>
-          </div>
-          {#each LIFTING_APPS as a (a.app)}
-            <button
-              onclick={() => exportLifting(v, a.app)}
-              title={`Save the plan's strength sessions from this week on as a file ${a.label} imports`}>{a.label}…</button
-            >
-          {/each}
-          <button onclick={() => (editing = { kind: "plan", view: v })}>Edit</button>
-        </div>
-      {:else}
-        <p class="muted">No plans yet. Make one from a template.</p>
-      {/each}
-
-      <h4>New plan</h4>
-      <div class="row apply">
-        <select bind:value={applyTemplate}>
-          {#each templates as t (t.id)}<option value={t.id}>{t.spec.name}{t.builtin ? "" : " (custom)"}</option>{/each}
-        </select>
-        <input placeholder="Name (optional)" bind:value={applyName} />
-        <select bind:value={applyEvent} title="End the plan on an event">
-          <option value="">Start on…</option>
-          {#each races as e (e.id)}<option value={e.id}>End on {e.date} · {e.name}</option>{/each}
-        </select>
-        {#if applyEvent === ""}<input type="date" bind:value={applyStart} />{/if}
-        <button class="primary" disabled={!applyTemplate} onclick={apply}>Make plan</button>
-      </div>
-    </div>
-    <div>
-      <h4>Templates</h4>
-      {#each templates as t (t.id)}
-        <div class="row template">
-          <span class="grow" title={t.spec.description}>{t.spec.name} <span class="muted">{t.builtin ? "built-in" : "custom"}</span></span>
-          <button onclick={() => (editing = { kind: "template", template: t })}>{t.builtin ? "View" : "Edit"}</button>
-        </div>
-      {/each}
-      <button onclick={() => (editing = { kind: "template", template: { id: "", builtin: false, derived_from: null, spec: newSpec() } })}>New template</button>
-    </div>
-  </div>
-</section>
-
 {#if editing?.kind === "plan"}
   {@const v = editing.view}
   <PlanEditor
@@ -242,6 +190,7 @@
     spec={v.plan.spec}
     start={v.plan.event_id ? null : v.plan.start}
     eventId={v.plan.event_id ?? null}
+    planId={v.plan.id}
     isPlan
     {events}
     {workouts}
@@ -254,19 +203,82 @@
     title={t.builtin ? `${t.spec.name} (built-in)` : t.id ? `Template: ${t.spec.name}` : "New template"}
     note={t.builtin ? "Built-in templates are read-only; save a copy to change it." : null}
     spec={t.spec}
+    {events}
     {workouts}
     readonly={t.builtin}
     actions={templateActions(t)}
     onclose={() => (editing = null)}
   />
+{:else}
+  <div class="manual">
+    <section class="plans">
+      <div class="row">
+        <h3 class="grow">Training plans</h3>
+      </div>
+      {#if error}<p class="error">{error}</p>{/if}
+
+      <div class="cols">
+        <div>
+          <h4>In use</h4>
+          {#each plans as v (v.plan.id)}
+            <div class="plan row">
+              <div class="grow">
+                <b>{v.plan.name}</b>
+                <span class="muted">{v.plan.start} – {v.end} · from {templateName(v.plan.template_id)} · {v.done}/{v.planned} done</span>
+              </div>
+              {#each LIFTING_APPS as a (a.app)}
+                <button
+                  onclick={() => exportLifting(v, a.app)}
+                  title={`Save the plan's strength sessions from this week on as a file ${a.label} imports`}>{a.label}…</button
+                >
+              {/each}
+              <button onclick={() => (editing = { kind: "plan", view: v })}>Edit</button>
+            </div>
+          {:else}
+            <p class="muted">No plans yet. Make one from a template.</p>
+          {/each}
+
+          <h4>New plan</h4>
+          <div class="row apply">
+            <select bind:value={applyTemplate}>
+              {#each templates as t (t.id)}<option value={t.id}>{t.spec.name}{t.builtin ? "" : " (custom)"}</option>{/each}
+            </select>
+            <input placeholder="Name (optional)" bind:value={applyName} />
+            <select bind:value={applyEvent} title="End the plan on an event">
+              <option value="">Start on…</option>
+              {#each races as e (e.id)}<option value={e.id}>End on {e.date} · {e.name}</option>{/each}
+            </select>
+            {#if applyEvent === ""}<input type="date" bind:value={applyStart} />{/if}
+            <button class="primary" disabled={!applyTemplate} onclick={apply}>Make plan</button>
+          </div>
+        </div>
+        <div>
+          <h4>Templates</h4>
+          {#each templates as t (t.id)}
+            <div class="row template">
+              <span class="grow" title={t.spec.description}>{t.spec.name} <span class="muted">{t.builtin ? "built-in" : "custom"}</span></span>
+              <button onclick={() => (editing = { kind: "template", template: t })}>{t.builtin ? "View" : "Edit"}</button>
+            </div>
+          {/each}
+          <button onclick={() => (editing = { kind: "template", template: { id: "", builtin: false, derived_from: null, spec: newSpec() } })}>New template</button>
+        </div>
+      </div>
+    </section>
+
+    <PlanForecast note="Under the workouts planned on the calendar. Open a plan or template to see its calendar and how it would change the forecast." />
+  </div>
 {/if}
 
 <style>
+  .manual {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
   .plans {
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 8px;
-    margin-bottom: 10px;
     background: var(--panel);
   }
   h3 {

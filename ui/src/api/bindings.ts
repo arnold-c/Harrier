@@ -240,6 +240,12 @@ export const commands = {
 	goalsDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<GoalRow[]>("goals_delete", { id }, options),
 	capacitiesList: (options?: InvokeOptions) => __TAURI_INVOKE<CapacityRecord[]>("capacities_list", undefined, options),
 	capacitiesGet: (capacity: string, from: string | null, to: string | null, includePlanned: boolean | null, options?: InvokeOptions) => __TAURI_INVOKE<CapacitySeries>("capacities_get", { capacity, from, to, includePlanned }, options),
+	/**
+	 *  Capacity forecast under the calendar's planned workouts, with plan
+	 *  `spec` laid out from `start` in place of plan `replacing`'s workouts
+	 *  still to do.
+	 */
+	capacitiesForPlan: (capacity: string, spec: PlanSpec | null, start: string | null, replacing: number | null, options?: InvokeOptions) => __TAURI_INVOKE<CapacitySeries>("capacities_for_plan", { capacity, spec, start, replacing }, options),
 	modelRefit: (capacity: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("model_refit", { capacity }, options),
 	backtestRun: (capacity: string, from: string | null, to: string | null, options?: InvokeOptions) => __TAURI_INVOKE<BacktestReport>("backtest_run", { capacity, from, to }, options),
 	plannerSettingsGet: (options?: InvokeOptions) => __TAURI_INVOKE<PlannerSettings>("planner_settings_get", undefined, options),
@@ -294,6 +300,8 @@ export const commands = {
 	 *  event.
 	 */
 	plansApply: (templateId: string, name: string | null, start: string | null, eventId: number | null, options?: InvokeOptions) => __TAURI_INVOKE<PlanView>("plans_apply", { templateId, name, start, eventId }, options),
+	/**  The workouts a plan or template lays out from `start`, without saving. */
+	plansPreview: (spec: PlanSpec, start: string, options?: InvokeOptions) => __TAURI_INVOKE<PlannedView[]>("plans_preview", { spec, start }, options),
 	/**  Removes a plan and its workouts still to do. */
 	plansDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("plans_delete", { id }, options),
 	/**  Saves a plan's phases as a new template, or over its own custom one. */

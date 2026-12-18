@@ -10,6 +10,7 @@ use harrier_service::planner::{AvailabilityState, CapacitySeries, TodayPlan};
 use harrier_store::planner::{
     CapacityRecord, ForecastModelRow, GoalRow, PlanRunRow, PlannerSettings,
 };
+use harrier_workout::PlanSpec;
 use tauri::State;
 
 use crate::error::AppResult;
@@ -161,6 +162,23 @@ pub fn capacities_get(
     Ok(state
         .lib
         .capacities_get(&capacity, from, to, include_planned.unwrap_or(true))?)
+}
+
+/// Capacity forecast under the calendar's planned workouts, with plan
+/// `spec` laid out from `start` in place of plan `replacing`'s workouts
+/// still to do.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn capacities_for_plan(
+    state: State<'_, AppState>,
+    capacity: String,
+    spec: Option<PlanSpec>,
+    start: Option<NaiveDate>,
+    replacing: Option<i64>,
+) -> AppResult<CapacitySeries> {
+    Ok(state
+        .lib
+        .capacities_with_plan(&capacity, spec.as_ref(), start, replacing)?)
 }
 
 #[tauri::command(async)]

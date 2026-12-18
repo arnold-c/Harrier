@@ -10,7 +10,7 @@ use harrier_service::plans::{ParsedPhases, PlanView};
 use harrier_service::workouts::{self, ParsedSteps, WorkoutPreview};
 use harrier_workout::plan::TrainingPlan;
 use harrier_workout::{
-    LibraryWorkout, PlanPhase, PlanTemplate, PlannedWorkout, Workout, WorkoutItem,
+    LibraryWorkout, PlanPhase, PlanSpec, PlanTemplate, PlannedWorkout, Workout, WorkoutItem,
 };
 use tauri::State;
 
@@ -221,6 +221,17 @@ pub fn plans_apply(
     Ok(state
         .lib
         .apply_plan_template(&template_id, name, start, event_id)?)
+}
+
+/// The workouts a plan or template lays out from `start`, without saving.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plans_preview(
+    state: State<'_, AppState>,
+    spec: PlanSpec,
+    start: NaiveDate,
+) -> AppResult<Vec<PlannedView>> {
+    Ok(state.lib.preview_plan(&spec, start)?)
 }
 
 /// Removes a plan and its workouts still to do.

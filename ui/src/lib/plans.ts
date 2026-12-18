@@ -94,6 +94,16 @@ export function weeksOf(spec: PlanSpec, start: string): { monday: string; phase:
   return out;
 }
 
+/** Labels for a plan's calendar: where each phase starts, and its easier weeks. */
+export function phaseMarks(spec: PlanSpec, start: string): { date: string; text: string }[] {
+  return weeksOf(spec, start).flatMap((w, i, all) => {
+    const starts = i === 0 || all[i - 1].phase !== w.phase;
+    const easy = w.factor < 1 ? `recovery week ×${w.factor}` : "";
+    const text = [starts ? `${w.phase} starts` : "", easy].filter(Boolean).join(" · ");
+    return text ? [{ date: w.monday, text }] : [];
+  });
+}
+
 export function today(): string {
   return isoDate(new Date());
 }

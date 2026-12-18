@@ -45,6 +45,8 @@ export type SeriesConfig = {
   units: PowerUnits;
   /** Show a table of the laps left of the plots. */
   lap_table: boolean;
+  /** This tile's colours of streams, by key, over the colours set in Settings. */
+  colours?: Record<string, string>;
 };
 
 const BASE_MARGIN = { left: 48, right: 48, top: 6, bottom: 22 };
@@ -89,6 +91,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
       shade_zones: { type: "boolean", title: "Shade zones" },
       units: { type: "string", title: "Power", enum: ["watts", "watts_per_kg"], enumTitles: ["W", "W/kg"] },
       lap_table: { type: "boolean", title: "Laps table" },
+      colours: { type: "object", title: "Colours", format: "stream-colours" },
     },
   },
   defaultConfig: {
@@ -98,6 +101,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
     shade_zones: true,
     units: "watts",
     lap_table: true,
+    colours: {},
   },
 
   requests(config, ctx) {
@@ -318,6 +322,9 @@ export const activitySeries: ChartType<SeriesConfig> = {
     let panels: { channels: StreamKey[]; top: number; height: number; y: Map<StreamKey, d3.ScaleLinear<number, number>> }[] = [];
     let series = new Map<StreamKey, { x: Float32Array; y: Float32Array; unit?: string | null }>();
 
+    /** A stream's colour: this tile's, else the one set in Settings. */
+    const colourOf = (ch: StreamKey) => cfg.colours?.[ch] ?? streamColour(ch);
+
     /** A stream's display units; a field's come with its samples. */
     const display = (ch: StreamKey) => streamDisplay(ch, ctx.units, cfg.units === "watts_per_kg", series.get(ch)?.unit);
 
@@ -438,7 +445,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
             }
             c2.stroke();
           };
-          c2.strokeStyle = streamColour(ch);
+          c2.strokeStyle = colourOf(ch);
           c2.save();
           clipTo(x0, x1);
           // A picked-out merge part: its stretch (Extend, time axis only, as
@@ -475,7 +482,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
             .attr("x", i === 0 ? 4 : -4)
             .attr("y", p.top + 9)
             .attr("text-anchor", i === 0 ? "start" : "end")
-            .attr("fill", streamColour(ch))
+            .attr("fill", colourOf(ch))
             .text(disp.unit ? `${streamLabel(ch)} (${disp.unit})` : streamLabel(ch));
         });
       }
@@ -647,7 +654,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
             const s = series.get(ch)!;
             const v = s.y[nearestIndex(s.x, m)];
             if (!Number.isFinite(v)) continue;
-            g.append("circle").attr("cx", px).attr("cy", p.y.get(ch)!(v)).attr("r", 3.5).attr("fill", streamColour(ch)).attr("stroke", "var(--panel)");
+            g.append("circle").attr("cx", px).attr("cy", p.y.get(ch)!(v)).attr("r", 3.5).attr("fill", colourOf(ch)).attr("stroke", "var(--panel)");
           }
         }
       }
@@ -678,7 +685,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
           const s = series.get(ch)!;
           const v = s.y[nearestIndex(s.x, h)];
           const disp = display(ch);
-          return `<span style="color:${streamColour(ch)}">${esc(streamLabel(ch))}</span> ${
+          return `<span style="color:${colourOf(ch)}">${esc(streamLabel(ch))}</span> ${
             Number.isFinite(v) ? `${d3.format(",.1~f")(disp.scale(v))} ${esc(disp.unit)}` : "–"
           }`;
         }),

@@ -27,10 +27,11 @@ export type JSONSchema = {
   properties?: Record<string, JSONSchema>;
   /**
    * Hint for the form: offer the metric list, exercise list, channels, an
-   * activity plot's panels, any number of the activity's streams, or a
-   * colour (automatic, picked, or by a stream).
+   * activity plot's panels, any number of the activity's streams, a
+   * colour (automatic, picked, or by a stream), or colours of the streams
+   * the setting with format `channel-groups` shows (by stream key).
    */
-  format?: "metric" | "exercise" | "channel" | "channel-groups" | "streams" | "colour";
+  format?: "metric" | "exercise" | "channel" | "channel-groups" | "streams" | "colour" | "stream-colours";
 };
 
 export type Theme = "light" | "dark";

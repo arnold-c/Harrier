@@ -13,7 +13,8 @@ export function unitsForSports(ctx: Pick<ChartContext, "units" | "unitsFor">, sp
   return sports.length === 1 ? ctx.unitsFor(sports[0]) : ctx.units;
 }
 
-export const CHANNEL_COLOURS: Partial<Record<Channel, string>> = {
+/** Each channel's colour before the user changes it in Settings → Appearance. */
+export const DEFAULT_CHANNEL_COLOURS: Readonly<Partial<Record<Channel, string>>> = {
   hr: "#d1495b",
   power: "#8e44ad",
   speed: "#2f6fb0",
@@ -26,6 +27,23 @@ export const CHANNEL_COLOURS: Partial<Record<Channel, string>> = {
   np_power: "#b07cc6",
   xpower: "#6c3483",
 };
+
+/** Each channel's colour, with the user's changes. */
+export const CHANNEL_COLOURS: Partial<Record<Channel, string>> = { ...DEFAULT_CHANNEL_COLOURS };
+
+/** The user's colours of fields read from files, by key. */
+const FIELD_COLOURS: Record<string, string> = {};
+
+/** Uses the user's stream colours (channels and fields, by key) from now on. */
+export function setStreamColours(colours: Record<string, string>): void {
+  for (const k of Object.keys(CHANNEL_COLOURS) as Channel[]) delete CHANNEL_COLOURS[k];
+  for (const k of Object.keys(FIELD_COLOURS)) delete FIELD_COLOURS[k];
+  Object.assign(CHANNEL_COLOURS, DEFAULT_CHANNEL_COLOURS);
+  for (const [k, v] of Object.entries(colours)) {
+    if (isChannel(k)) CHANNEL_COLOURS[k] = v;
+    else FIELD_COLOURS[k] = v;
+  }
+}
 
 export const CHANNEL_LABELS: Partial<Record<Channel, string>> = {
   hr: "Heart rate",
@@ -66,9 +84,14 @@ export function isChannel(key: StreamKey): key is Channel {
   return (CHANNELS as readonly string[]).includes(key);
 }
 
-/** A channel's colour, or a stable one for a field. */
+/** A stream's colour before the user changes it. */
+export function defaultStreamColour(key: StreamKey): string {
+  return isChannel(key) ? (DEFAULT_CHANNEL_COLOURS[key] ?? "#888") : fieldColour(key);
+}
+
+/** A channel's colour, or a field's: the user's, else a stable one. */
 export function streamColour(key: StreamKey): string {
-  return isChannel(key) ? (CHANNEL_COLOURS[key] ?? "#888") : fieldColour(key);
+  return isChannel(key) ? (CHANNEL_COLOURS[key] ?? "#888") : (FIELD_COLOURS[key] ?? fieldColour(key));
 }
 
 /** A channel's label, or a field's key made readable: "stance_time" → "Stance time". */

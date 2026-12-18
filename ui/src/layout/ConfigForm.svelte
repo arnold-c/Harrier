@@ -8,6 +8,9 @@
   import StreamPanels from "./StreamPanels.svelte";
   import StreamPicker from "./StreamPicker.svelte";
   import ColourSetting from "./ColourSetting.svelte";
+  import StreamColours from "./StreamColours.svelte";
+  import { streamColour } from "../charts/util";
+  import type { StreamKey } from "../api/bindings";
 
   // `ctx` lets stream pickers offer what the current activity has.
   let {
@@ -39,6 +42,16 @@
   }
 
   const label = (key: string, s: JSONSchema) => s.title ?? key;
+
+  /** The streams the form's panels setting shows, for colouring them. */
+  const panelStreams = $derived.by((): StreamKey[] => {
+    const key = Object.entries(schema.properties ?? {}).find(([, p]) => p.format === "channel-groups")?.[0];
+    const panels = key ? value[key] : null;
+    return Array.isArray(panels) ? [...new Set(panels.filter(Array.isArray).flat() as StreamKey[])] : [];
+  });
+
+  const colours = (v: unknown): Record<string, string> =>
+    v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, string>) : {};
 </script>
 
 <div class="form">
@@ -53,6 +66,11 @@
       <div class="field">
         <span>{label(key, s)}</span>
         <StreamPicker value={value[key]} onchange={(v) => set(key, v)} {ctx} label={label(key, s)} />
+      </div>
+    {:else if s.format === "stream-colours"}
+      <div class="field">
+        <span>{label(key, s)}</span>
+        <StreamColours keys={panelStreams} value={colours(value[key])} fallback={streamColour} onchange={(v) => set(key, v)} />
       </div>
     {:else if s.format === "colour"}
       <div class="field">

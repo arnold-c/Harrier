@@ -7,6 +7,8 @@
   import type { SettingsTab } from "../../app/settings";
   import { escapeClose } from "../../lib/escape";
   import { clearHighlights, filterSections, highlightMatches, queryWords } from "../../lib/settings-search";
+  import AppearanceSettings from "./AppearanceSettings.svelte";
+  import ColourThemes from "./ColourThemes.svelte";
   import AutoImportSettings from "./AutoImportSettings.svelte";
   import ChartScripts from "./ChartScripts.svelte";
   import CustomMetrics from "./CustomMetrics.svelte";
@@ -27,6 +29,7 @@
 
   const SECTIONS: Record<SettingsTab, Component[]> = {
     general: [GeneralSettings, UnitSettings],
+    appearance: [AppearanceSettings, ColourThemes],
     library: [LibrarySettings],
     import: [AutoImportSettings, MatchSettings, MergeSettings],
     maps: [MapSettings],

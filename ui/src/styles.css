@@ -1,42 +1,11 @@
-/* Theme variables follow macOS light and dark mode. Plugins receive the
-   same variables. */
+/* The colour variables (--bg, --fg, --accent, …) and color-scheme are set
+   on :root by the current colour theme; see lib/themes.ts. Plugins receive
+   the same variables. */
 :root {
-  --bg: #f7f7f5;
-  --panel: #ffffff;
-  --panel-2: #f0f0ed;
-  --fg: #1d1d1f;
-  --muted: #6e6e73;
-  --border: #d9d9d6;
-  --accent: #2f6fb0;
-  --accent-fg: #ffffff;
-  --danger: #c0392b;
-  --ok: #2e8b57;
-  --grid: rgba(0, 0, 0, 0.08);
-  --hover-line: rgba(0, 0, 0, 0.55);
-  --selection: rgba(47, 111, 176, 0.15);
-  --ctl: #2f6fb0;
-  --atl: #d1495b;
-  --tsb: #edae49;
   /* Text size, independent of the interface zoom. */
   --font-scale: 1;
   --font: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color-scheme: light dark;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #1c1c1e;
-    --panel: #242426;
-    --panel-2: #2c2c2e;
-    --fg: #f2f2f7;
-    --muted: #98989f;
-    --border: #3a3a3c;
-    --accent: #5aa0e6;
-    --grid: rgba(255, 255, 255, 0.08);
-    --hover-line: rgba(255, 255, 255, 0.6);
-    --selection: rgba(90, 160, 230, 0.2);
-  }
 }
 
 * {

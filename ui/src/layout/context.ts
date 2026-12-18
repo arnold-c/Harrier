@@ -86,7 +86,10 @@ export function makeContext(scope: ContextScope, opts: { builtin: boolean } = { 
   return {
     units: unitsFor(prefs, page?.sport, page?.sub_sport),
     unitsFor: (sport, subSport) => unitsFor(prefs, sport, subSport),
-    theme: get(theme),
+    // Read when a chart mounts; tiles remount when the colour theme changes.
+    get theme() {
+      return get(theme);
+    },
     xAxis: get(xAxis),
     hover,
     selection,

@@ -3,6 +3,8 @@
   // mounts or updates it, and keeps it sized to the tile.
   import { onDestroy } from "svelte";
   import { chartType, chartVersion } from "../charts/registry";
+  import { currentTheme } from "../lib/appearance";
+  import type { ColourTheme } from "../lib/themes";
   import { fontScale } from "../lib/display";
   import type { AnyChart, ChartContext, ChartInstance, DataResult } from "../charts/types";
   import { withDefaults } from "./page";
@@ -18,6 +20,7 @@
   let instance = $state.raw<ChartInstance<unknown> | null>(null);
   let mountedChart: AnyChart | null = null;
   let mountedCtx: ChartContext | null = null;
+  let mountedTheme: ColourTheme | null = null;
   let lastKey = "";
   let seq = 0;
 
@@ -30,14 +33,17 @@
       const data: DataResult[] = await ctx.fetch(requests);
       if (mine !== seq || !el) return;
       error = null;
-      // A new context (activity, range, units, x axis) remounts the chart,
-      // since charts may keep the context they were mounted with.
-      if (instance && mountedChart === chart && mountedCtx === ctx) instance.update(data, config);
+      // A new context (activity, range, units, x axis) or colour theme
+      // remounts the chart, since charts may keep the context they were
+      // mounted with, and plugin frames copy the theme's colours.
+      const theme = $currentTheme;
+      if (instance && mountedChart === chart && mountedCtx === ctx && mountedTheme === theme) instance.update(data, config);
       else {
         instance?.destroy();
         instance = chart.mount(el, data, config, ctx);
         mountedChart = chart;
         mountedCtx = ctx;
+        mountedTheme = theme;
         instance.resize(el.clientWidth, el.clientHeight);
       }
       lastKey = key;
@@ -65,7 +71,7 @@
     }
     // Text size changes chart margins, so it redraws too.
     const key = JSON.stringify([tile.chart, config, requests, version, $fontScale]);
-    if (key !== lastKey || ctx !== mountedCtx) refresh(chart, config, key);
+    if (key !== lastKey || ctx !== mountedCtx || $currentTheme !== mountedTheme) refresh(chart, config, key);
   });
 
   $effect(() => {

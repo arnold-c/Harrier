@@ -4,6 +4,7 @@
 import { derived, get, writable } from "svelte/store";
 import type { Readable, Writable } from "svelte/store";
 import type { ActivityDetail, Season, Sport, XAxis } from "../api/bindings";
+import { currentTheme } from "../lib/appearance";
 import { NO_CHOICE } from "../lib/efforts";
 import type { EffortChoice } from "../lib/efforts";
 import { addDays, isoDate } from "../lib/format";
@@ -155,7 +156,8 @@ export const unitPrefs: Writable<UnitPrefs> = writable(DEFAULT_UNIT_PREFS);
 export const units: Readable<Units> = derived(unitPrefs, (p) => p.general);
 /** Units for a sport and sub-sport, with their overrides: `$sportUnits(a.sport, a.sub_sport)`. */
 export const sportUnits: Readable<UnitsFor> = derived(unitPrefs, (p): UnitsFor => (sport, subSport) => unitsFor(p, sport, subSport));
-export const theme: Writable<Theme> = writable(prefersDark() ? "dark" : "light");
+/** Whether the current colour theme is light or dark. */
+export const theme: Readable<Theme> = derived(currentTheme, (t) => t.scheme);
 
 /** The selected activity id and its loaded detail. */
 export const selectedActivity: Writable<number | null> = writable(null);
@@ -288,10 +290,6 @@ seasonsReversed.subscribe((v) => {
 
 export function bumpData(): void {
   dataVersion.update((v) => v + 1);
-}
-
-function prefersDark(): boolean {
-  return typeof window !== "undefined" && !!window.matchMedia?.("(prefers-color-scheme: dark)").matches;
 }
 
 export function resolveCustomRange(def: CustomRangeDef, today: Date = new Date()): RangeChoice {

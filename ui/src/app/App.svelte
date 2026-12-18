@@ -40,6 +40,7 @@
   import { loadPlugins } from "../plugins/host";
   import { loadChartScripts, watchChartScripts } from "../scripts/host";
   import { loadTileDefaults } from "../layout/tile-defaults";
+  import { restoreAppearance } from "../lib/appearance";
   import { FONT_STEPS, fontScale, restoreDisplay, restoreUnits, setFontScale, setUnits, setZoom, stepFrom, zoom } from "../lib/display";
   import { get } from "svelte/store";
   import type { Tab } from "../state/context";
@@ -175,6 +176,7 @@
     loadChartScripts().catch(() => {});
     const unScripts = watchChartScripts();
     restoreDisplay().catch(() => {});
+    restoreAppearance().catch(() => {});
     loadTileDefaults().catch(() => {});
     loadBindings().catch(() => {});
     loadPlannerPrefs().catch(() => {});

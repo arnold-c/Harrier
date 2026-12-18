@@ -1,10 +1,15 @@
 <script lang="ts">
   // Colour themes: the built-in ones and the user's. A user makes a theme by
   // duplicating one and changing its colours, which show as they change
-  // while the theme is in use. Themes are shared as JSON.
+  // while the theme is in use, and can be undone while editing. The editor
+  // has a sidebar, closed until asked for, showing a built-in theme's
+  // colours read only to copy from. Themes are shared as JSON.
   import { appearance, deleteTheme, previewTheme, saveTheme, setAppearance, userThemes } from "../../lib/appearance";
   import { askConfirm, askText } from "../../lib/ask";
-  import { THEME_COLOURS, allThemes, copyTheme, isBuiltin, isColour, parseTheme, themeColours, toHex, withRgb } from "../../lib/themes";
+  import { canRedo, canUndo, record, redo, startHistory, undo } from "../../lib/undo";
+  import type { History } from "../../lib/undo";
+  import { chordOf, formatChord, isTextEntry } from "../../lib/keys";
+  import { BUILTIN_THEMES, THEME_COLOURS, allThemes, copyTheme, isBuiltin, isColour, parseTheme, themeColours, toHex, withRgb } from "../../lib/themes";
   import type { ColourKey, ColourTheme } from "../../lib/themes";
   import { Feedback } from "./feedback.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
@@ -13,15 +18,35 @@
   const themes = $derived(allThemes($userThemes));
   let editingId = $state<string | null>(null);
   const editing = $derived($userThemes.find((t) => t.id === editingId) ?? null);
+  /** The edits made since the editor opened. */
+  let history = $state.raw<History<ColourTheme> | null>(null);
+  let sidebarOpen = $state(false);
+  /** The built-in theme the sidebar shows, when picked; otherwise that of the edited theme's scheme. */
+  let referenceId = $state<string | null>(null);
+  const reference = $derived(
+    BUILTIN_THEMES.find((t) => t.id === referenceId) ?? BUILTIN_THEMES.find((t) => t.scheme === editing?.scheme) ?? BUILTIN_THEMES[0],
+  );
   const SWATCHES: ColourKey[] = ["bg", "panel", "fg", "accent", "ctl", "atl", "tsb"];
+  const UNDO = "Cmd+Z";
+  const REDO = "Shift+Cmd+Z";
 
   const newId = () => `theme-${crypto.randomUUID()}`;
+
+  function startEditing(theme: ColourTheme) {
+    editingId = theme.id;
+    history = startHistory(theme);
+  }
+
+  function stopEditing() {
+    editingId = null;
+    history = null;
+  }
 
   /** Adds `theme` and uses it for its scheme, so its changes show. */
   async function add(theme: ColourTheme) {
     await saveTheme(theme);
     await setAppearance({ ...$appearance, [theme.scheme]: theme.id });
-    editingId = theme.id;
+    startEditing(theme);
   }
 
   async function duplicate(from: ColourTheme) {
@@ -51,12 +76,37 @@
 
   async function remove(theme: ColourTheme) {
     if (!(await askConfirm(`Delete the theme “${theme.name}”?`, { action: "Delete", danger: true }))) return;
-    if (editingId === theme.id) editingId = null;
+    if (editingId === theme.id) stopEditing();
     await feedback.run(() => deleteTheme(theme.id));
   }
 
+  /** Saves an edit to the theme being edited, so it can be undone. */
+  function commit(next: ColourTheme) {
+    if (history) history = record(history, next);
+    feedback.run(() => saveTheme(next));
+  }
+
+  /** Undoes or redoes an edit. */
+  function step(move: typeof undo) {
+    if (!history) return;
+    const next = move(history);
+    if (next === history) return;
+    history = next;
+    feedback.run(() => saveTheme(next.present));
+  }
+
+  /** ⌘Z and ⇧⌘Z while editing, except in text fields, which undo their own typing. */
+  function onKey(e: KeyboardEvent) {
+    if (!history || e.defaultPrevented || isTextEntry(e.target)) return;
+    const chord = chordOf(e);
+    const move = chord === UNDO ? undo : chord === REDO ? redo : null;
+    if (!move) return;
+    e.preventDefault();
+    step(move);
+  }
+
   function rename(theme: ColourTheme, name: string) {
-    if (name.trim()) feedback.run(() => saveTheme({ ...theme, name: name.trim() }));
+    if (name.trim()) commit({ ...theme, name: name.trim() });
   }
 
   const withColour = (theme: ColourTheme, key: ColourKey, value: string): ColourTheme => ({ ...theme, colours: { ...theme.colours, [key]: value } });
@@ -66,11 +116,14 @@
       feedback.error = `“${value}” is not a colour. Use a CSS colour such as #f4efe6 or rgba(0, 0, 0, 0.1).`;
       return;
     }
-    feedback.run(() => saveTheme(withColour(theme, key, value.trim())));
+    commit(withColour(theme, key, value.trim()));
   }
 
   const read = (e: Event) => (e.target as HTMLInputElement).value;
+  const selectAll = (e: Event) => (e.target as HTMLInputElement).select();
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 <div class="row"><h3 class="grow">Colour themes</h3><button onclick={importTheme} title="Add a theme from JSON someone shared">Import theme…</button></div>
 <p class="muted">To make your own theme, duplicate one and change its colours. A theme in use shows its changes as you make them.</p>
@@ -88,7 +141,7 @@
         </td>
         <td class="actions">
           {#if !isBuiltin(t.id)}
-            <button onclick={() => (editingId = editingId === t.id ? null : t.id)}>{editingId === t.id ? "Done" : "Edit"}</button>
+            <button onclick={() => (editingId === t.id ? stopEditing() : startEditing(t))}>{editingId === t.id ? "Done" : "Edit"}</button>
           {/if}
           <button onclick={() => duplicate(t)}>Duplicate</button>
           <button onclick={() => copyJson(t)} title="Copy as JSON to share">Copy JSON</button>
@@ -102,22 +155,50 @@
 {#if editing}
   {@const colours = themeColours(editing)}
   <div class="editor">
-    <label class="name">Name <input value={editing.name} onchange={(e) => rename(editing, read(e))} /></label>
-    <div class="colours">
-      {#each THEME_COLOURS as c (c.key)}
-        <label>
-          <span>{c.label}</span>
-          <input
-            type="color"
-            aria-label={`${c.label} colour`}
-            value={toHex(colours[c.key])}
-            oninput={(e) => previewTheme(withColour(editing, c.key, withRgb(colours[c.key], read(e))))}
-            onchange={(e) => feedback.run(() => saveTheme(withColour(editing, c.key, withRgb(colours[c.key], read(e)))))}
-          />
-          <input class="code" aria-label={`${c.label} CSS colour`} value={colours[c.key]} onchange={(e) => typed(editing, c.key, read(e))} />
+    <section class="panel" aria-label={`Editing ${editing.name}`}>
+      <div class="row">
+        <label class="name grow">Name <input value={editing.name} onchange={(e) => rename(editing, read(e))} /></label>
+        <button onclick={() => step(undo)} disabled={!history || !canUndo(history)} title={`Undo (${formatChord(UNDO)})`}>Undo</button>
+        <button onclick={() => step(redo)} disabled={!history || !canRedo(history)} title={`Redo (${formatChord(REDO)})`}>Redo</button>
+        <button onclick={() => (sidebarOpen = !sidebarOpen)} aria-expanded={sidebarOpen} aria-controls="builtin-colours" title="Show a built-in theme's colours, read only, to copy them">
+          {sidebarOpen ? "Hide built-in colours ›" : "‹ Built-in colours"}
+        </button>
+      </div>
+      <div class="colours">
+        {#each THEME_COLOURS as c (c.key)}
+          <label>
+            <span>{c.label}</span>
+            <input
+              type="color"
+              aria-label={`${c.label} colour`}
+              value={toHex(colours[c.key])}
+              oninput={(e) => previewTheme(withColour(editing, c.key, withRgb(colours[c.key], read(e))))}
+              onchange={(e) => commit(withColour(editing, c.key, withRgb(colours[c.key], read(e))))}
+            />
+            <input class="code" aria-label={`${c.label} CSS colour`} value={colours[c.key]} onchange={(e) => typed(editing, c.key, read(e))} />
+          </label>
+        {/each}
+      </div>
+    </section>
+    {#if sidebarOpen}
+      {@const values = themeColours(reference)}
+      <aside id="builtin-colours" class="sidebar" aria-label="Built-in colours">
+        <label class="row">
+          <span class="grow">Built-in theme</span>
+          <select value={reference.id} onchange={(e) => (referenceId = (e.target as HTMLSelectElement).value)}>
+            {#each BUILTIN_THEMES as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+          </select>
         </label>
-      {/each}
-    </div>
+        <p class="muted">Read only. Click a value to select it for copying.</p>
+        {#each THEME_COLOURS as c (c.key)}
+          <label class="reference">
+            <span class="dot" style:background={values[c.key]}></span>
+            <span>{c.label}</span>
+            <input class="code" aria-label={`${c.label} CSS colour in ${reference.name}`} value={values[c.key]} readonly onfocus={selectAll} />
+          </label>
+        {/each}
+      </aside>
+    {/if}
   </div>
 {/if}
 
@@ -148,8 +229,39 @@
   .editor {
     margin-top: 10px;
     display: flex;
+    gap: 16px;
+    align-items: flex-start;
+  }
+  .panel {
+    flex: 1;
+    min-width: 0;
+    display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+  .sidebar {
+    flex: 0 0 300px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-left: 16px;
+    border-left: 1px solid var(--border);
+  }
+  .sidebar p {
+    margin: 0 0 4px;
+  }
+  .reference {
+    display: grid;
+    grid-template-columns: 14px 1fr 150px;
+    gap: 6px;
+    align-items: center;
+  }
+  .dot {
+    width: 14px;
+    height: 14px;
+    box-sizing: border-box;
+    border: 1px solid var(--border);
+    border-radius: 50%;
   }
   .name input {
     margin-left: 8px;
@@ -173,6 +285,9 @@
     border: 1px solid var(--border);
     border-radius: 4px;
     background: none;
+  }
+  .code[readonly] {
+    color: var(--muted);
   }
   .code {
     font-family: var(--mono);

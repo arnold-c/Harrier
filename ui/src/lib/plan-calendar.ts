@@ -5,7 +5,7 @@ import type { PlannedView, Sport } from "../api/bindings";
 import { SPANS, type Span } from "./calendar";
 import { addDays, duration } from "./format";
 
-/** The Plan tab's pages: the adaptive plan, then the manual planner. */
+/** The Plan tab's pages: the adaptive plan and the manual planner. */
 export type PlanPage = "adaptive" | "manual";
 
 export const PLAN_PAGES: { page: PlanPage; label: string }[] = [
@@ -13,9 +13,29 @@ export const PLAN_PAGES: { page: PlanPage; label: string }[] = [
   { page: "manual", label: "Manual planner" },
 ];
 
-/** A page id as the Plan tab shows it, the adaptive plan unless another is chosen. */
-export function planPage(id: string | undefined): PlanPage {
-  return PLAN_PAGES.some((p) => p.page === id) ? (id as PlanPage) : "adaptive";
+/** Whether the adaptive planner is on, and the page the Plan tab opens on. */
+export type PlannerPrefs = { adaptive: boolean; defaultPage: PlanPage };
+
+export const DEFAULT_PLANNER_PREFS: PlannerPrefs = { adaptive: true, defaultPage: "adaptive" };
+
+/** Preferences from their stored settings, the defaults where unset or unknown. */
+export function parsePlannerPrefs(adaptive: unknown, defaultPage: unknown): PlannerPrefs {
+  return {
+    adaptive: typeof adaptive === "boolean" ? adaptive : DEFAULT_PLANNER_PREFS.adaptive,
+    defaultPage: PLAN_PAGES.some((p) => p.page === defaultPage) ? (defaultPage as PlanPage) : DEFAULT_PLANNER_PREFS.defaultPage,
+  };
+}
+
+/** The pages the Plan tab offers, the default first; only the manual planner with the adaptive one off. */
+export function planPages(prefs: PlannerPrefs): { page: PlanPage; label: string }[] {
+  const pages = prefs.adaptive ? PLAN_PAGES : PLAN_PAGES.filter((p) => p.page === "manual");
+  return [...pages].sort((a, b) => Number(b.page === prefs.defaultPage) - Number(a.page === prefs.defaultPage));
+}
+
+/** The page the Plan tab shows for a chosen page id: that page if offered, else the default one offered. */
+export function planPage(id: string | undefined, prefs: PlannerPrefs = DEFAULT_PLANNER_PREFS): PlanPage {
+  const pages = planPages(prefs);
+  return pages.find((p) => p.page === id)?.page ?? pages[0].page;
 }
 
 /** Spans a plan calendar offers: all but the main calendar's single week. */

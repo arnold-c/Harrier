@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PlannedView } from "../src/api/bindings";
-import { byDate, daysBetween, planPage, plannedEntries, solveDays } from "../src/lib/plan-calendar";
+import { byDate, daysBetween, parsePlannerPrefs, planPage, planPages, plannedEntries, solveDays } from "../src/lib/plan-calendar";
 
 describe("plan calendar", () => {
   it("lists the days between two dates", () => {
@@ -13,10 +13,27 @@ describe("plan calendar", () => {
     expect(solveDays("4w")).toBeNull();
   });
 
-  it("opens on the adaptive plan", () => {
+  it("opens on the adaptive plan unless set otherwise", () => {
     expect(planPage(undefined)).toBe("adaptive");
     expect(planPage("nonsense")).toBe("adaptive");
     expect(planPage("manual")).toBe("manual");
+    const manualFirst = { adaptive: true, defaultPage: "manual" as const };
+    expect(planPage(undefined, manualFirst)).toBe("manual");
+    expect(planPage("adaptive", manualFirst)).toBe("adaptive");
+    expect(planPages(manualFirst).map((p) => p.page)).toEqual(["manual", "adaptive"]);
+  });
+
+  it("offers only the manual planner with the adaptive one off", () => {
+    const off = { adaptive: false, defaultPage: "adaptive" as const };
+    expect(planPages(off).map((p) => p.page)).toEqual(["manual"]);
+    expect(planPage("adaptive", off)).toBe("manual");
+    expect(planPage(undefined, off)).toBe("manual");
+  });
+
+  it("reads stored preferences, falling back to the defaults", () => {
+    expect(parsePlannerPrefs(null, null)).toEqual({ adaptive: true, defaultPage: "adaptive" });
+    expect(parsePlannerPrefs(false, "manual")).toEqual({ adaptive: false, defaultPage: "manual" });
+    expect(parsePlannerPrefs("yes", "weekly")).toEqual({ adaptive: true, defaultPage: "adaptive" });
   });
 
   it("keys a day's workouts apart, even the same one twice", () => {

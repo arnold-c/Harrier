@@ -43,6 +43,7 @@
   import { FONT_STEPS, fontScale, restoreDisplay, setFontScale, setUnits, setZoom, stepFrom, zoom } from "../lib/display";
   import { get } from "svelte/store";
   import type { Tab } from "../state/context";
+  import { loadPlannerPrefs } from "../state/planner";
   import Dialogs from "./Dialogs.svelte";
   import Jobs from "./Jobs.svelte";
   import ReviewDialog from "./ReviewDialog.svelte";
@@ -176,6 +177,7 @@
     restoreDisplay().catch(() => {});
     loadTileDefaults().catch(() => {});
     loadBindings().catch(() => {});
+    loadPlannerPrefs().catch(() => {});
     // Activities left waiting for review by an earlier session.
     openReview().catch(() => {});
     const unMenu = onMenu(runAction);

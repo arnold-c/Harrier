@@ -1,10 +1,12 @@
 <script lang="ts">
   // Compact Today panel shown at the top of the Calendar and Activities tabs:
   // tomorrow's session, targets, binding reason, readiness badge, and Swap / Skip.
+  // Nothing while the adaptive planner is off.
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { ReadinessBand, SessionTemplate, TodayPlan } from "../../api/bindings";
   import { SPORT_COLOURS } from "../../lib/format";
   import { bumpData, dataVersion, selectedPages, tab } from "../../state/context";
+  import { plannerPrefs } from "../../state/planner";
 
   let data = $state<TodayPlan | null>(null);
   let templates = $state<SessionTemplate[]>([]);
@@ -21,7 +23,8 @@
 
   $effect(() => {
     void $dataVersion;
-    if (!inTauri()) return;
+    data = null;
+    if (!inTauri() || !$plannerPrefs.adaptive) return;
     Promise.all([api.planToday(null), api.templatesList()])
       .then(([p, t]) => {
         data = p;
@@ -46,7 +49,9 @@
   }
 </script>
 
-{#if data?.session}
+{#if !$plannerPrefs.adaptive}
+  <!-- The adaptive planner is off. -->
+{:else if data?.session}
   {@const s = data.session}
   <section class="today-panel">
     <div class="left">

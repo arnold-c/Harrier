@@ -18,6 +18,7 @@
   import MergeSettings from "./MergeSettings.svelte";
   import PageImport from "./PageImport.svelte";
   import PlannerSettings from "./PlannerSettings.svelte";
+  import PlanTabSettings from "./PlanTabSettings.svelte";
   import CalendarFeedSettings from "./CalendarFeedSettings.svelte";
   import Plugins from "./Plugins.svelte";
 
@@ -30,7 +31,7 @@
     maps: [MapSettings],
     charts: [PageImport, ChartScripts, Plugins],
     metrics: [CustomMetrics],
-    planner: [PlannerSettings, CalendarFeedSettings],
+    planner: [PlanTabSettings, PlannerSettings, CalendarFeedSettings],
     shortcuts: [Keybindings],
   };
 

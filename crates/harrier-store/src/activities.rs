@@ -13,7 +13,8 @@ use crate::{Result, StoreError};
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
 #[serde(default)]
 pub struct ActivityFilter {
-    /// Every word must appear in the name, notes, workout code or a place.
+    /// Every word must appear in the name, notes, workout code, sub-sport,
+    /// a place, a keyword or the name of the activity's group.
     pub text: Option<String>,
     pub sports: Vec<Sport>,
     /// Sub-sports by their FIT names, such as `road` or `commuting`.
@@ -528,20 +529,24 @@ pub fn list(conn: &Connection, athlete: AthleteId, f: &ActivityFilter) -> Result
     let mut sql = format!("SELECT {COLUMNS} FROM activity WHERE athlete_id = ? AND staged = 0");
     let mut args: Vec<rusqlite::types::Value> = vec![athlete.into()];
     // Each word may match a different field: "toronto z4".
-    const TEXT_FIELDS: [&str; 5] = [
+    const TEXT_FIELDS: [&str; 6] = [
         "name",
         "notes_md",
         "workout_code",
+        "sub_sport",
         "places_json",
         "keywords_json",
     ];
+    const GROUP_NAME: &str = "id IN (SELECT m.activity_id FROM activity_group_member m
+        JOIN activity_group g ON g.id = m.group_id WHERE g.name LIKE ? ESCAPE '\\')";
     for word in f.text.iter().flat_map(|t| t.split_whitespace()) {
         let any: Vec<String> = TEXT_FIELDS
             .iter()
             .map(|c| format!("{c} LIKE ? ESCAPE '\\'"))
+            .chain([GROUP_NAME.to_string()])
             .collect();
         sql.push_str(&format!(" AND ({})", any.join(" OR ")));
-        args.extend(TEXT_FIELDS.iter().map(|_| contains(word).into()));
+        args.extend(any.iter().map(|_| contains(word).into()));
     }
     for word in f.workout_code.iter().flat_map(|t| t.split_whitespace()) {
         sql.push_str(" AND workout_code LIKE ? ESCAPE '\\'");
@@ -826,6 +831,40 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn text_matches_sub_sports_and_group_names() {
+        use harrier_core::{ActivityGroup, GroupMember, MemberRole};
+        let conn = crate::open_in_memory().unwrap();
+        let mut a = sample(at(1, 8), Sport::Bike);
+        a.sub_sport = Some("gravel_cycling".into());
+        let a = insert(&conn, &a).unwrap();
+        let b = insert(&conn, &sample(at(2, 8), Sport::Run)).unwrap();
+        let group = ActivityGroup {
+            id: None,
+            name: "Harbour Brick".into(),
+            kind: "brick".into(),
+            notes_md: String::new(),
+            members: vec![GroupMember::recorded(MemberRole::Leg, b)],
+            combined_id: None,
+        };
+        crate::groups::insert(&conn, 1, &group).unwrap();
+
+        let ids = |t: &str| -> Vec<ActivityId> {
+            let f = ActivityFilter {
+                text: Some(t.into()),
+                ..Default::default()
+            };
+            list(&conn, 1, &f).unwrap().iter().map(|x| x.id).collect()
+        };
+        assert_eq!(ids("gravel"), vec![a]);
+        assert_eq!(ids("harbour"), vec![b]);
+        assert_eq!(
+            ids("brick morning"),
+            vec![b],
+            "words match across the group and the activity"
+        );
+    }
+
+    #[test]
     fn lists_workout_codes_most_used_first() {
         let conn = crate::open_in_memory().unwrap();
         for (day, code) in [
@@ -964,7 +1003,7 @@ pub(crate) mod tests {
         assert_eq!(find_near(&conn, 1, at(1, 8), 60).unwrap().len(), 1);
         assert!(workout_codes(&conn, 1).unwrap().is_empty());
         assert!(
-            crate::calendar::search(&conn, "waiting", 10)
+            crate::calendar::search(&conn, 1, "waiting", 10)
                 .unwrap()
                 .is_empty()
         );
@@ -984,7 +1023,9 @@ pub(crate) mod tests {
         set_stage(&conn, waiting, Stage::Library).unwrap();
         assert_eq!(list(&conn, 1, &ActivityFilter::default()).unwrap().len(), 2);
         assert_eq!(
-            crate::calendar::search(&conn, "waiting", 10).unwrap().len(),
+            crate::calendar::search(&conn, 1, "waiting", 10)
+                .unwrap()
+                .len(),
             1
         );
     }

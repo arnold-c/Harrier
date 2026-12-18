@@ -1,5 +1,7 @@
 <script lang="ts">
-  // ⌘K search over activity names, activity notes and day notes.
+  // ⌘K search over activities, matched as the activity list's plain text
+  // search does (name, notes, workout code, sub-sport, keywords, places and
+  // group names), and day notes.
   import { api, errorMessage } from "../api/client";
   import type { SearchHit } from "../api/client";
   import { escapeClose } from "../lib/escape";
@@ -51,7 +53,7 @@
 <div class="modal-backdrop" use:escapeClose={onclose} onclick={onclose}>
   <div class="modal palette" onclick={(e) => e.stopPropagation()}>
     <!-- svelte-ignore a11y_autofocus -->
-    <input autofocus placeholder="Search activities and notes…" bind:value={text} oninput={run} onkeydown={keydown} />
+    <input autofocus placeholder="Search activities, places, workouts and notes…" bind:value={text} oninput={run} onkeydown={keydown} />
     {#if error}<p class="error">{error}</p>{/if}
     <ul>
       {#each hits as h, i (h.kind + (h.activity_id ?? h.date))}

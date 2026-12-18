@@ -109,6 +109,18 @@ pub fn of_member(conn: &Connection, activity: ActivityId) -> Result<Option<Group
         .optional()?)
 }
 
+/// The name of the group an activity is a part of.
+pub fn name_of_member(conn: &Connection, activity: ActivityId) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT g.name FROM activity_group_member m
+             JOIN activity_group g ON g.id = m.group_id WHERE m.activity_id = ?1",
+            [activity],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
 /// The group whose combined activity this is.
 pub fn of_combined(conn: &Connection, activity: ActivityId) -> Result<Option<GroupId>> {
     Ok(conn

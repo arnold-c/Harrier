@@ -455,7 +455,7 @@ The calendar is built from one `get_calendar(from, to)` call. Notes are plain Ma
 
 - **Activity notes:** a Markdown field on the Summary page, saved as you type with a short debounce, and rendered with markdown-it.
 - **Day notes:** free text with tags such as `sick`, `travel` and `poor-sleep`, which explain dips in training better than activity notes do.
-- **Search:** FTS5 over activity names, activity notes and day notes, available from ⌘K.
+- **Search:** from ⌘K, activities matched as the activity list's plain-text search does (name, notes, workout code, sub-sport, keywords, places, group name), and FTS5 over day notes.
 - **On charts:** tagged day notes become optional markers on the PMC and trend charts, served as an `annotations` data request so plugins can show them too.
 
 ## Training plans

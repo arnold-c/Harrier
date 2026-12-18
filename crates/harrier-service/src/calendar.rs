@@ -139,8 +139,9 @@ impl Library {
         Ok(repo::upsert_day_note(&self.conn(), self.athlete(), n)?)
     }
 
+    /// Activities matching as in the activity list, and day notes.
     pub fn search(&self, text: &str, limit: u32) -> Result<Vec<SearchHit>> {
-        Ok(repo::search(&self.conn(), text, limit)?)
+        Ok(repo::search(&self.conn(), self.athlete(), text, limit)?)
     }
 
     /// Creates an activity with no file and computes its metrics.

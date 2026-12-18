@@ -410,7 +410,10 @@ export type ActivityDetail = {
 
 /**  Narrows an activity listing. Empty fields do not filter. */
 export type ActivityFilter = {
-	/**  Every word must appear in the name, notes, workout code or a place. */
+	/**
+	 *  Every word must appear in the name, notes, workout code, sub-sport,
+	 *  a place, a keyword or the name of the activity's group.
+	 */
 	text?: string | null,
 	sports?: Sport[],
 	/**  Sub-sports by their FIT names, such as `road` or `commuting`. */

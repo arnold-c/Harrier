@@ -1,13 +1,15 @@
 //! Seasons, events, day notes and full-text search.
 
 use chrono::NaiveDate;
+use harrier_core::activity::local_date;
 use harrier_core::calendar::{DayNote, Event, Season};
-use harrier_core::{AthleteId, Sport};
+use harrier_core::{Activity, AthleteId, Sport};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::{Result, StoreError};
+use crate::activities::{self, ActivityFilter};
+use crate::{Result, StoreError, groups};
 
 fn parse_date(s: &str) -> Result<NaiveDate> {
     s.parse()
@@ -217,9 +219,115 @@ pub struct SearchHit {
     pub snippet: String,
 }
 
-/// Searches library activities' names and notes and day notes. Each word
-/// is matched as a prefix.
-pub fn search(conn: &Connection, text: &str, limit: u32) -> Result<Vec<SearchHit>> {
+/// Searches library activities as the activity list's plain text does (see
+/// [`ActivityFilter::text`]), and day notes. The newest come first.
+pub fn search(
+    conn: &Connection,
+    athlete: AthleteId,
+    text: &str,
+    limit: u32,
+) -> Result<Vec<SearchHit>> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if words.is_empty() {
+        return Ok(Vec::new());
+    }
+    let filter = ActivityFilter {
+        text: Some(text.into()),
+        limit: Some(limit),
+        ..Default::default()
+    };
+    let mut hits = activities::list(conn, athlete, &filter)?
+        .into_iter()
+        .map(|a| activity_hit(conn, a, &words))
+        .collect::<Result<Vec<_>>>()?;
+    hits.extend(search_day_notes(conn, athlete, text, limit)?);
+    hits.sort_by(|a, b| b.date.cmp(&a.date));
+    hits.truncate(limit as usize);
+    Ok(hits)
+}
+
+fn activity_hit(conn: &Connection, a: Activity, words: &[&str]) -> Result<SearchHit> {
+    let group = groups::name_of_member(conn, a.id)?;
+    Ok(SearchHit {
+        kind: "activity".into(),
+        activity_id: Some(a.id),
+        date: local_date(a.fields.start_utc, a.fields.tz_offset_s),
+        snippet: activity_snippet(&a, group, words),
+        title: a.fields.name,
+    })
+}
+
+/// What matched besides the name, then the notes around the first match.
+fn activity_snippet(a: &Activity, group: Option<String>, words: &[&str]) -> String {
+    let f = &a.fields;
+    let matched: Vec<String> = [f.workout_code.clone(), f.sub_sport.clone(), group]
+        .into_iter()
+        .flatten()
+        .chain(f.places.iter().cloned())
+        .chain(f.keywords.iter().cloned())
+        .filter(|v| words.iter().any(|w| find(v, w).is_some()))
+        .collect();
+    let notes = excerpt(&f.notes_md, words);
+    let notes = (matched.is_empty() || notes.1).then_some(notes.0);
+    matched
+        .into_iter()
+        .chain(notes)
+        .filter(|v| !v.is_empty())
+        .map(|v| mark(&v, words))
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// Where `word` first appears in `text`, ignoring ASCII case as `LIKE` does.
+fn find(text: &str, word: &str) -> Option<usize> {
+    text.to_ascii_lowercase().find(&word.to_ascii_lowercase())
+}
+
+/// A line of `text` around the first word found, and whether one was.
+fn excerpt(text: &str, words: &[&str]) -> (String, bool) {
+    const BEFORE: usize = 40;
+    const LENGTH: usize = 120;
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let at = words.iter().filter_map(|w| find(&text, w)).min();
+    let first = at.map_or(0, |i| text[..i].chars().count().saturating_sub(BEFORE));
+    let total = text.chars().count();
+    let body: String = text.chars().skip(first).take(LENGTH).collect();
+    let lead = if first > 0 { "…" } else { "" };
+    let tail = if first + LENGTH < total { "…" } else { "" };
+    (format!("{lead}{body}{tail}"), at.is_some())
+}
+
+/// `text` with each appearance of the words wrapped in `[` `]`.
+fn mark(text: &str, words: &[&str]) -> String {
+    let lower = text.to_ascii_lowercase();
+    let mut hit = vec![false; text.len()];
+    for w in words.iter().map(|w| w.to_ascii_lowercase()) {
+        for (i, _) in lower.match_indices(&w) {
+            hit[i..i + w.len()].fill(true);
+        }
+    }
+    let mut out = String::with_capacity(text.len() + 8);
+    let mut open = false;
+    for (i, c) in text.char_indices() {
+        if hit[i] != open {
+            open = hit[i];
+            out.push(if open { '[' } else { ']' });
+        }
+        out.push(c);
+    }
+    if open {
+        out.push(']');
+    }
+    out
+}
+
+/// Day notes of `athlete` whose text or tags hold every word as a prefix.
+fn search_day_notes(
+    conn: &Connection,
+    athlete: AthleteId,
+    text: &str,
+    limit: u32,
+) -> Result<Vec<SearchHit>> {
     let query: String = text
         .split_whitespace()
         .map(|w| {
@@ -235,36 +343,29 @@ pub fn search(conn: &Connection, text: &str, limit: u32) -> Result<Vec<SearchHit
         return Ok(Vec::new());
     }
     let mut stmt = conn.prepare(
-        "SELECT kind, ref, date, title, snippet(search_fts, 4, '[', ']', '…', 12) FROM search_fts
-         WHERE search_fts MATCH ?1
-           AND NOT (kind = 'activity' AND ref IN (SELECT id FROM activity WHERE staged != 0))
-         ORDER BY rank LIMIT ?2",
+        "SELECT date, title, snippet(search_fts, 4, '[', ']', '…', 12) FROM search_fts
+         WHERE search_fts MATCH ?1 AND kind = 'day'
+           AND ref IN (SELECT rowid FROM day_note WHERE athlete_id = ?2)
+         ORDER BY rank LIMIT ?3",
     )?;
-    let rows = stmt.query_map(params![query, limit], |r| {
+    let rows = stmt.query_map(params![query, athlete, limit], |r| {
         Ok((
             r.get::<_, String>(0)?,
-            r.get::<_, i64>(1)?,
+            r.get::<_, String>(1)?,
             r.get::<_, String>(2)?,
-            r.get::<_, String>(3)?,
-            r.get::<_, String>(4)?,
         ))
     })?;
     rows.map(|row| {
-        let (kind, reference, date, title, snippet) = row?;
-        let is_activity = kind == "activity";
-        let title = if is_activity {
-            title
+        let (date, tags, snippet) = row?;
+        let tags: Vec<String> = serde_json::from_str(&tags).unwrap_or_default();
+        let title = if tags.is_empty() {
+            "Day note".into()
         } else {
-            let tags: Vec<String> = serde_json::from_str(&title).unwrap_or_default();
-            if tags.is_empty() {
-                "Day note".into()
-            } else {
-                format!("Day note · {}", tags.join(", "))
-            }
+            format!("Day note · {}", tags.join(", "))
         };
         Ok(SearchHit {
-            activity_id: is_activity.then_some(reference),
-            kind,
+            kind: "day".into(),
+            activity_id: None,
             date: parse_date(&date)?,
             title,
             snippet,
@@ -356,16 +457,16 @@ mod tests {
         upsert_day_note(&conn, 1, &note).unwrap();
         assert_eq!(day_notes(&conn, 1, None, None).unwrap(), vec![note.clone()]);
 
-        let hits = search(&conn, "heav", 10).unwrap();
+        let hits = search(&conn, 1, "heav", 10).unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].activity_id, Some(id));
-        assert!(hits[0].snippet.contains("[heavy]"), "{}", hits[0].snippet);
+        assert_eq!(hits[0].snippet, "Legs felt [heav]y on the climbs");
         assert_eq!(
-            search(&conn, "morning", 10).unwrap().len(),
+            search(&conn, 1, "morning", 10).unwrap().len(),
             1,
-            "names are indexed"
+            "names are searched"
         );
-        let days = search(&conn, "throat", 10).unwrap();
+        let days = search(&conn, 1, "throat", 10).unwrap();
         assert_eq!(
             (days[0].kind.as_str(), days[0].title.as_str()),
             ("day", "Day note · sick")
@@ -382,9 +483,59 @@ mod tests {
         )
         .unwrap();
         assert!(day_notes(&conn, 1, None, None).unwrap().is_empty());
-        assert!(search(&conn, "throat", 10).unwrap().is_empty());
+        assert!(search(&conn, 1, "throat", 10).unwrap().is_empty());
         activities::delete(&conn, id).unwrap();
-        assert!(search(&conn, "heavy", 10).unwrap().is_empty());
-        assert!(search(&conn, "  ", 10).unwrap().is_empty());
+        assert!(search(&conn, 1, "heavy", 10).unwrap().is_empty());
+        assert!(search(&conn, 1, "  ", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn search_matches_what_the_activity_list_does() {
+        use harrier_core::{ActivityGroup, GroupMember, MemberRole};
+        let conn = crate::open_in_memory().unwrap();
+        let start = Utc.with_ymd_and_hms(2025, 2, 3, 7, 0, 0).unwrap();
+        let mut a = activities::tests::sample(start, Sport::Bike);
+        a.places = vec!["Toronto, Ontario, CA".into()];
+        a.workout_code = Some("5x10min Z4".into());
+        a.sub_sport = Some("gravel_cycling".into());
+        a.notes_md = "Windy along the lake.".into();
+        let id = activities::insert(&conn, &a).unwrap();
+        let group = ActivityGroup {
+            id: None,
+            name: "Harbour Brick".into(),
+            kind: "brick".into(),
+            notes_md: String::new(),
+            members: vec![GroupMember::recorded(MemberRole::Leg, id)],
+            combined_id: None,
+        };
+        crate::groups::insert(&conn, 1, &group).unwrap();
+
+        let snippet = |t: &str| -> Vec<String> {
+            search(&conn, 1, t, 10)
+                .unwrap()
+                .into_iter()
+                .map(|h| h.snippet)
+                .collect()
+        };
+        assert_eq!(snippet("toronto"), ["[Toronto], Ontario, CA"]);
+        assert_eq!(snippet("z4"), ["5x10min [Z4]"]);
+        assert_eq!(snippet("gravel"), ["[gravel]_cycling"]);
+        assert_eq!(snippet("harbour"), ["[Harbour] Brick"]);
+        assert_eq!(
+            snippet("brick lake"),
+            ["Harbour [Brick] · Windy along the [lake]."],
+            "words may match different fields"
+        );
+        assert!(snippet("toronto easy").is_empty(), "every word must match");
+    }
+
+    #[test]
+    fn excerpts_long_notes_around_the_match() {
+        let notes = format!("{} needle {}", "a".repeat(100), "b".repeat(100));
+        let (line, found) = excerpt(&notes, &["needle"]);
+        assert!(found);
+        assert!(line.starts_with('…') && line.ends_with('…'), "{line}");
+        assert!(line.contains("needle"));
+        assert_eq!(excerpt("short", &["x"]), ("short".into(), false));
     }
 }

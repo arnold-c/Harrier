@@ -714,17 +714,24 @@
     }
   }
 
-  function plainTextMatches(a: Activity, raw: string): boolean {
+  /** Matches as the backend's plain-text `ActivityFilter.text` does. */
+  function plainTextMatches(a: Activity, raw: string, groupName: string | null): boolean {
     const terms = raw
       .trim()
       .toLowerCase()
       .split(/\s+/)
       .filter(Boolean);
     if (terms.length === 0) return true;
-    const hay = [a.name, a.notes_md, a.workout_code ?? "", ...(a.keywords ?? []), ...a.places]
-      .join(" ")
-      .toLowerCase();
-    return terms.every((t) => hay.includes(t));
+    const fields = [
+      a.name,
+      a.notes_md,
+      a.workout_code ?? "",
+      a.sub_sport ?? "",
+      groupName ?? "",
+      ...(a.keywords ?? []),
+      ...a.places,
+    ].map((f) => f.toLowerCase());
+    return terms.every((t) => fields.some((f) => f.includes(t)));
   }
 
   async function load() {
@@ -758,10 +765,12 @@
         const idxMap = searchIndexById;
         const segMap = segmentsById;
         const sList = seasons;
+        const groupIdx = $groups;
 
         const matched = all.filter((a) => {
           if (only && !only.has(a.id)) return false;
-          if (!exprMode && text.trim() && !plainTextMatches(a, text)) return false;
+          const groupName = groupIdx.byMember.get(a.id)?.group.name ?? null;
+          if (!exprMode && text.trim() && !plainTextMatches(a, text, groupName)) return false;
           const meta = idxMap.get(a.id);
           const ctx = buildActivityQueryContext(
             a,
@@ -1141,7 +1150,7 @@
           class="search-input"
           type="search"
           placeholder={exprMode ? 'data(["power", "hr"]) && exists("rpe")' : "Search name, notes, workout… (or >)"}
-          title="Plain text searches name, notes, workout code, keywords & places; click > or type > to switch to expression mode"
+          title="Plain text searches name, notes, workout code, sub-sport, keywords, places & group names; click > or type > to switch to expression mode"
           bind:value={text}
           oninput={handleSearchInput}
           onkeydown={handleSearchKeydown}
@@ -1669,7 +1678,7 @@
       spellcheck="false"
       placeholder={exprMode
         ? 'e.g. data(["power", "hr"]) && exists(["rpe", "workout_code"]) && !data("cadence")'
-        : "Search name, notes, workout code, keywords & places… (or type > for expression mode)"}
+        : "Search name, notes, workout code, sub-sport, keywords, places & groups… (or type > for expression mode)"}
       bind:value={text}
       oninput={handleSearchInput}
       onkeydown={handleSearchKeydown}

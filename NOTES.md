@@ -660,8 +660,14 @@ cannot be finished from the sandbox.
   is also the Tauri accelerator syntax: menu items (ids = action ids)
   start without accelerators and the UI sets each to its action's
   first chord (`set_menu_shortcuts`); the key handler leaves that chord
-  to the menu. Only the tabs, Settings (⌘,), search, import,
-  zoom, text size and the merge mode switch (Tab) have defaults. Chords without ⌘ or ⌃ do nothing
+  to the menu. Each action has a scope (`scopeOf`): anywhere, or the
+  screens whose components register its handler (by group, e.g.
+  Overview → overview tab; menu items are anywhere). Chords only
+  conflict between actions whose scopes overlap, so e.g. ⌃J can step
+  activities on the Activities tab and seasons on Overview; a key
+  press runs whichever bound action has a handler. Only the tabs,
+  Settings (⌘,), search, import, zoom, text size, the merge mode
+  switch (Tab) and calendar stepping (← →) have defaults. Chords without ⌘ or ⌃ do nothing
   in text fields. The import, scan, search and export items go at the
   top of the default menu bar's File menu (above Close Window) rather
   than in a second File menu. `src/menu.rs` was written without compiling here

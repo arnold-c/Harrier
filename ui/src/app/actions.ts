@@ -4,6 +4,8 @@
 // Bindings are the defaults overlaid with the user's changes, which are
 // saved as the `keybindings` setting. Menu items take the first chord of
 // their action as their accelerator, and the menu handles that chord.
+// Actions that only run on certain screens may share chords with actions
+// that never run on the same screen (see `scopeOf`).
 
 import { get, writable } from "svelte/store";
 import { api, inTauri } from "../api/client";
@@ -111,6 +113,33 @@ export type ActionDef = (typeof ACTIONS)[number];
 /** Chords per action. */
 export type Bindings = Record<string, string[]>;
 
+/**
+ * Where an action can run: anywhere, or only on these screens (the tabs,
+ * plus the full-screen review and merge screens).
+ */
+export type Scope = "anywhere" | readonly string[];
+
+const GROUP_SCOPES: Record<Group, Scope> = {
+  Go: "anywhere",
+  File: "anywhere",
+  View: "anywhere",
+  Athlete: "anywhere",
+  Pages: ["activities", "overview", "segments", "athlete", "review"],
+  Activities: ["activities", "review"],
+  Merge: ["merge"],
+  Calendar: ["calendar"],
+  Overview: ["overview"],
+  Segments: ["segments"],
+};
+
+/** Actions that run somewhere other than their group's screens. */
+const SCOPES: Partial<Record<ActionId, Scope>> = {
+  // The app shell runs it.
+  "segments-review": "anywhere",
+  // Maps also show on segment pages.
+  "replay-toggle": ["activities", "review", "segments"],
+};
+
 const BY_ID = new Map<string, ActionDef>(ACTIONS.map((a) => [a.id, a]));
 const MENU_IDS = ACTIONS.filter((a) => a.menu).map((a) => a.id);
 
@@ -122,6 +151,19 @@ export function actionLabel(id: string): string {
 
 export function actionGroup(id: string): Group | null {
   return BY_ID.get(id)?.group ?? null;
+}
+
+/** Where an action can run; menu items run anywhere, since the menu takes their chords on every screen. */
+export function scopeOf(id: string): Scope {
+  const a = BY_ID.get(id);
+  if (!a || a.menu) return "anywhere";
+  return SCOPES[a.id] ?? GROUP_SCOPES[a.group];
+}
+
+/** Whether two actions can run on the same screen, so cannot share a chord. */
+export function overlap(a: string, b: string): boolean {
+  const [sa, sb] = [scopeOf(a), scopeOf(b)];
+  return sa === "anywhere" || sb === "anywhere" || sa.some((s) => sb.includes(s));
 }
 
 export interface KeybindConflict {
@@ -161,36 +203,33 @@ export function actionsFor(bindings: Bindings, chord: string): string[] {
   return Object.keys(bindings).filter((id) => bindings[id]?.includes(chord));
 }
 
-/**
- * Finds all conflicting bindings grouped by chord: any chord bound to more
- * than one action, or colliding with a macOS menu-bar system chord.
- */
-export function findConflicts(bindings: Bindings): KeybindConflict[] {
-  const byChord = new Map<string, string[]>();
-  for (const [id, chords] of Object.entries(bindings)) {
-    for (const c of chords ?? []) {
-      const list = byChord.get(c);
-      if (list) {
-        if (!list.includes(id)) list.push(id);
-      } else {
-        byChord.set(c, [id]);
-      }
-    }
-  }
-  const out: KeybindConflict[] = [];
-  for (const [chord, actionIds] of byChord.entries()) {
-    const systemAction = SYSTEM_CHORDS[chord];
-    if (actionIds.length > 1 || systemAction) {
-      out.push(systemAction ? { chord, actionIds, systemAction } : { chord, actionIds });
-    }
-  }
-  return out;
+/** The other actions bound to a chord that can run where `id` can. */
+export function clashesFor(bindings: Bindings, chord: string, id: string): string[] {
+  return actionsFor(bindings, chord).filter((x) => x !== id && overlap(x, id));
 }
 
-/** Binds a chord to an action, taking it from any other action. */
+/**
+ * Finds all conflicting bindings grouped by chord: actions sharing a chord
+ * that can run on the same screen, or any action on a macOS menu-bar
+ * system chord.
+ */
+export function findConflicts(bindings: Bindings): KeybindConflict[] {
+  const chords = [...new Set(Object.values(bindings).flat())];
+  return chords.flatMap((chord): KeybindConflict[] => {
+    const bound = actionsFor(bindings, chord);
+    const systemAction = SYSTEM_CHORDS[chord];
+    const actionIds = systemAction ? bound : bound.filter((id) => clashesFor(bindings, chord, id).length > 0);
+    if (actionIds.length === 0) return [];
+    return [systemAction ? { chord, actionIds, systemAction } : { chord, actionIds }];
+  });
+}
+
+/** Binds a chord to an action, taking it from any action that can run on the same screen. */
 export function assign(bindings: Bindings, id: string, chord: string): Bindings {
-  const out = Object.fromEntries(Object.entries(bindings).map(([k, chords]) => [k, chords.filter((c) => c !== chord)]));
-  out[id] = [...(out[id] ?? []), chord];
+  const out = Object.fromEntries(
+    Object.entries(bindings).map(([k, chords]) => [k, k !== id && overlap(k, id) ? chords.filter((c) => c !== chord) : chords]),
+  );
+  out[id] = [...(out[id] ?? []).filter((c) => c !== chord), chord];
   return out;
 }
 
@@ -267,9 +306,9 @@ export function handleKey(e: KeyboardEvent): void {
   const chord = chordOf(e);
   if (!chord || (isTextEntry(e.target) && !actsInFields(chord))) return;
   const b = get(bindings);
-  const id = actionFor(b, chord);
-  if (!id) return;
-  // The menu item has this chord as its accelerator and runs it.
-  if (inTauri() && BY_ID.get(id)?.menu && b[id][0] === chord) return;
-  if (runAction(id)) e.preventDefault();
+  const ids = actionsFor(b, chord);
+  // A menu item with this chord as its accelerator runs it.
+  if (inTauri() && ids.some((id) => BY_ID.get(id)?.menu && b[id][0] === chord)) return;
+  // Actions sharing a chord run on different screens, so at most one has a handler.
+  if (ids.some((id) => runAction(id))) e.preventDefault();
 }

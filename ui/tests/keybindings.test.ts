@@ -7,10 +7,12 @@ import {
   addChord,
   assign,
   bindings,
+  clashesFor,
   findConflicts,
   handleKey,
   isDefault,
   onActions,
+  overlap,
   overrides,
   runAction,
   setRecording,
@@ -148,6 +150,28 @@ describe("bindings", () => {
     // Default catalogue has zero conflicts.
     expect(findConflicts(DEFAULT_BINDINGS)).toEqual([]);
   });
+
+  it("lets actions on different screens share a chord", () => {
+    expect(overlap("activity-next", "season-next")).toBe(false);
+    expect(overlap("calendar-next", "segment-next")).toBe(false);
+    expect(overlap("activity-next", "page-next")).toBe(true);
+    expect(overlap("season-next", "tab-next")).toBe(true);
+    // Menu items take their chords on every screen.
+    expect(overlap("activity-merge", "calendar-next")).toBe(true);
+
+    let b = assign(DEFAULT_BINDINGS, "activity-next", "Ctrl+J");
+    b = assign(b, "season-next", "Ctrl+J");
+    expect(actionsFor(b, "Ctrl+J")).toEqual(["activity-next", "season-next"]);
+    expect(clashesFor(b, "Ctrl+J", "season-next")).toEqual([]);
+    expect(findConflicts(b)).toEqual([]);
+
+    // Pages show on the activities tab but not the calendar.
+    b = assign(assign(DEFAULT_BINDINGS, "activity-next", "Ctrl+J"), "calendar-next", "Ctrl+J");
+    b = addChord(b, "page-next", "Ctrl+J");
+    expect(findConflicts(b)).toEqual([{ chord: "Ctrl+J", actionIds: ["page-next", "activity-next"] }]);
+    b = assign(b, "page-next", "Ctrl+J");
+    expect(actionsFor(b, "Ctrl+J")).toEqual(["page-next", "calendar-next"]);
+  });
 });
 
 describe("running actions", () => {
@@ -218,5 +242,27 @@ describe("running actions", () => {
     expect(press("KeyK", "k").defaultPrevented).toBe(true);
     expect(calls).toEqual(["next", "prev"]);
     off();
+  });
+
+  it("runs whichever action sharing a chord the screen shown can run", () => {
+    const calls: string[] = [];
+    let b = assign(DEFAULT_BINDINGS, "activity-next", "Ctrl+J");
+    b = assign(b, "season-next", "Ctrl+J");
+    bindings.set(b);
+    const press = () => {
+      const e = new KeyboardEvent("keydown", { code: "KeyJ", key: "j", ctrlKey: true, cancelable: true });
+      Object.defineProperty(e, "target", { value: document.body });
+      handleKey(e);
+      return e;
+    };
+
+    const offOverview = onActions({ "season-next": () => calls.push("season") });
+    expect(press().defaultPrevented).toBe(true);
+    offOverview();
+    const offActivities = onActions({ "activity-next": () => calls.push("activity") });
+    press();
+    offActivities();
+    expect(press().defaultPrevented).toBe(false);
+    expect(calls).toEqual(["season", "activity"]);
   });
 });

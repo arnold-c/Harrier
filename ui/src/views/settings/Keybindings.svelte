@@ -9,10 +9,10 @@
     GROUPS,
     actionGroup,
     actionLabel,
-    actionsFor,
     addChord,
     assign,
     bindings,
+    clashesFor,
     findConflicts,
     isDefault,
     saveBindings,
@@ -97,7 +97,7 @@
   function resetAction(id: string) {
     const defaults = DEFAULT_BINDINGS[id] ?? [];
     for (const chord of defaults) {
-      const others = actionsFor($bindings, chord).filter((x) => x !== id);
+      const others = clashesFor($bindings, chord, id);
       if (others.length > 0) {
         pendingConflict = { targetId: id, chord, otherIds: others };
         notice = null;
@@ -167,7 +167,7 @@
       return;
     }
 
-    const others = actionsFor($bindings, chord).filter((x) => x !== target.id);
+    const others = clashesFor($bindings, chord, target.id);
     if (others.length > 0) {
       pendingConflict = { targetId: target.id, chord, otherIds: others, replaceChord: target.replaceChord };
       notice = null;
@@ -181,12 +181,10 @@
   }
 
   function conflictTooltip(chord: string, currentId: string): string {
-    const c = conflictMap.get(chord);
-    if (!c) return "";
     const parts: string[] = [];
-    const others = c.actionIds.filter((x) => x !== currentId).map(actionLabel);
+    const others = clashesFor($bindings, chord, currentId).map(actionLabel);
     if (others.length > 0) parts.push(`Conflicts with: ${others.join(", ")}`);
-    if (c.systemAction) parts.push(`Conflicts with macOS menu: ${c.systemAction}`);
+    if (SYSTEM_CHORDS[chord]) parts.push(`Conflicts with macOS menu: ${SYSTEM_CHORDS[chord]}`);
     return parts.join(" · ");
   }
 </script>
@@ -232,7 +230,7 @@
 
 <p class="muted">
   Choose ＋, then press the keys (Esc cancels). Shortcuts without ⌘ or ⌃ do nothing while you type in a field. Page actions act on the
-  pages of the tab you are on.
+  pages of the tab you are on. Actions that only work on different tabs, such as Activities and Overview, can share a shortcut.
 </p>
 
 {#if error}<p class="error">{error}</p>{/if}
@@ -288,7 +286,7 @@
       <p class="muted empty-state">No conflicting shortcuts found.</p>
     {:else}
       <p class="muted">
-        Grouped by keybind. When multiple actions share a shortcut, only the first one in the list runs.
+        Grouped by keybind. When actions that work on the same tab share a shortcut, only the first one in the list runs.
       </p>
       {#each conflicts as conf (conf.chord)}
         <div class="conflict-group">
@@ -353,7 +351,8 @@
   </div>
 {:else}
   {#if chordFilter !== null}
-    <div class="filter-banner row" class:filter-conflict={filteredActions.length > 1}>
+    {@const clashing = conflictMap.has(chordFilter)}
+    <div class="filter-banner row" class:filter-conflict={clashing}>
       <span class="grow">
         {#if filteredActions.length === 0}
           No actions are bound to <kbd>{formatChord(chordFilter)}</kbd>.
@@ -362,8 +361,10 @@
           {/if}
         {:else if filteredActions.length === 1}
           1 action is bound to <kbd>{formatChord(chordFilter)}</kbd>.
-        {:else}
+        {:else if clashing}
           ⚠ {filteredActions.length} actions are bound to <kbd class="conflict-kbd">{formatChord(chordFilter)}</kbd> (conflicting).
+        {:else}
+          {filteredActions.length} actions on different tabs are bound to <kbd>{formatChord(chordFilter)}</kbd>.
         {/if}
       </span>
       <button class="mini" onclick={startKeyFilter}>Try another keybind…</button>

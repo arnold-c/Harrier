@@ -44,6 +44,11 @@ cannot be finished from the sandbox.
    sometimes reads a stale operation right after another command (the
    sandbox mount syncs with a delay), so the sandbox now names
    revisions explicitly and waits between jj commands.
+9. **Regenerate the bindings for own sports.** `custom_sport` on
+   `NewActivity`, `ActivityPatch` and `CalendarActivity` was copied into
+   `bindings.ts` from the `ipc_types` export; `just bindings` should leave
+   it unchanged. The jj revision `kyozpwlx` is empty debris from a
+   `jj new` that raced a describe: `jj abandon kyozpwlx`.
 8. **Compile the training-plan commands on macOS.** `commands/training.rs`
    and the calendar feed server in `state.rs` were written without
    compiling the Tauri crate; `bindings.ts` was patched from the
@@ -667,7 +672,10 @@ cannot be finished from the sandbox.
   activities on the Activities tab and seasons on Overview; a key
   press runs whichever bound action has a handler. Only the tabs,
   Settings (⌘,), search, import, zoom, text size, the merge mode
-  switch (Tab) and calendar stepping (← →) have defaults. Chords without ⌘ or ⌃ do nothing
+  switch (Tab), calendar stepping (← →) and clearing the plot
+  selection (Escape) have defaults. Escape closes the topmost popup
+  before anything else, and a handler returning `false` (nothing to
+  clear) leaves the key to other uses. Chords without ⌘ or ⌃ do nothing
   in text fields. The import, scan, search and export items go at the
   top of the default menu bar's File menu (above Close Window) rather
   than in a second File menu. `src/menu.rs` was written without compiling here
@@ -692,6 +700,52 @@ cannot be finished from the sandbox.
   `charts/planner.ts`). Like `review.rs`/`merge.rs`, `commands/planner.rs` was
   written without compiling the Tauri crate on Linux; `bindings.ts` was updated
   to match `ipc_types.rs`, so regenerate `bindings.ts` with `just bindings` on macOS.
+- **Sports** (Review; Settings → Sports, setting `sports`,
+  `lib/sports.ts` and `lib/sports.svelte.ts`): every sport's name,
+  colour and offered sub-sports can be changed and reset. Built-in
+  sports cannot be deleted (activities, thresholds, zones and workouts
+  name them), only hidden from the sport pickers (the list filter still
+  offers them). The user's own sports each count as a built-in sport
+  (`base`) for metrics, thresholds, zones, units and tile settings; an
+  activity stores the built-in sport and the own sport's key
+  (`activity.custom_sport`, migration 037). Deleting an own sport makes
+  its library activities the built-in sport again (staged ones keep
+  the key, read as the built-in sport). `SPORT_LABELS`, `SPORT_COLOURS`
+  and `SUB_SPORTS` are reactive state with the user's changes; tiles
+  redraw through `paletteVersion`. Workouts, plans, segments, zone
+  priorities and the calendar's sport totals still use built-in sports
+  only. The list's sport filter reads own sports in the browser (the
+  backend filters by built-in sport).
+- **Stream colours** (setting `stream_colours`, Settings → Appearance):
+  colours of channels, and of file fields added by name, for every plot,
+  curve and chart script; an activity plot tile's `colours` setting
+  (format `stream-colours`) colours its own streams over those.
+- **Editing several activities** (list right-click → Edit details, action
+  `activity-edit-picked`; `lib/bulk-edit.ts`): only the ticked fields
+  change (sport and sub-sport, workout code and zone, RPE, weight,
+  keywords added, removed or replaced), each activity patched where it
+  differs, one `update_activity` call each. A group's own row is not
+  edited.
+- **Numbers under the lap lists** (`charts/range-stats.ts`, host action
+  `rangeStats`): the plots' laps table and the map's panel show the
+  numbers of the lap or segment hovered, else the laps chosen, else the
+  selection, else the whole activity, below their scrolling lists. The
+  plots keep the table (when its setting is on) without laps to list.
+  The selection strip keeps its actions, time and distance.
+- **Chosen laps** (`chosenRanges` in `state/context.ts`, `ctx.chosen` and
+  `ctx.choose`, `charts/choice.ts`): laps, parts, test intervals and
+  segment efforts chosen in any list (the plots' laps table, the map's
+  panel, the Laps page's table) are one choice for every page of the
+  activity, keyed alike in each list (`lap:<idx>`, `part:<idx>`,
+  `test:<id>`, `seg:<effort id>`). Every list marks them and offers
+  Clear; their span is the selection, the plots zoom to it and the map
+  frames them (else the selection, else the whole route). A plain click
+  on the only one chosen unchooses it; shift and cmd/ctrl make runs and
+  add. A brushed range (`ctx.setSelection`) unchooses them, and is also
+  zoomed to; a click on the plots, Escape or Clear clear the selection
+  and zoom back out. Switching the x axis clears both, as they are in
+  its units. The choice is no longer the map's own, so leaving a page
+  keeps it.
 
 ## Training plans
 

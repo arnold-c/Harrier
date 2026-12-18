@@ -175,6 +175,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             training::plan_templates_save,
             training::plan_templates_replace_builtin,
             training::plan_templates_delete,
+            training::plan_templates_hidden,
+            training::plan_templates_restore_builtins,
             training::plans_list,
             training::plans_save,
             training::plans_apply,

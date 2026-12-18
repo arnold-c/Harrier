@@ -5,7 +5,8 @@
 //! Saving a plan as a template adds a new one unless an overwrite of its
 //! own template is asked for. Built-in templates never change: saving
 //! over one stores a custom template listed in its place, and deleting
-//! that brings the built-in back.
+//! that brings the built-in back. Deleting a built-in leaves it out of
+//! the list until the deleted built-ins are restored.
 
 use std::collections::HashSet;
 
@@ -57,14 +58,16 @@ fn today() -> NaiveDate {
 }
 
 impl Library {
-    /// Built-in templates, each in place of the custom one saved over it,
-    /// then the other custom ones.
+    /// Built-in templates not deleted, each in place of the custom one
+    /// saved over it, then the other custom ones.
     pub fn plan_templates(&self) -> Result<Vec<PlanTemplate>> {
+        let hidden = self.hidden_plan_templates()?;
         let (mut over, custom): (Vec<_>, Vec<_>) = repo::templates(&self.conn(), self.athlete())?
             .into_iter()
             .partition(|t| t.replaces.is_some());
         let mut all: Vec<PlanTemplate> = builtin_templates()
             .into_iter()
+            .filter(|b| !hidden.contains(&b.id))
             .map(
                 |b| match over.iter().position(|t| t.replaces == Some(b.id.clone())) {
                     Some(i) => over.swap_remove(i),
@@ -131,11 +134,29 @@ impl Library {
         self.plan_template(&id.to_string())
     }
 
+    /// Built-in templates deleted from the list.
+    pub fn hidden_plan_templates(&self) -> Result<Vec<String>> {
+        Ok(repo::hidden_templates(&self.conn(), self.athlete())?)
+    }
+
+    /// Lists every deleted built-in template again.
+    pub fn restore_builtin_templates(&self) -> Result<()> {
+        Ok(repo::unhide_templates(&self.conn(), self.athlete())?)
+    }
+
+    /// Deletes a custom template, or leaves a built-in one out of the list
+    /// (with any custom template saved over it). Deleting a custom template
+    /// saved over a built-in brings the built-in back.
     pub fn delete_plan_template(&self, id: &str) -> Result<()> {
         if id.starts_with("builtin:") {
-            return Err(ServiceError::Invalid(
-                "built-in plans cannot be deleted".into(),
-            ));
+            if builtin_template(id).is_none() {
+                return Err(ServiceError::Invalid(format!("no built-in plan {id}")));
+            }
+            let conn = self.conn();
+            if let Some(over) = repo::replacement(&conn, self.athlete(), id)? {
+                repo::archive_template(&conn, self.athlete(), over)?;
+            }
+            return Ok(repo::hide_template(&conn, self.athlete(), id)?);
         }
         Ok(repo::archive_template(
             &self.conn(),
@@ -545,6 +566,40 @@ mod tests {
             "the built-in is back"
         );
         assert!(lib.replace_builtin_template("builtin:nope", &spec).is_err());
+    }
+
+    #[test]
+    fn deleted_built_ins_leave_the_list_until_restored() {
+        let (_dir, lib) = lib();
+        let id = "builtin:run-10k-10";
+        let count = lib.plan_templates().unwrap().len();
+        let listed = |lib: &Library| lib.plan_templates().unwrap().iter().any(|t| t.id == id);
+
+        lib.delete_plan_template(id).unwrap();
+        assert!(!listed(&lib));
+        assert_eq!(lib.plan_templates().unwrap().len(), count - 1);
+        assert_eq!(lib.hidden_plan_templates().unwrap(), vec![id.to_string()]);
+        assert!(
+            lib.plan_template(id).is_ok(),
+            "plans made from it still find it"
+        );
+
+        lib.restore_builtin_templates().unwrap();
+        assert!(listed(&lib));
+
+        // Deleting an edited built-in deletes the edit with it.
+        let spec = lib.plan_template(id).unwrap().spec;
+        let over = lib.replace_builtin_template(id, &spec).unwrap();
+        lib.delete_plan_template(id).unwrap();
+        assert!(
+            !lib.plan_templates()
+                .unwrap()
+                .iter()
+                .any(|t| t.id == over.id || t.id == id)
+        );
+        lib.restore_builtin_templates().unwrap();
+        assert!(listed(&lib), "restored as the original");
+        assert!(lib.delete_plan_template("builtin:nope").is_err());
     }
 
     #[test]

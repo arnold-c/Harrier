@@ -200,6 +200,21 @@ pub fn plan_templates_replace_builtin(
     Ok(state.lib.replace_builtin_template(&id, &spec)?)
 }
 
+/// Built-in templates deleted from the list.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plan_templates_hidden(state: State<'_, AppState>) -> AppResult<Vec<String>> {
+    Ok(state.lib.hidden_plan_templates()?)
+}
+
+/// Lists every deleted built-in template again.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plan_templates_restore_builtins(state: State<'_, AppState>) -> AppResult<()> {
+    Ok(state.lib.restore_builtin_templates()?)
+}
+
+/// Deletes a custom template, or leaves a built-in one out of the list.
 #[tauri::command(async)]
 #[specta::specta]
 pub fn plan_templates_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {

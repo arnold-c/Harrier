@@ -31,6 +31,8 @@
 
   let plans = $state<PlanView[]>([]);
   let templates = $state<PlanTemplate[]>([]);
+  /** Ids of the built-in templates deleted from the list. */
+  let hiddenBuiltins = $state<string[]>([]);
   let workouts = $state<LibraryWorkout[]>([]);
   let events = $state<Event[]>([]);
   let error = $state<string | null>(null);
@@ -48,13 +50,14 @@
   async function reload() {
     if (!inTauri()) return;
     try {
-      [plans, templates, workouts, events] = await Promise.all([
+      [plans, templates, workouts, events, hiddenBuiltins] = await Promise.all([
         api.plansList(),
         api.planTemplatesList(),
         api.workoutsList(),
         api.eventsList(today(), null),
+        api.planTemplatesHidden(),
       ]);
-      if (!applyTemplate && templates.length) applyTemplate = templates[0].id;
+      if (!templates.some((t) => t.id === applyTemplate)) applyTemplate = templates[0]?.id ?? "";
       error = null;
     } catch (e) {
       error = errorMessage(e);
@@ -71,6 +74,28 @@
 
   /** Asks for a new template's name; null when cancelled. */
   const askName = (original: string, d: PlanDraft) => askText("Name of the new template", copyName(original, d.spec.name));
+
+  /** Saves a named copy of `t` and opens it, so it can be edited without touching `t`. */
+  async function duplicate(t: PlanTemplate) {
+    const name = await askText("Name of the copy", copyName(t.spec.name, t.spec.name));
+    if (!name) return;
+    try {
+      const copy = await api.planTemplatesSave({ id: "", builtin: false, derived_from: t.id, spec: { ...t.spec, name } });
+      await reload();
+      editing = { kind: "template", template: copy };
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  async function restoreBuiltins() {
+    try {
+      await api.planTemplatesRestoreBuiltins();
+      await reload();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
 
   async function apply() {
     try {
@@ -184,21 +209,39 @@
       const save = (d: PlanDraft) => saved(() => api.planTemplatesSave({ ...t, spec: d.spec }));
       return [{ label: "Save template", primary: true, run: save }];
     }
-    const out: PlanAction[] = [];
-    if (kind !== "built-in") {
-      const reset = kind === "edited built-in";
-      out.push({
-        label: reset ? "Reset to built-in" : "Delete",
-        title: reset ? "Drop your changes and bring the built-in template back" : undefined,
-        danger: true,
-        run: async () => {
-          const ask = reset ? `Drop your changes to “${t.spec.name}” and bring back the built-in?` : `Delete template “${t.spec.name}”?`;
-          if (!(await askConfirm(ask, { action: reset ? "Reset" : "Delete", danger: true }))) return;
-          await api.planTemplatesDelete(t.id);
-          editing = null;
-          await reload();
-        },
-      });
+    /** Deletes template `id` after asking `ask`. */
+    const remove = (label: string, ask: string, action: string, id: string, title?: string): PlanAction => ({
+      label,
+      title,
+      danger: true,
+      run: async () => {
+        if (!(await askConfirm(ask, { action, danger: true }))) return;
+        await api.planTemplatesDelete(id);
+        editing = null;
+        await reload();
+      },
+    });
+    const restorable = "Deleted built-in templates can be restored from the template list; plans made from it keep their copy.";
+    const out: PlanAction[] = [
+      kind === "custom"
+        ? remove("Delete", `Delete template “${t.spec.name}”? Plans made from it keep their copy.`, "Delete", t.id)
+        : remove(
+            "Delete",
+            `Delete the built-in template “${t.spec.name}”${kind === "edited built-in" ? " and your changes to it" : ""}? ${restorable}`,
+            "Delete",
+            t.replaces ?? t.id,
+          ),
+    ];
+    if (kind === "edited built-in") {
+      out.push(
+        remove(
+          "Reset to built-in",
+          `Drop your changes to “${t.spec.name}” and bring back the built-in?`,
+          "Reset",
+          t.id,
+          "Drop your changes and bring the built-in template back",
+        ),
+      );
     }
     out.push({
       label: "Save as new template…",
@@ -311,9 +354,15 @@
           {#each templates as t (t.id)}
             <div class="row template">
               <span class="grow" title={t.spec.description}>{t.spec.name} <span class="muted">{templateKind(t)}</span></span>
+              <button onclick={() => duplicate(t)} title="Save a named copy and open it, leaving this template as it is">Duplicate</button>
               <button onclick={() => (editing = { kind: "template", template: t })}>Edit</button>
             </div>
           {/each}
+          {#if hiddenBuiltins.length}
+            <button onclick={restoreBuiltins} title="List the built-in templates you deleted again">
+              Restore {hiddenBuiltins.length} deleted built-in template{hiddenBuiltins.length === 1 ? "" : "s"}
+            </button>
+          {/if}
           <button onclick={() => (editing = { kind: "template", template: { id: "", builtin: false, derived_from: null, spec: newSpec() } })}>New template</button>
         </div>
       </div>

@@ -296,7 +296,12 @@ export const commands = {
 	 *  saved one is listed in its place until deleted.
 	 */
 	planTemplatesReplaceBuiltin: (id: string, spec: PlanSpec, options?: InvokeOptions) => __TAURI_INVOKE<PlanTemplate>("plan_templates_replace_builtin", { id, spec }, options),
+	/**  Deletes a custom template, or leaves a built-in one out of the list. */
 	planTemplatesDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("plan_templates_delete", { id }, options),
+	/**  Built-in templates deleted from the list. */
+	planTemplatesHidden: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("plan_templates_hidden", undefined, options),
+	/**  Lists every deleted built-in template again. */
+	planTemplatesRestoreBuiltins: (options?: InvokeOptions) => __TAURI_INVOKE<null>("plan_templates_restore_builtins", undefined, options),
 	plansList: (options?: InvokeOptions) => __TAURI_INVOKE<PlanView[]>("plans_list", undefined, options),
 	/**  Saves a plan and lays its workouts out from today on. */
 	plansSave: (plan: TrainingPlan, options?: InvokeOptions) => __TAURI_INVOKE<PlanView>("plans_save", { plan }, options),

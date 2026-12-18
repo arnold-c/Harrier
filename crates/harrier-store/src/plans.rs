@@ -101,6 +101,35 @@ pub fn save_template(
     }
 }
 
+/// Built-in templates deleted from the list, by id.
+pub fn hidden_templates(conn: &Connection, athlete: AthleteId) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT template_id FROM plan_template_hidden WHERE athlete_id = ?1 ORDER BY template_id",
+    )?;
+    let ids = stmt
+        .query_map([athlete], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(ids)
+}
+
+/// Leaves built-in template `id` out of the list.
+pub fn hide_template(conn: &Connection, athlete: AthleteId, id: &str) -> Result<()> {
+    conn.execute(
+        "INSERT OR IGNORE INTO plan_template_hidden (athlete_id, template_id) VALUES (?1, ?2)",
+        params![athlete, id],
+    )?;
+    Ok(())
+}
+
+/// Lists every deleted built-in template again.
+pub fn unhide_templates(conn: &Connection, athlete: AthleteId) -> Result<()> {
+    conn.execute(
+        "DELETE FROM plan_template_hidden WHERE athlete_id = ?1",
+        [athlete],
+    )?;
+    Ok(())
+}
+
 pub fn archive_template(conn: &Connection, athlete: AthleteId, id: i64) -> Result<()> {
     conn.execute(
         "UPDATE plan_template SET archived = 1 WHERE athlete_id = ?1 AND id = ?2",
@@ -243,6 +272,12 @@ mod tests {
         archive_template(&conn, 1, over).unwrap();
         assert!(templates(&conn, 1).unwrap().is_empty());
         assert_eq!(replacement(&conn, 1, &t.id).unwrap(), None);
+
+        hide_template(&conn, 1, &t.id).unwrap();
+        hide_template(&conn, 1, &t.id).unwrap();
+        assert_eq!(hidden_templates(&conn, 1).unwrap(), vec![t.id.clone()]);
+        unhide_templates(&conn, 1).unwrap();
+        assert!(hidden_templates(&conn, 1).unwrap().is_empty());
 
         let p = TrainingPlan {
             id: None,

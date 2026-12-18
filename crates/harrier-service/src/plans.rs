@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use chrono::{Local, NaiveDate};
 use harrier_store::planned as planned_repo;
 use harrier_store::plans as repo;
-use harrier_workout::plan::TrainingPlan;
+use harrier_workout::plan::{PlannedSlot, TrainingPlan};
 use harrier_workout::plan_text::{self, WorkoutNames};
 use harrier_workout::{
     LibraryWorkout, ParseError, PlanPhase, PlanSpec, PlanTemplate, PlannedSource, PlannedStatus,
@@ -295,16 +295,22 @@ impl Library {
                 .iter()
                 .find(|(w, _)| *w == slot.workout_id)
                 .map_or(1, |(_, v)| *v);
-            let mut p = PlannedWorkout::linked(slot.date, &slot.workout_id, version);
-            p.time = slot.time;
-            p.volume_scale = slot.volume_scale;
-            p.intensity_scale = slot.intensity_scale;
-            p.source = PlannedSource::Plan;
+            let mut p = slot_workout(&slot, version);
             p.plan_id = Some(id);
             planned_repo::upsert(&conn, self.athlete(), &p)?;
         }
         Ok(())
     }
+}
+
+/// A plan slot as the planned workout laying the plan out makes of it.
+fn slot_workout(slot: &PlannedSlot, version: u32) -> PlannedWorkout {
+    let mut p = PlannedWorkout::linked(slot.date, &slot.workout_id, version);
+    p.time = slot.time;
+    p.volume_scale = slot.volume_scale;
+    p.intensity_scale = slot.intensity_scale;
+    p.source = PlannedSource::Plan;
+    p
 }
 
 /// A plan's planned workout that laying it out again may replace: still

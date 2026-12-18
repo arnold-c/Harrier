@@ -696,6 +696,25 @@ impl Library {
         to: Option<NaiveDate>,
         include_planned: bool,
     ) -> Result<CapacitySeries> {
+        let planned: Vec<(NaiveDate, LoadVector)> = if include_planned {
+            store::latest_plan_run(&self.conn(), self.athlete())?
+                .map(|plan| plan.days.iter().map(|d| (d.date, d.total_vector)).collect())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        self.capacity_series(capacity, from, to, &planned)
+    }
+
+    /// Capacity history from `from` to `to`, forecast on through the
+    /// consecutive `planned` days' loads.
+    fn capacity_series(
+        &self,
+        capacity: &str,
+        from: Option<NaiveDate>,
+        to: Option<NaiveDate>,
+        planned: &[(NaiveDate, LoadVector)],
+    ) -> Result<CapacitySeries> {
         let conn = self.conn();
         let caps = store::list_capacities(&conn, self.athlete())?;
         let unit = caps
@@ -713,7 +732,6 @@ impl Library {
             .collect();
         let predictions = store::list_predictions(&conn, self.athlete(), capacity, from, to)?;
         let latest_params = store::latest_model_params(&conn, self.athlete(), capacity)?;
-        let latest_plan = store::latest_plan_run(&conn, self.athlete())?;
         drop(conn);
 
         let mut points: Vec<CapacityPoint> = ests
@@ -741,24 +759,19 @@ impl Library {
                 KalmanState::initial(init_val, 15.0)
             });
 
-        if include_planned {
-            if let Some(plan) = latest_plan {
-                let daily_w: Vec<f64> = plan
-                    .days
-                    .iter()
-                    .map(|d| d.total_vector.dot(&params.load_weights))
-                    .collect();
-                let forecast = forecast_sequence(&last_state, &params, &daily_w);
-                for (day, (mean, sd)) in plan.days.iter().zip(forecast) {
-                    if from.is_none_or(|f| day.date >= f) && to.is_none_or(|t| day.date <= t) {
-                        points.push(CapacityPoint {
-                            date: day.date,
-                            mean,
-                            sd,
-                            is_forecast: true,
-                        });
-                    }
-                }
+        let daily_w: Vec<f64> = planned
+            .iter()
+            .map(|(_, v)| v.dot(&params.load_weights))
+            .collect();
+        let forecast = forecast_sequence(&last_state, &params, &daily_w);
+        for (&(date, _), (mean, sd)) in planned.iter().zip(forecast) {
+            if from.is_none_or(|f| date >= f) && to.is_none_or(|t| date <= t) {
+                points.push(CapacityPoint {
+                    date,
+                    mean,
+                    sd,
+                    is_forecast: true,
+                });
             }
         }
 

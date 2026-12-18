@@ -100,6 +100,12 @@ impl Library {
     /// Planned workouts dated `from` to `to`, by date and time.
     pub fn planned(&self, from: NaiveDate, to: NaiveDate) -> Result<Vec<PlannedView>> {
         let rows = repo::list(&self.conn(), self.athlete(), Some(from), Some(to))?;
+        self.planned_views(rows)
+    }
+
+    /// What planned workouts, saved or not, come to on their days. Ones
+    /// following a workout that is not in the library are left out.
+    pub(crate) fn planned_views(&self, rows: Vec<PlannedWorkout>) -> Result<Vec<PlannedView>> {
         let profile = self.profile()?;
         let mut workouts = Workouts::new(self);
         Ok(rows

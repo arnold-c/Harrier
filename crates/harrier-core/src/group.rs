@@ -58,6 +58,21 @@ impl GroupMember {
     }
 }
 
+/// Where a part of a group lies in the group's combined activity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct ActivityPart {
+    pub idx: u32,
+    /// Seconds from the combined activity's start.
+    pub start_s: f64,
+    pub end_s: f64,
+    pub name: String,
+    pub role: MemberRole,
+    /// The part's activity and its sport; `None` for a part with no
+    /// recording.
+    pub activity_id: Option<ActivityId>,
+    pub sport: Option<crate::Sport>,
+}
+
 /// Activities done as one session, in order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct ActivityGroup {

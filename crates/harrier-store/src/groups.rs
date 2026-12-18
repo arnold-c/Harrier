@@ -1,6 +1,8 @@
 //! Activity groups: activities done as one session in parts.
 
-use harrier_core::{ActivityGroup, ActivityId, AthleteId, GroupId, GroupMember};
+use harrier_core::{
+    ActivityGroup, ActivityId, ActivityPart, AthleteId, GroupId, GroupMember, Sport,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{Result, StoreError};
@@ -118,6 +120,81 @@ pub fn of_combined(conn: &Connection, activity: ActivityId) -> Result<Option<Gro
         .optional()?)
 }
 
+/// Saves where each part lies in a combined activity, replacing any.
+pub fn save_parts(conn: &Connection, activity: ActivityId, parts: &[ActivityPart]) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "DELETE FROM activity_part WHERE activity_id = ?1",
+        [activity],
+    )?;
+    {
+        let mut stmt = tx.prepare(
+            "INSERT INTO activity_part (activity_id, idx, start_s, end_s, name, role, part_activity_id, sport)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        )?;
+        for p in parts {
+            stmt.execute(params![
+                activity,
+                p.idx,
+                p.start_s,
+                p.end_s,
+                p.name,
+                p.role.as_str(),
+                p.activity_id,
+                p.sport.map(|s| s.as_str())
+            ])?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Where each part lies in a combined activity, in order; empty for any
+/// other activity.
+pub fn parts(conn: &Connection, activity: ActivityId) -> Result<Vec<ActivityPart>> {
+    let mut stmt = conn.prepare(
+        "SELECT idx, start_s, end_s, name, role, part_activity_id, sport FROM activity_part
+         WHERE activity_id = ?1 ORDER BY idx",
+    )?;
+    let rows = stmt.query_map([activity], |r| {
+        Ok((
+            r.get::<_, u32>(0)?,
+            r.get::<_, f64>(1)?,
+            r.get::<_, f64>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, String>(4)?,
+            r.get::<_, Option<i64>>(5)?,
+            r.get::<_, Option<String>>(6)?,
+        ))
+    })?;
+    rows.map(|row| {
+        let (idx, start_s, end_s, name, role, activity_id, sport) = row?;
+        Ok(ActivityPart {
+            idx,
+            start_s,
+            end_s,
+            name,
+            role: role.parse()?,
+            activity_id,
+            sport: sport.map(|s| s.parse::<Sport>()).transpose()?,
+        })
+    })
+    .collect()
+}
+
+/// Groups whose combined activity has no parts saved, as built before
+/// parts were.
+pub fn without_parts(conn: &Connection, athlete: AthleteId) -> Result<Vec<GroupId>> {
+    let mut stmt = conn.prepare(
+        "SELECT g.id FROM activity_group g WHERE g.athlete_id = ?1
+           AND NOT EXISTS (SELECT 1 FROM activity_part p WHERE p.activity_id = g.combined_id)",
+    )?;
+    let ids = stmt
+        .query_map([athlete], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(ids)
+}
+
 fn header(r: &rusqlite::Row) -> rusqlite::Result<ActivityGroup> {
     Ok(ActivityGroup {
         id: Some(r.get(0)?),
@@ -220,5 +297,48 @@ mod tests {
         delete(&conn, id).unwrap();
         assert!(get(&conn, id).is_err());
         assert_eq!(of_member(&conn, bike).unwrap(), None);
+    }
+
+    #[test]
+    fn saves_parts_of_a_combined_activity() {
+        let conn = crate::open_in_memory().unwrap();
+        let t = Utc.with_ymd_and_hms(2025, 6, 1, 7, 0, 0).unwrap();
+        let bike = activities::insert(&conn, &activities::tests::sample(t, Sport::Bike)).unwrap();
+        let later = t + chrono::Duration::hours(2);
+        let combined =
+            activities::insert(&conn, &activities::tests::sample(later, Sport::Other)).unwrap();
+        let id = insert(
+            &conn,
+            1,
+            &group(vec![GroupMember::recorded(MemberRole::Leg, bike)]),
+        )
+        .unwrap();
+        set_combined(&conn, id, Some(combined)).unwrap();
+        assert_eq!(without_parts(&conn, 1).unwrap(), [id]);
+        let parts = vec![
+            ActivityPart {
+                idx: 0,
+                start_s: 0.0,
+                end_s: 3600.0,
+                name: "Bike".into(),
+                role: MemberRole::Leg,
+                activity_id: Some(bike),
+                sport: Some(Sport::Bike),
+            },
+            ActivityPart {
+                idx: 1,
+                start_s: 3600.0,
+                end_s: 3690.0,
+                name: "Transition".into(),
+                role: MemberRole::Transition,
+                activity_id: None,
+                sport: None,
+            },
+        ];
+        save_parts(&conn, combined, &parts).unwrap();
+        assert_eq!(super::parts(&conn, combined).unwrap(), parts);
+        assert!(without_parts(&conn, 1).unwrap().is_empty());
+        activities::delete(&conn, combined).unwrap();
+        assert!(super::parts(&conn, combined).unwrap().is_empty());
     }
 }

@@ -2,19 +2,30 @@
 // activity table for date ranges.
 
 import { get } from "svelte/store";
-import type { StreamChannel as Channel, Lap, SegmentEffort, StreamKey } from "../api/bindings";
+import type { ActivityPart, StreamChannel as Channel, Lap, SegmentEffort, Sport, StreamKey } from "../api/bindings";
 import { nameOf, unitOf } from "../lib/metrics";
 import type { DecodedSeries } from "../api/raw";
-import { activityTime, distance, duration, metric, rirText, speed, weight } from "../lib/format";
+import { SPORT_COLOURS, activityTime, distance, duration, metric, rirText, speed, weight } from "../lib/format";
+import { nestLaps } from "./laps";
 import type { ChartContext, ChartType } from "./types";
 import { errors, esc, message, pick } from "./util";
 
-function tableHtml(head: string[], rows: string[][], numeric: boolean[] = []): string {
+/** A table; `attrs` gives rows attributes, such as a part's style above its laps. */
+function tableHtml(head: string[], rows: string[][], numeric: boolean[] = [], attrs: string[] = []): string {
+  const extra = (i: number) => (attrs[i] ? ` ${attrs[i]}` : "");
   return `<table>
     <thead><tr>${head.map((h, i) => `<th class="${numeric[i] ? "num" : ""}">${esc(h)}</th>`).join("")}</tr></thead>
-    <tbody>${rows.map((r) => `<tr>${r.map((c, i) => `<td class="${numeric[i] ? "num" : ""}">${c}</td>`).join("")}</tr>`).join("")}</tbody>
+    <tbody>${rows.map((r, ri) => `<tr${extra(ri)}>${r.map((c, i) => `<td class="${numeric[i] ? "num" : ""}">${c}</td>`).join("")}</tr>`).join("")}</tbody>
   </table>`;
 }
+
+/** Row attributes marking the stretch of seconds a row covers, for hovering. */
+function spanAttrs(r: { start_s: number; end_s: number }, style = ""): string {
+  return `data-start="${r.start_s}" data-end="${r.end_s}"${style ? ` style="${style}"` : ""}`;
+}
+
+/** Inline styles of a part's row and of the laps nested under it. */
+const PART_ROW = "font-weight:600;background:color-mix(in srgb, var(--accent) 8%, transparent)";
 
 function table(el: HTMLElement, head: string[], rows: string[][], numeric: boolean[] = []): HTMLTableElement {
   el.innerHTML = `<div style="overflow:auto;height:100%">${tableHtml(head, rows, numeric)}</div>`;
@@ -40,7 +51,13 @@ const LAP_CHANNELS: Channel[] = ["hr", "power", "speed", "cadence", "distance"];
 const RANGE_HEAD = ["Start", "Time", "Distance", "Avg HR", "Avg power", "Speed", "Cadence"];
 
 /** Summary cells for `[a, b)` seconds: start, time, distance, HR, power, speed and cadence. */
-function rangeCells(series: Map<StreamKey, DecodedSeries>, a: number, b: number, ctx: ChartContext): string[] {
+function rangeCells(
+  series: Map<StreamKey, DecodedSeries>,
+  a: number,
+  b: number,
+  ctx: ChartContext,
+  sport: Sport | null | undefined = ctx.activity?.sport,
+): string[] {
   const dist = series.get("distance");
   const covered = dist ? (dist.y[Math.min(dist.y.length - 1, Math.floor(b))] ?? 0) - (dist.y[Math.floor(a)] ?? 0) : null;
   const hr = lapMean(series.get("hr"), a, b);
@@ -53,7 +70,7 @@ function rangeCells(series: Map<StreamKey, DecodedSeries>, a: number, b: number,
     distance(covered, ctx.units, 2),
     hr === null ? "–" : String(Math.round(hr)),
     pw === null ? "–" : `${Math.round(pw)} W`,
-    speed(sp, ctx.units, ctx.activity?.sport),
+    speed(sp, sport === ctx.activity?.sport ? ctx.units : ctx.unitsFor(sport), sport),
     cad === null ? "–" : String(Math.round(cad)),
   ];
 }
@@ -80,11 +97,35 @@ export const lapsTable: ChartType<Record<string, never>> = {
       const series = new Map((pick(d, "streams")?.series ?? []).map((s) => [s.channel, s]));
       const isTest = ctx.actions ? (get(ctx.actions.detail)?.activity.is_test ?? false) : false;
       const numeric = [false, ...RANGE_HEAD.map(() => true)];
-      const lapRows = laps.map((l) => [
-        String(l.idx + 1),
-        ...rangeCells(series, l.start_s, l.end_s, ctx),
-        ...(isTest ? [`<button data-lap="${l.idx}" title="Use this lap as a test interval for CP fitting">Test interval</button>`] : []),
-      ]);
+      const testCell = (l: Lap) =>
+        isTest ? [`<button data-lap="${l.idx}" title="Use this lap as a test interval for CP fitting">Test interval</button>`] : [];
+      const lapRow = (l: Lap, label: string, sport?: Sport | null) => [
+        label,
+        ...rangeCells(series, l.start_s, l.end_s, ctx, sport ?? undefined),
+        ...testCell(l),
+      ];
+      // A group's parts, each above its own laps; else the laps.
+      const parts: ActivityPart[] = pick(d, "laps")?.parts ?? [];
+      const { nested, loose } = nestLaps(laps, parts);
+      const lapRows: string[][] = [];
+      const lapAttrs: string[] = [];
+      for (const { part, laps: own } of nested) {
+        const colour = part.sport ? SPORT_COLOURS[part.sport] : "var(--muted)";
+        lapRows.push([
+          `<span style="display:inline-block;width:4px;height:1em;border-radius:2px;vertical-align:-2px;margin-right:6px;background:${colour}"></span>${esc(part.name)}`,
+          ...rangeCells(series, part.start_s, part.end_s, ctx, part.sport ?? undefined),
+          ...(isTest ? [""] : []),
+        ]);
+        lapAttrs.push(spanAttrs(part, PART_ROW));
+        own.forEach((l, k) => {
+          lapRows.push(lapRow(l, `<span style="padding-left:16px">Lap ${k + 1}</span>`, part.sport));
+          lapAttrs.push(spanAttrs(l));
+        });
+      }
+      for (const l of parts.length ? loose : laps) {
+        lapRows.push(lapRow(l, String(l.idx + 1)));
+        lapAttrs.push(spanAttrs(l));
+      }
       const effortRows = efforts.map((e) => {
         const name = esc(e.segment_name ?? `Segment ${e.segment_id}`);
         const label =
@@ -94,9 +135,16 @@ export const lapsTable: ChartType<Record<string, never>> = {
         return [label, ...rangeCells(series, e.start_s, e.end_s, ctx), e.vam === null ? "–" : `${Math.round(e.vam)} m/h`];
       });
       el.innerHTML = `<div style="overflow:auto;height:100%">${[
-        laps.length ? tableHtml(["Lap", ...RANGE_HEAD, ...(isTest ? [""] : [])], lapRows, [...numeric, false]) : "",
-        efforts.length ? `<h4 style="margin:10px 8px 4px">Segments</h4>${tableHtml(["Segment", ...RANGE_HEAD, "VAM"], effortRows, [...numeric, true])}` : "",
+        lapRows.length ? tableHtml([parts.length ? "Part / lap" : "Lap", ...RANGE_HEAD, ...(isTest ? [""] : [])], lapRows, [...numeric, false], lapAttrs) : "",
+        efforts.length
+          ? `<h4 style="margin:10px 8px 4px">Segments</h4>${tableHtml(["Segment", ...RANGE_HEAD, "VAM"], effortRows, [...numeric, true], efforts.map((e) => spanAttrs(e)))}`
+          : "",
       ].join("")}</div>`;
+      // Hovering a row lights its stretch up on the plots and the map.
+      el.querySelectorAll<HTMLTableRowElement>("tr[data-start]").forEach((tr) => {
+        tr.onmouseenter = () => ctx.setHoverRange?.({ start_s: Number(tr.dataset.start), end_s: Number(tr.dataset.end) });
+        tr.onmouseleave = () => ctx.setHoverRange?.(null);
+      });
       el.querySelectorAll<HTMLButtonElement>("button[data-lap]").forEach((b) => {
         b.onclick = () => ctx.actions?.addTestIntervalLap(Number(b.dataset.lap));
       });

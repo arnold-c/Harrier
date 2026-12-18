@@ -201,6 +201,8 @@ export const hoverMarks: Writable<number[]> = writable([]);
 export const selection: Writable<[number, number] | null> = writable(null);
 /** Range the activity plots zoom to, in x-axis units (the map sets it). */
 export const zoomRange: Writable<[number, number] | null> = writable(null);
+/** The lap, part or segment effort the pointer is over in a list, in seconds. */
+export const hoverRange: Writable<{ start_s: number; end_s: number } | null> = writable(null);
 
 /** The segment shown on the Segments tab. */
 export const selectedSegment: Writable<number | null> = writable(null);
@@ -323,6 +325,7 @@ export function clearActivitySelection(): void {
   hoverMarks.set([]);
   selection.set(null);
   zoomRange.set(null);
+  hoverRange.set(null);
 }
 
 /** Snapshot helper for code outside components. */

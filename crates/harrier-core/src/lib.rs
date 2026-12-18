@@ -18,7 +18,7 @@ pub mod units;
 
 pub use activity::{Activity, ActivityId, AthleteId, Lap, NewActivity};
 pub use channel::{Channel, FieldInfo, StreamKey};
-pub use group::{ActivityGroup, GroupId, GroupMember, MemberRole};
+pub use group::{ActivityGroup, ActivityPart, GroupId, GroupMember, MemberRole};
 pub use profile::{
     Athlete, BodyMetric, DerivedRef, Profile, Threshold, ThresholdKind, ZoneBound, ZoneKind,
     ZonePriority, ZoneRef, ZoneSet, zone_index,

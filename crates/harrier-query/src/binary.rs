@@ -89,7 +89,10 @@ mod tests {
         let results = vec![
             ResultEnvelope {
                 id: "a".into(),
-                result: DataResult::Laps { laps: vec![] },
+                result: DataResult::Laps {
+                    laps: vec![],
+                    parts: vec![],
+                },
             },
             ResultEnvelope {
                 id: "b".into(),

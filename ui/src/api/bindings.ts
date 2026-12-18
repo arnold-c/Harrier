@@ -447,6 +447,22 @@ export type ActivityGroup = {
 	combined_id: number | null,
 };
 
+/**  Where a part of a group lies in the group's combined activity. */
+export type ActivityPart = {
+	idx: number,
+	/**  Seconds from the combined activity's start. */
+	start_s: number,
+	end_s: number,
+	name: string,
+	role: MemberRole,
+	/**
+	 *  The part's activity and its sport; `None` for a part with no
+	 *  recording.
+	 */
+	activity_id: number | null,
+	sport: Sport | null,
+};
+
 /**
  *  Fields the user can edit on an existing activity. `None` leaves a field
  *  unchanged.
@@ -1005,7 +1021,12 @@ export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; len
  *  the thresholds in effect on the request's `from` date (or the set's
  *  own date), or `null` when one it needs is missing.
  */
-{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "activity-zones"; zones: PreferredZones | null } | { kind: "capacity-forecast"; series: CapacitySeries } | { kind: "plan"; days: PlanVsActualDay[] } | { kind: "kalman-cp"; sport: Sport; window_days: number; points: KalmanCpPoint[]; fits?: CpFitSpan[] } | { kind: "zone-history"; sport: Sport; zone_kind: ZoneKind; segments: ZoneHistorySegment[] } | { kind: "error"; message: string };
+{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[]; 
+/**
+ *  For a group's combined activity, where each part (a triathlon's
+ *  legs and transitions) lies; its laps are the parts' own.
+ */
+parts?: ActivityPart[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "activity-zones"; zones: PreferredZones | null } | { kind: "capacity-forecast"; series: CapacitySeries } | { kind: "plan"; days: PlanVsActualDay[] } | { kind: "kalman-cp"; sport: Sport; window_days: number; points: KalmanCpPoint[]; fits?: CpFitSpan[] } | { kind: "zone-history"; sport: Sport; zone_kind: ZoneKind; segments: ZoneHistorySegment[] } | { kind: "error"; message: string };
 
 /**  Stored explanation for why a specific day received its template. */
 export type DayExplanation = {
@@ -1590,7 +1611,8 @@ export type MemberRole =
 /**
  *  A menu item was chosen; the UI runs the action with that id
  *  ("import-files", "import-folder", "import-scan", "duplicates-scan",
- *  "export-library", "search", "settings", and the Athlete menu's
+ *  "export-library", "search", "settings", the Activity menu's
+ *  "activity-group" and "activity-merge", and the Athlete menu's
  *  "athlete-settings", "body-import", "thresholds-edit" and "zones-…").
  */
 export type MenuAction = string;

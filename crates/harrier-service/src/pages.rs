@@ -395,6 +395,12 @@ mod tests {
         assert_eq!(names, ["Summary", "Plots", "Laps", "Sets", "Map"]);
         assert_eq!(lib.pages("overview").unwrap().len(), 3);
         assert_eq!(lib.pages("segments").unwrap().len(), 1);
+
+        // The map lists the laps itself, so its plots leave out their table.
+        let map = lib.page("builtin:activity-map").unwrap();
+        let series = &map.spec["tiles"][1];
+        assert_eq!(series["chart"], "activity-series");
+        assert_eq!(series["config"]["lap_table"], false);
     }
 
     #[test]

@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use harrier_core::{
-    Activity, ActivityGroup, ActivityId, GroupId, GroupMember, Lap, MemberRole, RawPart, Sport,
+    Activity, ActivityGroup, ActivityId, ActivityPart, GroupId, GroupMember, MemberRole, RawPart,
+    Sport,
 };
 use harrier_store::activities::{self, Stage};
 use harrier_store::groups as repo;
@@ -237,17 +238,25 @@ impl Library {
             &LapSource::Each,
             &BTreeMap::new(),
         );
-        combined.laps = g
+        // The combined activity keeps each part's own laps; where each
+        // part lies is saved beside them.
+        let part_spans: Vec<ActivityPart> = g
             .members
             .iter()
             .zip(&parts)
             .zip(&spans)
             .enumerate()
-            .map(|(i, ((m, p), (start, end)))| Lap {
-                idx: i as u32,
-                start_s: *start as f64,
-                end_s: *end as f64,
-                trigger: Some(member_name(m, p.as_ref().map(|p| &p.activity))),
+            .map(|(i, ((m, p), (start, end)))| {
+                let a = p.as_ref().map(|p| &p.activity);
+                ActivityPart {
+                    idx: i as u32,
+                    start_s: *start as f64,
+                    end_s: *end as f64,
+                    name: member_name(m, a),
+                    role: m.role,
+                    activity_id: a.map(|a| a.id),
+                    sport: a.map(|a| a.fields.sport),
+                }
             })
             .collect();
         combined.sets = Vec::new();
@@ -265,12 +274,29 @@ impl Library {
         a.source_path = None;
         a.places = crate::places::route_places(&combined.streams);
         let new = insert(&mut self.conn(), &combined, Stage::Group)?;
+        repo::save_parts(&self.conn(), new, &part_spans)?;
         repo::set_combined(&self.conn(), id, Some(new))?;
         if let Some(old) = old {
             activities::delete(&self.conn(), old)?;
         }
         self.compute_metrics(new, &self.profile()?)?;
         Ok(())
+    }
+
+    /// Where each part of a group lies in its combined activity; empty for
+    /// any other activity.
+    pub fn activity_parts(&self, activity: ActivityId) -> Result<Vec<ActivityPart>> {
+        Ok(repo::parts(&self.conn(), activity)?)
+    }
+
+    /// Builds again the groups built before their parts were saved.
+    /// Returns how many.
+    pub fn rebuild_outdated_groups(&self) -> Result<usize> {
+        let ids = repo::without_parts(&self.conn(), self.athlete())?;
+        for id in &ids {
+            self.rebuild_group(*id)?;
+        }
+        Ok(ids.len())
     }
 
     /// Runs `f`, which deletes `ids`, then builds their groups again
@@ -508,15 +534,27 @@ mod tests {
         use MemberRole::{Leg, Transition};
         assert_eq!(roles, [Leg, Transition, Leg, Transition, Leg]);
 
-        // The combined activity spans the race, a lap a part, outside the
-        // library.
+        // The combined activity spans the race outside the library, with
+        // each part's own laps and where each part lies.
         let combined = combined.as_ref().unwrap();
         // 02:00:58 to 07:19:58, give or take the seconds between parts.
         let d = combined.fields.duration_s;
         assert!((19100.0..=19140.0).contains(&d), "{d}");
         let laps = lib.laps(combined.id).unwrap();
-        assert_eq!(laps.len(), 5);
-        assert_eq!(laps[1].trigger.as_deref(), Some("Transition 1"));
+        assert_eq!(laps.len(), 1 + 1 + 19 + 1 + 21);
+        let spans = lib.activity_parts(combined.id).unwrap();
+        let names: Vec<_> = spans.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names[1], "Transition 1");
+        assert_eq!(spans[2].sport, Some(Sport::Bike));
+        assert_eq!(spans[4].end_s, d);
+        // The bike's laps lie within the bike.
+        let (bike_from, bike_to) = (spans[2].start_s, spans[2].end_s);
+        assert_eq!(
+            laps.iter()
+                .filter(|l| l.start_s >= bike_from && l.end_s <= bike_to + 1.0)
+                .count(),
+            19
+        );
         assert!(
             lib.list_activities(&Default::default())
                 .unwrap()
@@ -573,13 +611,26 @@ mod tests {
             ]
         );
         let view = lib.create_group(&g).unwrap();
-        let laps = lib.laps(view.combined.unwrap().id).unwrap();
+        let spans = |lib: &Library, id: ActivityId| {
+            lib.activity_parts(id)
+                .unwrap()
+                .iter()
+                .map(|p| (p.start_s, p.end_s))
+                .collect::<Vec<_>>()
+        };
+        let combined = view.group.combined_id.unwrap();
         assert_eq!(
-            laps.iter()
-                .map(|l| (l.start_s, l.end_s))
-                .collect::<Vec<_>>(),
+            spans(&lib, combined),
             [(0.0, 3600.0), (3600.0, 4000.0), (4000.0, 5200.0)]
         );
+
+        // A group built before parts were saved is built again.
+        lib.conn().execute("DELETE FROM activity_part", []).unwrap();
+        assert_eq!(lib.rebuild_outdated_groups().unwrap(), 1);
+        let rebuilt = lib.activity_group(view.group.id.unwrap()).unwrap();
+        assert_eq!(spans(&lib, rebuilt.group.combined_id.unwrap()).len(), 3);
+        assert_eq!(lib.rebuild_outdated_groups().unwrap(), 0);
+        let view = rebuilt;
 
         // An activity joins one group only, and a timed part needs a time.
         assert!(lib.create_group(&g).is_err());

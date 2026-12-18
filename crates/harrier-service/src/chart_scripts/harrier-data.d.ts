@@ -29,6 +29,22 @@ export type ActivityFilter = {
 	unconfirmed_segments_only?: boolean,
 };
 
+/**  Where a part of a group lies in the group's combined activity. */
+export type ActivityPart = {
+	idx: number,
+	/**  Seconds from the combined activity's start. */
+	start_s: number,
+	end_s: number,
+	name: string,
+	role: MemberRole,
+	/**
+	 *  The part's activity and its sport; `None` for a part with no
+	 *  recording.
+	 */
+	activity_id: number | null,
+	sport: Sport | null,
+};
+
 export type ActivityRow = {
 	activity: Activity,
 	metrics: { [key in string]: number },
@@ -182,7 +198,12 @@ export type DataResult = { kind: "streams"; x_axis: XAxis; series: Series[]; len
  *  the thresholds in effect on the request's `from` date (or the set's
  *  own date), or `null` when one it needs is missing.
  */
-{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "activity-zones"; zones: PreferredZones | null } | { kind: "capacity-forecast"; series: CapacitySeries } | { kind: "plan"; days: PlanVsActualDay[] } | { kind: "kalman-cp"; sport: Sport; window_days: number; points: KalmanCpPoint[]; fits?: CpFitSpan[] } | { kind: "zone-history"; sport: Sport; zone_kind: ZoneKind; segments: ZoneHistorySegment[] } | { kind: "error"; message: string };
+{ kind: "zones"; sets: ZoneSet[]; bound_values: (number[] | null)[] } | { kind: "annotations"; events: Event[]; notes: DayNote[]; seasons: Season[] } | { kind: "laps"; laps: Lap[]; 
+/**
+ *  For a group's combined activity, where each part (a triathlon's
+ *  legs and transitions) lies; its laps are the parts' own.
+ */
+parts?: ActivityPart[] } | { kind: "route"; route: Route } | { kind: "segment-efforts"; efforts: SegmentEffort[] } | { kind: "activity-efforts"; efforts: SegmentEffort[] } | { kind: "segment"; segment: SegmentInfo } | { kind: "stream-info"; channels: StreamChannel[]; fields: FieldInfo[] } | { kind: "activity-zones"; zones: PreferredZones | null } | { kind: "capacity-forecast"; series: CapacitySeries } | { kind: "plan"; days: PlanVsActualDay[] } | { kind: "kalman-cp"; sport: Sport; window_days: number; points: KalmanCpPoint[]; fits?: CpFitSpan[] } | { kind: "zone-history"; sport: Sport; zone_kind: ZoneKind; segments: ZoneHistorySegment[] } | { kind: "error"; message: string };
 
 /**  Free text for a day, with tags such as `sick`, `travel`, `poor-sleep`. */
 export type DayNote = {
@@ -335,6 +356,13 @@ export type MeanMaxCurve = {
 	activity_ids: (number | null)[],
 	per_kg: boolean,
 };
+
+/**  What a part of a group is. */
+export type MemberRole = 
+/**  A leg, lap or stage: the sport itself. */
+"leg" | 
+/**  Time between two legs, such as changing from swim to bike. */
+"transition";
 
 export type MetricPoint = {
 	/**  The activity date, or the first day of the period. */

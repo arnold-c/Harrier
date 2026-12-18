@@ -203,6 +203,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
         }
         Job::Recompute => {
             lib.reread_outdated(&mut |d, t| emit("Re-reading files", d, t))?;
+            lib.rebuild_outdated_groups()?;
             lib.recompute_stale(&mut |d, t| emit("Computing metrics", d, t))?;
             lib.place_unplaced(&mut |d, t| emit("Finding places", d, t))?;
             lib.write_stream_catalog()?;

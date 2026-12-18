@@ -261,6 +261,7 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
         },
         DataRequest::Laps { activity } => DataResult::Laps {
             laps: lib.laps(*activity)?,
+            parts: lib.activity_parts(*activity)?,
         },
         DataRequest::Route {
             activity,

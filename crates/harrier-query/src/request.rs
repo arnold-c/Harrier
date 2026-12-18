@@ -5,7 +5,8 @@ use chrono::NaiveDate;
 use harrier_core::calendar::{DayNote, Event, EventKind, Season};
 use harrier_core::strength::StrengthSet;
 use harrier_core::{
-    Activity, ActivityId, Channel, FieldInfo, Lap, Sport, StreamKey, ZoneKind, ZoneSet,
+    Activity, ActivityId, ActivityPart, Channel, FieldInfo, Lap, Sport, StreamKey, ZoneKind,
+    ZoneSet,
 };
 use harrier_geo::Route;
 use harrier_metrics::cp::CpFit;
@@ -385,6 +386,10 @@ pub enum DataResult {
     },
     Laps {
         laps: Vec<Lap>,
+        /// For a group's combined activity, where each part (a triathlon's
+        /// legs and transitions) lies; its laps are the parts' own.
+        #[serde(default)]
+        parts: Vec<ActivityPart>,
     },
     Route {
         route: Route,

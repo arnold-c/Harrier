@@ -1,4 +1,4 @@
-import { readable } from "svelte/store";
+import { get, readable, writable } from "svelte/store";
 import { describe, expect, it } from "vitest";
 import { chartType } from "../src/charts/registry";
 import { aetVerdict, offersAnt, zoneLabel } from "../src/charts/activity-summary";
@@ -78,10 +78,11 @@ describe("chart requests", () => {
     expect(c.requests({ ...c.defaultConfig, channel: "speed", scope: "range" }, ctx())[0]).toMatchObject({ metric: "tiz_pace_1" });
   });
 
-  it("activity series asks for streams, laps and zones", () => {
+  it("activity series asks for streams, laps, distance a second and zones", () => {
     const c = chartType("activity-series")!;
     const reqs = c.requests({ ...c.defaultConfig, panels: [["hr"], ["power", "speed"]] }, ctx());
-    expect(reqs.map((r) => r.kind)).toEqual(["streams", "laps", "zones", "zones", "zones"]);
+    expect(reqs.map((r) => r.kind)).toEqual(["streams", "laps", "streams", "zones", "zones", "zones"]);
+    expect(reqs[2]).toMatchObject({ channels: ["distance"], max_points: 1_000_000 });
     expect(reqs.flatMap((r) => (r.kind === "zones" ? [r.zone_kind] : []))).toEqual(["hr", "power", "pace"]);
     expect(reqs[0]).toMatchObject({ kind: "streams", activity: 7, channels: ["hr", "power", "speed"], max_points: 3000 });
   });
@@ -191,6 +192,116 @@ describe("overview charts", () => {
     const d = (n: number) => new Date(2025, 0, n);
     const r = rollingMean([{ date: d(1), value: 10 }, { date: d(2), value: 20 }, { date: d(10), value: 30 }], 3);
     expect(r.map((p) => p.value)).toEqual([10, 15, 30]);
+  });
+});
+
+describe("laps and a group's parts", () => {
+  const lap = (idx: number, start_s: number, end_s: number) => ({ idx, start_s, end_s, trigger: null });
+  const part = (idx: number, start_s: number, end_s: number, name: string, sport: "swim" | "bike" | null) => ({
+    idx,
+    start_s,
+    end_s,
+    name,
+    role: sport ? ("leg" as const) : ("transition" as const),
+    activity_id: sport ? idx + 10 : null,
+    sport,
+  });
+  // A swim in one lap, a transition with none, a bike in two.
+  const laps = [lap(0, 0, 600), lap(1, 690, 1290), lap(2, 1290, 1890)];
+  const parts = [part(0, 0, 600, "Swim", "swim"), part(1, 600, 690, "T1", null), part(2, 690, 1890, "Bike", "bike")];
+  // Distance a second: nothing for the swim's first 10 s, then 2 m/s.
+  const distance = Float32Array.from({ length: 1891 }, (_, i) => (i < 10 ? Number.NaN : (i - 10) * 2));
+
+  it("nests laps in their parts, leaving out a part's single lap", async () => {
+    const { nestLaps } = await import("../src/charts/laps");
+    const { nested, loose } = nestLaps(laps, parts);
+    expect(nested.map((n) => [n.part.name, n.laps.map((l) => l.idx)])).toEqual([
+      ["Swim", []],
+      ["T1", []],
+      ["Bike", [1, 2]],
+    ]);
+    expect(loose).toEqual([]);
+  });
+
+  it("places laps on the distance axis by the distance covered", async () => {
+    const { rangeToX, secondsToX, coveredMetres } = await import("../src/charts/laps");
+    expect(rangeToX(laps[1], "time", null)).toEqual([690, 1290]);
+    expect(rangeToX(laps[1], "distance", distance)).toEqual([1360, 2560]);
+    // Before any distance, the first known after it.
+    expect(secondsToX(0, "distance", distance)).toBe(0);
+    expect(rangeToX(laps[1], "distance", null)).toBeNull();
+    expect(coveredMetres(laps[2], distance)).toBe(1200);
+  });
+
+  it("the laps table puts each part above its own laps", () => {
+    const el = document.createElement("div");
+    const c = chartType("laps-table")!;
+    const data = [
+      { kind: "laps" as const, laps, parts },
+      { kind: "streams" as const, x_axis: "time" as const, length: 1891, series: [{ channel: "distance" as const, x: Float32Array.from(distance.keys()), y: distance }] },
+      { kind: "activity-efforts" as const, efforts: [] },
+    ];
+    const hovered: ({ start_s: number; end_s: number } | null)[] = [];
+    const t = c.mount(el, data, {}, ctx({ setHoverRange: (r) => hovered.push(r) }));
+    const trs = [...el.querySelectorAll<HTMLTableRowElement>("tbody tr")];
+    expect(trs.map((tr) => tr.querySelector("td")!.textContent!.trim())).toEqual(["Swim", "T1", "Bike", "Lap 1", "Lap 2"]);
+    trs[3].dispatchEvent(new MouseEvent("mouseenter"));
+    trs[3].dispatchEvent(new MouseEvent("mouseleave"));
+    expect(hovered).toEqual([{ start_s: 690, end_s: 1290 }, null]);
+    t.destroy();
+  });
+
+  it("the plots show the parts along the x axis and a laps table that picks and zooms", () => {
+    const el = document.createElement("div");
+    el.style.position = "absolute";
+    document.body.appendChild(el);
+    const c = chartType("activity-series")!;
+    const streams = {
+      kind: "streams" as const,
+      x_axis: "time" as const,
+      length: 1891,
+      series: [{ channel: "hr" as const, x: Float32Array.from({ length: 1891 }, (_, i) => i), y: new Float32Array(1891).fill(120) }],
+    };
+    const distStreams = { ...streams, series: [{ channel: "distance" as const, x: streams.series[0].x, y: distance }] };
+    const selections: ([number, number] | null)[] = [];
+    const zooms: ([number, number] | null)[] = [];
+    const hoverRange = writable<{ start_s: number; end_s: number } | null>(null);
+    const chart = c.mount(
+      el,
+      [streams, { kind: "laps" as const, laps, parts }, distStreams],
+      c.defaultConfig,
+      ctx({ setSelection: (s) => selections.push(s), setZoom: (z) => zooms.push(z), hoverRange, setHoverRange: (r) => hoverRange.set(r) }),
+    );
+    chart.resize(800, 300);
+    // The laps table sits left of the plots.
+    const svg = el.querySelector("svg")!;
+    expect(el.querySelector<HTMLElement>(".laps-panel")!.style.left).toBe("0px");
+    expect(svg.style.left).toBe("210px");
+    expect(svg.getAttribute("width")).toBe("590");
+    expect([...el.querySelectorAll("g.parts title")].map((t) => t.textContent)).toEqual(["Swim · 10:00", "T1 · 1:30", "Bike · 20:00"]);
+    const rows = [...el.querySelectorAll<HTMLElement>(".laps-panel .lap-row")];
+    expect(rows.map((r) => r.querySelector(".lap-name")!.textContent)).toEqual(["Swim", "T1", "Bike", "Lap 1", "Lap 2"]);
+    // Hovering a row lights its stretch up, as does hovering it in another list.
+    const band = () => Number(el.querySelector("rect.lap-hover")!.getAttribute("width"));
+    expect(band()).toBe(0);
+    rows[2].dispatchEvent(new MouseEvent("mouseenter"));
+    expect(get(hoverRange)).toEqual({ start_s: 690, end_s: 1890 });
+    expect(band()).toBeGreaterThan(0);
+    expect(rows[2].classList.contains("hovered")).toBe(true);
+    rows[2].dispatchEvent(new MouseEvent("mouseleave"));
+    expect(band()).toBe(0);
+    hoverRange.set({ start_s: 0, end_s: 600 });
+    expect(el.querySelector(".lap-row.hovered .lap-name")!.textContent).toBe("Swim");
+    hoverRange.set(null);
+    rows[4].click();
+    expect(selections.at(-1)).toEqual([1290, 1890]);
+    expect(zooms.at(-1)).toEqual([1260, 1920]);
+    // Folding the table gives the plots its width.
+    el.querySelector<HTMLButtonElement>(".laps-toggle")!.click();
+    expect(el.querySelectorAll(".laps-panel .lap-row")).toHaveLength(0);
+    expect(el.querySelector("svg")!.style.left).toBe("22px");
+    chart.destroy();
+    el.remove();
   });
 });
 

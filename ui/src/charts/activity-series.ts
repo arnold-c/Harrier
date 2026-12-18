@@ -5,15 +5,19 @@
 // window at full resolution. Lines are drawn on canvas; axes and overlays
 // are SVG. On a merge preview with a part picked out, that part's streams
 // (or, on the time axis, its stretch) are drawn strongly and the rest
-// faded.
+// faded. A group's parts (a triathlon's legs and transitions) show as bars
+// along the x axis, and a table of the laps left of the plots selects and
+// zooms to a lap or part when clicked.
 
 import * as d3 from "d3";
 import type { Unsubscriber } from "svelte/store";
-import type { DataRequest, PowerUnits, StreamKey } from "../api/bindings";
+import type { DataRequest, Lap, PowerUnits, StreamKey } from "../api/bindings";
+import { SPORT_COLOURS, distance as distanceText, duration } from "../lib/format";
+import { coveredMetres, nestLaps, rangeToX } from "./laps";
 import type { DecodedSeries } from "../api/raw";
 import { mergeFieldHighlights } from "../app/review";
 import type { MergeEmphasis } from "../lib/merge";
-import type { ChartContext, ChartType, DataResult } from "./types";
+import type { ChartContext, ChartType, DataResult, SecondsRange } from "./types";
 import {
   ZONE_COLOURS,
   cssVar,
@@ -39,9 +43,16 @@ export type SeriesConfig = {
   smoothing: number;
   shade_zones: boolean;
   units: PowerUnits;
+  /** Show a table of the laps left of the plots. */
+  lap_table: boolean;
 };
 
 const BASE_MARGIN = { left: 48, right: 48, top: 6, bottom: 22 };
+/** Height of the strip of a group's parts above the x axis. */
+const PARTS_H = 14;
+/** Width of the laps table left of the plots, open and folded. */
+const LAPS_OPEN_W = 210;
+const LAPS_FOLDED_W = 22;
 const PANEL_GAP = 8;
 /** Opacity and line width of streams from other merge parts, and of the picked part's. */
 const FAINT = 0.25;
@@ -77,6 +88,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
       smoothing: { type: "integer", title: "Smoothing (s)", enum: [0, 5, 30] },
       shade_zones: { type: "boolean", title: "Shade zones" },
       units: { type: "string", title: "Power", enum: ["watts", "watts_per_kg"], enumTitles: ["W", "W/kg"] },
+      lap_table: { type: "boolean", title: "Laps table" },
     },
   },
   defaultConfig: {
@@ -85,11 +97,17 @@ export const activitySeries: ChartType<SeriesConfig> = {
     smoothing: 0,
     shade_zones: true,
     units: "watts",
+    lap_table: true,
   },
 
   requests(config, ctx) {
     if (!ctx.activity) return [];
-    const reqs: DataRequest[] = [streamsRequest(config, ctx), { kind: "laps", activity: ctx.activity.id }];
+    const reqs: DataRequest[] = [
+      streamsRequest(config, ctx),
+      { kind: "laps", activity: ctx.activity.id },
+      // Distance a second, to place laps on the distance axis and measure them.
+      { kind: "streams", activity: ctx.activity.id, channels: ["distance"], max_points: 1_000_000 },
+    ];
     if (config.shade_zones) {
       for (const c of channels(config)) {
         const kind = zoneKindOf(c);
@@ -106,8 +124,15 @@ export const activitySeries: ChartType<SeriesConfig> = {
     let MARGIN = { ...BASE_MARGIN };
     let cfg = config;
     let results = data;
-    let width = el.clientWidth || 600;
+    /** The tile's width; the plots get what the laps table leaves. */
+    let fullWidth = el.clientWidth || 600;
+    let width = fullWidth;
+    /** Where the plots start, right of the laps table. */
+    let plotsLeft = 0;
     let height = el.clientHeight || 300;
+    let lapsOpen = true;
+    /** The lap or part chosen in the table, by key, and its x range. */
+    let chosenLap: { key: string; range: [number, number] } | null = null;
     // The shared zoom (set from the map) and the shown zoom, which the
     // wheel also changes.
     let sharedZoom: [number, number] | null = null;
@@ -141,6 +166,151 @@ export const activitySeries: ChartType<SeriesConfig> = {
       whiteSpace: "nowrap",
     });
     el.appendChild(tooltip);
+    const lapsPanel = document.createElement("div");
+    lapsPanel.className = "laps-panel";
+    Object.assign(lapsPanel.style, {
+      position: "absolute",
+      top: "0",
+      left: "0",
+      bottom: "0",
+      overflow: "auto",
+      borderRight: "1px solid var(--border)",
+      background: "var(--panel)",
+      fontSize: "calc(11px * var(--font-scale, 1))",
+    });
+    el.appendChild(lapsPanel);
+
+    /** The laps, and a group's parts, from the results. */
+    const lapsData = () => {
+      const r = pick(results, "laps");
+      return { laps: r?.laps ?? [], parts: r?.parts ?? [] };
+    };
+    /** Distance a second (the third request), to place and measure laps. */
+    const distance = (): ArrayLike<number> | null => {
+      const r = results[2];
+      return r?.kind === "streams" ? (r.series.find((s) => s.channel === "distance")?.y ?? null) : null;
+    };
+    /** A range of seconds on the x axis. */
+    const toX = (r: { start_s: number; end_s: number }) => rangeToX(r, ctx.xAxis, distance());
+
+    type LapRow = { key: string; label: string; start_s: number; end_s: number; part: boolean; colour: string | null };
+    /** The table's rows: each part above its own laps, else the laps. */
+    function lapRows(): LapRow[] {
+      const { laps, parts } = lapsData();
+      const lapRow = (l: Lap, label: string): LapRow => ({ key: `lap:${l.idx}`, label, start_s: l.start_s, end_s: l.end_s, part: false, colour: null });
+      if (parts.length === 0) return laps.length > 1 ? laps.map((l) => lapRow(l, `Lap ${l.idx + 1}`)) : [];
+      const { nested, loose } = nestLaps(laps, parts);
+      return [
+        ...nested.flatMap(({ part, laps: own }) => [
+          {
+            key: `part:${part.idx}`,
+            label: part.name,
+            start_s: part.start_s,
+            end_s: part.end_s,
+            part: true,
+            colour: part.sport ? SPORT_COLOURS[part.sport] : null,
+          },
+          ...own.map((l, k) => lapRow(l, `Lap ${k + 1}`)),
+        ]),
+        ...loose.map((l) => lapRow(l, `Lap ${l.idx + 1}`)),
+      ];
+    }
+
+    const lapsWidth = () => (cfg.lap_table !== false && lapRows().length > 0 ? (lapsOpen ? LAPS_OPEN_W : LAPS_FOLDED_W) : 0);
+
+    /** Selects a lap or part and zooms to it; again, clears both. */
+    function chooseLap(key: string, r: { start_s: number; end_s: number }) {
+      if (chosenLap?.key === key) {
+        chosenLap = null;
+        ctx.setSelection(null);
+        if (ctx.setZoom) ctx.setZoom(null);
+        else zoomTo(null);
+        drawLaps();
+        return;
+      }
+      const range = toX(r);
+      if (!range) return;
+      chosenLap = { key, range };
+      ctx.setSelection(range);
+      const pad = (range[1] - range[0]) * 0.05;
+      const z: [number, number] = [range[0] - pad, range[1] + pad];
+      if (ctx.setZoom) ctx.setZoom(z);
+      else zoomTo(z);
+      drawLaps();
+    }
+
+    function drawLaps() {
+      const w = lapsWidth();
+      lapsPanel.style.display = w > 0 ? "block" : "none";
+      lapsPanel.style.width = `${w}px`;
+      lapsPanel.innerHTML = "";
+      if (w === 0) return;
+      const head = document.createElement("button");
+      head.type = "button";
+      head.className = "laps-toggle";
+      head.title = lapsOpen ? "Fold the laps table" : "Show the laps table";
+      head.textContent = lapsOpen ? "▾ Laps" : "▸";
+      Object.assign(head.style, { width: "100%", textAlign: "left", border: "none", background: "none", padding: "3px 4px", fontWeight: "600" });
+      head.onclick = () => {
+        lapsOpen = !lapsOpen;
+        render();
+      };
+      lapsPanel.appendChild(head);
+      if (!lapsOpen) return;
+      const dist = distance();
+      for (const r of lapRows()) {
+        const row = document.createElement("div");
+        row.className = "lap-row";
+        row.dataset.key = r.key;
+        const metres = coveredMetres(r, dist);
+        const len = metres && metres > 0 ? ` · ${distanceText(metres, ctx.units, 2)}` : "";
+        row.innerHTML = `<span class="lap-name">${esc(r.label)}</span><span class="lap-len">${duration(r.end_s - r.start_s)}${len}</span>`;
+        const chosen = chosenLap?.key === r.key;
+        Object.assign(row.style, {
+          display: "flex",
+          justifyContent: "space-between",
+          gap: "6px",
+          cursor: "pointer",
+          padding: r.part ? "3px 4px" : "2px 4px 2px 16px",
+          fontWeight: r.part ? "600" : "normal",
+          borderLeft: `3px solid ${r.colour ?? "transparent"}`,
+          background: chosen ? "var(--selection)" : r.part ? "color-mix(in srgb, var(--accent) 8%, transparent)" : "transparent",
+        });
+        row.dataset.start = String(r.start_s);
+        row.dataset.end = String(r.end_s);
+        row.onclick = () => chooseLap(r.key, r);
+        row.onmouseenter = () => ctx.setHoverRange?.({ start_s: r.start_s, end_s: r.end_s });
+        row.onmouseleave = () => ctx.setHoverRange?.(null);
+        lapsPanel.appendChild(row);
+      }
+      markHoveredRow();
+    }
+
+    /** The lap or part hovered here or in another list (the map's, the laps table's). */
+    let hovLap: SecondsRange | null = null;
+
+    /** Outlines the table's row for the hovered lap or part. */
+    function markHoveredRow() {
+      lapsPanel.querySelectorAll<HTMLElement>(".lap-row").forEach((row) => {
+        const on = hovLap !== null && Number(row.dataset.start) === hovLap.start_s && Number(row.dataset.end) === hovLap.end_s;
+        row.classList.toggle("hovered", on);
+        row.style.outline = on ? "1px solid var(--accent)" : "";
+      });
+    }
+
+    /** Lights up the hovered lap or part across the plots. */
+    function drawLapHover() {
+      const rect = svg.select<SVGRectElement>("rect.lap-hover");
+      const range = hovLap ? toX(hovLap) : null;
+      if (!range) {
+        rect.attr("width", 0);
+        return;
+      }
+      const [x0, x1] = x.range();
+      const a = Math.max(x0, x(range[0]));
+      const b = Math.min(x1, x(range[1]));
+      rect.attr("x", a).attr("width", Math.max(0, b - a));
+    }
 
     /** What of a merge preview comes from the part picked out in the merge view, if any. */
     let emphasis: MergeEmphasis | null = null;
@@ -205,14 +375,16 @@ export const activitySeries: ChartType<SeriesConfig> = {
       c2.clearRect(0, 0, width, height);
       const [x0, x1] = x.range();
 
-      // Lap bands: every other lap lightly shaded. Laps are in seconds, so
-      // they are only drawn on the time axis.
-      const laps = ctx.xAxis === "time" ? (pick(results, "laps")?.laps ?? []) : [];
+      // Lap bands: every other lap lightly shaded, placed by the distance
+      // covered on the distance axis.
+      const { laps } = lapsData();
       c2.fillStyle = cssVar("--grid", "rgba(0,0,0,0.06)");
       laps.forEach((lap, i) => {
         if (i % 2 === 0) return;
-        const a = Math.max(x0, x(lap.start_s));
-        const b = Math.min(x1, x(lap.end_s));
+        const range = toX(lap);
+        if (!range) return;
+        const a = Math.max(x0, x(range[0]));
+        const b = Math.min(x1, x(range[1]));
         if (b > a) c2.fillRect(a, MARGIN.top, b - a, height - MARGIN.top - MARGIN.bottom);
       });
 
@@ -307,11 +479,22 @@ export const activitySeries: ChartType<SeriesConfig> = {
             .text(disp.unit ? `${streamLabel(ch)} (${disp.unit})` : streamLabel(ch));
         });
       }
+      const partsH = lapsData().parts.length > 0 ? PARTS_H : 0;
       svg
         .append("g")
-        .attr("transform", `translate(0,${height - MARGIN.bottom})`)
+        .attr("transform", `translate(0,${height - MARGIN.bottom + partsH})`)
         .call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(width / 90))).tickFormat((v) => formatX(Number(v), ctx.xAxis, ctx.units)));
+      drawParts();
       svg.append("rect").attr("class", "selection").attr("fill", "var(--selection)").attr("y", MARGIN.top).attr("height", height - MARGIN.top - MARGIN.bottom);
+      svg
+        .append("rect")
+        .attr("class", "lap-hover")
+        .attr("fill", "var(--accent)")
+        .attr("opacity", 0.16)
+        .attr("y", MARGIN.top)
+        .attr("height", height - MARGIN.top - MARGIN.bottom)
+        .attr("width", 0)
+        .style("pointer-events", "none");
       svg.append("g").attr("class", "marks").style("pointer-events", "none");
       svg.append("line").attr("class", "hover").attr("stroke", "var(--hover-line)").attr("y1", MARGIN.top).attr("y2", height - MARGIN.bottom).style("display", "none");
       svg
@@ -371,8 +554,52 @@ export const activitySeries: ChartType<SeriesConfig> = {
           render();
         });
       drawSelection(sel);
+      drawLapHover();
       drawHover(hov);
       drawMarks(marks);
+    }
+
+    /** A group's parts as bars along the x axis, in their sports' colours. */
+    function drawParts() {
+      const { parts } = lapsData();
+      if (parts.length === 0) return;
+      const [x0, x1] = x.range();
+      const top = height - MARGIN.bottom + 2;
+      const g = svg.append("g").attr("class", "parts");
+      for (const p of parts) {
+        const range = toX(p);
+        if (!range) continue;
+        const a = Math.max(x0, x(range[0]));
+        const b = Math.min(x1, x(range[1]));
+        if (b - a < 1) continue;
+        const bar = g
+          .append("g")
+          .attr("class", "part")
+          .style("cursor", "pointer")
+          .on("click", () => chooseLap(`part:${p.idx}`, p))
+          .on("mouseenter", () => ctx.setHoverRange?.({ start_s: p.start_s, end_s: p.end_s }))
+          .on("mouseleave", () => ctx.setHoverRange?.(null));
+        bar
+          .append("rect")
+          .attr("x", a)
+          .attr("y", top)
+          .attr("width", b - a)
+          .attr("height", PARTS_H - 4)
+          .attr("rx", 2)
+          .attr("fill", p.sport ? SPORT_COLOURS[p.sport] : "var(--muted)")
+          .attr("opacity", chosenLap && chosenLap.key !== `part:${p.idx}` ? 0.45 : 0.9);
+        if (b - a > 36) {
+          bar
+            .append("text")
+            .attr("x", a + 3)
+            .attr("y", top + PARTS_H - 7)
+            .attr("font-size", 9)
+            .attr("fill", "white")
+            .style("pointer-events", "none")
+            .text(p.name);
+        }
+        bar.append("title").text(`${p.name} · ${duration(p.end_s - p.start_s)}`);
+      }
     }
 
     /** Shows a zoom window, then fetches it at full resolution. */
@@ -458,19 +685,26 @@ export const activitySeries: ChartType<SeriesConfig> = {
       );
       tooltip.innerHTML = `<b>${formatX(h, ctx.xAxis, ctx.units)}</b><br>${rows.join("<br>")}`;
       tooltip.style.display = "block";
-      tooltip.style.left = `${Math.min(px + 10, width - 160)}px`;
+      tooltip.style.left = `${plotsLeft + Math.min(px + 10, width - 160)}px`;
       tooltip.style.top = `${MARGIN.top + 4}px`;
     }
 
     function render() {
       const k = currentFontScale();
-      MARGIN = { left: BASE_MARGIN.left * k, right: BASE_MARGIN.right * k, top: BASE_MARGIN.top, bottom: BASE_MARGIN.bottom * k };
+      const partsH = lapsData().parts.length > 0 ? PARTS_H : 0;
+      MARGIN = { left: BASE_MARGIN.left * k, right: BASE_MARGIN.right * k, top: BASE_MARGIN.top, bottom: BASE_MARGIN.bottom * k + partsH };
+      // The laps table sits left of the plots, which move over for it.
+      plotsLeft = lapsWidth();
+      width = fullWidth - plotsLeft;
+      canvas.style.left = `${plotsLeft}px`;
+      svg.style("left", `${plotsLeft}px`);
+      drawLaps();
       // Nothing sensible fits; wait for a real size from resize().
       if (width < MARGIN.left + MARGIN.right + 20 || height < MARGIN.top + MARGIN.bottom + 20) return;
       if (!prepare()) return;
       if (!el.contains(canvas)) {
         el.innerHTML = "";
-        el.append(canvas, svg.node()!, tooltip);
+        el.append(canvas, svg.node()!, tooltip, lapsPanel);
       }
       drawCanvas();
       drawAxes();
@@ -484,8 +718,22 @@ export const activitySeries: ChartType<SeriesConfig> = {
       ctx.selection.subscribe((s) => {
         sel = s;
         drawSelection(s);
+        // Another selection unpicks the chosen lap.
+        if (chosenLap && (!s || s[0] !== chosenLap.range[0] || s[1] !== chosenLap.range[1])) {
+          chosenLap = null;
+          drawLaps();
+        }
       }),
     ];
+    if (ctx.hoverRange) {
+      subs.push(
+        ctx.hoverRange.subscribe((r) => {
+          hovLap = r;
+          drawLapHover();
+          markHoveredRow();
+        }),
+      );
+    }
     if (ctx.hoverMarks) {
       subs.push(
         ctx.hoverMarks.subscribe((xs) => {
@@ -518,7 +766,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
         zoomTo(sharedZoom);
       },
       resize(w, h) {
-        width = w;
+        fullWidth = w;
         height = h;
         render();
       },

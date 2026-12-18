@@ -38,6 +38,9 @@ export type Theme = "light" | "dark";
 /** The activity a chart on an activity page shows. */
 export type ActivityInfo = { id: number; sport: Sport; date: string; sub_sport?: string | null };
 
+/** A stretch of an activity in seconds after its start, such as a lap. */
+export type SecondsRange = { start_s: number; end_s: number };
+
 /** The segment a chart on a segment page shows. */
 export type SegmentScope = { id: number; sport: Sport; sub_sport?: string | null };
 
@@ -82,6 +85,13 @@ export interface ChartContext {
    */
   hoverMarks?: Readable<number[]>;
   setHoverMarks?(xs: number[]): void;
+  /**
+   * The lap, part or segment effort the pointer is over in a list, in
+   * seconds after the start, for the plots and map to light up. Built-in
+   * charts only, for now.
+   */
+  hoverRange?: Readable<SecondsRange | null>;
+  setHoverRange?(range: SecondsRange | null): void;
   setZoom?(range: [number, number] | null): void;
   openActivity(id: number): void;
   /** Set on activity pages. */

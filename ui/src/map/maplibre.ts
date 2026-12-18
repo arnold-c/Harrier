@@ -93,7 +93,7 @@ function riderData(items: Rider[]): GeoJSON.FeatureCollection {
   };
 }
 
-const LAYERS = ["route", "route-emphasis", "route-selection", "route-highlights", "route-riders"];
+const LAYERS = ["route", "route-emphasis", "route-selection", "route-hovered", "route-highlights", "route-riders"];
 
 /**
  * How strongly the route is drawn: faded when another part of a merge
@@ -141,6 +141,7 @@ export class RouteLayer {
   private highlights: Highlight[] = [];
   private riders: Rider[] = [];
   private emphasis: RouteEmphasis = PLAIN_ROUTE;
+  private hovered: Coords = [];
 
   constructor(private map: MapLibre) {}
 
@@ -170,6 +171,14 @@ export class RouteLayer {
       this.paintEmphasis();
       map.addSource("route-selection", { type: "geojson", data: line([]) });
       map.addLayer({ id: "route-selection", type: "line", source: "route-selection", paint: { "line-width": 8, "line-color": "#2f6fb0", "line-opacity": 0.6 } });
+      map.addSource("route-hovered", { type: "geojson", data: line(this.hovered) });
+      map.addLayer({
+        id: "route-hovered",
+        type: "line",
+        source: "route-hovered",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-width": 10, "line-color": "#f5a623", "line-opacity": 0.75 },
+      });
       map.addSource("route-highlights", { type: "geojson", data: highlightData(this.highlights) });
       map.addLayer({
         id: "route-highlights",
@@ -232,6 +241,12 @@ export class RouteLayer {
     }
     if (!this.marker) this.marker = new Marker({ color: "#1d1d1f", scale: 0.6 }).setLngLat(coord).addTo(this.map);
     else this.marker.setLngLat(coord);
+  }
+
+  /** Lights up the stretch of a hovered lap, part or segment effort; none with no points. */
+  hoverStretch(coords: Coords): void {
+    this.hovered = coords;
+    (this.map.getSource("route-hovered") as GeoJSONSource | undefined)?.setData(line(coords));
   }
 
   select(coords: Coords): void {

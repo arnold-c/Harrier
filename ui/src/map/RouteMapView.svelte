@@ -13,12 +13,13 @@
   import { onMount, untrack } from "svelte";
   import type { Readable } from "svelte/store";
   import type { Map as MapLibre } from "maplibre-gl";
-  import type { DataRequest, SegmentEffort, TestInterval } from "../api/bindings";
+  import type { DataRequest, Lap, SegmentEffort, TestInterval } from "../api/bindings";
+  import { nestLaps } from "../charts/laps";
   import type { ChartContext, DataResult } from "../charts/types";
   import { nearestIndex, pick } from "../charts/util";
   import { NO_FILTER, effortColour, filterEfforts } from "../lib/efforts";
   import type { EffortFilter } from "../lib/efforts";
-  import { distance, duration } from "../lib/format";
+  import { SPORT_COLOURS, distance, duration } from "../lib/format";
   import { clickSelect, modifiersOf } from "../lib/selection";
   import { PLAIN_ROUTE, RouteLayer, createMap, mapStyle } from "./maplibre";
   import { mergeFieldHighlights } from "../app/review";
@@ -42,10 +43,41 @@
 
   // --- Intervals and segments ---------------------------------------------
 
-  type Item = { key: string; label: string; start_s: number; end_s: number; effort: SegmentEffort | null };
+  type Item = {
+    key: string;
+    label: string;
+    start_s: number;
+    end_s: number;
+    effort: SegmentEffort | null;
+    /** A group's part (a triathlon's leg or transition), shown above its laps, in its sport's colour. */
+    part?: string;
+    nested?: boolean;
+  };
 
+  const lapItem = (l: Lap, label: string, nested = false): Item => ({ key: `lap:${l.idx}`, label, start_s: l.start_s, end_s: l.end_s, effort: null, nested });
+  /** Laps, or on a group's combined activity each part above its own laps. */
+  const lapItems = $derived.by((): Item[] => {
+    const laps = pick(data, "laps")?.laps ?? [];
+    const parts = pick(data, "laps")?.parts ?? [];
+    if (parts.length === 0) return laps.map((l) => lapItem(l, `Lap ${l.idx + 1}`));
+    const { nested, loose } = nestLaps(laps, parts);
+    return [
+      ...nested.flatMap(({ part, laps: own }) => [
+        {
+          key: `part:${part.idx}`,
+          label: part.name,
+          start_s: part.start_s,
+          end_s: part.end_s,
+          effort: null,
+          part: part.sport ? SPORT_COLOURS[part.sport] : "var(--muted)",
+        },
+        ...own.map((l, k) => lapItem(l, `Lap ${k + 1}`, true)),
+      ]),
+      ...loose.map((l) => lapItem(l, `Lap ${l.idx + 1}`)),
+    ];
+  });
   const intervals = $derived<Item[]>([
-    ...(pick(data, "laps")?.laps ?? []).map((l) => ({ key: `lap:${l.idx}`, label: `Lap ${l.idx + 1}`, start_s: l.start_s, end_s: l.end_s, effort: null })),
+    ...lapItems,
     ...tests.map((t) => ({ key: `test:${t.id}`, label: "Test interval", start_s: t.start_s, end_s: t.end_s, effort: null })),
   ]);
   const segments = $derived<Item[]>(
@@ -273,6 +305,14 @@
     else layer.emphasise(e.route ? { opacity: 1, width: 6, stretch: [] } : { opacity: 0.3, width: 4, stretch: [] });
   });
 
+  // Light up the lap, part or effort hovered here or in another list.
+  let hovered = $state<{ start_s: number; end_s: number } | null>(null);
+  $effect(() => {
+    const [r, h] = [route, hovered];
+    if (!ready || !layer) return;
+    layer.hoverStretch(r && h ? routeSlice(r, h.start_s, h.end_s) : []);
+  });
+
   // Highlight the chosen items.
   $effect(() => {
     const r = route;
@@ -290,6 +330,7 @@
       }),
     ];
     if (ctx.actions) unsubs.push(ctx.actions.detail.subscribe((d) => (tests = d?.test_intervals ?? [])));
+    if (ctx.hoverRange) unsubs.push(ctx.hoverRange.subscribe((h) => (hovered = h)));
     mapStyle().then((style) => {
       if (destroyed || !mapEl) return;
       map = createMap(mapEl, style);
@@ -358,7 +399,13 @@
           <button
             class="item"
             class:on={chosen.includes(it.key)}
+            class:part={!!it.part}
+            class:nested={it.nested}
+            style:border-left-color={it.part}
+            class:hovered={hovered !== null && hovered.start_s === it.start_s && hovered.end_s === it.end_s}
             onclick={(e) => choose(it.key, group.items, e)}
+            onmouseenter={() => ctx.setHoverRange?.({ start_s: it.start_s, end_s: it.end_s })}
+            onmouseleave={() => ctx.setHoverRange?.(null)}
             title="Show on the map and plots (shift-click for a range, ⌘/ctrl-click to add)"
           >
             <span class="swatch" style:background={chosen.includes(it.key) ? colourOf(it.key) : "transparent"}></span>
@@ -469,6 +516,21 @@
   }
   .item.on {
     background: var(--selection);
+  }
+  /* A group's part above its own laps. */
+  .item.part {
+    font-weight: 600;
+    border-left: 3px solid var(--muted);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+  .item.part.on {
+    background: var(--selection);
+  }
+  .item.nested {
+    padding-left: 18px;
+  }
+  .item.hovered {
+    outline: 1px solid var(--accent);
   }
   .label {
     overflow: hidden;

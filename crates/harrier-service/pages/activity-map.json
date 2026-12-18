@@ -27,6 +27,7 @@
         "smoothing": 5,
         "shade_zones": false,
         "units": "watts",
+        "lap_table": false,
         "panels": [
           [
             "alt",

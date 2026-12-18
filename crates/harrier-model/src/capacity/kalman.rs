@@ -17,7 +17,12 @@ pub struct FilterStep {
 }
 
 /// Predicts state one day forward under scalar daily impulse `load_w`.
-pub fn predict_step(state: &KalmanState, params: &StateParams, load_w: f64, gap_days: f64) -> KalmanState {
+pub fn predict_step(
+    state: &KalmanState,
+    params: &StateParams,
+    load_w: f64,
+    gap_days: f64,
+) -> KalmanState {
     let phi = params.transition_matrix();
     let b = params.control_vector();
     let q = params.process_noise_matrix(gap_days);
@@ -198,12 +203,7 @@ impl CpCurveState {
         }
     }
 
-    pub fn predict_day(
-        &self,
-        params: &[StateParams; 3],
-        loads: [f64; 3],
-        gap_days: f64,
-    ) -> Self {
+    pub fn predict_day(&self, params: &[StateParams; 3], loads: [f64; 3], gap_days: f64) -> Self {
         let mut phi = SMatrix::<f64, 9, 9>::zeros();
         let mut b = SVector::<f64, 9>::zeros();
         let mut q = SMatrix::<f64, 9, 9>::zeros();

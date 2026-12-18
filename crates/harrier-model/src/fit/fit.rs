@@ -8,9 +8,7 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::capacity::{
-    CpCurveEstimate, CpCurveState, StateParams, rts_smoother,
-};
+use crate::capacity::{CpCurveEstimate, CpCurveState, StateParams, rts_smoother};
 use crate::fit::likelihood::evaluate_likelihood;
 use crate::fit::priors::HierarchicalPrior;
 use crate::load::{LoadModel, LoadThresholds, SessionInput, ThreeDimLoadModel};
@@ -40,13 +38,8 @@ impl<'a> CostFunction for FitCost<'a> {
 
     fn cost(&self, param: &Self::Param) -> std::result::Result<Self::Output, Error> {
         let p = self.base_params.from_log_vec(param);
-        let eval = evaluate_likelihood(
-            self.history,
-            &p,
-            self.prior_mean,
-            self.prior_sd,
-            self.prior,
-        );
+        let eval =
+            evaluate_likelihood(self.history, &p, self.prior_mean, self.prior_sd, self.prior);
         if eval.neg_log_posterior.is_finite() {
             Ok(eval.neg_log_posterior)
         } else {

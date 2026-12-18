@@ -192,10 +192,12 @@ pub fn run_backtest(
     // Locate indices of days containing at least one exact/bounded observation.
     let mut obs_days: Vec<usize> = Vec::new();
     for (i, d) in history.iter().enumerate() {
-        if d.observations
-            .iter()
-            .any(|o| matches!(o.kind, ObservationKind::Exact | ObservationKind::LowerBound | ObservationKind::UpperBound))
-        {
+        if d.observations.iter().any(|o| {
+            matches!(
+                o.kind,
+                ObservationKind::Exact | ObservationKind::LowerBound | ObservationKind::UpperBound
+            )
+        }) {
             obs_days.push(i);
         }
     }
@@ -249,7 +251,8 @@ pub fn run_backtest(
         };
 
         // 2. Baseline B: plain CTL linear regression trend.
-        let (ctl_mean, ctl_sd) = ctl_trend_predict(&past_exact, &ctl, eval_day, last_val, baseline_sd);
+        let (ctl_mean, ctl_sd) =
+            ctl_trend_predict(&past_exact, &ctl, eval_day, last_val, baseline_sd);
 
         // 3. Linear fitness-fatigue (fitted on train only).
         let fit_lin = match &warm_params {
@@ -298,12 +301,29 @@ pub fn run_backtest(
                 continue;
             }
             let dt = obs.date;
-            pts_no_change.push(score_observation(dt, last_val, baseline_sd, obs.value, obs.kind, obs.rpe));
-            pts_ctl.push(score_observation(dt, ctl_mean, ctl_sd, obs.value, obs.kind, obs.rpe));
-            pts_linear.push(score_observation(dt, lin_mean, lin_sd, obs.value, obs.kind, obs.rpe));
-            pts_multi.push(score_observation(dt, multi_mean, multi_sd, obs.value, obs.kind, obs.rpe));
-            pts_busso.push(score_observation(dt, busso_mean, busso_sd, obs.value, obs.kind, obs.rpe));
-            pts_enet.push(score_observation(dt, enet_mean, enet_sd, obs.value, obs.kind, obs.rpe));
+            pts_no_change.push(score_observation(
+                dt,
+                last_val,
+                baseline_sd,
+                obs.value,
+                obs.kind,
+                obs.rpe,
+            ));
+            pts_ctl.push(score_observation(
+                dt, ctl_mean, ctl_sd, obs.value, obs.kind, obs.rpe,
+            ));
+            pts_linear.push(score_observation(
+                dt, lin_mean, lin_sd, obs.value, obs.kind, obs.rpe,
+            ));
+            pts_multi.push(score_observation(
+                dt, multi_mean, multi_sd, obs.value, obs.kind, obs.rpe,
+            ));
+            pts_busso.push(score_observation(
+                dt, busso_mean, busso_sd, obs.value, obs.kind, obs.rpe,
+            ));
+            pts_enet.push(score_observation(
+                dt, enet_mean, enet_sd, obs.value, obs.kind, obs.rpe,
+            ));
         }
     }
 
@@ -331,9 +351,7 @@ pub fn run_backtest(
     let use_rules_only_fallback = !beats_baselines;
 
     let summary = if !has_evals {
-        format!(
-            "Not enough test observations for {capacity}; falling back to rules-only planner."
-        )
+        format!("Not enough test observations for {capacity}; falling back to rules-only planner.")
     } else if use_rules_only_fallback {
         format!(
             "Best model '{}' (log-loss {:.3}) did not beat baselines (no-change {:.3}, CTL {:.3}); falling back to rules-only planner.",

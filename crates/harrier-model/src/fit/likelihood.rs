@@ -143,8 +143,14 @@ pub fn evaluate_likelihood_with_options(
                 }
             }
 
-            let (upd, _, _) =
-                update_observation(&filtered, params, obs_val, obs.kind, obs_sd, opts.student_t_df);
+            let (upd, _, _) = update_observation(
+                &filtered,
+                params,
+                obs_val,
+                obs.kind,
+                obs_sd,
+                opts.student_t_df,
+            );
             filtered = upd;
         }
 

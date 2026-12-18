@@ -12,7 +12,9 @@ use harrier_core::Sport;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::library::{LoadLevel, LoadVector, SessionTemplate, TagLevels, TemplateLoad, ThresholdSnapshot};
+use crate::library::{
+    LoadLevel, LoadVector, SessionTemplate, TagLevels, TemplateLoad, ThresholdSnapshot,
+};
 
 pub use beam::solve_beam;
 pub use explain::{DayExplanation, explain_plan};
@@ -49,13 +51,62 @@ impl AvailabilityDay {
     pub fn default_week() -> Vec<Self> {
         use Weekday::*;
         vec![
-            Self { weekday: Mon, available: true,  max_minutes: 75,  pinned_sport: None, second_slot: false, preferred_long_day: false },
-            Self { weekday: Tue, available: true,  max_minutes: 75,  pinned_sport: None, second_slot: false, preferred_long_day: false },
-            Self { weekday: Wed, available: true,  max_minutes: 90,  pinned_sport: None, second_slot: false, preferred_long_day: false },
-            Self { weekday: Thu, available: true,  max_minutes: 75,  pinned_sport: None, second_slot: false, preferred_long_day: false },
-            Self { weekday: Fri, available: true,  max_minutes: 60,  pinned_sport: None, second_slot: false, preferred_long_day: false },
-            Self { weekday: Sat, available: true,  max_minutes: 180, pinned_sport: None, second_slot: false, preferred_long_day: true  },
-            Self { weekday: Sun, available: true,  max_minutes: 150, pinned_sport: None, second_slot: false, preferred_long_day: true  },
+            Self {
+                weekday: Mon,
+                available: true,
+                max_minutes: 75,
+                pinned_sport: None,
+                second_slot: false,
+                preferred_long_day: false,
+            },
+            Self {
+                weekday: Tue,
+                available: true,
+                max_minutes: 75,
+                pinned_sport: None,
+                second_slot: false,
+                preferred_long_day: false,
+            },
+            Self {
+                weekday: Wed,
+                available: true,
+                max_minutes: 90,
+                pinned_sport: None,
+                second_slot: false,
+                preferred_long_day: false,
+            },
+            Self {
+                weekday: Thu,
+                available: true,
+                max_minutes: 75,
+                pinned_sport: None,
+                second_slot: false,
+                preferred_long_day: false,
+            },
+            Self {
+                weekday: Fri,
+                available: true,
+                max_minutes: 60,
+                pinned_sport: None,
+                second_slot: false,
+                preferred_long_day: false,
+            },
+            Self {
+                weekday: Sat,
+                available: true,
+                max_minutes: 180,
+                pinned_sport: None,
+                second_slot: false,
+                preferred_long_day: true,
+            },
+            Self {
+                weekday: Sun,
+                available: true,
+                max_minutes: 150,
+                pinned_sport: None,
+                second_slot: false,
+                preferred_long_day: true,
+            },
         ]
     }
 }
@@ -116,9 +167,7 @@ pub struct PriorDaySummary {
 pub enum PlanObjective {
     /// Phase 1 rules-only objective: track weekly load target with balanced sport mix
     /// and preference for preferred long-ride days.
-    RulesOnly {
-        target_weekly_load: f64,
-    },
+    RulesOnly { target_weekly_load: f64 },
     /// Phase 5 forecast-based linearised objective:
     /// `day_template_value[d][s]` is the linearised marginal contribution of placing
     /// template `s` on day `d` to weighted goal performance + end-of-horizon fitness

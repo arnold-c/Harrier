@@ -202,7 +202,8 @@ mod tests {
     fn imports_lists_and_dumps() {
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
-        let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
+        let fixtures =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
         let mut buf = Vec::new();
         import(&lib, &[fixtures], "ask", &mut buf).unwrap();
         assert!(String::from_utf8_lossy(&buf).contains("3 imported"));

@@ -7,10 +7,14 @@ use nalgebra::Vector3;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::capacity::{KalmanState, StateParams, predict_step, update_linear_obs, update_observation};
+use crate::capacity::{
+    KalmanState, StateParams, predict_step, update_linear_obs, update_observation,
+};
 use crate::response::{DailyHistory, ObservationKind};
 
-pub use baselines::{BaselineConfig, ReadinessBand, ReadinessReading, ReadinessStatus, compute_readiness_series};
+pub use baselines::{
+    BaselineConfig, ReadinessBand, ReadinessReading, ReadinessStatus, compute_readiness_series,
+};
 pub use rules::{HealthTag, HealthTagKind, build_readiness_overrides, parse_day_note_tag};
 
 /// Result of learning how strongly morning HRV/RHR predicts an athlete's test fatigue.
@@ -78,7 +82,8 @@ pub fn learn_readiness_weight(
                     nll += 0.5 * z * z + s.ln();
                     sse += err * err;
                 }
-                state = update_observation(&state, params, obs.value, obs.kind, obs_sd, Some(4.0)).0;
+                state =
+                    update_observation(&state, params, obs.value, obs.kind, obs_sd, Some(4.0)).0;
             }
         }
         // Half-normal shrinkage prior toward zero so non-predictive HRV shrinks to 0.

@@ -1,6 +1,8 @@
 use chrono::{NaiveDate, Weekday};
 use harrier_core::Sport;
-use harrier_model::library::{LoadLevel, TagLevels, ThresholdSnapshot, default_templates, template_to_load};
+use harrier_model::library::{
+    LoadLevel, TagLevels, ThresholdSnapshot, default_templates, template_to_load,
+};
 use harrier_model::plan::{
     AvailabilityOverride, DayReadinessOverride, PlanObjective, PlanProblem, PriorDaySummary,
     SolverMode, TestScheduleRule, solve_beam, solve_milp, solve_top_k, verify_plan,
@@ -236,7 +238,10 @@ fn ramp_limit_caps_weekly_load() {
             .iter()
             .map(|d| d.total_vector.total_load())
             .sum();
-        assert!(wk_load <= 220.0 + 1e-3, "week {w} load {wk_load} exceeded 220");
+        assert!(
+            wk_load <= 220.0 + 1e-3,
+            "week {w} load {wk_load} exceeded 220"
+        );
     }
 }
 
@@ -331,7 +336,10 @@ fn double_session_slot_works_when_enabled() {
 #[test]
 fn template_to_load_scales_with_cp_and_produces_targets() {
     let templates = default_templates();
-    let thresh_tpl = templates.iter().find(|t| t.id == "threshold_intervals").unwrap();
+    let thresh_tpl = templates
+        .iter()
+        .find(|t| t.id == "threshold_intervals")
+        .unwrap();
     let low_cp = ThresholdSnapshot {
         bike_cp_w: 220.0,
         ..Default::default()

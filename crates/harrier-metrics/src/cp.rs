@@ -259,14 +259,16 @@ fn build_fit(
         }
     }
 
-    let max_t = used
-        .iter()
-        .map(|e| e.duration_s)
-        .fold(3600.0_f64, f64::max);
+    let max_t = used.iter().map(|e| e.duration_s).fold(3600.0_f64, f64::max);
     let max_log = max_t.log10();
     let curve = (0..=80)
         .map(|i| 10f64.powf(i as f64 * max_log / 80.0))
-        .map(|t| (t, model.predict_with_decay(cp, w_prime, pmax, aerobic_decay, t)))
+        .map(|t| {
+            (
+                t,
+                model.predict_with_decay(cp, w_prime, pmax, aerobic_decay, t),
+            )
+        })
         .collect();
 
     Ok(CpFit {
@@ -492,10 +494,7 @@ fn morton_envelope(efforts: &[&Effort]) -> Option<(f64, f64, f64)> {
         .iter()
         .map(|e| e.duration_s)
         .fold(f64::INFINITY, f64::min);
-    let max_t = efforts
-        .iter()
-        .map(|e| e.duration_s)
-        .fold(0.0_f64, f64::max);
+    let max_t = efforts.iter().map(|e| e.duration_s).fold(0.0_f64, f64::max);
     let has_short = min_t <= 60.0;
     let span_s = (max_t - min_t).max(60.0);
 
@@ -882,8 +881,16 @@ mod tests {
             );
         }
         assert!((f3.cp - 285.0).abs() < 6.0, "cp = {}", f3.cp);
-        assert!((f3.w_prime - 22_000.0).abs() < 2500.0, "w' = {}", f3.w_prime);
-        assert!((f3.pmax.unwrap() - 1050.0).abs() < 120.0, "pmax = {:?}", f3.pmax);
+        assert!(
+            (f3.w_prime - 22_000.0).abs() < 2500.0,
+            "w' = {}",
+            f3.w_prime
+        );
+        assert!(
+            (f3.pmax.unwrap() - 1050.0).abs() < 120.0,
+            "pmax = {:?}",
+            f3.pmax
+        );
 
         // 3-parameter envelope ALSO works smoothly when window starts at 2 min (120 s) without sprints!
         let no_sprint: Vec<Effort> = effs
@@ -893,7 +900,8 @@ mod tests {
             .collect();
         let f3_ns = fit_envelope(&no_sprint, CpModel::ThreeParam).unwrap();
         for e in &no_sprint {
-            let pred = CpModel::ThreeParam.predict(f3_ns.cp, f3_ns.w_prime, f3_ns.pmax, e.duration_s);
+            let pred =
+                CpModel::ThreeParam.predict(f3_ns.cp, f3_ns.w_prime, f3_ns.pmax, e.duration_s);
             assert!(pred + 1e-4 >= e.power);
         }
         assert!(f3_ns.warnings.iter().any(|w| w.contains("60 s")));
@@ -974,8 +982,16 @@ mod tests {
         let clean = efforts(truth, &durs, &[0.0]);
         let f_clean = fit_envelope(&clean, CpModel::Extended).unwrap();
         assert!((f_clean.cp - 270.0).abs() < 1.5, "cp={}", f_clean.cp);
-        assert!((f_clean.w_prime - 20_000.0).abs() < 400.0, "w'={}", f_clean.w_prime);
-        assert!((f_clean.pmax.unwrap() - 1100.0).abs() < 20.0, "pmax={:?}", f_clean.pmax);
+        assert!(
+            (f_clean.w_prime - 20_000.0).abs() < 400.0,
+            "w'={}",
+            f_clean.w_prime
+        );
+        assert!(
+            (f_clean.pmax.unwrap() - 1100.0).abs() < 20.0,
+            "pmax={:?}",
+            f_clean.pmax
+        );
         assert!(
             (f_clean.aerobic_decay.unwrap() - 25.0).abs() < 2.0,
             "decay={:?}",

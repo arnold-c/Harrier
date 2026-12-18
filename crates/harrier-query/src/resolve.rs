@@ -607,7 +607,11 @@ fn resolve_active_cp_fit(
     if as_of.is_some() {
         return Ok(None);
     }
-    Ok(lib.cp_fits(sport)?.into_iter().next().map(|s| (Some(s.id), s.fit)))
+    Ok(lib
+        .cp_fits(sport)?
+        .into_iter()
+        .next()
+        .map(|s| (Some(s.id), s.fit)))
 }
 
 fn resolve_zone_history(

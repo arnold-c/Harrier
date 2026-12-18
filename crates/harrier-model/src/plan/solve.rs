@@ -320,9 +320,7 @@ fn solve_once(
             model.add_constraint(constraint!(
                 aero_kt.clone() + day_sum(d - 1, &is_high_leg) <= 1.0
             ));
-            model.add_constraint(constraint!(
-                aero_kt + day_sum(d - 2, &is_high_leg) <= 1.0
-            ));
+            model.add_constraint(constraint!(aero_kt + day_sum(d - 2, &is_high_leg) <= 1.0));
         }
 
         // Freshness before upper-body test: no high upper-body load on d-1 or d-2.
@@ -340,9 +338,7 @@ fn solve_once(
             model.add_constraint(constraint!(
                 up_t.clone() + day_sum(d - 1, &is_high_upper) <= 1.0
             ));
-            model.add_constraint(constraint!(
-                up_t + day_sum(d - 2, &is_high_upper) <= 1.0
-            ));
+            model.add_constraint(constraint!(up_t + day_sum(d - 2, &is_high_upper) <= 1.0));
         }
 
         // Muscle recovery: no two high leg-load or high upper-body sessions on consecutive days (<48h).

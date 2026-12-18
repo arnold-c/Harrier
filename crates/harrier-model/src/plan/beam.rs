@@ -44,7 +44,11 @@ pub fn solve_beam(problem: &PlanProblem, beam_width: usize) -> Result<PlanResult
         let mut next_beam: Vec<BeamState> = Vec::new();
 
         for state in &beam {
-            let cur_wk_sessions = if is_week_start { 0 } else { state.week_sessions };
+            let cur_wk_sessions = if is_week_start {
+                0
+            } else {
+                state.week_sessions
+            };
             let cur_wk_load = if is_week_start { 0.0 } else { state.week_load };
 
             // Recent history for local constraints.
@@ -248,7 +252,9 @@ pub fn solve_beam(problem: &PlanProblem, beam_width: usize) -> Result<PlanResult
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then_with(|| cb.cmp(ca))
         })
-        .ok_or_else(|| ModelError::Infeasible("beam search produced no complete feasible plan".into()))?;
+        .ok_or_else(|| {
+            ModelError::Infeasible("beam search produced no complete feasible plan".into())
+        })?;
 
     Ok(build_result(
         problem,

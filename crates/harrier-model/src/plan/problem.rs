@@ -5,7 +5,9 @@ use chrono::{Duration, NaiveDate, Weekday};
 use std::collections::HashMap;
 
 use crate::library::{SessionTemplate, TemplateLoad, template_to_load};
-use crate::plan::{AvailabilityDay, DayReadinessOverride, PlanProblem, PlanResult, TestScheduleRule};
+use crate::plan::{
+    AvailabilityDay, DayReadinessOverride, PlanProblem, PlanResult, TestScheduleRule,
+};
 use crate::{ModelError, Result};
 
 /// A due test window projected onto the planning horizon `[0, horizon_days)`.
@@ -56,7 +58,9 @@ impl PreparedProblem {
             .templates
             .iter()
             .position(|t| t.is_rest())
-            .ok_or_else(|| ModelError::InvalidConfig("session library must include a Rest template".into()))?;
+            .ok_or_else(|| {
+                ModelError::InvalidConfig("session library must include a Rest template".into())
+            })?;
 
         let n_days = problem.horizon_days;
         let n_tpl = problem.templates.len();
@@ -64,7 +68,10 @@ impl PreparedProblem {
         let dates: Vec<NaiveDate> = (0..n_days)
             .map(|d| problem.horizon_start + Duration::days(d as i64))
             .collect();
-        let day_avail: Vec<AvailabilityDay> = dates.iter().map(|&dt| problem.availability_for(dt)).collect();
+        let day_avail: Vec<AvailabilityDay> = dates
+            .iter()
+            .map(|&dt| problem.availability_for(dt))
+            .collect();
 
         let readiness_map: HashMap<NaiveDate, &DayReadinessOverride> = problem
             .readiness_overrides
@@ -416,7 +423,8 @@ fn test_window_for_rule(
         }
         Some(last) => {
             let earliest = last + Duration::days(rule.spacing_days_min as i64);
-            let latest = last + Duration::days(rule.spacing_days_max.max(rule.spacing_days_min) as i64);
+            let latest =
+                last + Duration::days(rule.spacing_days_max.max(rule.spacing_days_min) as i64);
             if earliest > h_end {
                 // Not due yet.
                 None
@@ -432,7 +440,10 @@ fn test_window_for_rule(
 
 /// Independently verifies that a `PlanResult` satisfies every hard constraint
 /// of `PlanProblem`. Returns `Ok(())` or a list of violated constraints.
-pub fn verify_plan(problem: &PlanProblem, result: &PlanResult) -> std::result::Result<(), Vec<String>> {
+pub fn verify_plan(
+    problem: &PlanProblem,
+    result: &PlanResult,
+) -> std::result::Result<(), Vec<String>> {
     let prep = match PreparedProblem::prepare(problem) {
         Ok(p) => p,
         Err(e) => return Err(vec![e.to_string()]),
@@ -598,8 +609,10 @@ pub fn verify_plan(problem: &PlanProblem, result: &PlanResult) -> std::result::R
 
         // Bike/run key or test freshness: no high leg load on d-1 or d-2.
         let is_aerobic_key_or_test = [t0, t1].iter().any(|t| {
-            matches!(t.sport, Some(harrier_core::Sport::Bike | harrier_core::Sport::Run))
-                && t.is_hard_or_test()
+            matches!(
+                t.sport,
+                Some(harrier_core::Sport::Bike | harrier_core::Sport::Run)
+            ) && t.is_hard_or_test()
         });
         if is_aerobic_key_or_test && !is_fixed_here {
             if day_high_legs(d as isize - 1) || day_high_legs(d as isize - 2) {
@@ -626,10 +639,14 @@ pub fn verify_plan(problem: &PlanProblem, result: &PlanResult) -> std::result::R
         // Muscle recovery: no two high-load sessions on same muscle group within 48h (d-1 and d).
         if !is_fixed_here {
             if day_high_legs(d as isize) && day_high_legs(d as isize - 1) {
-                errors.push(format!("day {d}: consecutive high leg-load sessions (<48h)"));
+                errors.push(format!(
+                    "day {d}: consecutive high leg-load sessions (<48h)"
+                ));
             }
             if day_high_upper(d as isize) && day_high_upper(d as isize - 1) {
-                errors.push(format!("day {d}: consecutive high upper-body sessions (<48h)"));
+                errors.push(format!(
+                    "day {d}: consecutive high upper-body sessions (<48h)"
+                ));
             }
         }
 

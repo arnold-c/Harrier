@@ -289,7 +289,11 @@ pub fn durability_efforts(
     let mut above_cp_j = 0.0;
     let mut start_idx = None;
     for (i, &p) in power_w.iter().enumerate() {
-        let pw = if p.is_finite() { p.max(0.0) as f64 } else { 0.0 };
+        let pw = if p.is_finite() {
+            p.max(0.0) as f64
+        } else {
+            0.0
+        };
         total_j += pw;
         if pw > cp_w {
             above_cp_j += pw - cp_w;
@@ -314,12 +318,26 @@ pub fn durability_efforts(
         }
         let mut sum: f64 = tail[..w]
             .iter()
-            .map(|&p| if p.is_finite() { p.max(0.0) as f64 } else { 0.0 })
+            .map(|&p| {
+                if p.is_finite() {
+                    p.max(0.0) as f64
+                } else {
+                    0.0
+                }
+            })
             .sum();
         let mut best = sum / w as f64;
         for i in w..tail.len() {
-            let add = if tail[i].is_finite() { tail[i].max(0.0) as f64 } else { 0.0 };
-            let sub = if tail[i - w].is_finite() { tail[i - w].max(0.0) as f64 } else { 0.0 };
+            let add = if tail[i].is_finite() {
+                tail[i].max(0.0) as f64
+            } else {
+                0.0
+            };
+            let sub = if tail[i - w].is_finite() {
+                tail[i - w].max(0.0) as f64
+            } else {
+                0.0
+            };
             sum += add - sub;
             let avg = sum / w as f64;
             if avg > best {

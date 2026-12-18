@@ -28,7 +28,10 @@ impl Rng {
         Self(seed)
     }
     fn next_f64(&mut self) -> f64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         ((self.0 >> 11) as f64) / ((1u64 << 53) as f64)
     }
     fn normal(&mut self, sd: f64) -> f64 {
@@ -347,9 +350,7 @@ fn fit_parameters_and_backtest_beat_baselines_for_bike_and_strength() {
     assert!(
         !report.use_rules_only_fallback,
         "expected model to beat baselines (no_change {:.3}, ctl {:.3}): {}",
-        no_chg.mean_log_loss,
-        ctl.mean_log_loss,
-        report.summary
+        no_chg.mean_log_loss, ctl.mean_log_loss, report.summary
     );
 
     // 2. Strength e1RM (Back Squat) synthetic athlete.
@@ -439,7 +440,10 @@ fn fit_history_em_loop_converges_on_field_efforts() {
     // Final smoothed CP should track the rising CP trend near ~295 W.
     let first_cp = res.smoothed_history.first().unwrap().cp;
     let last_cp = res.smoothed_history.last().unwrap().cp;
-    assert!(last_cp > first_cp + 10.0, "expected rising CP: {first_cp} -> {last_cp}");
+    assert!(
+        last_cp > first_cp + 10.0,
+        "expected rising CP: {first_cp} -> {last_cp}"
+    );
     assert!((last_cp - 295.0).abs() < 12.0, "last_cp = {last_cp}");
 }
 

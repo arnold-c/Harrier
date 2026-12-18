@@ -11,7 +11,9 @@ use crate::capacity::{StateParams, load_sensitivity};
 use crate::library::{LoadVector, template_to_load};
 use crate::ml::{ForecastModel, StackedWeights};
 use crate::plan::{PlanObjective, PlanProblem, PlanResult, solve_milp, solve_top_k};
-use crate::response::{BussoVariableFatigueModel, DailyHistory, LinearResponseModel, ResponseModel};
+use crate::response::{
+    BussoVariableFatigueModel, DailyHistory, LinearResponseModel, ResponseModel,
+};
 
 /// A goal linked to a season event or target date.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -104,9 +106,8 @@ pub fn build_forecast_objective(
         };
 
         // End-of-horizon fatigue trajectory (to penalise exceeding fatigue_ceiling).
-        let base_state =
-            LinearResponseModel::new(cap.params.clone(), cap.prior_mean, cap.prior_sd)
-                .filter_history(&cap.history);
+        let base_state = LinearResponseModel::new(cap.params.clone(), cap.prior_mean, cap.prior_sd)
+            .filter_history(&cap.history);
         let mut a_cur = base_state.mean[2];
         let da = cap.params.decay_a();
 
@@ -133,11 +134,7 @@ pub fn build_forecast_objective(
 
             for s in 0..n_tpl {
                 let lv = tpl_loads[s];
-                let ch_sens = view
-                    .day_channel_weights
-                    .get(d)
-                    .copied()
-                    .unwrap_or([0.0; 6]);
+                let ch_sens = view.day_channel_weights.get(d).copied().unwrap_or([0.0; 6]);
 
                 // Predicted capacity contribution on goal date (normalised by baseline capacity scale).
                 let perf_gain = lv.dot(&ch_sens);
@@ -241,8 +238,13 @@ pub fn plan_morning_adaptive(
         return Ok(plan);
     }
 
-    let (milp_first, lin_problem, rounds) =
-        solve_with_relinearisation(base_problem, capacities, goals, readiness_fatigue_penalty, 3)?;
+    let (milp_first, lin_problem, rounds) = solve_with_relinearisation(
+        base_problem,
+        capacities,
+        goals,
+        readiness_fatigue_penalty,
+        3,
+    )?;
 
     let candidates = if top_k > 1 && !ensemble_models.is_empty() {
         solve_top_k(&lin_problem, top_k).unwrap_or_else(|_| vec![milp_first.clone()])

@@ -176,7 +176,10 @@ pub fn detect_change_points(
 
     for (obs_idx, pt) in innovations.iter().enumerate() {
         // Dismissed epochs treat surrounding points as outliers (ignore in BOCPD).
-        if dismissed_dates.iter().any(|&d| (pt.date - d).num_days().abs() <= 1) {
+        if dismissed_dates
+            .iter()
+            .any(|&d| (pt.date - d).num_days().abs() <= 1)
+        {
             change_probs.push((pt.date, 0.0));
             continue;
         }

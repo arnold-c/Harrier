@@ -8,9 +8,7 @@ use harrier_model::capacity::{
 use harrier_model::epochs::{
     DeviceOffset, HazardMarker, HazardPrior, InnovationPoint, detect_change_points,
 };
-use harrier_model::fit::{
-    FilterOptions, HierarchicalPrior, evaluate_likelihood_with_options,
-};
+use harrier_model::fit::{FilterOptions, HierarchicalPrior, evaluate_likelihood_with_options};
 use harrier_model::library::LoadVector;
 use harrier_model::response::{CapacityObservation, DailyHistory, ObservationKind};
 
@@ -24,7 +22,10 @@ impl Rng {
         Self(seed)
     }
     fn next_f64(&mut self) -> f64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         ((self.0 >> 11) as f64) / ((1u64 << 53) as f64)
     }
     fn normal(&mut self, sd: f64) -> f64 {
@@ -49,8 +50,14 @@ fn truncated_normal_bounds_update_mean_and_uncertainty_correctly() {
     let (mu_lb, sd_lb) = lb_state.predicted_capacity(&params);
     let (_, sd_ex) = exact_state.predicted_capacity(&params);
 
-    assert!(mu_lb > mu0 + 10.0, "lower bound should raise mean: {mu0} -> {mu_lb}");
-    assert!(sd_lb < sd0, "lower bound should reduce uncertainty: {sd0} -> {sd_lb}");
+    assert!(
+        mu_lb > mu0 + 10.0,
+        "lower bound should raise mean: {mu0} -> {mu_lb}"
+    );
+    assert!(
+        sd_lb < sd0,
+        "lower bound should reduce uncertainty: {sd0} -> {sd_lb}"
+    );
     assert!(
         sd_lb > sd_ex,
         "lower bound should remain more uncertain than exact: lb={sd_lb}, ex={sd_ex}"
@@ -59,7 +66,10 @@ fn truncated_normal_bounds_update_mean_and_uncertainty_correctly() {
     // Upper bound at 255 W (failed target): lowers mean and reduces uncertainty.
     let (ub_state, _, _) = update_upper_bound(&state, &params, 255.0, 5.0);
     let (mu_ub, sd_ub) = ub_state.predicted_capacity(&params);
-    assert!(mu_ub < mu0 - 10.0, "upper bound should lower mean: {mu0} -> {mu_ub}");
+    assert!(
+        mu_ub < mu0 - 10.0,
+        "upper bound should lower mean: {mu0} -> {mu_ub}"
+    );
     assert!(sd_ub < sd0);
 
     // Extreme tail stability (10 SD away): finite, no NaN.
@@ -79,7 +89,10 @@ fn student_t_robust_update_resists_power_meter_spike() {
 
     let (mu_g, _) = gauss_state.predicted_capacity(&params);
     let (mu_t, _) = t_state.predicted_capacity(&params);
-    assert!(weight < 0.1, "outlier weight should shrink sharply, got {weight}");
+    assert!(
+        weight < 0.1,
+        "outlier weight should shrink sharply, got {weight}"
+    );
     assert!(
         (mu_t - 280.0).abs() < (mu_g - 280.0).abs() * 0.35,
         "Student-t ({mu_t:.1}) should resist spike far more than Gaussian ({mu_g:.1})"
@@ -88,7 +101,11 @@ fn student_t_robust_update_resists_power_meter_spike() {
 
 #[test]
 fn rpe_tables_and_margin_curve_work_and_learn_from_pairs() {
-    assert!(RpeTableKind::TuchschererRts.citation().contains("Tuchscherer"));
+    assert!(
+        RpeTableKind::TuchschererRts
+            .citation()
+            .contains("Tuchscherer")
+    );
     assert!(RpeTableKind::HelmsZourdos.citation().contains("Helms"));
 
     // 1 rep @ RPE 10 == 100% 1RM in both tables.
@@ -313,7 +330,11 @@ fn censored_backtest_80_percent_intervals_are_well_calibrated() {
 
     for d in 0..450 {
         let dt = day0() + Duration::days(d as i64);
-        let load_w = if d % 7 == 6 { 0.0 } else { 70.0 + 25.0 * ((d % 5) as f64) };
+        let load_w = if d % 7 == 6 {
+            0.0
+        } else {
+            70.0 + 25.0 * ((d % 5) as f64)
+        };
         gap = if load_w <= 1e-9 { gap + 1.0 } else { 0.0 };
 
         // True generative dynamics.

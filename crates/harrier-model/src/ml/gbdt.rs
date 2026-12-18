@@ -241,7 +241,12 @@ impl ForecastModel for GbdtForecastModel {
     ) -> (f64, f64) {
         let mut all_loads: Vec<LoadVector> = history.iter().map(|d| d.load).collect();
         for d in 0..=horizon_offset {
-            all_loads.push(planned_loads.get(d).copied().unwrap_or_else(LoadVector::zero));
+            all_loads.push(
+                planned_loads
+                    .get(d)
+                    .copied()
+                    .unwrap_or_else(LoadVector::zero),
+            );
         }
         if all_loads.is_empty() {
             return (self.base_value, self.residual_sd);
@@ -281,10 +286,8 @@ fn build_tree(
     let mut best_thresh = 0.0f64;
 
     for f in 0..n_feat {
-        let mut pairs: Vec<(f64, f64)> = indices
-            .iter()
-            .map(|&i| (xs[i][f], residuals[i]))
-            .collect();
+        let mut pairs: Vec<(f64, f64)> =
+            indices.iter().map(|&i| (xs[i][f], residuals[i])).collect();
         pairs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
 
         let mut left_sum = 0.0;

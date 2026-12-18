@@ -122,9 +122,8 @@ pub fn explain_plan(
             for &(target_d, target_name) in &aerobic_freshness_targets {
                 if target_d > d && target_d - d <= 2 {
                     let target_wd = prep.dates[target_d].format("%a");
-                    let rule = format!(
-                        "48h leg freshness rule before {target_name} on {target_wd}"
-                    );
+                    let rule =
+                        format!("48h leg freshness rule before {target_name} on {target_wd}");
                     applied_rules.push(rule.clone());
                     if !tpl.tags.legs.is_high() {
                         binding = Some(format!(
@@ -157,7 +156,8 @@ pub fn explain_plan(
                     || templates[chosen[d - 1].1].tags.legs.is_high()
             };
             if prev_high_legs && !tpl.tags.legs.is_high() {
-                applied_rules.push("48h leg muscle recovery after yesterday's high leg load".into());
+                applied_rules
+                    .push("48h leg muscle recovery after yesterday's high leg load".into());
                 if binding.is_none() {
                     binding = Some("Leg recovery rule (<48h since high leg load)".into());
                 }
@@ -168,16 +168,16 @@ pub fn explain_plan(
             }
 
             if s1 != prep.rest_idx {
-                applied_rules.push(format!(
-                    "Double session: secondary {}",
-                    templates[s1].name
-                ));
+                applied_rules.push(format!("Double session: secondary {}", templates[s1].name));
             }
         }
 
         let summary = match &binding {
             Some(b) => format!("{}: {b}", tpl.name),
-            None => format!("{}: chosen by optimiser within availability and load rules", tpl.name),
+            None => format!(
+                "{}: chosen by optimiser within availability and load rules",
+                tpl.name
+            ),
         };
 
         out.push(DayExplanation {

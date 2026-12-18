@@ -238,11 +238,19 @@ fn best_mean(vals: &[f32], window: usize) -> f64 {
     }
     let mut sum = 0.0f64;
     for &v in &vals[..window] {
-        sum += if v.is_finite() { v.max(0.0) as f64 } else { 0.0 };
+        sum += if v.is_finite() {
+            v.max(0.0) as f64
+        } else {
+            0.0
+        };
     }
     let mut best = sum / window as f64;
     for i in window..vals.len() {
-        let add = if vals[i].is_finite() { vals[i].max(0.0) as f64 } else { 0.0 };
+        let add = if vals[i].is_finite() {
+            vals[i].max(0.0) as f64
+        } else {
+            0.0
+        };
         let sub = if vals[i - window].is_finite() {
             vals[i - window].max(0.0) as f64
         } else {

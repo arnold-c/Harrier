@@ -6,5 +6,7 @@ pub mod features;
 pub mod gbdt;
 
 pub use ensemble::StackedWeights;
-pub use features::{FEATURE_VERSION, SessionFeatures, extract_session_features, lagged_load_features};
+pub use features::{
+    FEATURE_VERSION, SessionFeatures, extract_session_features, lagged_load_features,
+};
 pub use gbdt::{ForecastModel, GbdtConfig, GbdtForecastModel, OnnxModelDescriptor, TreeNode};

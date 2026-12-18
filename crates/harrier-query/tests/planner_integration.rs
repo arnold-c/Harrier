@@ -5,11 +5,11 @@ use chrono::{Duration, NaiveDate, Weekday};
 use harrier_core::{BodyMetric, Sport};
 use harrier_model::epochs::EpochStatus;
 use harrier_model::plan::{AvailabilityDay, AvailabilityOverride, TestScheduleRule};
+use harrier_model::response::ObservationKind;
 use harrier_query::{DataRequest, DataResult, RequestEnvelope, resolve_all};
 use harrier_service::jobs::{Job, JobProgress, Jobs, ProgressSink};
 use harrier_service::{DuplicatePolicy, Library};
 use harrier_store::planner::{GoalRow, save_observation};
-use harrier_model::response::ObservationKind;
 use std::sync::Mutex;
 
 #[derive(Default)]
@@ -108,7 +108,10 @@ fn end_to_end_planner_with_real_fit_fixtures_and_data_requests() {
     // 4. Add a handful of historical test observations so refit + backtest have data.
     {
         let conn = lib.conn();
-        for (i, val) in [272.0, 276.0, 279.0, 281.0, 285.0, 288.0].into_iter().enumerate() {
+        for (i, val) in [272.0, 276.0, 279.0, 281.0, 285.0, 288.0]
+            .into_iter()
+            .enumerate()
+        {
             save_observation(
                 &conn,
                 lib.athlete(),
@@ -203,12 +206,20 @@ fn end_to_end_planner_with_real_fit_fixtures_and_data_requests() {
     });
     drop(jobs);
     let evs = sink.0.lock().unwrap();
-    assert!(evs.iter().any(|e| e.job_id == j1 && e.finished && e.error.is_none()));
-    assert!(evs.iter().any(|e| e.job_id == j2 && e.finished && e.error.is_none()));
+    assert!(
+        evs.iter()
+            .any(|e| e.job_id == j1 && e.finished && e.error.is_none())
+    );
+    assert!(
+        evs.iter()
+            .any(|e| e.job_id == j2 && e.finished && e.error.is_none())
+    );
 
     // 8. Exercise epoch_set_status & availability_delete_override cleanly.
     lib.epoch_set_status(999, EpochStatus::Confirmed).unwrap();
-    let av_after = lib.availability_delete_override(today + Duration::days(3)).unwrap();
+    let av_after = lib
+        .availability_delete_override(today + Duration::days(3))
+        .unwrap();
     assert!(av_after.overrides.is_empty());
 
     // Suppress unused import warning on AvailabilityDay if refactored later.

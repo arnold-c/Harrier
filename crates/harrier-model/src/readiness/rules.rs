@@ -140,8 +140,9 @@ pub fn build_readiness_overrides(
         // 2. Injury tags: block templates loading that body area until cleared.
         for area in &active_injuries {
             ov.blocked_body_areas.push(area.clone());
-            ov.reasons
-                .push(format!("Injury tag ({area}): templates loading {area} blocked"));
+            ov.reasons.push(format!(
+                "Injury tag ({area}): templates loading {area} blocked"
+            ));
         }
 
         // 3. HRV + RHR readiness rules apply to tomorrow (d == 0) using latest morning reading.

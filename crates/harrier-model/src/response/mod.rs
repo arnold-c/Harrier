@@ -183,7 +183,12 @@ pub struct MultiInputResponseModel {
 }
 
 impl MultiInputResponseModel {
-    pub fn new(params: StateParams, prior_mean: f64, prior_sd: f64, channel_prior: [f64; 6]) -> Self {
+    pub fn new(
+        params: StateParams,
+        prior_mean: f64,
+        prior_sd: f64,
+        channel_prior: [f64; 6],
+    ) -> Self {
         Self {
             inner: LinearResponseModel::new(params, prior_mean, prior_sd),
             channel_prior,
@@ -606,7 +611,12 @@ impl ResponseModel for ElasticNetResponseModel {
     ) -> (f64, f64) {
         let mut all_loads: Vec<LoadVector> = history.iter().map(|d| d.load).collect();
         for d in 0..=horizon_offset {
-            all_loads.push(planned_loads.get(d).copied().unwrap_or_else(LoadVector::zero));
+            all_loads.push(
+                planned_loads
+                    .get(d)
+                    .copied()
+                    .unwrap_or_else(LoadVector::zero),
+            );
         }
         if all_loads.is_empty() {
             return (self.intercept, self.residual_sd);

@@ -180,12 +180,8 @@ pub struct ExerciseBlock {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TemplateContents {
     Rest,
-    Endurance {
-        intervals: Vec<IntervalBlock>,
-    },
-    Strength {
-        exercises: Vec<ExerciseBlock>,
-    },
+    Endurance { intervals: Vec<IntervalBlock> },
+    Strength { exercises: Vec<ExerciseBlock> },
 }
 
 /// A reusable session template chosen by the planner.
@@ -227,7 +223,10 @@ impl SessionTemplate {
         }
         !self.is_key
             && !self.is_test()
-            && matches!(self.sport, Some(Sport::Bike | Sport::Run | Sport::Walk | Sport::Swim))
+            && matches!(
+                self.sport,
+                Some(Sport::Bike | Sport::Run | Sport::Walk | Sport::Swim)
+            )
             && self.tags.aerobic <= LoadLevel::Medium
             && self.tags.legs <= LoadLevel::Medium
     }
@@ -237,12 +236,9 @@ impl SessionTemplate {
         if needle.is_empty() {
             return false;
         }
-        if self
-            .tags
-            .body_areas
-            .iter()
-            .any(|a| a.to_ascii_lowercase().contains(&needle) || needle.contains(&a.to_ascii_lowercase()))
-        {
+        if self.tags.body_areas.iter().any(|a| {
+            a.to_ascii_lowercase().contains(&needle) || needle.contains(&a.to_ascii_lowercase())
+        }) {
             return true;
         }
         // Fallback mapping for common body areas when tags don't list them explicitly.
@@ -702,7 +698,12 @@ pub fn default_templates() -> Vec<SessionTemplate> {
                 aerobic: LoadLevel::Low,
                 legs: LoadLevel::None,
                 upper_body: LoadLevel::High,
-                body_areas: vec!["upper_body".into(), "shoulder".into(), "chest".into(), "elbow".into()],
+                body_areas: vec![
+                    "upper_body".into(),
+                    "shoulder".into(),
+                    "chest".into(),
+                    "elbow".into(),
+                ],
             },
             length_min: 50,
             is_key: false,
@@ -846,7 +847,12 @@ pub fn default_templates() -> Vec<SessionTemplate> {
                 aerobic: LoadLevel::High,
                 legs: LoadLevel::High,
                 upper_body: LoadLevel::None,
-                body_areas: vec!["legs".into(), "knee".into(), "calf".into(), "hamstring".into()],
+                body_areas: vec![
+                    "legs".into(),
+                    "knee".into(),
+                    "calf".into(),
+                    "hamstring".into(),
+                ],
             },
             length_min: 45,
             is_key: false,
@@ -873,7 +879,12 @@ pub fn default_templates() -> Vec<SessionTemplate> {
                 aerobic: LoadLevel::Low,
                 legs: LoadLevel::High,
                 upper_body: LoadLevel::None,
-                body_areas: vec!["legs".into(), "knee".into(), "quad".into(), "lower_back".into()],
+                body_areas: vec![
+                    "legs".into(),
+                    "knee".into(),
+                    "quad".into(),
+                    "lower_back".into(),
+                ],
             },
             length_min: 60,
             is_key: false,

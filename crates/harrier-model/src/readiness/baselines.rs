@@ -137,8 +137,8 @@ pub fn compute_readiness_series(
         let span_days = earliest_hrv_date
             .map(|first| (dt - first).num_days())
             .unwrap_or(0);
-        let active = hrv_base.len() >= cfg.min_baseline_readings
-            && span_days >= cfg.min_baseline_span_days;
+        let active =
+            hrv_base.len() >= cfg.min_baseline_readings && span_days >= cfg.min_baseline_span_days;
 
         let ln_rmssd_7d = mean_opt(&hrv_7);
         let (ln_rmssd_mean, ln_rmssd_sd) = mean_sd_opt(&hrv_base);
@@ -170,7 +170,11 @@ pub fn compute_readiness_series(
         }
 
         // Combined fatigue z-score: positive when HRV is below baseline and/or RHR is above baseline.
-        let z_hrv = match (cur.effective_ln_rmssd().or(ln_rmssd_7d), ln_rmssd_mean, ln_rmssd_sd) {
+        let z_hrv = match (
+            cur.effective_ln_rmssd().or(ln_rmssd_7d),
+            ln_rmssd_mean,
+            ln_rmssd_sd,
+        ) {
             (Some(v), Some(m), Some(sd)) if sd > 1e-6 => Some(-(v - m) / sd),
             _ => None,
         };

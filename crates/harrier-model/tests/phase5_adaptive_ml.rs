@@ -172,8 +172,7 @@ fn busso_iterative_relinearisation_converges_within_three_rounds() {
         target_value: None,
         weight: 1.0,
     }];
-    let (plan, prob, rounds) =
-        solve_with_relinearisation(&base, &[cap], &goals, 0.0, 3).unwrap();
+    let (plan, prob, rounds) = solve_with_relinearisation(&base, &[cap], &goals, 0.0, 3).unwrap();
     assert!((1..=3).contains(&rounds));
     verify_plan(&prob, &plan).unwrap();
 }
@@ -208,8 +207,14 @@ fn rich_features_pure_rust_gbdt_and_onnx_descriptor_work() {
         45
     ];
     let feats = extract_session_features(&sess, &loads, 44, Some(4.2), Some(50.0), Some(7.5));
-    assert!(feats.min_w_prime_bal_frac < 0.85, "W' balance should drop below 85%");
-    assert!(feats.aerobic_decoupling_pct > 0.0, "HR drift should show positive decoupling");
+    assert!(
+        feats.min_w_prime_bal_frac < 0.85,
+        "W' balance should drop below 85%"
+    );
+    assert!(
+        feats.aerobic_decoupling_pct > 0.0,
+        "HR drift should show positive decoupling"
+    );
     assert!(feats.mean_max_5[2] > 320.0); // 5-min best near 340 W
     assert_eq!(feats.to_vec().len(), 59);
 
@@ -342,12 +347,18 @@ fn stacked_ensemble_learns_weights_and_rescores_top_k_milp_candidates() {
     .unwrap();
     verify_plan(&base, &plan).unwrap();
     // Should either keep #1 or explain the override cleanly when another candidate beat it.
-    if plan.notes.iter().any(|n| n.contains("Stacked ensemble overrode")) {
-        assert!(plan.days[0]
-            .explanation
-            .applied_rules
-            .iter()
-            .any(|r| r.contains("Stacked ensemble")));
+    if plan
+        .notes
+        .iter()
+        .any(|n| n.contains("Stacked ensemble overrode"))
+    {
+        assert!(
+            plan.days[0]
+                .explanation
+                .applied_rules
+                .iter()
+                .any(|r| r.contains("Stacked ensemble"))
+        );
     }
 }
 
@@ -441,14 +452,24 @@ fn morning_replan_reacts_to_missed_day_test_result_and_bad_readiness_and_tracks_
     // 3. Adherence tracking separates skipped days from followed days.
     let planned = vec![
         (start, "z2_ride".into(), Some(Sport::Bike), 80.0),
-        (start + Duration::days(1), "easy_run".into(), Some(Sport::Run), 55.0),
+        (
+            start + Duration::days(1),
+            "easy_run".into(),
+            Some(Sport::Run),
+            55.0,
+        ),
         (start + Duration::days(2), "rest".into(), None, 0.0),
-        (start + Duration::days(3), "lower_strength".into(), Some(Sport::Strength), 45.0),
+        (
+            start + Duration::days(3),
+            "lower_strength".into(),
+            Some(Sport::Strength),
+            45.0,
+        ),
     ];
     let actuals = vec![
-        (start, Some(Sport::Bike), 82.0),          // followed
-        (start + Duration::days(1), None, 0.0),    // skipped!
-        (start + Duration::days(2), None, 0.0),    // followed rest
+        (start, Some(Sport::Bike), 82.0),                         // followed
+        (start + Duration::days(1), None, 0.0),                   // skipped!
+        (start + Duration::days(2), None, 0.0),                   // followed rest
         (start + Duration::days(3), Some(Sport::Strength), 42.0), // followed
     ];
     let adh = compute_adherence(&planned, &actuals);

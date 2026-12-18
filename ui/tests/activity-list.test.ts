@@ -7,6 +7,7 @@ import { activityDate } from "../src/lib/format";
 import { staged } from "../src/app/review";
 import { routeCandidates, routeCandidatesOnly, sessionSkippedRouteActivities } from "../src/lib/segments";
 import { activityListLimit, dataVersion, selectedActivity } from "../src/state/context";
+import { groupViews } from "../src/state/groups";
 import ActivityList from "../src/views/activities/ActivityList.svelte";
 
 function makeActivity(id: number, date: string, sport: Sport = "bike", name = `Activity ${id}`): Activity {
@@ -766,5 +767,47 @@ describe("ActivityList", () => {
     await flush();
     expect(get(routeCandidatesOnly)).toBe(false);
     expect(renderedIds()).toEqual([1, 2, 3]);
+  });
+
+  it("folds a group into one row that opens on its parts", async () => {
+    const combined = { ...makeActivity(90, "2026-06-10", "other", "Brick"), sub_sport: "brick", duration_s: 5000 };
+    groupViews.set([
+      {
+        group: {
+          id: 4,
+          name: "Brick",
+          kind: "brick",
+          notes_md: "",
+          members: [
+            { role: "leg", label: null, activity_id: 1, duration_s: null },
+            { role: "transition", label: null, activity_id: null, duration_s: 90 },
+            { role: "leg", label: "Off the bike", activity_id: 2, duration_s: null },
+          ],
+          combined_id: 90,
+        },
+        combined,
+        parts: [dataset[0], null, dataset[1]],
+      },
+    ]);
+    selectedActivity.set(3);
+    mountList(false);
+    await flush();
+    // The group stands in for its parts, where the first was.
+    expect(renderedIds()).toEqual([90, 3]);
+    expect(target.querySelector(".group-row")!.textContent).toContain("Brick");
+
+    // Choosing it shows the whole session and its parts beneath it.
+    target.querySelector<HTMLLIElement>(".group-row")!.click();
+    await flush();
+    expect(get(selectedActivity)).toBe(90);
+    expect(renderedIds()).toEqual([90, 1, 2, 3]);
+    expect(target.querySelector("li.timed")!.textContent).toContain("1:30");
+    expect(target.querySelector('li[data-activity-id="2"]')!.textContent).toContain("Off the bike");
+
+    // Arrow keys step through the parts.
+    target.querySelector("ul")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    await flush();
+    expect(get(selectedActivity)).toBe(1);
+    groupViews.set([]);
   });
 });

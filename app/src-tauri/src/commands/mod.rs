@@ -2,6 +2,7 @@
 
 pub mod activity;
 pub mod calendar;
+pub mod groups;
 pub mod layout;
 pub mod library;
 pub mod merge;

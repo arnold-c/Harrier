@@ -27,6 +27,7 @@
   import type { CustomRangeDef } from "../../state/context";
   import { activeOverlay, closeOverlay, openOverlay, replaceRangeChoice } from "../../state/history";
   import { openActivity } from "../../layout/context";
+  import { groupViews } from "../../state/groups";
   import ActivityLinkPicker from "./ActivityLinkPicker.svelte";
   import SeasonGanttModal from "./SeasonGanttModal.svelte";
 
@@ -220,7 +221,13 @@
   }
 
   function newEvent() {
-    editingEvent = { id: null, date: today, name: "", kind: "race", priority: "A", sport: null, activity_id: null, notes: "" };
+    editingEvent = { id: null, date: today, name: "", kind: "race", priority: "A", sport: null, activity_id: null, group_id: null, notes: "" };
+  }
+
+  /** The activity an event opens: its group's combined activity, else its own. */
+  function linkedId(e: Event): number | null {
+    const g = e.group_id ? $groupViews.find((v) => v.group.id === e.group_id) : null;
+    return g?.group.combined_id ?? e.activity_id;
   }
 
   async function saveEvent() {
@@ -417,8 +424,8 @@
       <li class="row">
         <span class="prio prio-{e.priority ?? 'C'}">{e.priority ?? ""}</span>
         <span class="grow">{e.name} <span class="muted">{e.date} · {e.kind}</span></span>
-        {#if e.activity_id !== null}
-          {@const id = e.activity_id}
+        {#if linkedId(e) !== null}
+          {@const id = linkedId(e)!}
           <button class="mini" onclick={() => openActivity(id)} title="Open the linked activity">↗</button>
         {/if}
         <button class="mini" onclick={() => (editingEvent = { ...e })}>✎</button>
@@ -533,7 +540,10 @@
           {#each Object.entries(SPORT_LABELS) as [k, l] (k)}<option value={k as Sport}>{l}</option>{/each}
         </select>
       </label>
-      <label>Linked activity <ActivityLinkPicker date={editingEvent.date} bind:value={editingEvent.activity_id} /></label>
+      <label>
+        Linked activity
+        <ActivityLinkPicker date={editingEvent.date} bind:value={editingEvent.activity_id} bind:group={editingEvent.group_id} />
+      </label>
       <label>Notes <textarea rows="3" bind:value={editingEvent.notes}></textarea></label>
       <div class="row"><span class="grow"></span><button onclick={() => (editingEvent = null)}>Cancel</button><button class="primary" onclick={saveEvent}>Save</button></div>
     </div>

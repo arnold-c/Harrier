@@ -77,6 +77,7 @@ export const ACTIONS = [
   action("activity-rename", "Rename activity…", "Activities"),
   action("activity-delete", "Delete activity…", "Activities"),
   action("activity-merge", "Merge with other activities…", "Activities"),
+  action("activity-group", "Group with the other parts of a session…", "Activities"),
   action("x-axis-toggle", "Switch the x axis between time and distance", "Activities"),
   action("selection-clear", "Clear the selection", "Activities"),
   action("selection-segment", "Create a segment from the selection…", "Activities"),

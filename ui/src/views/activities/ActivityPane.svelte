@@ -15,6 +15,8 @@
   import { candidateFor, dropCandidate, routeCandidates, sessionSkippedRouteActivities, skipRouteForNow } from "../../lib/segments";
   import PageView from "../../layout/PageView.svelte";
   import { activityDetail, bumpData, clearActivitySelection, dataVersion, selectedSegment, tab, unitPrefs, xAxis } from "../../state/context";
+  import { kindTitle } from "../../lib/groups";
+  import { groups } from "../../state/groups";
   import SelectionStrip from "./SelectionStrip.svelte";
 
   let {
@@ -49,6 +51,8 @@
   onMount(() => () => activityDetail.set(null));
 
   const activity = $derived($activityDetail?.activity ?? null);
+  /** The group this is the combined activity of: its name and kind are the group's. */
+  const groupView = $derived(activity ? ($groups.byCombined.get(activity.id) ?? null) : null);
   const pendingMerge = $derived(activity && deletable ? ($pendingMergesByActivity.get(activity.id) ?? null) : null);
   const showRouteProposal = $derived.by(() => {
     const d = $activityDetail;
@@ -170,11 +174,11 @@
 
   async function rename() {
     if (!activity) return;
-    const name = await askText("Activity name", activity.name);
-    if (name && name !== activity.name) {
-      await api.updateActivity(activity.id, { name });
-      bumpData();
-    }
+    const name = await askText(groupView ? "Group name" : "Activity name", activity.name);
+    if (!name || name === activity.name) return;
+    if (groupView) await api.groupsUpdate({ ...groupView.group, name });
+    else await api.updateActivity(activity.id, { name });
+    bumpData();
   }
 
   // The sport's common sub-sports, plus the activity's own if it is another.
@@ -234,6 +238,9 @@
   {#if error}<p class="error">{error}</p>{/if}
   {#if activity && ctx}
     <header class="row">
+      {#if groupView}
+        <span class="chip group-kind" title="A session done in parts; each part has its own page">{kindTitle(groupView.group.kind)}</span>
+      {:else}
       <span
         class="merge-wrap"
         class:merge-existing={sportDiff?.diff === "existing_only"}
@@ -272,6 +279,7 @@
         {/each}
         <option value={OTHER_SUB_SPORT}>Other…</option>
       </select>
+      {/if}
       <div
         class="title-wrap grow"
         class:merge-existing={nameDiff?.diff === "existing_only"}
@@ -428,6 +436,9 @@
   }
   header {
     padding: 4px 4px 0;
+  }
+  .group-kind {
+    background: var(--accent);
   }
   .sport {
     color: #fff;

@@ -120,6 +120,17 @@ export const commands = {
 	 */
 	mergeCommit: (preview: number, sources: number[], deleteSources: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("merge_commit", { preview, sources, deleteSources }, options),
 	mergeDiscard: (preview: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_discard", { preview }, options),
+	/**  Every group, the latest first. */
+	groupsList: (options?: InvokeOptions) => __TAURI_INVOKE<GroupView[]>("groups_list", undefined, options),
+	/**
+	 *  A group of the activities, in the order they started, with a
+	 *  transition timed for each pause between legs. Not saved.
+	 */
+	groupsSuggest: (ids: number[], options?: InvokeOptions) => __TAURI_INVOKE<ActivityGroup>("groups_suggest", { ids }, options),
+	groupsCreate: (group: ActivityGroup, options?: InvokeOptions) => __TAURI_INVOKE<GroupView>("groups_create", { group }, options),
+	groupsUpdate: (group: ActivityGroup, options?: InvokeOptions) => __TAURI_INVOKE<GroupView>("groups_update", { group }, options),
+	/**  Deletes the group; its activities stay. */
+	groupsDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("groups_delete", { id }, options),
 	athleteGet: (options?: InvokeOptions) => __TAURI_INVOKE<Athlete>("athlete_get", undefined, options),
 	athleteUpdate: (athlete: Athlete, options?: InvokeOptions) => __TAURI_INVOKE<Athlete>("athlete_update", { athlete }, options),
 	bodyMetricsList: (kinds: string[], from: string | null, to: string | null, options?: InvokeOptions) => __TAURI_INVOKE<BodyMetric[]>("body_metrics_list", { kinds, from, to }, options),
@@ -419,6 +430,21 @@ export type ActivityFilter = {
 	tests_only?: boolean,
 	/**  Only activities that match at least one unconfirmed segment. */
 	unconfirmed_segments_only?: boolean,
+};
+
+/**  Activities done as one session, in order. */
+export type ActivityGroup = {
+	id: number | null,
+	name: string,
+	/**  Such as `triathlon`, `duathlon` or `biathlon`. */
+	kind: string,
+	notes_md: string,
+	members: GroupMember[],
+	/**
+	 *  The activity built from the parts for the group's own page; not in
+	 *  the library.
+	 */
+	combined_id: number | null,
 };
 
 /**
@@ -1128,6 +1154,8 @@ export type Event = {
 	sport: Sport | null,
 	/**  Set once a race or test has happened. */
 	activity_id: number | null,
+	/**  Set once a race done in parts, such as a triathlon, has happened. */
+	group_id?: number | null,
 	notes: string,
 };
 
@@ -1189,6 +1217,31 @@ export type GoalRow = {
 	capacity: string,
 	target_value: number | null,
 	weight: number,
+};
+
+/**  One part of a group: a recorded activity, or a timed part with none. */
+export type GroupMember = {
+	role: MemberRole,
+	/**  A name for the part, such as "Prone 1"; the activity's name if none. */
+	label: string | null,
+	activity_id: number | null,
+	/**  How long a part with no activity took, in seconds. */
+	duration_s: number | null,
+};
+
+/**  A group with its combined activity's summary. */
+export type GroupView = {
+	group: ActivityGroup,
+	/**
+	 *  When it started, how long it took and how far it went; `None` until
+	 *  built.
+	 */
+	combined: Activity | null,
+	/**
+	 *  Each part's activity, beside `group.members`; `None` for a part with
+	 *  no recording.
+	 */
+	parts: (Activity | null)[],
 };
 
 /**  Why the auto-import does not offer a file again. */
@@ -1526,6 +1579,13 @@ export type Measure =
 "rir" | 
 /**  kg. */
 "weight";
+
+/**  What a part of a group is. */
+export type MemberRole = 
+/**  A leg, lap or stage: the sport itself. */
+"leg" | 
+/**  Time between two legs, such as changing from swim to bike. */
+"transition";
 
 /**
  *  A menu item was chosen; the UI runs the action with that id

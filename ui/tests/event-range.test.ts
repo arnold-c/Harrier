@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../src/api/client";
 import type { Activity, Event as CalendarEvent, Season } from "../src/api/bindings";
 import { FALLBACK_OVERVIEW_DEFAULT, customRanges, defaultOverviewRange, rangeChoice, resetUserPickedRange, rolling } from "../src/state/context";
+import { groupViews } from "../src/state/groups";
 import SeasonPane from "../src/views/overview/SeasonPane.svelte";
 
 describe("adding an event on the Overview", () => {
@@ -31,6 +32,7 @@ describe("adding an event on the Overview", () => {
       sort_order: 10,
     };
     vi.spyOn(api, "seasonsList").mockResolvedValue([season]);
+    vi.spyOn(api, "groupsList").mockImplementation(async () => get(groupViews));
     vi.spyOn(api, "eventsList").mockImplementation(async () => events.map((e) => ({ ...e })));
     vi.spyOn(api, "eventsUpsert").mockImplementation(async (e) => {
       const saved = { ...e, id: events.length + 1 };
@@ -88,12 +90,41 @@ describe("adding an event on the Overview", () => {
     await vi.waitFor(() => expect(select.options).toHaveLength(2));
     expect(list).toHaveBeenCalledWith(expect.objectContaining({ limit: 200 }));
     expect(select.options[1].textContent).toContain("Club 10k");
-    select.value = "42";
+    select.value = "a:42";
     select.dispatchEvent(new Event("change", { bubbles: true }));
     save();
 
     await vi.waitFor(() => expect(events).toHaveLength(1));
     expect(events[0].activity_id).toBe(42);
+    expect(events[0].group_id).toBeNull();
     await vi.waitFor(() => expect(host.querySelector('button[title="Open the linked activity"]')).not.toBeNull());
+  });
+
+  it("links a whole group, such as a triathlon", async () => {
+    (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
+    vi.spyOn(api, "settingsGet").mockResolvedValue(null);
+    vi.spyOn(api, "listActivities").mockResolvedValue([]);
+    const today = new Date().toISOString();
+    const combined = { id: 99, name: "Tri", sport: "other", start_utc: today, tz_offset_s: 0, duration_s: 7200 } as Activity;
+    groupViews.set([
+      {
+        group: { id: 7, name: "Club tri", kind: "triathlon", notes_md: "", members: [], combined_id: 99 },
+        combined,
+        parts: [],
+      },
+    ]);
+    component = mount(SeasonPane, { target: host, props: { onfitcp: () => {} } });
+
+    await openNewEvent("Tri");
+    const select = field("Linked activity").querySelector("select")!;
+    await vi.waitFor(() => expect(select.querySelector('option[value="g:7"]')).not.toBeNull());
+    expect(select.querySelector('option[value="g:7"]')!.textContent).toContain("Triathlon");
+    select.value = "g:7";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    save();
+
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    expect(events[0]).toMatchObject({ group_id: 7, activity_id: null });
+    groupViews.set([]);
   });
 });

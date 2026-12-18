@@ -49,6 +49,9 @@
     visibleCandidates,
   } from "../../lib/segments";
   import { activityListLimit, dataVersion, selectedActivity, sportUnits } from "../../state/context";
+  import { foldGroups, groupOf, kindTitle, memberName, visibleIds } from "../../lib/groups";
+  import type { GroupView } from "../../api/client";
+  import { groups } from "../../state/groups";
   import PeriodPicker from "./PeriodPicker.svelte";
 
   const STREAM_OPTIONS: { key: string; label: string }[] = [
@@ -625,9 +628,16 @@
     }
   }
 
+  /** Whether the list shows the activity, or for a group's combined activity, one of its parts. */
+  function isListed(id: number): boolean {
+    const g = $groups.byCombined.get(id);
+    const ids = g ? g.group.members.flatMap((m) => (m.activity_id === null ? [] : [m.activity_id])) : [id];
+    return activities.some((a) => ids.includes(a.id));
+  }
+
   async function ensureSelectedVisible(targetId: number) {
     if (pendingLocateId !== targetId) return;
-    if (activities.some((a) => a.id === targetId)) {
+    if (isListed(targetId)) {
       pendingLocateId = null;
       pendingLocateKeepFilters = false;
       if (lastScrolledId !== targetId) await scrollToSelected(targetId);
@@ -835,7 +845,7 @@
         pendingLocateKeepFilters = false;
         lastScrolledId = rows[0].id;
         selectedActivity.set(rows[0].id);
-      } else if (sel !== null && rows.some((a) => a.id === sel)) {
+      } else if (sel !== null && isListed(sel)) {
         if (pendingLocateId === sel) {
           pendingLocateId = null;
           pendingLocateKeepFilters = false;
@@ -981,7 +991,7 @@
     pendingLocateKeepFilters = false;
     untrack(() => {
       if (!loadedOnce) return;
-      if (activities.some((a) => a.id === sel)) {
+      if (isListed(sel)) {
         pendingLocateId = null;
         if (lastScrolledId !== sel) void scrollToSelected(sel);
       } else {
@@ -990,17 +1000,26 @@
     });
   });
 
-  /** Selects the activity `by` places down the list; false at either end. */
+  /** The list with each group folded into one row in place of its parts. */
+  const listRows = $derived(foldGroups(activities, $groups));
+  /** The group the selected activity is in, or is the combined activity of; its parts show. */
+  const openGroup = $derived(groupOf($groups, $selectedActivity));
+
+  /** Selects the row `by` places down the list; false at either end. */
   function step(by: number): boolean {
-    const next = activities[activities.findIndex((a) => a.id === $selectedActivity) + by];
-    if (next) {
-      trackedSelectedId = next.id;
-      pendingLocateId = null;
-      pendingLocateKeepFilters = false;
-      selectedActivity.set(next.id);
-      void scrollToSelected(next.id);
-    }
-    return !!next;
+    const ids = visibleIds(listRows, openGroup);
+    const next = ids[ids.indexOf($selectedActivity ?? -1) + by];
+    if (next !== undefined) select(next);
+    return next !== undefined;
+  }
+
+  function select(id: number) {
+    trackedSelectedId = id;
+    pendingLocateId = null;
+    pendingLocateKeepFilters = false;
+    lastScrolledId = id;
+    selectedActivity.set(id);
+    void scrollToSelected(id);
   }
 
   function keydown(e: KeyboardEvent) {
@@ -1408,28 +1427,99 @@
   {#if error}<p class="error">{error}</p>{/if}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <ul tabindex="0" onkeydown={keydown} bind:this={listEl}>
-    {#each activities as a (a.id)}
+    {#each listRows as row (row.kind === "activity" ? `a${row.activity.id}` : `g${row.view.group.id}`)}
+      {#if row.kind === "activity"}
+        {@render activityItem(row.activity, null)}
+      {:else}
+        {@render groupItem(row.view)}
+        {#if openGroup?.group.id === row.view.group.id}
+          {#each row.view.group.members as m, i (i)}
+            {@const part = row.view.parts[i]}
+            {#if part}
+              {@render activityItem(part, m.label)}
+            {:else}
+              <li class="member timed" class:transition={m.role === "transition"}>
+                <span class="bar"></span>
+                <div class="grow row muted">
+                  <span class="grow">{memberName(m, null)}</span>
+                  <span>{duration(m.duration_s)}</span>
+                </div>
+              </li>
+            {/if}
+          {/each}
+        {/if}
+      {/if}
+    {:else}
+      {#if filtered}
+        <li class="muted empty">
+          <span>No activities match.</span>
+          {#if exprHint}
+            <button type="button" class="mini expr-hint-btn" onclick={enableExprMode}>Switch to &gt; expression mode</button>
+          {/if}
+        </li>
+      {:else}
+        <li class="muted empty">No activities yet. Drop FIT, GPX or TCX files on the window, or use File → Import.</li>
+      {/if}
+    {/each}
+  </ul>
+  {#if effectiveLimit !== null && activities.length >= effectiveLimit}
+    <div class="row more-row">
+      <button class="grow" onclick={() => (extraLimit += $activityListLimit ?? 200)}>Show more</button>
+      <button onclick={() => activityListLimit.set(null)} title="Show every activity in the list">Show all</button>
+    </div>
+  {/if}
+</div>
+
+{#snippet groupItem(v: GroupView)}
+  {@const c = v.combined!}
+  {@const open = openGroup?.group.id === v.group.id}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <li
+    data-activity-id={c.id}
+    class="group-row"
+    class:selected={c.id === $selectedActivity}
+    class:open
+    onclick={() => select(c.id)}
+  >
+    <span class="bar group-bar">
+      {#each v.parts as p, i (i)}
+        {#if p}<span style:background={SPORT_COLOURS[p.sport]} style:flex-grow={Math.max(1, p.duration_s)}></span>{/if}
+      {/each}
+    </span>
+    <div class="grow">
+      <div class="row">
+        <span class="fold" aria-hidden="true">{open ? "▾" : "▸"}</span>
+        <strong class="grow name">{v.group.name}</strong>
+        <span class="chip group-chip" title={`${v.group.members.length} parts`}>{kindTitle(v.group.kind)}</span>
+      </div>
+      <div class="muted row">
+        <span class="grow">{activityTime(c.start_utc, c.tz_offset_s)}</span>
+        <span>{duration(c.duration_s)}</span>
+        {#if c.distance_m}<span>{distance(c.distance_m, $sportUnits(c.sport, c.sub_sport))}</span>{/if}
+      </div>
+    </div>
+  </li>
+{/snippet}
+
+{#snippet activityItem(a: Activity, label: string | null)}
+      {@const inGroup = openGroup !== null && $groups.byMember.get(a.id)?.group.id === openGroup.group.id}
       {@const pendingMerge = $pendingMergesByActivity.get(a.id)}
       {@const noteSnippet = text.trim() ? notesMatchSnippet(a.notes_md, text) : null}
       {@const candidate = $routeCandidatesOnly ? candidateFor(shownCandidates, a.id) : null}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
       <li
         data-activity-id={a.id}
+        class:member={inGroup}
+        class:transition={inGroup && a.sub_sport === "transition"}
         class:selected={a.id === $selectedActivity}
         class:has-unconfirmed={unconfirmedActivityIds.has(a.id)}
         class:has-pending-merge={!!pendingMerge}
-        onclick={() => {
-          trackedSelectedId = a.id;
-          pendingLocateId = null;
-          pendingLocateKeepFilters = false;
-          lastScrolledId = a.id;
-          selectedActivity.set(a.id);
-        }}
+        onclick={() => select(a.id)}
       >
         <span class="bar" style:background={SPORT_COLOURS[a.sport]}></span>
         <div class="grow">
           <div class="row">
-            <strong class="grow name">{a.name}</strong>
+            <strong class="grow name">{label || a.name}</strong>
             {#if a.sub_sport}<span class="muted sub">{subSportLabel(a.sub_sport)}</span>{/if}
             {#if pendingMerge}<span class="chip pending-merge-chip" title={`Pending import merge waiting for review: “${pendingMerge.activity.name}”`}>merge</span>{/if}
             {#if unconfirmedActivityIds.has(a.id)}<span class="chip unconfirmed-chip" title="Contains an unconfirmed suggested segment">segment?</span>{/if}
@@ -1454,26 +1544,7 @@
           {/if}
         </div>
       </li>
-    {:else}
-      {#if filtered}
-        <li class="muted empty">
-          <span>No activities match.</span>
-          {#if exprHint}
-            <button type="button" class="mini expr-hint-btn" onclick={enableExprMode}>Switch to &gt; expression mode</button>
-          {/if}
-        </li>
-      {:else}
-        <li class="muted empty">No activities yet. Drop FIT, GPX or TCX files on the window, or use File → Import.</li>
-      {/if}
-    {/each}
-  </ul>
-  {#if effectiveLimit !== null && activities.length >= effectiveLimit}
-    <div class="row more-row">
-      <button class="grow" onclick={() => (extraLimit += $activityListLimit ?? 200)}>Show more</button>
-      <button onclick={() => activityListLimit.set(null)} title="Show every activity in the list">Show all</button>
-    </div>
-  {/if}
-</div>
+{/snippet}
 
 {#if expandedSearchOpen}
   <div
@@ -1936,6 +2007,41 @@
   .bar {
     width: 4px;
     border-radius: 2px;
+  }
+  /* A group folded into one row; its parts show beneath it while open. */
+  .group-bar {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .group-bar > span {
+    flex-basis: 0;
+    min-height: 2px;
+  }
+  .fold {
+    width: 1em;
+    color: var(--muted);
+  }
+  .group-chip {
+    background: var(--accent);
+  }
+  li.group-row.open {
+    border-left: 3px solid var(--accent);
+  }
+  li.member {
+    margin-left: 12px;
+    padding-left: 10px;
+    border-left: 3px solid var(--accent);
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+  }
+  li.member.selected {
+    background: var(--selection);
+  }
+  li.member.transition {
+    font-size: 0.92em;
+  }
+  li.timed {
+    cursor: default;
   }
   .name {
     overflow: hidden;

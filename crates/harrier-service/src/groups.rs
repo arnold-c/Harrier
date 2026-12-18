@@ -29,6 +29,9 @@ pub struct GroupView {
     /// When it started, how long it took and how far it went; `None` until
     /// built.
     pub combined: Option<Activity>,
+    /// Each part's activity, beside `group.members`; `None` for a part with
+    /// no recording.
+    pub parts: Vec<Option<Activity>>,
 }
 
 impl Library {
@@ -55,11 +58,17 @@ impl Library {
     }
 
     fn view(&self, group: ActivityGroup) -> Result<GroupView> {
-        let combined = match group.combined_id {
-            Some(id) => Some(self.activity(id)?),
-            None => None,
-        };
-        Ok(GroupView { group, combined })
+        let combined = group.combined_id.map(|id| self.activity(id)).transpose()?;
+        let parts = group
+            .members
+            .iter()
+            .map(|m| m.activity_id.map(|id| self.activity(id)).transpose())
+            .collect::<Result<_>>()?;
+        Ok(GroupView {
+            group,
+            combined,
+            parts,
+        })
     }
 
     /// A group of `ids` in the order they started, each a transition if it
@@ -487,7 +496,12 @@ mod tests {
         assert_eq!(reports.len(), 5);
         let groups = lib.activity_groups().unwrap();
         assert_eq!(groups.len(), 1);
-        let GroupView { group, combined } = &groups[0];
+        let GroupView {
+            group,
+            combined,
+            parts,
+        } = &groups[0];
+        assert_eq!(parts[1].as_ref().unwrap().fields.name, "Transition 1");
         assert_eq!(group.kind, "triathlon");
         assert_eq!(group.name, "Triathlon");
         let roles: Vec<_> = group.members.iter().map(|m| m.role).collect();

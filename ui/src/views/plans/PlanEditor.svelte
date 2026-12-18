@@ -175,7 +175,7 @@
       textError = parsed.error;
       if (parsed.phases) {
         draft.phases = parsed.phases;
-        slotSel = { chosen: [], anchor: null };
+        slotSel = noSlots;
       }
     }, 300);
   }
@@ -186,7 +186,7 @@
     const ps = [...draft.phases];
     [ps[i], ps[j]] = [ps[j], ps[i]];
     draft.phases = ps;
-    slotSel = { chosen: [], anchor: null };
+    slotSel = noSlots;
   }
 
   async function editWorkout(v: PlannedView) {
@@ -226,11 +226,22 @@
     phase.slots = [...phase.slots, newSlot(sorted[0].id, 1, week)];
   }
 
+  const noSlots: Selection = { chosen: [], anchor: null };
+
+  /** Clears the selected slots on a press anywhere but a drag handle. */
+  function pressOutside(e: PointerEvent) {
+    if (slotSel.chosen.length && !(e.target as Element | null)?.closest?.(".handle")) slotSel = noSlots;
+  }
+
+  function escapeSlots(e: KeyboardEvent) {
+    if (e.key === "Escape" && slotSel.chosen.length) slotSel = noSlots;
+  }
+
   /** Removes a slot; the selection, keyed by position, starts again. */
   function removeSlot(i: number, j: number) {
     const phase = draft.phases[i];
     phase.slots = phase.slots.filter((_, k) => k !== j);
-    slotSel = { chosen: [], anchor: null };
+    slotSel = noSlots;
   }
 
   /** Opens a new workout for `slot`, of the sport of the workout it has now. */
@@ -318,6 +329,8 @@
   }
 </script>
 
+<svelte:window onpointerdown={pressOutside} onkeydown={escapeSlots} />
+
 <section class="plan-editor">
   <div class="row">
     <h3 class="grow">{title}</h3>
@@ -371,7 +384,7 @@
               <button title="Move down" onclick={() => movePhase(i, 1)}>↓</button>
               <button title="Remove phase" onclick={() => {
                     draft.phases = draft.phases.filter((_, j) => j !== i);
-                    slotSel = { chosen: [], anchor: null };
+                    slotSel = noSlots;
                   }}>✕</button>
             {/if}
           </div>

@@ -5,13 +5,14 @@
   // lays out on its calendar (a template from a preview start), each
   // opening to show the workout itself, and the capacity forecast with the
   // draft saved. A workout opens in the workout editor from there: saved to
-  // the library workout itself, or as a new workout the slot then uses. The
-  // caller supplies the save actions.
+  // the library workout itself, or as a new workout the slot then uses. A
+  // slot can also get a workout made from scratch. The caller supplies the
+  // save actions.
   import { onDestroy } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { Event, LibraryWorkout, ParseError, PlanPhase, PlanSpec, PlannedView } from "../../api/bindings";
   import { askText, notify } from "../../lib/ask";
-  import type { EditorAction } from "../../lib/workouts";
+  import { newWorkout, type EditorAction } from "../../lib/workouts";
   import { bumpData, dataVersion } from "../../state/context";
   import WorkoutEditor from "../workouts/WorkoutEditor.svelte";
   import { SPORT_LABELS, addDays } from "../../lib/format";
@@ -95,8 +96,12 @@
   let span = $state<Span>("4w");
   let anchor = $state(today());
   let selectedKey = $state<string | null>(null);
-  /** The library workout open in the workout editor, and the slot it was opened from. */
-  let editingWorkout = $state<{ workout: LibraryWorkout; slot: SlotRef | null; date: string } | null>(null);
+  /**
+   * The workout open in the workout editor (a new one has no id), the slot
+   * it is for, the date its targets resolve on, and the calendar day it was
+   * opened from.
+   */
+  let editingWorkout = $state<{ workout: LibraryWorkout; slot: SlotRef | null; date: string; day: string | null } | null>(null);
 
   const sorted = $derived([...workouts].sort((a, b) => a.workout.sport.localeCompare(b.workout.sport) || a.workout.name.localeCompare(b.workout.name)));
   const event = $derived(events.find((e) => e.id === planEvent) ?? null);
@@ -176,23 +181,51 @@
     if (!id) return;
     const slot = selectedSlot;
     try {
-      editingWorkout = { workout: await api.workoutsGet(id), slot, date: v.planned.date };
+      editingWorkout = { workout: await api.workoutsGet(id), slot, date: v.planned.date, day: v.planned.date };
     } catch (e) {
       previewError = errorMessage(e);
     }
   }
 
-  /** Has the slot use workout `id` every week of its phase, and keeps its day shown. */
-  function useInSlot(slot: SlotRef, id: string, date: string) {
-    draft.phases[slot.phase].slots[slot.slot].workout_id = id;
-    selectedKey = `${date}|${id}|0`;
+  /** Opens a new workout for `slot`, of the sport of the workout it has now. */
+  function newWorkoutFor(slot: SlotRef, day: string | null = null) {
+    const current = workouts.find((w) => w.id === draft.phases[slot.phase].slots[slot.slot].workout_id);
+    editingWorkout = { workout: newWorkout(current?.workout.sport ?? "bike"), slot, date: day ?? calendarStart ?? today(), day };
   }
 
-  function workoutActions(lib: LibraryWorkout, slot: SlotRef | null, date: string): EditorAction[] {
+  /** Has the slot use workout `id` every week of its phase, keeping `day`, if any, shown. */
+  function useInSlot(slot: SlotRef, id: string, day: string | null) {
+    draft.phases[slot.phase].slots[slot.slot].workout_id = id;
+    if (day) selectedKey = `${day}|${id}|0`;
+  }
+
+  /** Tells that the slot's new workout is in the library but the draft is not saved. */
+  function toldUsed(name: string) {
+    notify(`Added “${name}” to the library for this slot. Save the ${isPlan ? "plan" : "template"} to keep the change.`);
+  }
+
+  function workoutActions(lib: LibraryWorkout, slot: SlotRef | null, day: string | null): EditorAction[] {
     const done = () => {
       editingWorkout = null;
       bumpData();
     };
+    if (!lib.id) {
+      return [
+        {
+          label: slot ? "Save and use in this slot" : "Save workout",
+          title: "Add it to the workout library, and use it in this slot every week of its phase",
+          primary: true,
+          run: async (w) => {
+            const saved = await api.workoutsSave(w);
+            if (slot) {
+              useInSlot(slot, saved.id, day);
+              toldUsed(saved.workout.name);
+            }
+            done();
+          },
+        },
+      ];
+    }
     const out: EditorAction[] = [
       {
         label: slot ? "Save as new workout for this slot" : "Save as new workout",
@@ -205,8 +238,8 @@
           if (!name) return;
           const saved = await api.workoutsSave({ ...w, id: "", builtin: false, derived_from: lib.id, workout: { ...w.workout, name } });
           if (slot) {
-            useInSlot(slot, saved.id, date);
-            notify(`Added “${name}” to the library for this slot. Save the ${isPlan ? "plan" : "template"} to keep the change.`);
+            useInSlot(slot, saved.id, day);
+            toldUsed(name);
           }
           done();
         },
@@ -324,6 +357,7 @@
               <select class="grow" bind:value={slot.workout_id} disabled={readonly}>
                 {#each sorted as w (w.id)}<option value={w.id}>{SPORT_LABELS[w.workout.sport]} · {w.workout.name}</option>{/each}
               </select>
+              {#if !readonly}<button title="Make a new workout for this slot" onclick={() => newWorkoutFor({ phase: i, slot: j })}>New…</button>{/if}
               <label class="muted" title="Untick to leave this workout out of the progression"><input type="checkbox" bind:checked={slot.progress} disabled={readonly} /> progress</label>
               {#if !readonly}<button title="Remove" onclick={() => (phase.slots = phase.slots.filter((_, k) => k !== j))}>✕</button>{/if}
             </div>
@@ -395,11 +429,15 @@
           {#if selectedSlot}
             {@const phase = draft.phases[selectedSlot.phase]}
             {@const slot = phase.slots[selectedSlot.slot]}
+            {@const ref = selectedSlot}
             <label class="slot-workout">
               <span class="muted">Workout in this slot: {phase.name}, every {DAY_NAMES[slot.day]}</span>
-              <select bind:value={slot.workout_id} disabled={readonly} onchange={(ev) => (selectedKey = `${v.planned.date}|${(ev.currentTarget as HTMLSelectElement).value}|0`)}>
-                {#each sorted as w (w.id)}<option value={w.id}>{SPORT_LABELS[w.workout.sport]} · {w.workout.name}</option>{/each}
-              </select>
+              <span class="row">
+                <select class="grow" bind:value={slot.workout_id} disabled={readonly} onchange={(ev) => (selectedKey = `${v.planned.date}|${(ev.currentTarget as HTMLSelectElement).value}|0`)}>
+                  {#each sorted as w (w.id)}<option value={w.id}>{SPORT_LABELS[w.workout.sport]} · {w.workout.name}</option>{/each}
+                </select>
+                {#if !readonly}<button title="Make a new workout for this slot" onclick={() => newWorkoutFor(ref, v.planned.date)}>New…</button>{/if}
+              </span>
             </label>
           {/if}
         </div>
@@ -425,16 +463,18 @@
   {@const e = editingWorkout}
   {@const scaled = selected && ((selected.planned.volume_scale ?? 1) !== 1 || (selected.planned.intensity_scale ?? 1) !== 1)}
   <WorkoutEditor
-    title={`${e.workout.builtin ? "Built-in workout" : "Workout"}: ${e.workout.workout.name}`}
-    note={[
-      e.workout.builtin ? "Built-in workouts stay as they are; save your changes as a new workout." : "Saving to the workout changes it everywhere it is used.",
-      scaled ? "This is the workout before the plan scales it week by week." : "",
-    ]
-      .filter(Boolean)
-      .join(" ")}
+    title={!e.workout.id ? "New workout" : `${e.workout.builtin ? "Built-in workout" : "Workout"}: ${e.workout.workout.name}`}
+    note={!e.workout.id
+      ? "Saved to your workout library; the plan scales it week by week."
+      : [
+          e.workout.builtin ? "Built-in workouts stay as they are; save your changes as a new workout." : "Saving to the workout changes it everywhere it is used.",
+          scaled ? "This is the workout before the plan scales it week by week." : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
     initial={e.workout}
     date={e.date}
-    actions={workoutActions(e.workout, e.slot, e.date)}
+    actions={workoutActions(e.workout, e.slot, e.day)}
     onclose={() => (editingWorkout = null)}
   />
 {/if}

@@ -1,24 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { PlannedView } from "../src/api/bindings";
-import { byDate, daysBetween, planPage, plannedEntries, shiftSpan, solveDays, spanRange } from "../src/lib/plan-calendar";
+import { byDate, daysBetween, planPage, plannedEntries, solveDays } from "../src/lib/plan-calendar";
 
 describe("plan calendar", () => {
-  it("shows two weeks from the anchor, or whole weeks covering its month", () => {
-    // 2026-03-04 is a Wednesday.
-    expect(spanRange("2026-03-04", "2w", "mon")).toEqual({ from: "2026-03-04", to: "2026-03-17" });
-    expect(spanRange("2026-03-04", "1mo", "mon")).toEqual({ from: "2026-02-23", to: "2026-04-05" });
+  it("lists the days between two dates", () => {
     expect(daysBetween("2026-02-27", "2026-03-02")).toEqual(["2026-02-27", "2026-02-28", "2026-03-01", "2026-03-02"]);
   });
 
-  it("steps by two weeks or a month", () => {
-    expect(shiftSpan("2026-03-04", "2w", 1)).toBe("2026-03-18");
-    expect(shiftSpan("2026-03-04", "2w", -1)).toBe("2026-02-18");
-    expect(shiftSpan("2026-03-04", "1mo", 1)).toBe("2026-04-01");
-  });
-
-  it("solves four weeks for a month and the setting otherwise", () => {
+  it("solves four weeks for month views and the setting otherwise", () => {
     expect(solveDays("1mo")).toBe(28);
-    expect(solveDays("2w")).toBeNull();
+    expect(solveDays("3mo")).toBe(28);
+    expect(solveDays("4w")).toBeNull();
   });
 
   it("opens on the adaptive plan", () => {

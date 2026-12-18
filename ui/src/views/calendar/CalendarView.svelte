@@ -1,16 +1,18 @@
 <script lang="ts">
-  // Month and week views from one get_calendar call: activity chips by
-  // sport, daily load bars, events, note markers, planned workouts and
-  // weekly totals. Workouts drag from the library sidebar onto a day (or,
-  // in the week view, an hour); planned workouts drag between days, and
-  // Alt-drag copies them.
+  // Week, 2- and 4-week, and 1- to 3-month views from one get_calendar
+  // call; week views scroll a week at a time (also by swiping sideways),
+  // month views a month. Shows activity chips by sport, daily load bars,
+  // events, note markers, planned workouts and weekly totals. Workouts
+  // drag from the library sidebar onto a day (or, in the week view, an
+  // hour); planned workouts drag between days, and Alt-drag copies them.
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import { onActions } from "../../app/actions";
   import type { CalendarDay, CalendarView, PlannedView, SportTotal } from "../../api/client";
-  import { inSpan, shiftSpan, spanRange, spanTitle, weekdayNames } from "../../lib/calendar";
+  import { SPANS, dayLabel, inSpan, shiftSpan, spanRange, spanTitle, weekdayNames } from "../../lib/calendar";
+  import { wheelScroll } from "../../lib/wheel-scroll";
   import type { Span, WeekStart } from "../../lib/calendar";
-  import { SPORT_COLOURS, SPORT_LABELS, distance, duration, isoDate, parseDate, weight } from "../../lib/format";
+  import { SPORT_COLOURS, SPORT_LABELS, distance, duration, isoDate, weight } from "../../lib/format";
   import { openActivity } from "../../layout/context";
   import { bumpData, dataVersion, units } from "../../state/context";
   import { draggable, dropzone, type DragPayload } from "../../lib/drag";
@@ -158,9 +160,8 @@
     <button onclick={() => (anchor = isoDate(new Date()))}>Today</button>
     <button onclick={() => (anchor = shiftSpan(anchor, mode, 1))}>›</button>
     <h2 class="grow">{spanTitle(anchor, mode, weekStart)}</h2>
-    <select bind:value={mode}>
-      <option value="1mo">Month</option>
-      <option value="week">Week</option>
+    <select bind:value={mode} title="Week views scroll a week at a time; swipe sideways over the calendar to scroll">
+      {#each SPANS as s (s.span)}<option value={s.span}>{s.label}</option>{/each}
     </select>
     <button class:active={showLibrary} onclick={toggleLibrary} title="Show the workout library">Workouts</button>
     <button onclick={exportFit} title="Save the planned workouts still to do in this range as FIT files">Export FIT…</button>
@@ -168,7 +169,7 @@
   {#if error}<p class="error">{error}</p>{/if}
   <PlanAlerts to={span.to} />
 
-  <div class="grid" class:week={mode === "week"}>
+  <div class="grid" class:week={mode === "week"} use:wheelScroll={(n) => (anchor = shiftSpan(anchor, mode, n))}>
     {#each weekdayNames(weekStart) as d (d)}<div class="head">{d}</div>{/each}
     <div class="head">Week</div>
     {#each weeks as w (w.total.start)}
@@ -182,7 +183,7 @@
           use:dropzone={{ ondrop: (pl, copy) => drop(pl, copy, day.date, mode === "week" ? null : undefined) }}
         >
           <div class="row top">
-            <span class="num">{parseDate(day.date).getDate()}</span>
+            <span class="num">{dayLabel(day.date, day.date === span.from)}</span>
             {#if day.note}<span title={`${day.note.tags.join(", ")} ${day.note.text}`}>📝</span>{/if}
             <span class="grow"></span>
             {#if day.weight_kg !== null}<span class="muted small">{weight(day.weight_kg, $units)}</span>{/if}

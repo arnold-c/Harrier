@@ -1,26 +1,19 @@
 <script lang="ts">
-  // A plan's calendar, two weeks or a month at a time: the adaptive plan's
-  // days, or the workouts a manual plan lays out while it is edited.
-  // Entries are chips coloured by sport; dashed ones are suggestions.
+  // A plan's calendar: the adaptive plan's days, or the workouts a manual
+  // plan lays out while it is edited. Shows weeks from a starting week,
+  // which scroll a week at a time, or one to three months. Entries are
+  // chips coloured by sport; dashed ones are suggestions.
   import { onMount, type Snippet } from "svelte";
   import { api, inTauri } from "../../api/client";
-  import type { WeekStart } from "../../lib/calendar";
-  import { SPORT_COLOURS, isoDate, parseDate } from "../../lib/format";
-  import {
-    PLAN_SPANS,
-    byDate,
-    daysBetween,
-    shiftSpan,
-    spanRange,
-    spanTitle,
-    type CalendarEntry,
-    type PlanSpan,
-  } from "../../lib/plan-calendar";
+  import { dayLabel, inSpan, shiftSpan, spanRange, spanTitle, weekdayNames, type Span, type WeekStart } from "../../lib/calendar";
+  import { SPORT_COLOURS, isoDate } from "../../lib/format";
+  import { PLAN_SPANS, byDate, daysBetween, type CalendarEntry } from "../../lib/plan-calendar";
+  import { wheelScroll } from "../../lib/wheel-scroll";
 
   let {
     entries,
     marks = [],
-    span = $bindable("2w"),
+    span = $bindable("4w"),
     anchor = $bindable(),
     home,
     homeLabel = "Today",
@@ -31,7 +24,7 @@
     entries: CalendarEntry[];
     /** Events and goals, shown as lines on their days. */
     marks?: { date: string; text: string; strong?: boolean }[];
-    span?: PlanSpan;
+    span?: Span;
     anchor: string;
     /** Where the home button goes. */
     home: string;
@@ -51,22 +44,14 @@
   const days = $derived(daysBetween(range.from, range.to));
   const byDay = $derived(byDate(entries));
   const marksByDay = $derived(byDate(marks));
-  const heads = $derived(days.slice(0, 7).map((d) => parseDate(d).toLocaleDateString(undefined, { weekday: "short" })));
-  const month = $derived(parseDate(anchor).getMonth());
   const today = isoDate(new Date());
-
-  /** The day's number, with its month on the first day shown and the 1st. */
-  function dayLabel(date: string, i: number): string {
-    const d = parseDate(date);
-    return i === 0 || d.getDate() === 1 ? d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) : String(d.getDate());
-  }
 </script>
 
 <section class="plan-calendar">
   <div class="row bar">
-    <button onclick={() => (anchor = shiftSpan(anchor, span, -1))} title="Earlier">‹</button>
+    <button onclick={() => (anchor = shiftSpan(anchor, span, -1))} title="A week or month earlier; or swipe sideways over the calendar">‹</button>
     <button onclick={() => (anchor = home)}>{homeLabel}</button>
-    <button onclick={() => (anchor = shiftSpan(anchor, span, 1))} title="Later">›</button>
+    <button onclick={() => (anchor = shiftSpan(anchor, span, 1))} title="A week or month later; or swipe sideways over the calendar">›</button>
     <h3 class="grow">{spanTitle(anchor, span, weekStart)}</h3>
     {@render actions?.()}
     <span class="spans">
@@ -76,11 +61,11 @@
     </span>
   </div>
 
-  <div class="grid" class:month={span === "1mo"}>
-    {#each heads as h, i (i)}<div class="head">{h}</div>{/each}
+  <div class="grid" class:compact={days.length > 28} use:wheelScroll={(n) => (anchor = shiftSpan(anchor, span, n))}>
+    {#each weekdayNames(weekStart) as h (h)}<div class="head">{h}</div>{/each}
     {#each days as date, i (date)}
-      <div class="day" class:today={date === today} class:other={span === "1mo" && parseDate(date).getMonth() !== month}>
-        <div class="num">{dayLabel(date, i)}</div>
+      <div class="day" class:today={date === today} class:other={!inSpan(date, anchor, span)}>
+        <div class="num">{dayLabel(date, i === 0)}</div>
         {#each marksByDay.get(date) ?? [] as m, j (j)}
           <div class="mark" class:strong={m.strong}>{m.text}</div>
         {/each}
@@ -150,7 +135,7 @@
     gap: 3px;
     min-width: 0;
   }
-  .grid.month .day {
+  .grid.compact .day {
     min-height: 72px;
   }
   .day.today {
@@ -201,7 +186,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .grid.month .label {
+  .grid.compact .label {
     white-space: nowrap;
   }
   .sub,

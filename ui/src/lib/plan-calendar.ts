@@ -1,9 +1,9 @@
-// Plan calendars: the days a plan's calendar shows, two weeks or a month
-// at a time, and its sub-pages on the Plan tab.
+// Plan calendars: what a plan's calendar shows and how far the adaptive
+// planner plans for it, and the Plan tab's sub-pages.
 
 import type { PlannedView, Sport } from "../api/bindings";
-import { shiftSpan as shiftCalendar, spanRange as calendarRange, spanTitle as calendarTitle, type WeekStart } from "./calendar";
-import { addDays, duration, parseDate } from "./format";
+import { SPANS, type Span } from "./calendar";
+import { addDays, duration } from "./format";
 
 /** The Plan tab's pages: the adaptive plan, then the manual planner. */
 export type PlanPage = "adaptive" | "manual";
@@ -18,17 +18,12 @@ export function planPage(id: string | undefined): PlanPage {
   return PLAN_PAGES.some((p) => p.page === id) ? (id as PlanPage) : "adaptive";
 }
 
-/** How much a plan calendar shows: two weeks from its anchor, or the anchor's month. */
-export type PlanSpan = "2w" | "1mo";
+/** Spans a plan calendar offers: all but the main calendar's single week. */
+export const PLAN_SPANS = SPANS.filter((s) => s.span !== "week");
 
-export const PLAN_SPANS: { span: PlanSpan; label: string }[] = [
-  { span: "2w", label: "2 weeks" },
-  { span: "1mo", label: "Month" },
-];
-
-/** Days the adaptive planner solves for a span: four weeks for a month, else its setting. */
-export function solveDays(span: PlanSpan): number | null {
-  return span === "1mo" ? 28 : null;
+/** Days the adaptive planner solves for a span: its four-week limit for month views, else its setting. */
+export function solveDays(span: Span): number | null {
+  return span.endsWith("mo") ? 28 : null;
 }
 
 /** One thing on a plan calendar's day. */
@@ -52,23 +47,6 @@ export function daysBetween(from: string, to: string): string[] {
   const out: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);
   return out;
-}
-
-/** First and last day shown: 14 days from `anchor`, or whole weeks covering its month. */
-export function spanRange(anchor: string, span: PlanSpan, weekStart: WeekStart): { from: string; to: string } {
-  return span === "2w" ? { from: anchor, to: addDays(anchor, 13) } : calendarRange(anchor, "1mo", weekStart);
-}
-
-/** The anchor `by` spans on. */
-export function shiftSpan(anchor: string, span: PlanSpan, by: number): string {
-  return span === "2w" ? addDays(anchor, 14 * by) : shiftCalendar(anchor, "1mo", by);
-}
-
-export function spanTitle(anchor: string, span: PlanSpan, weekStart: WeekStart): string {
-  if (span === "1mo") return calendarTitle(anchor, "1mo", weekStart);
-  const { from, to } = spanRange(anchor, span, weekStart);
-  const day = (d: string) => parseDate(d).toLocaleDateString(undefined, { day: "numeric", month: "short" });
-  return `${day(from)} – ${day(to)}`;
 }
 
 /** Planned workouts as calendar entries, keyed by day, workout and place in the day. */

@@ -9,7 +9,8 @@
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { Event, LibraryWorkout, ParseError, PlanPhase, PlanSpec, PlannedView } from "../../api/bindings";
   import { SPORT_LABELS, addDays } from "../../lib/format";
-  import { plannedEntries, type PlanSpan } from "../../lib/plan-calendar";
+  import type { Span } from "../../lib/calendar";
+  import { plannedEntries } from "../../lib/plan-calendar";
   import {
     DAY_NAMES,
     PHASE_KINDS,
@@ -82,7 +83,7 @@
   let previewStart = $state(addDays(mondayOf(today()), 7));
   let preview = $state<PlannedView[]>([]);
   let previewError = $state<string | null>(null);
-  let span = $state<PlanSpan>("1mo");
+  let span = $state<Span>("4w");
   let anchor = $state(today());
   let selectedKey = $state<string | null>(null);
 

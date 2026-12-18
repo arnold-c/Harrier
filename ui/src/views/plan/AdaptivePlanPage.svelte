@@ -6,7 +6,8 @@
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { BacktestReport, CapacitySeries, EpochStatus, GoalRow, PlannedDay, SessionTemplate, TodayPlan } from "../../api/bindings";
   import { openSettings } from "../../app/settings";
-  import { solveDays, type CalendarEntry, type PlanSpan } from "../../lib/plan-calendar";
+  import type { Span } from "../../lib/calendar";
+  import { solveDays, type CalendarEntry } from "../../lib/plan-calendar";
   import { bumpData, dataVersion } from "../../state/context";
   import CapacityPicker from "./CapacityPicker.svelte";
   import ForecastChart from "./ForecastChart.svelte";
@@ -22,7 +23,8 @@
   let busy = $state(false);
   let statusMsg = $state<string | null>(null);
   let err = $state<string | null>(null);
-  let span = $state<PlanSpan>("2w");
+  // Four weeks from this one hold the planner's horizon.
+  let span = $state<Span>("4w");
   let anchor = $state("");
 
   const home = $derived(todayPlan?.plan.horizon_start ?? todayPlan?.date ?? "");
@@ -149,7 +151,7 @@
       <button
         disabled={busy}
         onclick={reSolve}
-        title={span === "1mo" ? "Plan four weeks. Planned workouts on the calendar stay fixed; the planner fills the rest" : "Planned workouts on the calendar stay fixed; the planner fills the rest"}
+        title={solveDays(span) ? "Plan four weeks. Planned workouts on the calendar stay fixed; the planner fills the rest" : "Planned workouts on the calendar stay fixed; the planner fills the rest"}
         >Re-plan</button
       >
       {#if todayPlan?.plan.days.length}

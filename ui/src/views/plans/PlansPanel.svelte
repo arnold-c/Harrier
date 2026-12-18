@@ -14,11 +14,11 @@
   import { saveFile } from "../../lib/dialog";
   import {
     LIFTING_APPS,
+    copyName,
     findTemplate,
     liftingFileName,
     liftingSummary,
     newSpec,
-    newTemplateName,
     startForEnd,
     templateKind,
     today,
@@ -70,7 +70,7 @@
   const templateName = (id: string | null | undefined) => findTemplate(templates, id)?.spec.name ?? id ?? "none";
 
   /** Asks for a new template's name; null when cancelled. */
-  const askName = (original: string, d: PlanDraft) => askText("Name of the new template", newTemplateName(original, d.spec.name));
+  const askName = (original: string, d: PlanDraft) => askText("Name of the new template", copyName(original, d.spec.name));
 
   async function apply() {
     try {

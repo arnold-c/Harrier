@@ -4,16 +4,23 @@
   // has a start, or an event to end on. Below them, the workouts the draft
   // lays out on its calendar (a template from a preview start), each
   // opening to show the workout itself, and the capacity forecast with the
-  // draft saved. The caller supplies the save actions.
+  // draft saved. A workout opens in the workout editor from there: saved to
+  // the library workout itself, or as a new workout the slot then uses. The
+  // caller supplies the save actions.
   import { onDestroy } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { Event, LibraryWorkout, ParseError, PlanPhase, PlanSpec, PlannedView } from "../../api/bindings";
+  import { askText, notify } from "../../lib/ask";
+  import type { EditorAction } from "../../lib/workouts";
+  import { bumpData, dataVersion } from "../../state/context";
+  import WorkoutEditor from "../workouts/WorkoutEditor.svelte";
   import { SPORT_LABELS, addDays } from "../../lib/format";
   import type { Span } from "../../lib/calendar";
   import { plannedEntries } from "../../lib/plan-calendar";
   import {
     DAY_NAMES,
     PHASE_KINDS,
+    copyName,
     mondayOf,
     newPhase,
     newSlot,
@@ -21,11 +28,13 @@
     patternText,
     phaseMarks,
     planEnd,
+    slotOf,
     startForEnd,
     today,
     totalWeeks,
     weeksOf,
     type PlanAction as Action,
+    type SlotRef,
   } from "../../lib/plans";
   import PlanCalendar from "../plan/PlanCalendar.svelte";
   import PlanForecast from "../plan/PlanForecast.svelte";
@@ -86,6 +95,8 @@
   let span = $state<Span>("4w");
   let anchor = $state(today());
   let selectedKey = $state<string | null>(null);
+  /** The library workout open in the workout editor, and the slot it was opened from. */
+  let editingWorkout = $state<{ workout: LibraryWorkout; slot: SlotRef | null; date: string } | null>(null);
 
   const sorted = $derived([...workouts].sort((a, b) => a.workout.sport.localeCompare(b.workout.sport) || a.workout.name.localeCompare(b.workout.name)));
   const event = $derived(events.find((e) => e.id === planEvent) ?? null);
@@ -98,6 +109,11 @@
     const i = entries.findIndex((e) => e.key === selectedKey);
     return i >= 0 ? preview[i] : null;
   });
+  const selectedSlot = $derived(
+    selected?.planned.workout_id && calendarStart
+      ? slotOf(draft, calendarStart, selected.planned.date, selected.planned.workout_id, selected.planned.time ?? null)
+      : null,
+  );
   const marks = $derived([
     ...(calendarStart ? phaseMarks(draft, calendarStart) : []),
     ...events.map((e) => ({ date: e.date, text: `${e.priority ? `${e.priority} · ` : ""}${e.name}`, strong: e.priority === "A" || e.id === planEvent })),
@@ -108,7 +124,9 @@
     if (calendarStart) anchor = mondayOf(calendarStart);
   });
 
+  // Lay the draft out again when it or a workout it uses changes.
   $effect(() => {
+    void $dataVersion;
     const spec = $state.snapshot(draft) as PlanSpec;
     const from = calendarStart;
     clearTimeout(previewTimer);
@@ -151,6 +169,61 @@
     const ps = [...draft.phases];
     [ps[i], ps[j]] = [ps[j], ps[i]];
     draft.phases = ps;
+  }
+
+  async function editWorkout(v: PlannedView) {
+    const id = v.planned.workout_id;
+    if (!id) return;
+    const slot = selectedSlot;
+    try {
+      editingWorkout = { workout: await api.workoutsGet(id), slot, date: v.planned.date };
+    } catch (e) {
+      previewError = errorMessage(e);
+    }
+  }
+
+  /** Has the slot use workout `id` every week of its phase, and keeps its day shown. */
+  function useInSlot(slot: SlotRef, id: string, date: string) {
+    draft.phases[slot.phase].slots[slot.slot].workout_id = id;
+    selectedKey = `${date}|${id}|0`;
+  }
+
+  function workoutActions(lib: LibraryWorkout, slot: SlotRef | null, date: string): EditorAction[] {
+    const done = () => {
+      editingWorkout = null;
+      bumpData();
+    };
+    const out: EditorAction[] = [
+      {
+        label: slot ? "Save as new workout for this slot" : "Save as new workout",
+        title: slot
+          ? "Add a copy to the workout library under a name, and use it in this slot every week of its phase"
+          : "Add a copy to the workout library under a name",
+        primary: lib.builtin,
+        run: async (w) => {
+          const name = await askText("Name of the new workout", copyName(lib.workout.name, w.workout.name));
+          if (!name) return;
+          const saved = await api.workoutsSave({ ...w, id: "", builtin: false, derived_from: lib.id, workout: { ...w.workout, name } });
+          if (slot) {
+            useInSlot(slot, saved.id, date);
+            notify(`Added “${name}” to the library for this slot. Save the ${isPlan ? "plan" : "template"} to keep the change.`);
+          }
+          done();
+        },
+      },
+    ];
+    if (!lib.builtin) {
+      out.push({
+        label: "Save to workout",
+        title: "Change the library workout itself: every plan, template and planned day from today that follows it changes too",
+        primary: true,
+        run: async (w) => {
+          await api.workoutsSave(w);
+          done();
+        },
+      });
+    }
+    return out;
   }
 
   async function run(a: Action) {
@@ -310,7 +383,26 @@
         onselect={(e) => (selectedKey = selectedKey === e.key ? null : e.key)}
       />
       {#if selected}
-        <WorkoutDetail view={selected} onclose={() => (selectedKey = null)} />
+        {@const v = selected}
+        <div class="detail-col">
+          <WorkoutDetail view={v} onclose={() => (selectedKey = null)}>
+            {#snippet actions()}
+              {#if !readonly && v.planned.workout_id}
+                <button onclick={() => editWorkout(v)} title="Edit the workout's steps, targets and description">Edit…</button>
+              {/if}
+            {/snippet}
+          </WorkoutDetail>
+          {#if selectedSlot}
+            {@const phase = draft.phases[selectedSlot.phase]}
+            {@const slot = phase.slots[selectedSlot.slot]}
+            <label class="slot-workout">
+              <span class="muted">Workout in this slot: {phase.name}, every {DAY_NAMES[slot.day]}</span>
+              <select bind:value={slot.workout_id} disabled={readonly} onchange={(ev) => (selectedKey = `${v.planned.date}|${(ev.currentTarget as HTMLSelectElement).value}|0`)}>
+                {#each sorted as w (w.id)}<option value={w.id}>{SPORT_LABELS[w.workout.sport]} · {w.workout.name}</option>{/each}
+              </select>
+            </label>
+          {/if}
+        </div>
       {:else}
         <p class="muted hint">Click a workout to see it.</p>
       {/if}
@@ -328,6 +420,24 @@
       : `With this template made into a plan from ${previewStart}, alongside the workouts already planned on the calendar.`}
   />
 </section>
+
+{#if editingWorkout}
+  {@const e = editingWorkout}
+  {@const scaled = selected && ((selected.planned.volume_scale ?? 1) !== 1 || (selected.planned.intensity_scale ?? 1) !== 1)}
+  <WorkoutEditor
+    title={`${e.workout.builtin ? "Built-in workout" : "Workout"}: ${e.workout.workout.name}`}
+    note={[
+      e.workout.builtin ? "Built-in workouts stay as they are; save your changes as a new workout." : "Saving to the workout changes it everywhere it is used.",
+      scaled ? "This is the workout before the plan scales it week by week." : "",
+    ]
+      .filter(Boolean)
+      .join(" ")}
+    initial={e.workout}
+    date={e.date}
+    actions={workoutActions(e.workout, e.slot, e.date)}
+    onclose={() => (editingWorkout = null)}
+  />
+{/if}
 
 <style>
   .plan-editor {
@@ -349,6 +459,17 @@
   }
   .hint {
     margin: 0;
+  }
+  .detail-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .slot-workout {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
   .fields {
     display: grid;

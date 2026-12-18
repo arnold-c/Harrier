@@ -1,12 +1,14 @@
 <script lang="ts">
   // A planned workout as a plan lays it out on its day: what it comes to,
   // its profile with targets resolved on the day, and its steps as text.
+  // The caller may add buttons and lines about where it comes from.
+  import type { Snippet } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { PlannedView, WorkoutPreview } from "../../api/bindings";
   import { SPORT_COLOURS, SPORT_LABELS, duration, parseDate } from "../../lib/format";
   import WorkoutChart from "../workouts/WorkoutChart.svelte";
 
-  let { view, onclose }: { view: PlannedView; onclose: () => void } = $props();
+  let { view, actions, onclose }: { view: PlannedView; actions?: Snippet; onclose: () => void } = $props();
 
   let preview = $state<WorkoutPreview | null>(null);
   let text = $state("");
@@ -34,6 +36,7 @@
 <section class="detail" style:--sport-colour={SPORT_COLOURS[w.sport]}>
   <div class="row">
     <h4 class="grow">{w.name}</h4>
+    {@render actions?.()}
     <button onclick={onclose} title="Close">✕</button>
   </div>
   <p class="muted">

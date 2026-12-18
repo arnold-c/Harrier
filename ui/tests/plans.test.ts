@@ -4,12 +4,14 @@ import {
   liftingSummary,
   mondayOf,
   newPhase,
+  newSlot,
   newSpec,
+  copyName,
   findTemplate,
-  newTemplateName,
   parsePattern,
   phaseMarks,
   planEnd,
+  slotOf,
   startForEnd,
   templateKind,
   weeksOf,
@@ -55,9 +57,23 @@ describe("plan helpers", () => {
   });
 
   it("offers a copy's name unless the draft was renamed", () => {
-    expect(newTemplateName("Base 12", "Base 12")).toBe("Base 12 (copy)");
-    expect(newTemplateName("Base 12", "My base")).toBe("My base");
-    expect(newTemplateName("Base 12", " ")).toBe("Base 12 (copy)");
+    expect(copyName("Base 12", "Base 12")).toBe("Base 12 (copy)");
+    expect(copyName("Base 12", "My base")).toBe("My base");
+    expect(copyName("Base 12", " ")).toBe("Base 12 (copy)");
+  });
+
+  it("finds the slot a laid-out workout came from", () => {
+    const base = { ...newPhase(), weeks: 2, slots: [newSlot("a", 1), { ...newSlot("a", 1), time: "18:00:00" }, newSlot("b", 5)] };
+    const build = { ...newPhase("build"), weeks: 1, slots: [newSlot("b", 5)] };
+    const spec = { ...newSpec(), phases: [base, build] };
+    // Starts the week of Monday 2026-03-02.
+    expect(slotOf(spec, "2026-03-04", "2026-03-10", "a", null)).toEqual({ phase: 0, slot: 0 });
+    expect(slotOf(spec, "2026-03-04", "2026-03-10", "a", "18:00:00")).toEqual({ phase: 0, slot: 1 });
+    expect(slotOf(spec, "2026-03-04", "2026-03-14", "b", null)).toEqual({ phase: 0, slot: 2 });
+    expect(slotOf(spec, "2026-03-04", "2026-03-21", "b", null)).toEqual({ phase: 1, slot: 0 });
+    expect(slotOf(spec, "2026-03-04", "2026-03-21", "a", null)).toBeNull();
+    expect(slotOf(spec, "2026-03-04", "2026-03-28", "b", null)).toBeNull();
+    expect(slotOf(spec, "2026-03-04", "2026-03-01", "b", null)).toBeNull();
   });
 
   it("names and sums up lifting exports", () => {

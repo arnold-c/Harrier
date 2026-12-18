@@ -109,14 +109,36 @@ export function templateKind(t: PlanTemplate): "built-in" | "edited built-in" | 
   return t.builtin ? "built-in" : t.replaces ? "edited built-in" : "custom";
 }
 
-/** The name offered for a new template saved from one named `original`, now named `current`. */
-export function newTemplateName(original: string, current: string): string {
+/** The name offered for a copy of something named `original`, renamed `current` in its editor. */
+export function copyName(original: string, current: string): string {
   return current.trim() && current !== original ? current : `${original} (copy)`;
 }
 
 /** The template with id `id`, or the one saved over it when `id` is a built-in's. */
 export function findTemplate(templates: PlanTemplate[], id: string | null | undefined): PlanTemplate | undefined {
   return templates.find((t) => t.id === id) ?? templates.find((t) => t.replaces === id);
+}
+
+/** Where a phase's weekly slot sits in a plan's phases. */
+export type SlotRef = { phase: number; slot: number };
+
+/**
+ * The slot a plan laid out from `start` puts workout `workoutId` on
+ * `date` (at `time`) from, or null when none does.
+ */
+export function slotOf(spec: PlanSpec, start: string, date: string, workoutId: string, time: string | null): SlotRef | null {
+  const days = Math.round((parseDate(date).getTime() - parseDate(mondayOf(start)).getTime()) / 86_400_000);
+  if (days < 0) return null;
+  let week = Math.floor(days / 7);
+  const day = days % 7;
+  for (const [phase, p] of spec.phases.entries()) {
+    if (week < p.weeks) {
+      const slot = p.slots.findIndex((s) => s.day === day && s.workout_id === workoutId && (s.time ?? null) === time);
+      return slot >= 0 ? { phase, slot } : null;
+    }
+    week -= p.weeks;
+  }
+  return null;
 }
 
 export function today(): string {

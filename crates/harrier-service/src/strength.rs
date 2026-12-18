@@ -252,7 +252,9 @@ mod tests {
             let lib = Library::open(dir.path()).unwrap();
             let bytes = std::fs::read(&path).unwrap();
             let name = path.file_name().unwrap().to_str();
-            let reports = lib.import_bytes(&bytes, name, DuplicatePolicy::Ask).unwrap();
+            let reports = lib
+                .import_bytes(&bytes, name, DuplicatePolicy::Ask)
+                .unwrap();
             let ImportOutcome::Imported { id } = reports[0].outcome else {
                 panic!("{reports:?}")
             };
@@ -282,9 +284,15 @@ mod tests {
             let (history, ..) = lib
                 .build_capacity_history("e1rm_back_squat", day, day)
                 .unwrap();
-            let obs: Vec<_> = history.iter().flat_map(|d| d.observations.clone()).collect();
+            let obs: Vec<_> = history
+                .iter()
+                .flat_map(|d| d.observations.clone())
+                .collect();
             assert_eq!(obs.len(), 1, "{obs:?}");
-            assert_eq!((obs[0].kind, obs[0].rir), (ObservationKind::SubMaximal, Some(3.0)));
+            assert_eq!(
+                (obs[0].kind, obs[0].rir),
+                (ObservationKind::SubMaximal, Some(3.0))
+            );
             assert!(obs[0].value > 135.0 * lb * 1.4);
         }
     }

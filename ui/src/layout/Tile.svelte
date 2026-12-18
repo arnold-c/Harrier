@@ -6,6 +6,7 @@
   import { currentTheme } from "../lib/appearance";
   import type { ColourTheme } from "../lib/themes";
   import { fontScale } from "../lib/display";
+  import { paletteVersion } from "../lib/palette";
   import type { AnyChart, ChartContext, ChartInstance, DataResult } from "../charts/types";
   import { withDefaults } from "./page";
   import type { Tile } from "./page";
@@ -69,8 +70,9 @@
       error = e instanceof Error ? e.message : String(e);
       return;
     }
-    // Text size changes chart margins, so it redraws too.
-    const key = JSON.stringify([tile.chart, config, requests, version, $fontScale]);
+    // Text size changes chart margins, and sport and stream colours what
+    // they draw with, so they redraw too.
+    const key = JSON.stringify([tile.chart, config, requests, version, $fontScale, $paletteVersion]);
     if (key !== lastKey || ctx !== mountedCtx || $currentTheme !== mountedTheme) refresh(chart, config, key);
   });
 

@@ -24,10 +24,9 @@
     type CombineOp,
     type FilterClause,
   } from "../../lib/activity-query";
+  import { activitySportColour, activitySportKey, sportDef, sports } from "../../lib/sports.svelte";
   import {
     SPORT_COLOURS,
-    SPORT_LABELS,
-    SUB_SPORTS,
     WORKOUT_ZONES,
     activityDate,
     activityTime,
@@ -116,10 +115,23 @@
   let floatDrag: { startX: number; startY: number; origX: number; origY: number } | null = null;
   let exprToggle = $state(false);
   let text = $state("");
-  // "" for all, "bike" for a sport, "bike/road" for one of its sub-sports.
+  // "" for all, "bike" for a sport, "bike/road" for one of its sub-sports;
+  // the user's own sports by their keys too.
   let kind = $state("");
-  const sport = $derived(kind.split("/")[0] as Sport | "");
+  const sport = $derived(kind.split("/")[0]);
   const subSport = $derived(kind.split("/")[1] ?? null);
+  /** The built-in sport the chosen sport counts as, for the backend's filter. */
+  const serverSports = $derived.by((): Sport[] => {
+    const def = sport ? sportDef(sport) : undefined;
+    return def ? [def.base] : [];
+  });
+  /**
+   * Whether the backend's sport filter cannot tell the chosen sport apart:
+   * it is one of the user's own, or a built-in one some of theirs count as.
+   */
+  const ownSportsShareFilter = $derived(
+    serverSports.length > 0 && sports.all.some((d) => !d.builtin && d.base === serverSports[0]),
+  );
   // Selected period: "All years", a calendar year, or an Overview season/block/phase.
   let period = $state<PeriodValue>({ kind: "all" });
   let availableYears = $state<string[]>([]);
@@ -358,7 +370,7 @@
         op: clauseOps.sport,
         negate: clauseNeg.sport,
         expr,
-        test: (ctx) => ctx.activity.sport === sport && (!subSport || ctx.activity.sub_sport === subSport),
+        test: (ctx) => activitySportKey(ctx.activity) === sport && (!subSport || ctx.activity.sub_sport === subSport),
       });
     }
 
@@ -456,6 +468,7 @@
 
   const needsClientEval = $derived(
     exprMode ||
+      ownSportsShareFilter ||
       selectedStreams.length > 0 ||
       Boolean(selectedSegmentId) ||
       Boolean(selectedRouteId) ||
@@ -787,7 +800,7 @@
       } else {
         const base = {
           text: text.trim() || null,
-          sports: sport ? [sport] : [],
+          sports: serverSports,
           sub_sports: subSport ? [subSport] : [],
           rpes: rpe ? [Number(rpe)] : [],
           workout_zones: zone ? [Number(zone)] : [],
@@ -879,7 +892,7 @@
     try {
       const before = await api.listActivities({
         text: exprMode ? null : text.trim() || null,
-        sports: sport ? [sport] : [],
+        sports: serverSports,
         sub_sports: subSport ? [subSport] : [],
         rpes: rpe ? [Number(rpe)] : [],
         workout_zones: zone ? [Number(zone)] : [],
@@ -896,7 +909,7 @@
       if (!target) {
         const after = await api.listActivities({
           text: exprMode ? null : text.trim() || null,
-          sports: sport ? [sport] : [],
+          sports: serverSports,
           sub_sports: subSport ? [subSport] : [],
           rpes: rpe ? [Number(rpe)] : [],
           workout_zones: zone ? [Number(zone)] : [],
@@ -1321,17 +1334,17 @@
         <div class="filter-row">
           <select class="grow" bind:value={kind} onchange={cancelLocate} title="Sport">
             <option value="">All sports</option>
-            {#each Object.entries(SPORT_LABELS) as [key, label] (key)}
-              {@const subs = SUB_SPORTS[key as Sport]}
-              {#if subs.length}
-                <optgroup {label}>
-                  <option value={key}>All {label.toLowerCase()}</option>
-                  {#each subs as sub (sub)}
-                    <option value={`${key}/${sub}`}>{subSportLabel(sub)}</option>
+            <!-- Hidden sports too, as their activities stay. -->
+            {#each sports.all as d (d.key)}
+              {#if d.sub_sports.length}
+                <optgroup label={d.label}>
+                  <option value={d.key}>All {d.label.toLowerCase()}</option>
+                  {#each d.sub_sports as sub (sub)}
+                    <option value={`${d.key}/${sub}`}>{subSportLabel(sub)}</option>
                   {/each}
                 </optgroup>
               {:else}
-                <option value={key}>{label}</option>
+                <option value={d.key}>{d.label}</option>
               {/if}
             {/each}
           </select>
@@ -1591,7 +1604,7 @@
         onclick={(e) => clickRow(e, a.id)}
         oncontextmenu={(e) => openMenu(e, a.id)}
       >
-        <span class="bar" style:background={SPORT_COLOURS[a.sport]}></span>
+        <span class="bar" style:background={activitySportColour(a)}></span>
         <div class="grow">
           <div class="row">
             <strong class="grow name">{label || a.name}</strong>

@@ -10,7 +10,8 @@
   import { runAction } from "../../app/actions";
   import { askConfirm } from "../../lib/ask";
   import { escapeClose } from "../../lib/escape";
-  import { SPORT_COLOURS, activityDate, activityTime, addDays, duration } from "../../lib/format";
+  import { activityDate, activityTime, addDays, duration } from "../../lib/format";
+  import { activitySportColour } from "../../lib/sports.svelte";
   import { GROUP_KINDS, gapSeconds, kindTitle, memberName, moveMember, transitionFits } from "../../lib/groups";
   import { byStart } from "../../lib/merge";
   import { parseClock } from "../../lib/workouts";
@@ -179,7 +180,7 @@
           <li>
             <label class="row">
               <input type="checkbox" bind:checked={ticked[a.id]} />
-              <span class="bar" style:background={SPORT_COLOURS[a.sport]}></span>
+              <span class="bar" style:background={activitySportColour(a)}></span>
               <span class="grow">{a.name}</span>
               <span class="muted">{when(a)}</span>
             </label>
@@ -220,7 +221,7 @@
             </li>
           {/if}
           <li class="part row" class:transition={m.role === "transition"}>
-            <span class="bar" style:background={a ? SPORT_COLOURS[a.sport] : "var(--muted)"}></span>
+            <span class="bar" style:background={a ? activitySportColour(a) : "var(--muted)"}></span>
             <select bind:value={m.role} aria-label="Part">
               <option value="leg">Leg</option>
               <option value="transition">Transition</option>

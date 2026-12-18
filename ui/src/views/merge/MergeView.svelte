@@ -10,7 +10,8 @@
   import type { MergeFieldHighlight, MergeRequest } from "../../app/review";
   import { bindings, onActions, shortcutHint } from "../../app/actions";
   import { notify } from "../../lib/ask";
-  import { SPORT_COLOURS, activityTime, duration, signedDuration } from "../../lib/format";
+  import { activityTime, duration, signedDuration } from "../../lib/format";
+  import { activitySportColour } from "../../lib/sports.svelte";
   import {
     alignmentText,
     fieldDiffKind,
@@ -399,7 +400,7 @@
                   onclick={(e) => pickPart(e, i, a.id)}
                 >
                   <div class="row">
-                    <span class="bar" style:background={SPORT_COLOURS[a.sport]}></span>
+                    <span class="bar" style:background={activitySportColour(a)}></span>
                     <strong class="grow">{i + 1}. {a.name}</strong>
                     {#if mode === "combine" && i === 0}<span class="chip" style:background="var(--accent)">base</span>{/if}
                     <button disabled={busy || i === 0} onclick={(e) => {

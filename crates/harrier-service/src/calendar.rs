@@ -36,6 +36,8 @@ pub struct ManualActivity {
 pub struct CalendarActivity {
     pub id: ActivityId,
     pub sport: Sport,
+    /// The user's own sport, by its key; see `NewActivity::custom_sport`.
+    pub custom_sport: Option<String>,
     pub name: String,
     pub duration_s: f64,
     pub distance_m: Option<f64>,
@@ -277,6 +279,7 @@ impl Library {
             day.activities.push(CalendarActivity {
                 id: a.id,
                 sport: f.sport,
+                custom_sport: f.custom_sport.clone(),
                 name: f.name.clone(),
                 duration_s: f.duration_s,
                 distance_m: f.distance_m,

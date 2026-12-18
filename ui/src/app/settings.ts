@@ -5,6 +5,7 @@ import { writable } from "svelte/store";
 export const SETTINGS_TABS = [
   { id: "general", label: "General" },
   { id: "appearance", label: "Appearance" },
+  { id: "sports", label: "Sports" },
   { id: "library", label: "Library" },
   { id: "import", label: "Import" },
   { id: "maps", label: "Maps" },

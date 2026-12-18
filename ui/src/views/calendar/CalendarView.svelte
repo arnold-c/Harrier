@@ -13,6 +13,7 @@
   import { wheelScroll } from "../../lib/wheel-scroll";
   import type { Span, WeekStart } from "../../lib/calendar";
   import { SPORT_COLOURS, SPORT_LABELS, distance, duration, isoDate, weight } from "../../lib/format";
+  import { activitySportColour, activitySportLabel } from "../../lib/sports.svelte";
   import { openActivity } from "../../layout/context";
   import { currentTheme } from "../../lib/appearance";
   import { bumpData, dataVersion, sportUnits, units } from "../../state/context";
@@ -206,8 +207,8 @@
           {#each day.activities as a (a.id)}
             <button
               class="chip-btn"
-              style:background={SPORT_COLOURS[a.sport]}
-              title={`${a.name} · ${SPORT_LABELS[a.sport]}`}
+              style:background={activitySportColour(a)}
+              title={`${a.name} · ${activitySportLabel(a)}`}
               onclick={(e) => {
                 e.stopPropagation();
                 openActivity(a.id);

@@ -9,7 +9,9 @@
   import type { Sport } from "../../api/client";
   import { onActions } from "../../app/actions";
   import { MERGE_CTA_LABEL, mergeFieldHighlights, openDuplicateMerge, pendingMergesByActivity } from "../../app/review";
-  import { SPORT_COLOURS, SPORT_LABELS, SUB_SPORTS, activityDate, activityTime, placesSummary, subSportKey, subSportLabel } from "../../lib/format";
+  import { SPORT_LABELS, activityDate, activityTime, placesSummary, subSportKey, subSportLabel } from "../../lib/format";
+  import { sportPatch } from "../../lib/sports";
+  import { activitySportColour, activitySportKey, pickableSports, sports, subSportsOf } from "../../lib/sports.svelte";
   import { makeContext } from "../../layout/context";
   import { askConfirm, askText, notify } from "../../lib/ask";
   import { candidateFor, dropCandidate, routeCandidates, sessionSkippedRouteActivities, skipRouteForNow } from "../../lib/segments";
@@ -181,20 +183,23 @@
     bumpData();
   }
 
+  /** The activity's sport among the user's sports: its own one, else the built-in one. */
+  const sportKey = $derived(activity ? activitySportKey(activity) : "");
+
   // The sport's common sub-sports, plus the activity's own if it is another.
   const subSports = $derived.by(() => {
     if (!activity) return [];
-    const common = SUB_SPORTS[activity.sport];
+    const common = subSportsOf(sportKey);
     const own = activity.sub_sport;
     return own && !common.includes(own) ? [...common, own] : common;
   });
 
-  async function changeSport(sport: Sport) {
+  async function changeSport(key: string) {
     if (!activity) return;
     // A sub-sport only carries over when the new sport has it too.
-    const sub = activity.sub_sport;
-    const keep = sub !== null && SUB_SPORTS[sport].includes(sub);
-    await api.updateActivity(activity.id, { sport, sub_sport: keep ? sub : null });
+    const patch = sportPatch(key, sports.all, activity.sub_sport);
+    if (!patch) return;
+    await api.updateActivity(activity.id, patch);
     bumpData();
   }
 
@@ -252,12 +257,12 @@
       >
         <select
           class="sport"
-          style:background={SPORT_COLOURS[activity.sport]}
-          value={activity.sport}
-          onchange={(e) => changeSport((e.target as HTMLSelectElement).value as Sport)}
+          style:background={activitySportColour(activity)}
+          value={sportKey}
+          onchange={(e) => changeSport((e.target as HTMLSelectElement).value)}
         >
-          {#each Object.entries(SPORT_LABELS) as [key, label] (key)}
-            <option value={key}>{label}</option>
+          {#each pickableSports(sportKey) as d (d.key)}
+            <option value={d.key}>{d.label}</option>
           {/each}
         </select>
         {#if sportDiff}

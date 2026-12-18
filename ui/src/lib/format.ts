@@ -138,45 +138,9 @@ export function metric(value: number | null | undefined, unit: Unit, units: Unit
   }
 }
 
-export const SPORT_LABELS: Record<Sport, string> = {
-  bike: "Bike",
-  run: "Run",
-  swim: "Swim",
-  walk: "Walk",
-  hike: "Hike",
-  row: "Row",
-  ski: "Ski",
-  strength: "Strength",
-  other: "Other",
-};
-
-/**
- * Common sub-sports per sport, by their FIT names so they match imported
- * files and sub-sport thresholds and zones. Any other name is allowed too.
- */
-export const SUB_SPORTS: Record<Sport, string[]> = {
-  bike: [
-    "road",
-    "mountain",
-    "gravel_cycling",
-    "commuting",
-    "indoor_cycling",
-    "virtual_activity",
-    "cyclocross",
-    "track_cycling",
-    "downhill",
-    "e_bike_fitness",
-    "e_bike_mountain",
-  ],
-  run: ["street", "trail", "track", "treadmill", "indoor_running", "virtual_activity"],
-  swim: ["lap_swimming", "open_water"],
-  walk: ["casual_walking", "speed_walking", "indoor_walking"],
-  hike: [],
-  row: ["indoor_rowing"],
-  ski: ["skate_skiing", "backcountry", "resort", "indoor_skiing"],
-  strength: ["strength_training", "cardio_training", "flexibility_training"],
-  other: ["yoga", "pilates", "elliptical", "stair_climbing"],
-};
+// Sport names, colours and sub-sports, with the user's changes from
+// Settings → Sports.
+export { SPORT_COLOURS, SPORT_LABELS, SUB_SPORTS } from "./sports.svelte";
 
 const SUB_SPORT_LABELS: Record<string, string> = {
   mountain: "Mountain bike",
@@ -226,18 +190,6 @@ export function placeRegion(place: string): string {
 export function placesSummary(places: string[]): string {
   return places.map(placeName).join(" → ");
 }
-
-export const SPORT_COLOURS: Record<Sport, string> = {
-  bike: "#4e79a7",
-  run: "#e15759",
-  swim: "#76b7b2",
-  walk: "#59a14f",
-  hike: "#8cd17d",
-  row: "#b07aa1",
-  ski: "#9c755f",
-  strength: "#f28e2b",
-  other: "#bab0ac",
-};
 
 /** `YYYY-MM-DD` of a local date. */
 export function isoDate(d: Date): string {

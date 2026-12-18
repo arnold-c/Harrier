@@ -6,7 +6,8 @@
   import type { Activity, MergeMode } from "../../api/client";
   import { showFullScreen } from "../../app/review";
   import { escapeClose } from "../../lib/escape";
-  import { SPORT_COLOURS, activityDate, activityTime, addDays, distance, duration } from "../../lib/format";
+  import { activityDate, activityTime, addDays, distance, duration } from "../../lib/format";
+  import { activitySportColour } from "../../lib/sports.svelte";
   import { MODE_LABELS, byStart, guessMode } from "../../lib/merge";
   import { sportUnits } from "../../state/context";
 
@@ -61,7 +62,7 @@
         <li>
           <label class="row">
             <input type="checkbox" bind:checked={ticked[a.id]} />
-            <span class="bar" style:background={SPORT_COLOURS[a.sport]}></span>
+            <span class="bar" style:background={activitySportColour(a)}></span>
             <span class="grow">{a.name}</span>
             <span class="muted">{activityTime(a.start_utc, a.tz_offset_s)} · {duration(a.duration_s)}{a.distance_m ? ` · ${distance(a.distance_m, $sportUnits(a.sport, a.sub_sport))}` : ""}</span>
           </label>

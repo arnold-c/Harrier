@@ -716,6 +716,8 @@ export type BundlePreview = {
 export type CalendarActivity = {
 	id: number,
 	sport: Sport,
+	/**  The user's own sport, by its key; see `NewActivity::custom_sport`. */
+	custom_sport: string | null,
 	name: string,
 	duration_s: number,
 	distance_m: number | null,

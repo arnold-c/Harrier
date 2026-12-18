@@ -4,7 +4,8 @@
   // accepting or skipping it.
   import { onMount } from "svelte";
   import { errorMessage } from "../api/client";
-  import { SPORT_COLOURS, activityTime, duration } from "../lib/format";
+  import { activityTime, duration } from "../lib/format";
+  import { activitySportColour } from "../lib/sports.svelte";
   import { tidyLabel } from "../lib/merge";
   import SplitView from "../layout/SplitView.svelte";
   import ActivityPane from "../views/activities/ActivityPane.svelte";
@@ -74,7 +75,7 @@
             {@const a = s.activity}
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
             <li class:selected={a.id === current} onclick={() => (current = a.id)}>
-              <span class="bar" style:background={SPORT_COLOURS[a.sport]}></span>
+              <span class="bar" style:background={activitySportColour(a)}></span>
               <div class="grow">
                 <div class="row">
                   <strong class="grow name">{a.name}</strong>

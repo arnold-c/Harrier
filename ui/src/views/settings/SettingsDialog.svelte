@@ -21,6 +21,7 @@
   import PageImport from "./PageImport.svelte";
   import PlannerSettings from "./PlannerSettings.svelte";
   import PlanTabSettings from "./PlanTabSettings.svelte";
+  import SportSettings from "./SportSettings.svelte";
   import CalendarFeedSettings from "./CalendarFeedSettings.svelte";
   import Plugins from "./Plugins.svelte";
   import UnitSettings from "./UnitSettings.svelte";
@@ -30,6 +31,7 @@
   const SECTIONS: Record<SettingsTab, Component[]> = {
     general: [GeneralSettings, UnitSettings],
     appearance: [AppearanceSettings, ColourThemes],
+    sports: [SportSettings],
     library: [LibrarySettings],
     import: [AutoImportSettings, MatchSettings, MergeSettings],
     maps: [MapSettings],

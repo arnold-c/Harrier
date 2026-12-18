@@ -5,7 +5,8 @@
   import { api, errorMessage, inTauri } from "../api/client";
   import type { StagedActivity } from "../api/client";
   import { escapeClose } from "../lib/escape";
-  import { SPORT_COLOURS, activityTime, distance, duration } from "../lib/format";
+  import { activityTime, distance, duration } from "../lib/format";
+  import { activitySportColour } from "../lib/sports.svelte";
   import { MERGE_KIND_LABELS, NO_FILTERS, describeMatch, mergeKind, passes, within } from "../lib/matching";
   import type { ReviewFilters } from "../lib/matching";
   import { byStart, guessMode, labelAsGroup, labelProblems, mergeGroups, suggestGroups, tidyLabel } from "../lib/merge";
@@ -242,7 +243,7 @@
                   />
                 </td>
                 <td class="name">
-                  <span class="bar" style:background={SPORT_COLOURS[a.sport]}></span>
+                  <span class="bar" style:background={activitySportColour(a)}></span>
                   {a.name}
                   {#if s.from_library}
                     <span class="chip dup-tag" title="From the library: a duplicate scan moved it here. Accept puts it back; skipping deletes it (Settings → Import lists it)">

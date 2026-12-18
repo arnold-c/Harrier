@@ -50,10 +50,25 @@ export function runsIn(phase: PlanPhase, slot: PlanSlot, week: number): boolean 
   return w === null || week % cycleOf(phase) === w - 1;
 }
 
-/** The phase with a rotation of `cycle` weeks; slots for weeks past it fall every week. */
+/**
+ * The phase with a rotation of `cycle` weeks. Starting a rotation puts
+ * every slot in its week 1; in a shorter rotation, slots for weeks past it
+ * go to week 1; with none, slots fall every week.
+ */
 export function withCycle(phase: PlanPhase, cycle: number): PlanPhase {
   const n = Math.max(1, Math.floor(cycle) || 1);
-  return { ...phase, cycle: n, slots: phase.slots.map((s) => ((s.week ?? 0) > n ? { ...s, week: null } : s)) };
+  const week = (s: PlanSlot): number | null => {
+    if (n === 1) return null;
+    if (cycleOf(phase) === 1) return 1;
+    const w = s.week ?? null;
+    return w !== null && w > n ? 1 : w;
+  };
+  return { ...phase, cycle: n, slots: phase.slots.map((s) => ({ ...s, week: week(s) })) };
+}
+
+/** The phase with slots `slots` (indices) moved to rotation week `week`, or every week for null. */
+export function moveToWeek(phase: PlanPhase, slots: number[], week: number | null): PlanPhase {
+  return { ...phase, slots: phase.slots.map((s, i) => (slots.includes(i) ? { ...s, week } : s)) };
 }
 
 /** A phase's slots by rotation week: every week first, then week 1, 2…; indices into its slots. */

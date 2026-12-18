@@ -12,6 +12,8 @@
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { Event, LibraryWorkout, ParseError, PlanPhase, PlanSpec, PlannedView } from "../../api/bindings";
   import { askText, notify } from "../../lib/ask";
+  import { draggable, dropzone, type DragPayload } from "../../lib/drag";
+  import { clickSelect, modifiersOf, type Selection } from "../../lib/selection";
   import { newWorkout, type EditorAction } from "../../lib/workouts";
   import { bumpData, dataVersion } from "../../state/context";
   import WorkoutEditor from "../workouts/WorkoutEditor.svelte";
@@ -24,6 +26,7 @@
     copyName,
     cycleOf,
     mondayOf,
+    moveToWeek,
     newPhase,
     newSlot,
     parsePattern,
@@ -170,7 +173,10 @@
     parseTimer = setTimeout(async () => {
       const parsed = await api.planTextParse(value);
       textError = parsed.error;
-      if (parsed.phases) draft.phases = parsed.phases;
+      if (parsed.phases) {
+        draft.phases = parsed.phases;
+        slotSel = { chosen: [], anchor: null };
+      }
     }, 300);
   }
 
@@ -180,6 +186,7 @@
     const ps = [...draft.phases];
     [ps[i], ps[j]] = [ps[j], ps[i]];
     draft.phases = ps;
+    slotSel = { chosen: [], anchor: null };
   }
 
   async function editWorkout(v: PlannedView) {
@@ -191,6 +198,39 @@
     } catch (e) {
       previewError = errorMessage(e);
     }
+  }
+
+  // Slots selected to drag to another week of their phase's rotation,
+  // keyed "phase:slot", in the order they are listed.
+  let slotSel = $state<Selection>({ chosen: [], anchor: null });
+  const slotKey = (phase: number, slot: number) => `${phase}:${slot}`;
+  const slotOrder = $derived(draft.phases.flatMap((p, i) => rotationGroups(p).flatMap((g) => g.slots.map((j) => slotKey(i, j)))));
+
+  /** What dragging slot `j` of phase `i` carries: the phase's selected slots when it is one, else it alone. */
+  function slotDrag(i: number, j: number): DragPayload {
+    const chosen = slotSel.chosen.includes(slotKey(i, j))
+      ? slotSel.chosen.filter((k) => k.startsWith(`${i}:`)).map((k) => Number(k.split(":")[1]))
+      : [j];
+    const name = workouts.find((w) => w.id === draft.phases[i].slots[j].workout_id)?.workout.name ?? "Workout";
+    return { kind: "slots", phase: i, slots: chosen, label: chosen.length > 1 ? `${chosen.length} workouts` : name };
+  }
+
+  /** Moves dragged slots to week `week` of phase `i`'s rotation; slots of other phases stay. */
+  function dropSlots(pl: DragPayload, i: number, week: number | null) {
+    if (pl.kind !== "slots" || pl.phase !== i) return;
+    draft.phases[i] = moveToWeek(draft.phases[i], pl.slots, week);
+  }
+
+  function addSlot(i: number, week: number | null) {
+    const phase = draft.phases[i];
+    phase.slots = [...phase.slots, newSlot(sorted[0].id, 1, week)];
+  }
+
+  /** Removes a slot; the selection, keyed by position, starts again. */
+  function removeSlot(i: number, j: number) {
+    const phase = draft.phases[i];
+    phase.slots = phase.slots.filter((_, k) => k !== j);
+    slotSel = { chosen: [], anchor: null };
   }
 
   /** Opens a new workout for `slot`, of the sport of the workout it has now. */
@@ -329,7 +369,10 @@
               <span class="grow"></span>
               <button title="Move up" onclick={() => movePhase(i, -1)}>↑</button>
               <button title="Move down" onclick={() => movePhase(i, 1)}>↓</button>
-              <button title="Remove phase" onclick={() => (draft.phases = draft.phases.filter((_, j) => j !== i))}>✕</button>
+              <button title="Remove phase" onclick={() => {
+                    draft.phases = draft.phases.filter((_, j) => j !== i);
+                    slotSel = { chosen: [], anchor: null };
+                  }}>✕</button>
             {/if}
           </div>
           <div class="row">
@@ -362,51 +405,49 @@
             </label>
           </div>
           {#each rotationGroups(phase) as g (g.week ?? 0)}
-            {#if cycleOf(phase) > 1}
-              <div class="group muted">{g.label}{#if g.week !== null} of {cycleOf(phase)}{/if}</div>
-            {/if}
-            {#each g.slots as j (j)}
-              <div class="row slot" class:rotated={cycleOf(phase) > 1}>
-                <select bind:value={phase.slots[j].day} disabled={readonly}>
-                  {#each DAY_NAMES as d, k (d)}<option value={k}>{d}</option>{/each}
-                </select>
-                <input
-                  type="time"
-                  value={phase.slots[j].time?.slice(0, 5) ?? ""}
-                  disabled={readonly}
-                  onchange={(e) => {
-                    const v = (e.target as HTMLInputElement).value;
-                    phase.slots[j].time = v ? `${v}:00` : null;
-                  }}
-                />
-                <select class="grow" bind:value={phase.slots[j].workout_id} disabled={readonly}>
-                  {#each sorted as w (w.id)}<option value={w.id}>{SPORT_LABELS[w.workout.sport]} · {w.workout.name}</option>{/each}
-                </select>
-                {#if !readonly}<button title="Make a new workout for this slot" onclick={() => newWorkoutFor({ phase: i, slot: j })}>New…</button>{/if}
-                {#if cycleOf(phase) > 1}
-                  <select
-                    title="The week of the rotation this workout falls in"
-                    value={g.week ?? ""}
+            {@const rotating = cycleOf(phase) > 1}
+            <div
+              class="week-group"
+              class:rotating
+              use:dropzone={{ accepts: ["slots"], ondrop: (pl) => dropSlots(pl, i, g.week) }}
+            >
+              {#if rotating}
+                <div class="group muted">{g.label}{#if g.week !== null} of {cycleOf(phase)}{/if}</div>
+              {/if}
+              {#each g.slots as j (j)}
+                <div class="row slot" class:selected={slotSel.chosen.includes(slotKey(i, j))}>
+                  {#if rotating && !readonly}
+                    <button
+                      class="handle"
+                      title="Drag to another week. Click to select; shift-click selects a range, ⌘-click adds or removes one"
+                      use:draggable={slotDrag(i, j)}
+                      onclick={(e) => (slotSel = clickSelect(slotSel, slotOrder, slotKey(i, j), modifiersOf(e)))}>⠿</button
+                    >
+                  {/if}
+                  <select bind:value={phase.slots[j].day} disabled={readonly}>
+                    {#each DAY_NAMES as d, k (d)}<option value={k}>{d}</option>{/each}
+                  </select>
+                  <input
+                    type="time"
+                    value={phase.slots[j].time?.slice(0, 5) ?? ""}
                     disabled={readonly}
                     onchange={(e) => {
-                      const v = (e.target as HTMLSelectElement).value;
-                      phase.slots[j].week = v ? Number(v) : null;
+                      const v = (e.target as HTMLInputElement).value;
+                      phase.slots[j].time = v ? `${v}:00` : null;
                     }}
-                  >
-                    <option value="">Every week</option>
-                    {#each Array.from({ length: cycleOf(phase) }, (_, k) => k + 1) as w (w)}<option value={w}>Week {w}</option>{/each}
+                  />
+                  <select class="grow" bind:value={phase.slots[j].workout_id} disabled={readonly}>
+                    {#each sorted as w (w.id)}<option value={w.id}>{SPORT_LABELS[w.workout.sport]} · {w.workout.name}</option>{/each}
                   </select>
-                {/if}
-                <label class="muted" title="Untick to leave this workout out of the progression"><input type="checkbox" bind:checked={phase.slots[j].progress} disabled={readonly} /> progress</label>
-                {#if !readonly}<button title="Remove" onclick={() => (phase.slots = phase.slots.filter((_, k) => k !== j))}>✕</button>{/if}
-              </div>
-            {/each}
-            {#if !readonly && sorted.length}
-              <button
-                class:rotated={cycleOf(phase) > 1}
-                onclick={() => (phase.slots = [...phase.slots, newSlot(sorted[0].id, 1, g.week)])}>+ Slot{g.week !== null ? ` in week ${g.week}` : ""}</button
-              >
-            {/if}
+                  {#if !readonly}<button title="Make a new workout for this slot" onclick={() => newWorkoutFor({ phase: i, slot: j })}>New…</button>{/if}
+                  <label class="muted" title="Untick to leave this workout out of the progression"><input type="checkbox" bind:checked={phase.slots[j].progress} disabled={readonly} /> progress</label>
+                  {#if !readonly}<button title="Remove" onclick={() => removeSlot(i, j)}>✕</button>{/if}
+                </div>
+              {/each}
+              {#if !readonly && sorted.length}
+                <button onclick={() => addSlot(i, g.week)}>+ Slot{g.week !== null ? ` in week ${g.week}` : ""}</button>
+              {/if}
+            </div>
           {/each}
         </div>
       {/each}
@@ -542,8 +583,29 @@
     font-weight: 600;
     margin-top: 4px;
   }
-  .rotated {
-    margin-left: 10px;
+  .week-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .week-group > button {
+    align-self: flex-start;
+  }
+  .week-group.rotating {
+    border: 1px dashed transparent;
+    border-radius: 4px;
+    padding: 2px 4px 4px;
+  }
+  .slot.selected {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border-radius: 4px;
+  }
+  .handle {
+    cursor: grab;
+    padding: 0 4px;
+    border-color: transparent;
+    background: transparent;
+    color: var(--muted);
   }
   .slot-workout {
     display: flex;

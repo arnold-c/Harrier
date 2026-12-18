@@ -93,11 +93,14 @@
    * `copy`, copies) a planned one. `time` undefined keeps a moved
    * workout's time.
    */
+  /** What lands on a day: library workouts and planned ones. */
+  const CALENDAR_DROPS: DragPayload["kind"][] = ["workout", "planned"];
+
   async function drop(payload: DragPayload, copy: boolean, date: string, time?: string | null) {
     try {
       if (payload.kind === "workout") {
         await api.plannedPlace(date, time ?? null, payload.id);
-      } else {
+      } else if (payload.kind === "planned") {
         const p = view?.days.flatMap((d) => d.planned).find((x) => x.planned.id === payload.id);
         if (!p) return;
         const t = time === undefined ? (p.planned.time ?? null) : time;
@@ -180,7 +183,7 @@
           class:other={!inSpan(day.date, anchor, mode)}
           class:today={day.date === today}
           onclick={() => (openDay = day)}
-          use:dropzone={{ ondrop: (pl, copy) => drop(pl, copy, day.date, mode === "week" ? null : undefined) }}
+          use:dropzone={{ accepts: CALENDAR_DROPS, ondrop: (pl, copy) => drop(pl, copy, day.date, mode === "week" ? null : undefined) }}
         >
           <div class="row top">
             <span class="num">{dayLabel(day.date, day.date === span.from)}</span>
@@ -210,7 +213,7 @@
             {#each day.planned.filter((p) => !p.planned.time) as p (p.planned.id)}{@render plannedChip(p)}{/each}
             <div class="slots">
               {#each HOURS as h (h)}
-                <div class="slot" use:dropzone={{ ondrop: (pl, copy) => drop(pl, copy, day.date, hh(h)) }}>
+                <div class="slot" use:dropzone={{ accepts: CALENDAR_DROPS, ondrop: (pl, copy) => drop(pl, copy, day.date, hh(h)) }}>
                   <span class="hour">{h}</span>
                   {#each day.planned.filter((p) => p.planned.time && hourOf(p.planned.time) === h) as p (p.planned.id)}
                     {@render plannedChip(p)}

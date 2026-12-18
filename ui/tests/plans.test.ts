@@ -8,6 +8,7 @@ import {
   newSpec,
   copyName,
   findTemplate,
+  moveToWeek,
   rotationGroups,
   runsIn,
   withCycle,
@@ -98,10 +99,22 @@ describe("plan helpers", () => {
     // Back to every week: one group, and the weeks no longer apply.
     const weekly = withCycle(phase, 1);
     expect(rotationGroups(weekly).map((g) => g.slots)).toEqual([[0, 1, 2]]);
+    expect(weekly.slots.map((s) => s.week)).toEqual([null, null, null]);
     expect(runsIn(weekly, weekly.slots[1], 0)).toBe(true);
-    // A shorter rotation drops weeks past it.
-    expect(withCycle({ ...phase, cycle: 3, slots: [newSlot("y", 0, 3), newSlot("a", 1, 1)] }, 2).slots.map((s) => s.week)).toEqual([null, 1]);
+    // Starting a rotation puts every slot in week 1.
+    expect(withCycle(weekly, 2).slots.map((s) => s.week)).toEqual([1, 1, 1]);
+    // A longer rotation keeps every slot where it is; a shorter one moves weeks past it to week 1.
+    expect(withCycle(phase, 3).slots.map((s) => s.week)).toEqual([1, 2, null]);
+    const three = { ...phase, cycle: 3, slots: [newSlot("y", 0, 3), newSlot("a", 1, 2), newSlot("b", 5)] };
+    expect(withCycle(three, 2).slots.map((s) => s.week)).toEqual([1, 2, null]);
     expect(withCycle(phase, 0).cycle).toBe(1);
+  });
+
+  it("moves slots to another week of the rotation", () => {
+    const phase = { ...newPhase(), cycle: 2, slots: [newSlot("a", 1, 1), newSlot("b", 2, 1), newSlot("c", 3)] };
+    expect(moveToWeek(phase, [0, 2], 2).slots.map((s) => s.week)).toEqual([2, 1, 2]);
+    expect(moveToWeek(phase, [1], null).slots.map((s) => s.week)).toEqual([1, null, null]);
+    expect(moveToWeek(phase, [], 2)).toEqual(phase);
   });
 
   it("finds a rotated slot only in its weeks", () => {

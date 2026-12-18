@@ -6,10 +6,11 @@
 
 import { writable } from "svelte/store";
 
-/** What is being dragged. */
+/** What is being dragged: library or planned workouts, or a plan phase's slots (by index). */
 export type DragPayload =
   | { kind: "workout"; id: string; label: string }
-  | { kind: "planned"; id: number; label: string };
+  | { kind: "planned"; id: number; label: string }
+  | { kind: "slots"; phase: number; slots: number[]; label: string };
 
 export type DropOptions = {
   accepts?: DragPayload["kind"][];

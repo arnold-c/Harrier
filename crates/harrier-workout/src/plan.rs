@@ -59,10 +59,18 @@ pub struct PlanSlot {
     /// every slot's volume.
     #[serde(default = "yes")]
     pub progress: bool,
+    /// The week of its phase's rotation it falls in, from 1; every week
+    /// when unset.
+    #[serde(default)]
+    pub week: Option<u32>,
 }
 
 fn yes() -> bool {
     true
+}
+
+fn one() -> u32 {
+    1
 }
 
 /// A run of weeks with one purpose.
@@ -82,6 +90,10 @@ pub struct PlanPhase {
     /// Intensity change per load week, %.
     #[serde(default)]
     pub intensity_pct: f64,
+    /// Weeks in the rotation of slots, restarting with each phase: with 2,
+    /// slots for week 1 and week 2 alternate. 1 repeats every week.
+    #[serde(default = "one")]
+    pub cycle: u32,
     pub slots: Vec<PlanSlot>,
 }
 
@@ -124,6 +136,33 @@ pub struct PlannedSlot {
 }
 
 impl PlanPhase {
+    /// Whether `slot` falls in week `week` of the phase (from 0).
+    pub fn runs_in(&self, slot: &PlanSlot, week: u32) -> bool {
+        match slot.week {
+            Some(w) if self.cycle > 1 => week % self.cycle + 1 == w,
+            _ => true,
+        }
+    }
+
+    /// Why the phase's rotation cannot be laid out, if it cannot. Without a
+    /// rotation, slots' weeks are ignored.
+    pub fn rotation_error(&self) -> Option<String> {
+        if self.cycle == 0 {
+            return Some(format!("{}: a rotation is at least 1 week", self.name));
+        }
+        self.slots
+            .iter()
+            .filter(|_| self.cycle > 1)
+            .filter_map(|s| s.week)
+            .find(|w| *w == 0 || *w > self.cycle)
+            .map(|w| {
+                format!(
+                    "{}: a slot is for week {w} of a {}-week rotation",
+                    self.name, self.cycle
+                )
+            })
+    }
+
     fn factor(&self, week: u32) -> f64 {
         if self.pattern.is_empty() {
             1.0
@@ -164,7 +203,7 @@ impl PlanSpec {
         let mut out = Vec::new();
         for (i, phase) in self.phases.iter().enumerate() {
             for week in 0..phase.weeks {
-                for slot in &phase.slots {
+                for slot in phase.slots.iter().filter(|s| phase.runs_in(s, week)) {
                     let (volume_scale, intensity_scale) = phase.scales(slot, week);
                     out.push(PlannedSlot {
                         date: week_start + Duration::days(days_to(week_start, slot.day)),
@@ -251,6 +290,7 @@ mod tests {
             time: None,
             workout_id: id.into(),
             progress,
+            week: None,
         }
     }
 
@@ -266,6 +306,7 @@ mod tests {
                     pattern: vec![1.0, 1.0, 1.0, 0.6],
                     volume_pct: 10.0,
                     intensity_pct: 2.0,
+                    cycle: 1,
                     slots: vec![slot(1, "a", true), slot(5, "b", false)],
                 },
                 PlanPhase {
@@ -275,6 +316,7 @@ mod tests {
                     pattern: vec![0.5],
                     volume_pct: 0.0,
                     intensity_pct: 0.0,
+                    cycle: 1,
                     slots: vec![slot(2, "c", true)],
                 },
             ],
@@ -343,6 +385,56 @@ mod tests {
         assert_eq!(s.end_for_start(start), d(4, 9));
         assert!(s.generate(start).iter().all(|x| x.date <= d(4, 9)));
         assert_eq!(s.workout_ids(), vec!["a", "b", "c"]);
+    }
+
+    #[test]
+    fn slots_rotate_within_each_phase() {
+        let mut s = spec();
+        // Base alternates "a" (week 1) and "x" (week 2); "b" every week.
+        s.phases[0].cycle = 2;
+        s.phases[0].slots[0].week = Some(1);
+        s.phases[0].slots.push(PlanSlot {
+            week: Some(2),
+            ..slot(3, "x", true)
+        });
+        // The taper's rotation starts again at its week 1.
+        s.phases[1].cycle = 2;
+        s.phases[1].slots[0].week = Some(1);
+        let days = s.generate(d(3, 2));
+        let weeks_of = |id: &str| -> Vec<u32> {
+            days.iter()
+                .filter(|x| x.workout_id == id)
+                .map(|x| x.week)
+                .collect()
+        };
+        assert_eq!(weeks_of("a"), [0, 2, 4]);
+        assert_eq!(weeks_of("x"), [1, 3]);
+        assert_eq!(weeks_of("b"), [0, 1, 2, 3, 4]);
+        assert_eq!(weeks_of("c"), [0]);
+        let a = days
+            .iter()
+            .filter(|x| x.workout_id == "a")
+            .collect::<Vec<_>>();
+        assert!(
+            a[1].volume_scale > 1.1,
+            "progression runs through the phase's weeks"
+        );
+
+        // A week setting means nothing without a rotation.
+        s.phases[0].cycle = 1;
+        assert_eq!(
+            s.generate(d(3, 2))
+                .iter()
+                .filter(|x| x.workout_id == "x")
+                .count(),
+            5
+        );
+        assert_eq!(s.phases[0].rotation_error(), None);
+        s.phases[0].cycle = 2;
+        s.phases[0].slots[0].week = Some(3);
+        assert!(s.phases[0].rotation_error().unwrap().contains("week 3"));
+        s.phases[0].cycle = 0;
+        assert!(s.phases[0].rotation_error().is_some());
     }
 
     #[test]

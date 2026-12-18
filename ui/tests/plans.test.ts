@@ -8,6 +8,9 @@ import {
   newSpec,
   copyName,
   findTemplate,
+  rotationGroups,
+  runsIn,
+  withCycle,
   parsePattern,
   phaseMarks,
   planEnd,
@@ -79,6 +82,35 @@ describe("plan helpers", () => {
     expect(slotOf(spec, "2026-03-04", "2026-03-21", "a", null)).toBeNull();
     expect(slotOf(spec, "2026-03-04", "2026-03-28", "b", null)).toBeNull();
     expect(slotOf(spec, "2026-03-04", "2026-03-01", "b", null)).toBeNull();
+  });
+
+  it("rotates slots within a phase like the backend", () => {
+    const phase = { ...newPhase(), weeks: 4, cycle: 2, slots: [newSlot("a", 1, 1), newSlot("x", 1, 2), newSlot("b", 5)] };
+    const weeks = (i: number) => [0, 1, 2, 3].filter((w) => runsIn(phase, phase.slots[i], w));
+    expect(weeks(0)).toEqual([0, 2]);
+    expect(weeks(1)).toEqual([1, 3]);
+    expect(weeks(2)).toEqual([0, 1, 2, 3]);
+    expect(rotationGroups(phase).map((g) => [g.label, g.slots])).toEqual([
+      ["Every week", [2]],
+      ["Week 1", [0]],
+      ["Week 2", [1]],
+    ]);
+    // Back to every week: one group, and the weeks no longer apply.
+    const weekly = withCycle(phase, 1);
+    expect(rotationGroups(weekly).map((g) => g.slots)).toEqual([[0, 1, 2]]);
+    expect(runsIn(weekly, weekly.slots[1], 0)).toBe(true);
+    // A shorter rotation drops weeks past it.
+    expect(withCycle({ ...phase, cycle: 3, slots: [newSlot("y", 0, 3), newSlot("a", 1, 1)] }, 2).slots.map((s) => s.week)).toEqual([null, 1]);
+    expect(withCycle(phase, 0).cycle).toBe(1);
+  });
+
+  it("finds a rotated slot only in its weeks", () => {
+    const base = { ...newPhase(), weeks: 4, cycle: 2, slots: [newSlot("a", 1, 1), newSlot("a", 1, 2)] };
+    const spec = { ...newSpec(), phases: [base] };
+    // From Monday 2026-03-02: Tuesdays 3, 10, 17 March are weeks 0, 1, 2.
+    expect(slotOf(spec, "2026-03-02", "2026-03-03", "a", null)).toEqual({ phase: 0, slot: 0 });
+    expect(slotOf(spec, "2026-03-02", "2026-03-10", "a", null)).toEqual({ phase: 0, slot: 1 });
+    expect(slotOf(spec, "2026-03-02", "2026-03-17", "a", null)).toEqual({ phase: 0, slot: 0 });
   });
 
   it("names and sums up lifting exports", () => {

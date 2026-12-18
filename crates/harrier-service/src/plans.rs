@@ -174,6 +174,9 @@ impl Library {
                 "every phase needs at least a week".into(),
             ));
         }
+        if let Some(e) = spec.phases.iter().find_map(|p| p.rotation_error()) {
+            return Err(ServiceError::Invalid(e));
+        }
         for id in spec.workout_ids() {
             self.workout(id)?;
         }
@@ -566,6 +569,50 @@ mod tests {
             "the built-in is back"
         );
         assert!(lib.replace_builtin_template("builtin:nope", &spec).is_err());
+    }
+
+    #[test]
+    fn templates_rotate_workouts_week_by_week() {
+        let (_dir, lib) = lib();
+        let mut t = lib.plan_template("builtin:strength-maintenance-4").unwrap();
+        // Monday's session in week 1, Thursday's in week 2, of 2.
+        let phase = &mut t.spec.phases[0];
+        phase.cycle = 2;
+        phase.slots[0].week = Some(1);
+        phase.slots[1].week = Some(2);
+        let start = harrier_workout::plan::monday_of(today() + Duration::days(7));
+        let v = lib.preview_plan(&t.spec, start).unwrap();
+        let weekdays: Vec<i64> = v
+            .iter()
+            .map(|v| (v.planned.date - start).num_days())
+            .collect();
+        assert_eq!(
+            weekdays,
+            [0, 10, 14, 24],
+            "Mon, Thu, Mon, Thu of alternate weeks"
+        );
+
+        let saved = lib
+            .save_plan_template(&PlanTemplate {
+                id: String::new(),
+                builtin: false,
+                derived_from: None,
+                replaces: None,
+                spec: t.spec.clone(),
+            })
+            .unwrap();
+        assert_eq!(saved.spec.phases[0].cycle, 2);
+        t.spec.phases[0].slots[0].week = Some(3);
+        assert!(lib.preview_plan(&t.spec, start).is_ok());
+        assert!(
+            lib.save_plan_template(&PlanTemplate {
+                id: saved.id,
+                spec: t.spec,
+                ..saved
+            })
+            .is_err(),
+            "no week 3 in a 2-week rotation"
+        );
     }
 
     #[test]

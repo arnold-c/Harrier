@@ -1801,6 +1801,11 @@ export type PlanPhase = {
 	volume_pct?: number,
 	/**  Intensity change per load week, %. */
 	intensity_pct?: number,
+	/**
+	 *  Weeks in the rotation of slots, restarting with each phase: with 2,
+	 *  slots for week 1 and week 2 alternate. 1 repeats every week.
+	 */
+	cycle?: number,
 	slots: PlanSlot[],
 };
 
@@ -1827,6 +1832,11 @@ export type PlanSlot = {
 	 *  every slot's volume.
 	 */
 	progress?: boolean,
+	/**
+	 *  The week of its phase's rotation it falls in, from 1; every week
+	 *  when unset.
+	 */
+	week?: number | null,
 };
 
 /**  A whole plan: phases in order. */

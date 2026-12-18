@@ -1,8 +1,9 @@
 //! Plans as text, for writing a plan without the editor:
 //!
 //! ```text
-//! Phase "Base" 6w kind=base pattern=1,1,1,0.6 volume=+8% intensity=+0%
-//!   Tue 06:30 "Threshold 2×20"
+//! Phase "Base" 6w kind=base pattern=1,1,1,0.6 volume=+8% intensity=+0% cycle=2
+//!   Tue 06:30 "Threshold 2×20" week=1
+//!   Tue 06:30 "VO2max 5×4" week=2
 //!   Thu "Endurance 90 min"
 //!   Sat "Long ride 3 h" fixed
 //! Phase "Taper" 2w kind=taper pattern=0.7,0.5
@@ -11,10 +12,12 @@
 //!
 //! A phase line gives a quoted name and its length in weeks, then any of
 //! `kind=`, `pattern=` (week volume factors), `volume=` and `intensity=`
-//! (change per load week). Each slot line gives a weekday, an optional
-//! time, a workout by quoted name or by `#id`, and `fixed` to leave it out
-//! of the progression. Names resolve through the library; a name that is
-//! not unique prints as its id.
+//! (change per load week), and `cycle=` (weeks in its rotation of slots).
+//! Each slot line gives a weekday, an optional time, a workout by quoted
+//! name or by `#id`, `week=` for the week of the rotation it falls in
+//! (every week without it), and `fixed` to leave it out of the
+//! progression. Names resolve through the library; a name that is not
+//! unique prints as its id.
 
 use chrono::NaiveTime;
 
@@ -106,7 +109,14 @@ pub fn parse_phases(text: &str, names: &dyn WorkoutNames) -> Result<Vec<PlanPhas
             let phase = phases
                 .last_mut()
                 .ok_or_else(|| err(line, "start with a Phase line"))?;
-            phase.slots.push(parse_slot(&ws, line, names)?);
+            let slot = parse_slot(&ws, line, names)?;
+            if let Some(w) = slot.week.filter(|w| *w > phase.cycle) {
+                return Err(err(
+                    line,
+                    format!("week={w} is past the phase's cycle={}", phase.cycle),
+                ));
+            }
+            phase.slots.push(slot);
         }
     }
     Ok(phases)
@@ -129,6 +139,7 @@ fn parse_phase(ws: &[(String, bool)], line: usize) -> Result<PlanPhase, ParseErr
         pattern: vec![1.0],
         volume_pct: 0.0,
         intensity_pct: 0.0,
+        cycle: 1,
         slots: Vec::new(),
     };
     for (w, _) in it {
@@ -157,6 +168,13 @@ fn parse_phase(ws: &[(String, bool)], line: usize) -> Result<PlanPhase, ParseErr
             "intensity" => {
                 phase.intensity_pct = percent(value)
                     .ok_or_else(|| err(line, "intensity is a percentage, such as +1%"))?
+            }
+            "cycle" => {
+                phase.cycle = value
+                    .parse()
+                    .ok()
+                    .filter(|c| *c >= 1)
+                    .ok_or_else(|| err(line, "cycle is a number of weeks, such as 2"))?
             }
             _ => return Err(err(line, format!("unknown \"{key}\""))),
         }
@@ -201,9 +219,17 @@ fn parse_slot(
         _ => return Err(err(line, "a slot needs a workout: a quoted name or #id")),
     };
     let mut progress = true;
+    let mut week = None;
     for (w, _) in it {
         if w.eq_ignore_ascii_case("fixed") {
             progress = false;
+        } else if let Some(n) = w.to_ascii_lowercase().strip_prefix("week=") {
+            week = Some(
+                n.parse()
+                    .ok()
+                    .filter(|n| *n >= 1)
+                    .ok_or_else(|| err(line, "week is a week of the rotation, such as 2"))?,
+            );
         } else {
             return Err(err(line, format!("unknown \"{w}\"")));
         }
@@ -213,6 +239,7 @@ fn parse_slot(
         time,
         workout_id,
         progress,
+        week,
     })
 }
 
@@ -232,6 +259,10 @@ pub fn print_phases(phases: &[PlanPhase], names: &dyn WorkoutNames) -> String {
             if p.intensity_pct >= 0.0 { "+" } else { "" },
             p.intensity_pct,
         ));
+        if p.cycle > 1 {
+            let last = lines.last_mut().expect("just pushed");
+            last.push_str(&format!(" cycle={}", p.cycle));
+        }
         for s in &p.slots {
             let mut parts = vec![format!("  {}", DAYS[s.day.min(6) as usize].1)];
             if let Some(t) = s.time {
@@ -244,6 +275,9 @@ pub fn print_phases(phases: &[PlanPhase], names: &dyn WorkoutNames) -> String {
                 Some(n) => quote(&n),
                 None => format!("#{}", s.workout_id),
             });
+            if let Some(w) = s.week.filter(|_| p.cycle > 1) {
+                parts.push(format!("week={w}"));
+            }
             if !s.progress {
                 parts.push("fixed".into());
             }
@@ -281,6 +315,23 @@ mod tests {
         assert_eq!(phases[0].slots[2].workout_id, "7");
         assert_eq!(phases[1].intensity_pct, -1.5);
         assert_eq!(print_phases(&phases, &n), text);
+    }
+
+    #[test]
+    fn reads_and_prints_rotations() {
+        let text = "Phase \"Base\" 4w kind=base pattern=1 volume=+0% intensity=+0% cycle=2\n  Tue \"Threshold 2×20\" week=1\n  Tue #7 week=2 fixed\n  Sat #8";
+        let n = names();
+        let phases = parse_phases(text, &n).unwrap();
+        assert_eq!(phases[0].cycle, 2);
+        let weeks: Vec<Option<u32>> = phases[0].slots.iter().map(|s| s.week).collect();
+        assert_eq!(weeks, [Some(1), Some(2), None]);
+        assert!(!phases[0].slots[1].progress);
+        assert_eq!(print_phases(&phases, &n), text);
+
+        let e = parse_phases("Phase \"B\" 2w cycle=2\n  Mon #7 week=3", &n).unwrap_err();
+        assert_eq!(e.line, 2);
+        assert!(parse_phases("Phase \"B\" 2w cycle=0", &n).is_err());
+        assert!(parse_phases("Phase \"B\" 2w\n  Mon #7 week=x", &n).is_err());
     }
 
     #[test]

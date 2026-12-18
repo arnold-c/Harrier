@@ -22,6 +22,7 @@
     DAY_NAMES,
     PHASE_KINDS,
     copyName,
+    cycleOf,
     mondayOf,
     newPhase,
     newSlot,
@@ -29,12 +30,15 @@
     patternText,
     phaseMarks,
     planEnd,
+    rotationGroups,
     slotOf,
+    slotWeek,
     startForEnd,
     today,
     totalWeeks,
     weekdayOf,
     weeksOf,
+    withCycle,
     type PlanAction as Action,
     type SlotRef,
   } from "../../lib/plans";
@@ -344,32 +348,66 @@
             </label>
             <label class="muted">Volume <input type="number" step="0.5" class="num" bind:value={phase.volume_pct} disabled={readonly} /> %/wk</label>
             <label class="muted">Intensity <input type="number" step="0.5" class="num" bind:value={phase.intensity_pct} disabled={readonly} /> %/wk</label>
-          </div>
-          {#each phase.slots as slot, j (j)}
-            <div class="row slot">
-              <select bind:value={slot.day} disabled={readonly}>
-                {#each DAY_NAMES as d, k (d)}<option value={k}>{d}</option>{/each}
-              </select>
+            <label class="muted" title="Have the workouts differ from week to week, repeating every this many weeks; the rotation starts again with each phase">
+              Repeat every
               <input
-                type="time"
-                value={slot.time?.slice(0, 5) ?? ""}
+                type="number"
+                min="1"
+                class="num"
+                value={cycleOf(phase)}
                 disabled={readonly}
-                onchange={(e) => {
-                  const v = (e.target as HTMLInputElement).value;
-                  slot.time = v ? `${v}:00` : null;
-                }}
+                onchange={(e) => (draft.phases[i] = withCycle(phase, Number((e.target as HTMLInputElement).value)))}
               />
-              <select class="grow" bind:value={slot.workout_id} disabled={readonly}>
-                {#each sorted as w (w.id)}<option value={w.id}>{SPORT_LABELS[w.workout.sport]} · {w.workout.name}</option>{/each}
-              </select>
-              {#if !readonly}<button title="Make a new workout for this slot" onclick={() => newWorkoutFor({ phase: i, slot: j })}>New…</button>{/if}
-              <label class="muted" title="Untick to leave this workout out of the progression"><input type="checkbox" bind:checked={slot.progress} disabled={readonly} /> progress</label>
-              {#if !readonly}<button title="Remove" onclick={() => (phase.slots = phase.slots.filter((_, k) => k !== j))}>✕</button>{/if}
-            </div>
+              week{cycleOf(phase) === 1 ? "" : "s"}
+            </label>
+          </div>
+          {#each rotationGroups(phase) as g (g.week ?? 0)}
+            {#if cycleOf(phase) > 1}
+              <div class="group muted">{g.label}{#if g.week !== null} of {cycleOf(phase)}{/if}</div>
+            {/if}
+            {#each g.slots as j (j)}
+              <div class="row slot" class:rotated={cycleOf(phase) > 1}>
+                <select bind:value={phase.slots[j].day} disabled={readonly}>
+                  {#each DAY_NAMES as d, k (d)}<option value={k}>{d}</option>{/each}
+                </select>
+                <input
+                  type="time"
+                  value={phase.slots[j].time?.slice(0, 5) ?? ""}
+                  disabled={readonly}
+                  onchange={(e) => {
+                    const v = (e.target as HTMLInputElement).value;
+                    phase.slots[j].time = v ? `${v}:00` : null;
+                  }}
+                />
+                <select class="grow" bind:value={phase.slots[j].workout_id} disabled={readonly}>
+                  {#each sorted as w (w.id)}<option value={w.id}>{SPORT_LABELS[w.workout.sport]} · {w.workout.name}</option>{/each}
+                </select>
+                {#if !readonly}<button title="Make a new workout for this slot" onclick={() => newWorkoutFor({ phase: i, slot: j })}>New…</button>{/if}
+                {#if cycleOf(phase) > 1}
+                  <select
+                    title="The week of the rotation this workout falls in"
+                    value={g.week ?? ""}
+                    disabled={readonly}
+                    onchange={(e) => {
+                      const v = (e.target as HTMLSelectElement).value;
+                      phase.slots[j].week = v ? Number(v) : null;
+                    }}
+                  >
+                    <option value="">Every week</option>
+                    {#each Array.from({ length: cycleOf(phase) }, (_, k) => k + 1) as w (w)}<option value={w}>Week {w}</option>{/each}
+                  </select>
+                {/if}
+                <label class="muted" title="Untick to leave this workout out of the progression"><input type="checkbox" bind:checked={phase.slots[j].progress} disabled={readonly} /> progress</label>
+                {#if !readonly}<button title="Remove" onclick={() => (phase.slots = phase.slots.filter((_, k) => k !== j))}>✕</button>{/if}
+              </div>
+            {/each}
+            {#if !readonly && sorted.length}
+              <button
+                class:rotated={cycleOf(phase) > 1}
+                onclick={() => (phase.slots = [...phase.slots, newSlot(sorted[0].id, 1, g.week)])}>+ Slot{g.week !== null ? ` in week ${g.week}` : ""}</button
+              >
+            {/if}
           {/each}
-          {#if !readonly && sorted.length}
-            <button onclick={() => (phase.slots = [...phase.slots, newSlot(sorted[0].id)])}>+ Slot</button>
-          {/if}
         </div>
       {/each}
       {#if !readonly}<button onclick={() => (draft.phases = [...draft.phases, newPhase("build")])}>+ Phase</button>{/if}
@@ -401,7 +439,8 @@
       {:else}
         <p class="muted small">
           <code>Phase "Base" 6w kind=base pattern=1,1,1,0.6 volume=+8%</code>, then slots like
-          <code>Tue 06:30 "Threshold 2×20"</code> or <code>Sat #builtin:bike-long-3h fixed</code>.
+          <code>Tue 06:30 "Threshold 2×20"</code> or <code>Sat #builtin:bike-long-3h fixed</code>. Add
+          <code>cycle=2</code> to a phase and <code>week=1</code> or <code>week=2</code> to its slots to alternate weeks.
         </p>
       {/if}
     </div>
@@ -438,8 +477,12 @@
             {@const phase = draft.phases[selectedSlot.phase]}
             {@const slot = phase.slots[selectedSlot.slot]}
             {@const ref = selectedSlot}
+            {@const week = slotWeek(phase, slot)}
             <label class="slot-workout">
-              <span class="muted">Workout in this slot: {phase.name}, every {DAY_NAMES[slot.day]}</span>
+              <span class="muted">
+                Workout in this slot: {phase.name}, every {DAY_NAMES[slot.day]}{#if week !== null}
+                  of week {week} in its {cycleOf(phase)}-week rotation{/if}
+              </span>
               <span class="row">
                 <select class="grow" bind:value={slot.workout_id} disabled={readonly} onchange={(ev) => (selectedKey = `${v.planned.date}|${(ev.currentTarget as HTMLSelectElement).value}|0`)}>
                   {#each sorted as w (w.id)}<option value={w.id}>{SPORT_LABELS[w.workout.sport]} · {w.workout.name}</option>{/each}
@@ -493,6 +536,14 @@
   }
   .plan-editor > h4 {
     margin: 6px 0 0;
+  }
+  .group {
+    font-size: calc(11px * var(--font-scale, 1));
+    font-weight: 600;
+    margin-top: 4px;
+  }
+  .rotated {
+    margin-left: 10px;
   }
   .slot-workout {
     display: flex;

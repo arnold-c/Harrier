@@ -29,8 +29,41 @@ export const PHASE_KINDS: { kind: PhaseKind; label: string }[] = [
 
 export const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export function newSlot(workoutId: string, day = 1): PlanSlot {
-  return { day, time: null, workout_id: workoutId, progress: true };
+export function newSlot(workoutId: string, day = 1, week: number | null = null): PlanSlot {
+  return { day, time: null, workout_id: workoutId, progress: true, week };
+}
+
+/** Weeks in a phase's rotation of slots; 1 when it repeats every week. */
+export function cycleOf(phase: PlanPhase): number {
+  return Math.max(1, phase.cycle ?? 1);
+}
+
+/** The week of the rotation a slot falls in, or null for every week. */
+export function slotWeek(phase: PlanPhase, slot: PlanSlot): number | null {
+  const w = slot.week ?? null;
+  return cycleOf(phase) > 1 && w !== null && w >= 1 && w <= cycleOf(phase) ? w : null;
+}
+
+/** Whether a slot falls in week `week` of its phase (from 0), as the backend lays it out. */
+export function runsIn(phase: PlanPhase, slot: PlanSlot, week: number): boolean {
+  const w = slotWeek(phase, slot);
+  return w === null || week % cycleOf(phase) === w - 1;
+}
+
+/** The phase with a rotation of `cycle` weeks; slots for weeks past it fall every week. */
+export function withCycle(phase: PlanPhase, cycle: number): PlanPhase {
+  const n = Math.max(1, Math.floor(cycle) || 1);
+  return { ...phase, cycle: n, slots: phase.slots.map((s) => ((s.week ?? 0) > n ? { ...s, week: null } : s)) };
+}
+
+/** A phase's slots by rotation week: every week first, then week 1, 2…; indices into its slots. */
+export function rotationGroups(phase: PlanPhase): { week: number | null; label: string; slots: number[] }[] {
+  const weeks = cycleOf(phase) > 1 ? Array.from({ length: cycleOf(phase) }, (_, i) => i + 1) : [];
+  return [null, ...weeks].map((week) => ({
+    week,
+    label: week === null ? "Every week" : `Week ${week}`,
+    slots: phase.slots.flatMap((s, i) => (slotWeek(phase, s) === week ? [i] : [])),
+  }));
 }
 
 export function newPhase(kind: PhaseKind = "base"): PlanPhase {
@@ -41,6 +74,7 @@ export function newPhase(kind: PhaseKind = "base"): PlanPhase {
     pattern: [1, 1, 1, 0.6],
     volume_pct: 5,
     intensity_pct: 0,
+    cycle: 1,
     slots: [],
   };
 }
@@ -138,7 +172,9 @@ export function slotOf(spec: PlanSpec, start: string, date: string, workoutId: s
   const day = weekdayOf(date);
   for (const [phase, p] of spec.phases.entries()) {
     if (week < p.weeks) {
-      const slot = p.slots.findIndex((s) => s.day === day && s.workout_id === workoutId && (s.time ?? null) === time);
+      const slot = p.slots.findIndex(
+        (s) => s.day === day && s.workout_id === workoutId && (s.time ?? null) === time && runsIn(p, s, week),
+      );
       return slot >= 0 ? { phase, slot } : null;
     }
     week -= p.weeks;

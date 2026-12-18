@@ -192,10 +192,21 @@ impl Library {
     /// Deletes the activity and its streams, laps and sets. The original file
     /// stays in the store so it can be re-imported by hand; the auto-import
     /// does not offer a deleted library activity's file again.
+    /// A group it was part of is built again without it. A group's
+    /// combined activity goes with its group, not here.
     pub fn delete_activity(&self, id: ActivityId) -> Result<()> {
-        if activities::stage(&self.conn(), id)? == activities::Stage::Library {
-            self.ignore_file_of(id, harrier_store::imports::IgnoreReason::Deleted)?;
+        let stage = activities::stage(&self.conn(), id)?;
+        match stage {
+            activities::Stage::Library => {
+                self.ignore_file_of(id, harrier_store::imports::IgnoreReason::Deleted)?;
+            }
+            activities::Stage::Group => {
+                return Err(ServiceError::Invalid(
+                    "delete the group to delete its combined activity".into(),
+                ));
+            }
+            activities::Stage::Review | activities::Stage::MergePreview => {}
         }
-        Ok(activities::delete(&self.conn(), id)?)
+        self.regrouping(&[id], || Ok(activities::delete(&self.conn(), id)?))
     }
 }

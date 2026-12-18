@@ -319,6 +319,8 @@ impl Library {
         {
             originals::keep(self.root(), &file.hash, &file.ext, bytes)?;
         }
+        // The parts stay staged should grouping them fail.
+        let _ = self.group_file_parts(&file.parts, &reports);
         Ok(reports)
     }
 
@@ -434,15 +436,17 @@ impl Library {
             self.expect_stage(*id, Stage::Review)?;
         }
         let duplicates = imports::duplicates(&self.conn())?;
-        for id in ids {
-            if forever {
-                self.ignore_file_of(*id, IgnoreReason::Skipped)?;
-            } else if duplicates.contains(id) {
-                self.ignore_file_of(*id, IgnoreReason::Deleted)?;
+        self.regrouping(ids, || {
+            for id in ids {
+                if forever {
+                    self.ignore_file_of(*id, IgnoreReason::Skipped)?;
+                } else if duplicates.contains(id) {
+                    self.ignore_file_of(*id, IgnoreReason::Deleted)?;
+                }
+                activities::delete(&self.conn(), *id)?;
             }
-            activities::delete(&self.conn(), *id)?;
-        }
-        Ok(())
+            Ok(())
+        })
     }
 
     /// Puts the file an activity came from in the ignore list, if it has one.

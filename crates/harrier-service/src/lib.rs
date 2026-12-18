@@ -15,6 +15,7 @@ pub mod duplicates;
 pub mod export;
 pub mod forecast;
 pub mod gc_import;
+pub mod groups;
 pub mod ics;
 pub mod import;
 pub mod jobs;

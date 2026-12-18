@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use harrier_core::{ActivityId, Channel, Streams};
+use harrier_core::{ActivityId, Channel, RawPart, Streams};
 use harrier_import::{Normalised, normalise};
 use harrier_store::activities::Stage;
 use harrier_store::imports::{self, MatchKind};
@@ -88,6 +88,8 @@ pub(crate) struct ReadFile {
     pub ext: String,
     /// Each activity with its athlete, hash, source path and places set.
     pub activities: Vec<Normalised>,
+    /// Each activity's place in a multisport file.
+    pub parts: Vec<Option<RawPart>>,
 }
 
 /// One activity's outcome; `index` counts activities within the file.
@@ -140,6 +142,7 @@ impl Library {
         keep_original: bool,
     ) -> Result<Vec<ImportReport>> {
         let file = self.read_bytes(bytes, source_path)?;
+        let parts = file.parts;
         let reports: Vec<ImportReport> = file
             .activities
             .into_iter()
@@ -167,6 +170,8 @@ impl Library {
         {
             originals::keep(self.root(), &file.hash, &file.ext, bytes)?;
         }
+        // The parts stay imported should grouping them fail.
+        let _ = self.group_file_parts(&parts, &reports);
         Ok(reports)
     }
 
@@ -323,6 +328,7 @@ impl Library {
             ext: originals::extension(format.extension(), bytes),
             hash: file_hash,
             activities,
+            parts: raws.iter().map(|r| r.part).collect(),
         })
     }
 

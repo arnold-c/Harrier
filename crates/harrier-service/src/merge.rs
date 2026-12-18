@@ -399,7 +399,7 @@ fn edits_of(a: &NewActivity) -> ActivityPatch {
     }
 }
 
-fn seconds_between(a: &Activity, b: &Activity) -> i64 {
+pub(crate) fn seconds_between(a: &Activity, b: &Activity) -> i64 {
     (b.fields.start_utc - a.fields.start_utc).num_seconds()
 }
 

@@ -242,6 +242,8 @@ export type Event = {
 	sport: Sport | null,
 	/**  Set once a race or test has happened. */
 	activity_id: number | null,
+	/**  Set once a race done in parts, such as a triathlon, has happened. */
+	group_id?: number | null,
 	notes: string,
 };
 

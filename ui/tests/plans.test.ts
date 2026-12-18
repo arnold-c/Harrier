@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { mondayOf, newPhase, newSpec, parsePattern, planEnd, startForEnd, weeksOf } from "../src/lib/plans";
+import {
+  liftingFileName,
+  liftingSummary,
+  mondayOf,
+  newPhase,
+  newSpec,
+  parsePattern,
+  planEnd,
+  startForEnd,
+  weeksOf,
+} from "../src/lib/plans";
 
 describe("plan helpers", () => {
   it("reads week patterns", () => {
@@ -18,5 +28,16 @@ describe("plan helpers", () => {
     expect(weeks.length).toBe(6);
     expect(weeks[3]).toEqual({ monday: "2026-03-23", phase: "Base", factor: 0.6 });
     expect(weeks[5].phase).toBe("Taper");
+  });
+
+  it("names and sums up lifting exports", () => {
+    expect(liftingFileName("Spring: gym/run", "opengym")).toBe("Spring- gym-run (openGym).json");
+    expect(liftingFileName("  ", "liftosaur")).toBe("Plan (Liftosaur).json");
+    const text = liftingSummary({ path: "/x/p.json", weeks: 1, sessions: 2, notes: ["No plank."] }, "liftosaur");
+    expect(text.split("\n\n")).toEqual([
+      "2 sessions over 1 week, saved to /x/p.json.",
+      "No plank.",
+      "In Liftosaur: Settings → Import program from JSON file.",
+    ]);
   });
 });

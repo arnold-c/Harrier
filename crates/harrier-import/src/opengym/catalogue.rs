@@ -22,6 +22,8 @@ const BUNDLED: &str = include_str!("catalogue.tsv");
 pub struct Catalogue {
     names: HashMap<String, String>,
     aliases: HashMap<String, String>,
+    /// Ids by name key (see [`name_key`]), the lowest id for a shared name.
+    ids: HashMap<String, String>,
 }
 
 impl Catalogue {
@@ -35,6 +37,12 @@ impl Catalogue {
                 Some(target) => out.aliases.insert(id.to_string(), target.to_string()),
                 None => out.names.insert(id.to_string(), value.to_string()),
             };
+        }
+        for (id, name) in &out.names {
+            let slot = out.ids.entry(name_key(name)).or_insert_with(|| id.clone());
+            if id < slot {
+                *slot = id.clone();
+            }
         }
         out
     }
@@ -59,6 +67,21 @@ impl Catalogue {
         let id = self.aliases.get(id).map_or(id, String::as_str);
         self.names.get(id).map(|n| cap_words(n))
     }
+
+    /// The id of the exercise named `name`, ignoring case and punctuation:
+    /// "Barbell bench press" and "barbell bench-press" alike.
+    pub fn id_by_name(&self, name: &str) -> Option<&str> {
+        self.ids.get(&name_key(name)).map(String::as_str)
+    }
+}
+
+/// Lower case, words only.
+fn name_key(s: &str) -> String {
+    s.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Capitalises each word as openGym's `capWords` does: a lower-case letter
@@ -165,6 +188,8 @@ mod tests {
         );
         assert_eq!(c.name("0001").as_deref(), Some("3/4 Sit-Up"));
         assert_eq!(c.name("1234"), None);
+        assert_eq!(c.id_by_name("Barbell bench-press"), Some("0025"));
+        assert_eq!(c.id_by_name("bench press"), None);
     }
 
     #[test]

@@ -112,7 +112,10 @@ pub fn read_athlete_dir(root: &Path) -> Result<GcAthleteImport> {
         // 4. Seasons & events (`seasons.xml`)
         let seasons_path = config.join("seasons.xml");
         if seasons_path.is_file() {
-            match std::fs::read(&seasons_path).map_err(ImportError::from).and_then(|b| parse_seasons_xml(&b)) {
+            match std::fs::read(&seasons_path)
+                .map_err(ImportError::from)
+                .and_then(|b| parse_seasons_xml(&b))
+            {
                 Ok((seasons, events)) => {
                     out.seasons = seasons;
                     out.events = events;
@@ -124,7 +127,10 @@ pub fn read_athlete_dir(root: &Path) -> Result<GcAthleteImport> {
         // 5. Segments / routes (`routes.xml`)
         let routes_path = config.join("routes.xml");
         if routes_path.is_file() {
-            match std::fs::read(&routes_path).map_err(ImportError::from).and_then(|b| parse_routes_xml(&b)) {
+            match std::fs::read(&routes_path)
+                .map_err(ImportError::from)
+                .and_then(|b| parse_routes_xml(&b))
+            {
                 Ok(routes) => out.routes = routes,
                 Err(e) => out.warnings.push(format!("routes.xml: {e}")),
             }
@@ -325,7 +331,8 @@ pub fn parse_measures_json(
             continue;
         };
         for (key, val) in entry {
-            let Some((kind, unit)) = measure_field_mapping(group, key.to_ascii_lowercase().as_str())
+            let Some((kind, unit)) =
+                measure_field_mapping(group, key.to_ascii_lowercase().as_str())
             else {
                 continue;
             };
@@ -458,7 +465,9 @@ fn read_all_zones(config: &Path, out: &mut GcAthleteImport) {
 
 /// Maps a GoldenCheetah `.zones` filename (e.g. `power.zones`, `run-hr.zones`,
 /// `swim-pace.zones`, `xc skiing-power.zones`) to `(gc_sport_key, sport, sub_sport, zone_kind)`.
-fn classify_zones_filename(fname: &str) -> Option<(String, Option<Sport>, Option<String>, ZoneKind)> {
+fn classify_zones_filename(
+    fname: &str,
+) -> Option<(String, Option<Sport>, Option<String>, ZoneKind)> {
     let stem = fname.strip_suffix(".zones")?.to_ascii_lowercase();
     let (prefix, kind) = if stem == "power" {
         ("", ZoneKind::Power)
@@ -537,7 +546,10 @@ fn parse_zone_line(
     }
     let name = if desc.is_empty() || desc.eq_ignore_ascii_case(short) {
         short.to_string()
-    } else if desc.to_ascii_lowercase().starts_with(&short.to_ascii_lowercase()) {
+    } else if desc
+        .to_ascii_lowercase()
+        .starts_with(&short.to_ascii_lowercase())
+    {
         desc.to_string()
     } else {
         format!("{short} {desc}")
@@ -657,7 +669,10 @@ pub fn parse_zones_file(
             });
             continue;
         }
-        if let Some(rest) = line.strip_prefix("FROM=").or_else(|| line.strip_prefix("from=")) {
+        if let Some(rest) = line
+            .strip_prefix("FROM=")
+            .or_else(|| line.strip_prefix("from="))
+        {
             let date_tok = rest.split([' ', '\t', ',']).next().unwrap_or("");
             if let Some(date) = parse_gc_date(date_tok) {
                 in_defaults = false;
@@ -954,44 +969,94 @@ mod tests {
 
     #[test]
     fn parses_body_hrv_and_nutrition_json() {
-        let body = br#"{"measures":[{"weightkg":70.0,"fatkg":0,"fatpercent":20.0,"when":1481500800}]}"#;
+        let body =
+            br#"{"measures":[{"weightkg":70.0,"fatkg":0,"fatpercent":20.0,"when":1481500800}]}"#;
         let rows = parse_measures_json(body, MeasureGroup::Body, "bodymeasures.json").unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].date, d(2016, 12, 12));
         assert_eq!(rows[0].time, None);
-        assert!(rows.iter().any(|r| r.kind == "weight" && (r.value - 70.0).abs() < 1e-6));
-        assert!(rows.iter().any(|r| r.kind == "body_fat" && (r.value - 20.0).abs() < 1e-6));
+        assert!(
+            rows.iter()
+                .any(|r| r.kind == "weight" && (r.value - 70.0).abs() < 1e-6)
+        );
+        assert!(
+            rows.iter()
+                .any(|r| r.kind == "body_fat" && (r.value - 20.0).abs() < 1e-6)
+        );
 
         let hrv = br#"{"measures":[{"rmssd":50.0,"hr":60.0,"when":1667483100}]}"#;
         let rows = parse_measures_json(hrv, MeasureGroup::Hrv, "hrvmeasures.json").unwrap();
         assert_eq!(rows.len(), 2);
         assert!(rows[0].time.is_some());
-        assert!(rows.iter().any(|r| r.kind == "hrv" && (r.value - 50.0).abs() < 1e-6));
-        assert!(rows.iter().any(|r| r.kind == "resting_hr" && (r.value - 60.0).abs() < 1e-6));
+        assert!(
+            rows.iter()
+                .any(|r| r.kind == "hrv" && (r.value - 50.0).abs() < 1e-6)
+        );
+        assert!(
+            rows.iter()
+                .any(|r| r.kind == "resting_hr" && (r.value - 60.0).abs() < 1e-6)
+        );
     }
 
     #[test]
     fn parses_power_hr_and_pace_zones_with_fixed_overrides() {
         let power = "DEFAULTS:\nZ1,Active Recovery,0%\nZ2,Endurance,55%\n\n2018/05/01: CP=345\nAeT=293\nFTP=300\nW'=21000\n2020/09/01: CP=260\n2020/09/01: CP=271\nW'=11720\n";
-        let (ts, zs) = parse_zones_file(power, Some(Sport::Bike), None, ZoneKind::Power, false, "power.zones");
+        let (ts, zs) = parse_zones_file(
+            power,
+            Some(Sport::Bike),
+            None,
+            ZoneKind::Power,
+            false,
+            "power.zones",
+        );
         // Duplicate 2020/09/01 deduplicated so CP=271 wins.
-        assert!(ts.iter().any(|t| t.valid_from == d(2020, 9, 1) && t.kind == ThresholdKind::Cp && t.value == 271.0));
-        assert!(!ts.iter().any(|t| t.valid_from == d(2020, 9, 1) && t.kind == ThresholdKind::Cp && t.value == 260.0));
+        assert!(ts.iter().any(|t| t.valid_from == d(2020, 9, 1)
+            && t.kind == ThresholdKind::Cp
+            && t.value == 271.0));
+        assert!(!ts.iter().any(|t| t.valid_from == d(2020, 9, 1)
+            && t.kind == ThresholdKind::Cp
+            && t.value == 260.0));
         // Only one zone set emitted since both dates use DEFAULTS.
         assert_eq!(zs.len(), 1);
         assert_eq!(zs[0].valid_from, d(2018, 5, 1));
-        assert_eq!(zs[0].bounds, vec![ZoneBound::FLOOR, ZoneBound::percent(55.0, ThresholdKind::Cp)]);
+        assert_eq!(
+            zs[0].bounds,
+            vec![
+                ZoneBound::FLOOR,
+                ZoneBound::percent(55.0, ThresholdKind::Cp)
+            ]
+        );
 
         let run_hr = "DEFAULTS:\nZ1,Active Recovery,0%,0.9\nZ2,Endurance,68%,1.1\n\n1900/01/01: LT=182, RestHr=55, MaxHr=197, AeT=164\n2023/08/15: LT=180, RestHr=55, MaxHr=198, AeT=155\nZ1,Active Recovery,0,0.9\nZ2,Endurance,122,1.1\n";
-        let (ts, zs) = parse_zones_file(run_hr, Some(Sport::Run), None, ZoneKind::Hr, false, "run-hr.zones");
-        assert!(ts.iter().any(|t| t.kind == ThresholdKind::Lthr && t.value == 182.0));
+        let (ts, zs) = parse_zones_file(
+            run_hr,
+            Some(Sport::Run),
+            None,
+            ZoneKind::Hr,
+            false,
+            "run-hr.zones",
+        );
+        assert!(
+            ts.iter()
+                .any(|t| t.kind == ThresholdKind::Lthr && t.value == 182.0)
+        );
         assert_eq!(zs.len(), 2);
-        assert_eq!(zs[0].bounds[1], ZoneBound::percent(68.0, ThresholdKind::Lthr));
+        assert_eq!(
+            zs[0].bounds[1],
+            ZoneBound::percent(68.0, ThresholdKind::Lthr)
+        );
         assert_eq!(zs[1].valid_from, d(2023, 8, 15));
         assert_eq!(zs[1].bounds[1], ZoneBound::Fixed { value: 122.0 });
 
         let pace = "DEFAULTS:\nZ1,Active Recovery,0%\nZ2,Endurance,80%\n\n2021/01/01: CV=14.4\nZ1,Active Recovery,0\nZ2,Endurance,10.8\n";
-        let (ts, zs) = parse_zones_file(pace, Some(Sport::Run), None, ZoneKind::Pace, false, "run-pace.zones");
+        let (ts, zs) = parse_zones_file(
+            pace,
+            Some(Sport::Run),
+            None,
+            ZoneKind::Pace,
+            false,
+            "run-pace.zones",
+        );
         assert!((ts[0].value - 4.0).abs() < 1e-6, "14.4 km/h = 4.0 m/s");
         assert_eq!(zs[0].bounds[1], ZoneBound::Fixed { value: 3.0 });
     }

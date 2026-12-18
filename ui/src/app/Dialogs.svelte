@@ -54,7 +54,7 @@
         </div>
       {:else if ask.kind === "tell"}
         <h3>{ask.title}</h3>
-        {#if ask.detail}<p class="muted">{ask.detail}</p>{/if}
+        {#if ask.detail}<p class="muted detail">{ask.detail}</p>{/if}
         <div class="row actions">
           <span class="grow"></span>
           <button class="primary" onclick={accept} use:focus>OK</button>
@@ -82,5 +82,9 @@
   }
   .actions {
     margin-top: 12px;
+  }
+  /* Paragraphs of the detail on lines of their own. */
+  .detail {
+    white-space: pre-line;
   }
 </style>

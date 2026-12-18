@@ -98,7 +98,9 @@ pub fn parse_keywords(raw: &str) -> Vec<String> {
 fn is_truthy(m: &Map<String, Value>, key: &str) -> bool {
     match m.get(key) {
         Some(Value::Bool(b)) => *b,
-        Some(Value::String(s)) => matches!(s.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"),
+        Some(Value::String(s)) => {
+            matches!(s.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes")
+        }
         Some(Value::Number(n)) => n.as_i64().is_some_and(|v| v != 0),
         _ => false,
     }

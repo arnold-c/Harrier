@@ -181,6 +181,19 @@ impl PlanSpec {
         out
     }
 
+    /// Whether week `week` of the plan (from 0) is a recovery week: one of
+    /// a recovery phase, or one its phase's pattern lightens.
+    pub fn is_recovery_week(&self, week: u32) -> bool {
+        let mut first = 0;
+        for p in &self.phases {
+            if week < first + p.weeks {
+                return p.kind == PhaseKind::Recovery || p.factor(week - first) < 1.0;
+            }
+            first += p.weeks;
+        }
+        false
+    }
+
     /// The start that puts `end` (an event) in the plan's last week.
     pub fn start_for_end(&self, end: NaiveDate) -> NaiveDate {
         monday_of(end) - Duration::weeks(self.total_weeks().saturating_sub(1) as i64)
@@ -301,5 +314,12 @@ mod tests {
         assert_eq!(start, d(3, 2));
         assert_eq!(s.end_for_start(start), d(4, 12));
         assert_eq!(s.workout_ids(), vec!["a", "b", "c"]);
+    }
+
+    #[test]
+    fn recovery_weeks_are_the_lightened_ones() {
+        let s = spec();
+        let light: Vec<u32> = (0..7).filter(|w| s.is_recovery_week(*w)).collect();
+        assert_eq!(light, [3, 5], "the pattern's 0.6 week and the taper");
     }
 }

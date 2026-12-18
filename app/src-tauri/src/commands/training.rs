@@ -3,6 +3,7 @@
 use chrono::{NaiveDate, NaiveTime};
 use harrier_core::Sport;
 use harrier_service::checks::{PlanCheck, Reschedule};
+use harrier_service::export::{LiftingApp, LiftingExport};
 use harrier_service::ics::{CalendarFeed, CalendarFeedStatus};
 use harrier_service::planned::{EditScope, PlannedView};
 use harrier_service::plans::{ParsedPhases, PlanView};
@@ -362,6 +363,22 @@ pub fn planned_export_fit(
         .into_iter()
         .map(|p| p.display().to_string())
         .collect())
+}
+
+/// Writes plan `id`'s strength sessions from the week of `from` on as a
+/// file `app` imports: an openGym plan file or a Liftosaur program.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn plan_export_lifting(
+    state: State<'_, AppState>,
+    id: i64,
+    app: LiftingApp,
+    from: NaiveDate,
+    path: String,
+) -> AppResult<LiftingExport> {
+    Ok(state
+        .lib
+        .export_plan_lifting(id, app, from, std::path::Path::new(&path))?)
 }
 
 /// The calendar feed options, its file and its URL while served.

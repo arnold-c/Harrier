@@ -1,9 +1,11 @@
 //! Liftosaur exports: the history CSV and the JSON data export. Each
-//! workout becomes one strength activity.
+//! workout becomes one strength activity. [`program`] writes the other
+//! way: a lifting programme as a Liftosaur program file.
 
 mod exercises;
 mod from_csv;
 mod from_json;
+pub mod program;
 
 use harrier_core::{RawActivity, SourceFormat};
 

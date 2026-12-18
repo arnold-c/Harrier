@@ -169,7 +169,7 @@ impl Library {
         })
     }
 
-    fn plan_one(&self, id: i64) -> Result<TrainingPlan> {
+    pub(crate) fn plan_one(&self, id: i64) -> Result<TrainingPlan> {
         repo::plan(&self.conn(), self.athlete(), id)?
             .ok_or_else(|| ServiceError::Invalid(format!("no plan {id}")))
     }

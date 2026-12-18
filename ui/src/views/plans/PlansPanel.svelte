@@ -3,11 +3,22 @@
   // template (from a start date or ending on an event), and the template
   // library. Built-in templates are read-only; a plan keeps its own copy of
   // its template and saves back only as a new template, or over its own
-  // custom one when asked.
+  // custom one when asked. A plan's strength sessions export to openGym or
+  // Liftosaur from this week on.
   import { api, errorMessage, inTauri } from "../../api/client";
-  import type { Event, LibraryWorkout, PlanTemplate, PlanView } from "../../api/bindings";
-  import { askConfirm, notify } from "../../lib/ask";
-  import { newSpec, startForEnd, today, type PlanAction, type PlanDraft } from "../../lib/plans";
+  import type { Event, LibraryWorkout, LiftingApp, PlanTemplate, PlanView } from "../../api/bindings";
+  import { askConfirm, notify, tell } from "../../lib/ask";
+  import { saveFile } from "../../lib/dialog";
+  import {
+    LIFTING_APPS,
+    liftingFileName,
+    liftingSummary,
+    newSpec,
+    startForEnd,
+    today,
+    type PlanAction,
+    type PlanDraft,
+  } from "../../lib/plans";
   import { bumpData, dataVersion } from "../../state/context";
   import PlanEditor from "./PlanEditor.svelte";
 
@@ -72,6 +83,19 @@
     try {
       await api.plansDelete(v.plan.id!);
       bumpData();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  /** Writes the plan's strength sessions from this week on as a file `app` imports. */
+  async function exportLifting(v: PlanView, app: LiftingApp) {
+    try {
+      const label = LIFTING_APPS.find((a) => a.app === app)?.label ?? app;
+      const path = await saveFile(`${label} plan`, ["json"], liftingFileName(v.plan.name, app));
+      if (!path) return;
+      const r = await api.planExportLifting(v.plan.id!, app, today(), path);
+      await tell(`Exported “${v.plan.name}” for ${label}`, liftingSummary(r, app));
     } catch (e) {
       error = errorMessage(e);
     }
@@ -171,6 +195,12 @@
             <b>{v.plan.name}</b>
             <span class="muted">{v.plan.start} – {v.end} · from {templateName(v.plan.template_id)} · {v.done}/{v.planned} done</span>
           </div>
+          {#each LIFTING_APPS as a (a.app)}
+            <button
+              onclick={() => exportLifting(v, a.app)}
+              title={`Save the plan's strength sessions from this week on as a file ${a.label} imports`}>{a.label}…</button
+            >
+          {/each}
           <button onclick={() => (editing = { kind: "plan", view: v })}>Edit</button>
         </div>
       {:else}

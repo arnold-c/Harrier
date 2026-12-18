@@ -49,7 +49,8 @@ cannot be finished from the sandbox.
    compiling the Tauri crate; `bindings.ts` was patched from the
    `ipc_types` export. Run `cargo test -p harrier-app` and check that
    `bindings.ts` comes out the same, then try dragging workouts onto the
-   calendar in the webview.
+   calendar in the webview. Import a plan's openGym… and Liftosaur…
+   exports into the apps, which has not been tried.
 7. **Check the Athlete menu and new bindings on macOS.** The Athlete
    menu (`menu.rs`), the `weight_kg` activity edit and the athlete's
    `height_cm` and `zone_priorities` were written without compiling the
@@ -846,6 +847,32 @@ cannot be finished from the sandbox.
   local port (default 8787) with a fresh feed, from localhost only
   unless the LAN box is ticked (then macOS may ask to allow incoming
   connections). A port in use is reported, not fatal.
+- **Gym app export** (`service/export.rs`, the openGym… and Liftosaur…
+  buttons by each plan): a plan's strength sessions from this week on,
+  as on the calendar (edits included, skipped ones left out), become a
+  `harrier_core::routine::Programme`; `harrier_workout::lifts` reads each
+  workout's steps as lifts (label = exercise, a repeated block = rounds,
+  several exercises in one = a superset, rest steps = rest, RIR as RPE
+  10 − RIR). Recovery weeks (`PlanSpec::is_recovery_week`: a recovery
+  phase or a pattern factor below 1, so tapers too) are deloads.
+  - Liftosaur (`harrier_import::liftosaur::program`): the planner's
+    `type: "v2"` program file, every week written out as Liftoscript, no
+    `progress:` scripts. `VERSION` is the latest migration at the time
+    (20261101120000); bump it if Liftosaur rejects the file. Names match
+    Liftosaur's built-ins (with equipment, a few aliases); others become
+    custom exercises with ids `harrier-<slug>`. Its id comes from the
+    plan's name, so a re-import replaces the program.
+  - openGym (`harrier_import::opengym::plan`): a format-1 plan file with a
+    programme. openGym runs the same routines every week, so routines
+    take their sets from the first full week and the programme carries
+    each week's RPE (6–10 only) and deloads; the export says so when
+    weeks differ. Names match the bundled catalogue (exactly, a few
+    aliases, or as the barbell lift); others become custom exercises
+    (`hx-<slug>`), which openGym matches to the user's own by name.
+    RIR 0 and AMRAP sets are failure sets; varying sets are a pyramid.
+  - Neither import has been tried in the apps themselves: the formats
+    were read from their sources (Liftosaur's `importexporter.ts` and
+    planner types, openGym's `plan-share.js` and `programmes.js`).
 - `commands/training.rs` was written without compiling the Tauri crate;
   its `bindings.ts` entries were copied from the `ipc_types` export.
 

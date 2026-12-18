@@ -2,7 +2,7 @@
 // and a plan's weeks and dates (weeks start on Monday, as in
 // crates/harrier-workout/src/plan.rs).
 
-import type { PhaseKind, PlanPhase, PlanSlot, PlanSpec } from "../api/bindings";
+import type { LiftingApp, LiftingExport, PhaseKind, PlanPhase, PlanSlot, PlanSpec } from "../api/bindings";
 import { addDays, isoDate, parseDate } from "./format";
 
 /** What the plan editor hands its save actions. */
@@ -96,4 +96,35 @@ export function weeksOf(spec: PlanSpec, start: string): { monday: string; phase:
 
 export function today(): string {
   return isoDate(new Date());
+}
+
+/** The gym apps a plan's strength sessions export to, and how each imports the file. */
+export const LIFTING_APPS: { app: LiftingApp; label: string; import: string }[] = [
+  {
+    app: "opengym",
+    label: "openGym",
+    import:
+      "In openGym: Plan → share (top right) → Import a plan file, with the schedule. Then start the programme under Plan → Programmes.",
+  },
+  {
+    app: "liftosaur",
+    label: "Liftosaur",
+    import: "In Liftosaur: Settings → Import program from JSON file.",
+  },
+];
+
+/** The suggested file name for a plan exported to `app`, without characters file systems refuse. */
+export function liftingFileName(planName: string, app: LiftingApp): string {
+  const label = LIFTING_APPS.find((a) => a.app === app)?.label ?? app;
+  const name = planName.replace(/[\\/:*?"<>|]/g, "-").trim() || "Plan";
+  return `${name} (${label}).json`;
+}
+
+/** What to tell after an export: what was written, what the app could not take, and how to import it. */
+export function liftingSummary(r: LiftingExport, app: LiftingApp): string {
+  const how = LIFTING_APPS.find((a) => a.app === app)?.import ?? "";
+  const s = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  return [`${s(r.sessions, "session")} over ${s(r.weeks, "week")}, saved to ${r.path}.`, ...r.notes, how]
+    .filter(Boolean)
+    .join("\n\n");
 }

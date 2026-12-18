@@ -330,6 +330,11 @@ export const commands = {
 	 *  files in a folder; returns their paths.
 	 */
 	plannedExportFit: (from: string, to: string, folder: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("planned_export_fit", { from, to, folder }, options),
+	/**
+	 *  Writes plan `id`'s strength sessions from the week of `from` on as a
+	 *  file `app` imports: an openGym plan file or a Liftosaur program.
+	 */
+	planExportLifting: (id: number, app: LiftingApp, from: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<LiftingExport>("plan_export_lifting", { id, app, from, path }, options),
 	/**  The calendar feed options, its file and its URL while served. */
 	calendarFeedGet: (options?: InvokeOptions) => __TAURI_INVOKE<CalendarFeedStatus>("calendar_feed_get", undefined, options),
 	/**  Saves the calendar feed options, writes the feed and serves it if asked. */
@@ -1339,6 +1344,22 @@ export type LibraryWorkout = {
 	/**  The variant's label, such as "Indoor". */
 	variant?: string | null,
 	workout: Workout,
+};
+
+/**  A gym app a plan's strength sessions can be exported to. */
+export type LiftingApp = 
+/**  A plan file for Plan → share → "Import a plan file". */
+"opengym" | 
+/**  A program file for Settings → "Import program from JSON file". */
+"liftosaur";
+
+/**  What a lifting export wrote. */
+export type LiftingExport = {
+	path: string,
+	weeks: number,
+	sessions: number,
+	/**  What the app could not take as Harrier planned it. */
+	notes: string[],
 };
 
 /**  Qualitative load level tagged on each template per physiological system. */

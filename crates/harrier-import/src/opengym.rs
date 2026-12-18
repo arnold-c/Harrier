@@ -1,5 +1,6 @@
 //! openGym exports: the workout CSV and the backup JSON. Each workout
-//! becomes one strength activity.
+//! becomes one strength activity. [`plan`] writes the other way: a lifting
+//! programme as an openGym plan file.
 //!
 //! openGym (github.com/DuarteSantos8/openGym) logs times on the phone's
 //! clock: where an export gives no zone, times are read in this computer's
@@ -8,6 +9,7 @@
 pub mod catalogue;
 mod from_backup;
 mod from_csv;
+pub mod plan;
 
 use chrono::{
     DateTime, Duration, Local, NaiveDate, NaiveDateTime, NaiveTime, Offset, TimeZone, Utc,

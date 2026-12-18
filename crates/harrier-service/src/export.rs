@@ -1,11 +1,39 @@
-//! Exporting plans: FIT workout files for devices.
+//! Exporting plans: FIT workout files for devices, and a plan's strength
+//! sessions as a programme for openGym or Liftosaur.
 
 use std::path::{Path, PathBuf};
 
-use chrono::{NaiveDate, Utc};
-use harrier_workout::{Context, PlannedStatus, Workout, fit};
+use chrono::{Datelike, Duration, Local, NaiveDate, Utc};
+use harrier_core::Sport;
+use harrier_core::routine::{Programme, ProgrammeWeek, Session};
+use harrier_import::opengym::catalogue::Catalogue;
+use harrier_import::{ExportFile, liftosaur, opengym};
+use harrier_workout::plan::monday_of;
+use harrier_workout::{Context, PlannedStatus, Workout, fit, lifts};
+use serde::{Deserialize, Serialize};
+use specta::Type;
 
 use crate::{Library, Result, ServiceError};
+
+/// A gym app a plan's strength sessions can be exported to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum LiftingApp {
+    /// A plan file for Plan → share → "Import a plan file".
+    Opengym,
+    /// A program file for Settings → "Import program from JSON file".
+    Liftosaur,
+}
+
+/// What a lifting export wrote.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct LiftingExport {
+    pub path: String,
+    pub weeks: u32,
+    pub sessions: u32,
+    /// What the app could not take as Harrier planned it.
+    pub notes: Vec<String>,
+}
 
 fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     std::fs::write(path, bytes).map_err(|e| ServiceError::Io(path.display().to_string(), e))
@@ -49,6 +77,86 @@ impl Library {
         }
         Ok(paths)
     }
+
+    /// The strength sessions plan `id` lays out from the week of `from` on,
+    /// week by week, as planned on the calendar (edits and moves included,
+    /// skipped ones left out). Weeks before the first session and after
+    /// the last are dropped.
+    pub fn plan_programme(&self, id: i64, from: NaiveDate) -> Result<Programme> {
+        let plan = self.plan_one(id)?;
+        let first = monday_of(plan.start);
+        let start = first.max(monday_of(from));
+        let end = plan.spec.end_for_start(plan.start);
+        let mut weeks: Vec<ProgrammeWeek> = Vec::new();
+        let mut monday = start;
+        while monday <= end {
+            let index = ((monday - first).num_days() / 7) as u32;
+            weeks.push(ProgrammeWeek {
+                deload: plan.spec.is_recovery_week(index),
+                sessions: Vec::new(),
+            });
+            monday += Duration::days(7);
+        }
+        for v in self.planned(start, end)? {
+            if v.planned.plan_id != Some(id)
+                || v.planned.status == PlannedStatus::Skipped
+                || v.workout.sport != Sport::Strength
+            {
+                continue;
+            }
+            let lifts = lifts(&v.workout);
+            if lifts.is_empty() {
+                continue;
+            }
+            let week = ((monday_of(v.planned.date) - start).num_days() / 7) as usize;
+            weeks[week].sessions.push(Session {
+                weekday: v.planned.date.weekday().num_days_from_monday() as u8,
+                name: v.workout.name.clone(),
+                note: v.planned.notes.clone(),
+                lifts,
+            });
+        }
+        let used = |w: &ProgrammeWeek| !w.sessions.is_empty();
+        let lo = weeks.iter().position(used).unwrap_or(0);
+        let hi = weeks.iter().rposition(used).map_or(0, |i| i + 1);
+        Ok(Programme {
+            name: plan.name,
+            weeks: weeks.drain(lo..hi.max(lo)).collect(),
+        })
+    }
+
+    /// Writes plan `id`'s strength sessions from the week of `from` on as
+    /// a file `app` imports, at `path`.
+    pub fn export_plan_lifting(
+        &self,
+        id: i64,
+        app: LiftingApp,
+        from: NaiveDate,
+        path: &Path,
+    ) -> Result<LiftingExport> {
+        let p = self.plan_programme(id, from)?;
+        let sessions: usize = p.weeks.iter().map(|w| w.sessions.len()).sum();
+        if sessions == 0 {
+            return Err(ServiceError::Invalid(
+                "the plan has no strength sessions with exercises from that week on".into(),
+            ));
+        }
+        let ExportFile { json, notes } = match app {
+            LiftingApp::Opengym => {
+                opengym::plan::plan(&p, Local::now().date_naive(), Catalogue::bundled())
+            }
+            LiftingApp::Liftosaur => liftosaur::program::program(&p),
+        };
+        let bytes = serde_json::to_vec_pretty(&json)
+            .map_err(|e| ServiceError::Invalid(format!("writing the file: {e}")))?;
+        write(path, &bytes)?;
+        Ok(LiftingExport {
+            path: path.display().to_string(),
+            weeks: p.weeks.len() as u32,
+            sessions: sessions as u32,
+            notes,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -75,5 +183,65 @@ mod tests {
         let one = out.join("one.fit");
         lib.export_workout_fit(&w, d, &one).unwrap();
         assert!(one.exists());
+    }
+
+    #[test]
+    fn exports_a_plans_strength_sessions_for_gym_apps() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(&dir.path().join("lib")).unwrap();
+        let start = monday_of(Local::now().date_naive() + Duration::days(7));
+        let v = lib
+            .apply_plan_template(
+                "builtin:strength-maintenance-4",
+                Some("Gym".into()),
+                Some(start),
+                None,
+            )
+            .unwrap();
+        let id = v.plan.id.unwrap();
+        let p = lib.plan_programme(id, start).unwrap();
+        assert_eq!(p.name, "Gym");
+        assert_eq!(p.weeks.len(), 4);
+        assert!(p.weeks.iter().all(|w| w.sessions.len() == 2));
+        assert!(!p.weeks[0].sessions[0].lifts.is_empty());
+
+        // A skipped session is left out; a later start drops earlier weeks.
+        let mut first = lib.planned(start, start + Duration::days(6)).unwrap()[0]
+            .planned
+            .clone();
+        first.status = PlannedStatus::Skipped;
+        lib.update_planned(&first).unwrap();
+        assert_eq!(
+            lib.plan_programme(id, start).unwrap().weeks[0]
+                .sessions
+                .len(),
+            1
+        );
+        let later = lib.plan_programme(id, start + Duration::days(14)).unwrap();
+        assert_eq!(later.weeks.len(), 2);
+
+        let og = dir.path().join("gym.opengym.json");
+        let r = lib
+            .export_plan_lifting(id, LiftingApp::Opengym, start, &og)
+            .unwrap();
+        assert_eq!((r.weeks, r.sessions), (4, 7));
+        let j: serde_json::Value = serde_json::from_slice(&std::fs::read(&og).unwrap()).unwrap();
+        assert_eq!(j["opengym_plan"], 1);
+        assert_eq!(j["programmes"][0]["weeks"].as_array().unwrap().len(), 4);
+
+        let ls = dir.path().join("gym.liftosaur.json");
+        lib.export_plan_lifting(id, LiftingApp::Liftosaur, start, &ls)
+            .unwrap();
+        let j: serde_json::Value = serde_json::from_slice(&std::fs::read(&ls).unwrap()).unwrap();
+        assert_eq!(j["type"], "v2");
+        assert_eq!(j["program"]["weeks"].as_array().unwrap().len(), 4);
+        assert_eq!(
+            j["program"]["weeks"][0]["days"].as_array().unwrap().len(),
+            1
+        );
+
+        let none =
+            lib.export_plan_lifting(id, LiftingApp::Liftosaur, v.end + Duration::days(1), &ls);
+        assert!(none.is_err());
     }
 }

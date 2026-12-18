@@ -9,6 +9,7 @@ pub mod channel;
 pub mod geo;
 pub mod profile;
 pub mod raw;
+pub mod routine;
 pub mod sport;
 pub mod streams;
 pub mod strength;

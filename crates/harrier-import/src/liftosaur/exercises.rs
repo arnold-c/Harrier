@@ -279,9 +279,111 @@ pub(super) fn full_name(id: &str, equipment: Option<&str>, custom: Option<&str>)
     }
 }
 
+/// Common names Liftosaur knows by another: (name, Liftosaur's).
+const ALIASES: &[(&str, &str)] = &[
+    ("back squat", "squat"),
+    ("barbell back squat", "squat"),
+    ("barbell row", "bent over row"),
+    ("military press", "overhead press"),
+    ("ohp", "overhead press"),
+    ("rdl", "romanian deadlift"),
+];
+
+/// Words in front of a name that say its equipment, besides
+/// Liftosaur's own equipment names.
+const EQUIPMENT_WORDS: &[(&str, &str)] = &[
+    ("machine", "leverageMachine"),
+    ("smith machine", "smith"),
+    ("ez barbell", "ezbar"),
+    ("ez bar", "ezbar"),
+];
+
+/// Lower case, words only: "Pull-up" and "pull up" read alike.
+fn key(s: &str) -> String {
+    s.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn built_in(name_key: &str) -> Option<&'static (&'static str, &'static str, &'static str)> {
+    let k = ALIASES
+        .iter()
+        .find(|(a, _)| *a == name_key)
+        .map_or(name_key, |(_, to)| to);
+    BUILT_IN.iter().find(|(_, n, _)| key(n) == k)
+}
+
+fn equipment_id(word_key: &str) -> Option<&'static str> {
+    EQUIPMENT
+        .iter()
+        .find(|(_, n)| key(n) == word_key)
+        .map(|(id, _)| *id)
+        .or_else(|| {
+            EQUIPMENT_WORDS
+                .iter()
+                .find(|(w, _)| *w == word_key)
+                .map(|(_, id)| *id)
+        })
+}
+
+/// The name Liftosaur's program text uses for built-in exercise `name`:
+/// "Bench Press", or "Bench Press, Dumbbell" for other equipment than the
+/// exercise's default. Reads "Bench press", "Bench press, dumbbell" and
+/// "Dumbbell bench press" alike. `None` for an exercise it does not know.
+pub fn liftoscript_name(name: &str) -> Option<String> {
+    let named = |(_, n, default): &(&str, &str, &str), eq: Option<&str>| match eq {
+        Some(e) if e != *default => {
+            let shown = EQUIPMENT.iter().find(|(i, _)| *i == e).map(|(_, s)| *s)?;
+            Some(format!("{n}, {shown}"))
+        }
+        _ => Some(n.to_string()),
+    };
+    if let Some((base, eq)) = name.rsplit_once(',') {
+        let e = equipment_id(&key(eq))?;
+        return named(built_in(&key(base))?, Some(e));
+    }
+    let k = key(name);
+    if let Some(b) = built_in(&k) {
+        return named(b, None);
+    }
+    // "Dumbbell bench press": the equipment in front.
+    let words: Vec<&str> = k.split(' ').collect();
+    (1..words.len()).find_map(|i| {
+        let e = equipment_id(&words[..i].join(" "))?;
+        named(built_in(&words[i..].join(" "))?, Some(e))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_liftoscript_names() {
+        assert_eq!(liftoscript_name("Back squat").as_deref(), Some("Squat"));
+        assert_eq!(liftoscript_name("Pull-up").as_deref(), Some("Pull Up"));
+        assert_eq!(
+            liftoscript_name("Bench press, dumbbell").as_deref(),
+            Some("Bench Press, Dumbbell")
+        );
+        assert_eq!(
+            liftoscript_name("Dumbbell bench press").as_deref(),
+            Some("Bench Press, Dumbbell")
+        );
+        assert_eq!(
+            liftoscript_name("Barbell bench press").as_deref(),
+            Some("Bench Press"),
+            "the default equipment is left out"
+        );
+        assert_eq!(
+            liftoscript_name("Machine leg press").as_deref(),
+            Some("Leg Press")
+        );
+        assert_eq!(liftoscript_name("Zottman flip"), None);
+        assert_eq!(liftoscript_name("Squat, spaceship"), None);
+    }
 
     #[test]
     fn names_like_the_csv_export() {

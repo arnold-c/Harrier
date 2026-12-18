@@ -1,5 +1,7 @@
 //! Readers that turn activity files into [`RawActivity`] values, and the
-//! normaliser that turns those into 1 Hz streams and a summary row.
+//! normaliser that turns those into 1 Hz streams and a summary row. The
+//! gym apps' modules also write lifting programmes in the apps' own plan
+//! formats ([`ExportFile`]).
 
 pub mod body_csv;
 pub mod detect;
@@ -19,6 +21,13 @@ use harrier_core::RawActivity;
 
 pub use detect::{Format, detect, unwrap_gzip};
 pub use normalise::{Normalised, normalise};
+
+/// A file written for another app, and what it could not carry over.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ExportFile {
+    pub json: serde_json::Value,
+    pub notes: Vec<String>,
+}
 
 /// Errors from reading a file.
 #[derive(Debug, thiserror::Error)]

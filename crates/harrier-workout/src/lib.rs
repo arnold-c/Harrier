@@ -5,6 +5,7 @@
 pub mod estimate;
 pub mod fit;
 pub mod library;
+pub mod lifts;
 pub mod model;
 pub mod plan;
 pub mod plan_text;
@@ -17,6 +18,7 @@ pub mod text;
 
 pub use estimate::{Estimate, PreviewStep};
 pub use library::{LibraryWorkout, builtin_workout, builtin_workouts};
+pub use lifts::lifts;
 pub use model::{
     StepIntensity, StepLength, StepTarget, TargetKind, ValueRange, Workout, WorkoutBlock,
     WorkoutItem, WorkoutStep,

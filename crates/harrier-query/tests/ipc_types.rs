@@ -138,6 +138,8 @@ fn ipc_types() -> Types {
         .register::<harrier_service::checks::PlanCheck>()
         .register::<harrier_service::checks::Reschedule>()
         .register::<harrier_service::ics::CalendarFeedStatus>()
+        .register::<harrier_service::export::LiftingApp>()
+        .register::<harrier_service::export::LiftingExport>()
 }
 
 #[test]

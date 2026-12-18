@@ -74,9 +74,15 @@ describe("action catalogue", () => {
 
   it("opens settings with ⌘, and leaves page and view actions unbound", () => {
     expect(actionFor(DEFAULT_BINDINGS, "Cmd+Comma")).toBe("settings");
-    for (const a of ACTIONS.filter((a) => ["Pages", "Activities", "Calendar", "Overview", "Segments"].includes(a.group))) {
+    const bound = ["calendar-previous", "calendar-next"];
+    for (const a of ACTIONS.filter((a) => ["Pages", "Activities", "Calendar", "Overview", "Segments"].includes(a.group) && !bound.includes(a.id))) {
       expect(a.keys, a.id).toEqual([]);
     }
+  });
+
+  it("steps through the calendar with the arrow keys by default", () => {
+    expect(actionFor(DEFAULT_BINDINGS, "ArrowLeft")).toBe("calendar-previous");
+    expect(actionFor(DEFAULT_BINDINGS, "ArrowRight")).toBe("calendar-next");
   });
 
   it("switches the merge mode with Tab by default", () => {

@@ -86,8 +86,8 @@ export const ACTIONS = [
 
   action("merge-mode-toggle", "Switch between stacking and extending", "Merge", ["Tab"]),
 
-  action("calendar-previous", "A week or month earlier", "Calendar"),
-  action("calendar-next", "A week or month later", "Calendar"),
+  action("calendar-previous", "A week or month earlier", "Calendar", ["ArrowLeft"]),
+  action("calendar-next", "A week or month later", "Calendar", ["ArrowRight"]),
   action("calendar-today", "Today", "Calendar"),
   action("calendar-mode", "Switch between month and week", "Calendar"),
 

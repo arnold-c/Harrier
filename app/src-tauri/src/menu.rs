@@ -14,7 +14,8 @@ use crate::error::AppResult;
 
 /// A menu item was chosen; the UI runs the action with that id
 /// ("import-files", "import-folder", "import-scan", "duplicates-scan",
-/// "export-library", "search", "settings", and the Athlete menu's
+/// "export-library", "search", "settings", the Activity menu's
+/// "activity-group" and "activity-merge", and the Athlete menu's
 /// "athlete-settings", "body-import", "thresholds-edit" and "zones-…").
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct MenuAction(pub String);
@@ -28,7 +29,8 @@ pub struct MenuShortcut {
 
 /// Adds Settings… to the app menu, the import, search and export items
 /// to the top of the default menu bar's File menu (which holds Close
-/// Window), or to a new File menu if there is none, and the Athlete menu.
+/// Window), or to a new File menu if there is none, and the Activity and
+/// Athlete menus.
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let item = |id: &str, text: &str| MenuItemBuilder::with_id(id, text).build(app);
     let import_files = item("import-files", "Import Files…")?;
@@ -88,12 +90,37 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         Some(m) => m.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?,
         None => file.insert(&settings, 0)?,
     }
+    add_activity_menu(app, &menu)?;
     add_athlete_menu(app, &menu)?;
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
         let _ = MenuAction(event.id().0.clone()).emit(app);
     });
     Ok(())
+}
+
+/// The Activity menu: grouping the activities picked in the list (or the
+/// shown one with others), and merging. It goes before the Window menu,
+/// or last if there is none.
+fn add_activity_menu(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
+    let item = |id: &str, text: &str| MenuItemBuilder::with_id(id, text).build(app);
+    let group = item("activity-group", "Group Activities…")?;
+    let merge = item("activity-merge", "Merge With…")?;
+    let items: [&dyn IsMenuItem<Wry>; 2] = [&group, &merge];
+    let activity = Submenu::with_items(app, "Activity", true, &items)?;
+    insert_before_window(menu, &activity)
+}
+
+/// Inserts a menu before the Window menu, or last if there is none.
+fn insert_before_window(menu: &Menu<Wry>, submenu: &Submenu<Wry>) -> tauri::Result<()> {
+    let window = menu.items()?.iter().position(|i| {
+        i.as_submenu()
+            .is_some_and(|s| s.text().is_ok_and(|t| t == "Window"))
+    });
+    match window {
+        Some(at) => menu.insert(submenu, at),
+        None => menu.append(submenu),
+    }
 }
 
 /// The Athlete menu: athlete settings, body-metric import, thresholds and
@@ -115,14 +142,7 @@ fn add_athlete_menu(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
     );
     let items: [&dyn IsMenuItem<Wry>; 6] = [&settings, &sep1, &import, &sep2, &thresholds, &zones];
     let athlete = Submenu::with_items(app, "Athlete", true, &items)?;
-    let window = menu.items()?.iter().position(|i| {
-        i.as_submenu()
-            .is_some_and(|s| s.text().is_ok_and(|t| t == "Window"))
-    });
-    match window {
-        Some(at) => menu.insert(&athlete, at),
-        None => menu.append(&athlete),
-    }
+    insert_before_window(menu, &athlete)
 }
 
 /// Sets the accelerators shown on (and handled by) the menu items.

@@ -59,4 +59,20 @@ describe("the group dialog", () => {
       { role: "leg", label: null, activity_id: 2, duration_s: null },
     ]);
   });
+
+  it("starts from the activities picked in the list", async () => {
+    vi.spyOn(api, "listActivities").mockResolvedValue([bike, run]);
+    const suggest = vi.spyOn(api, "groupsSuggest").mockResolvedValue({ ...brick.group, id: null, combined_id: null });
+    component = mount(GroupDialog, { target: document.body, props: { activity: bike, existing: null, ids: [2, 1], onclose: () => {} } });
+    await vi.waitFor(() => expect(document.body.textContent).toContain("New group"));
+    expect(suggest).toHaveBeenCalledWith([2, 1]);
+  });
+
+  it("adds picked activities to a group as legs", async () => {
+    const extra = act(3, "2025-06-01T08:30:00Z", 600, "swim");
+    vi.spyOn(api, "listActivities").mockResolvedValue([bike, run, extra]);
+    component = mount(GroupDialog, { target: document.body, props: { activity: bike, existing: brick, ids: [3], onclose: () => {} } });
+    const labels = () => [...document.querySelectorAll<HTMLInputElement>('input[aria-label="Label"]')].map((i) => i.placeholder);
+    await vi.waitFor(() => expect(labels()).toEqual(["bike 1", "run 2", "swim 3"]));
+  });
 });

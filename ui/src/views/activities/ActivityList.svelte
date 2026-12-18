@@ -48,8 +48,8 @@
     sessionSkippedRouteActivities,
     visibleCandidates,
   } from "../../lib/segments";
-  import { activityListLimit, dataVersion, selectedActivity, sportUnits } from "../../state/context";
-  import { foldGroups, groupOf, kindTitle, memberName, visibleIds } from "../../lib/groups";
+  import { activityListLimit, dataVersion, pickedActivities, selectedActivity, sportUnits } from "../../state/context";
+  import { foldGroups, groupOf, kindTitle, memberName, pickAfterClick, planGrouping, visibleIds } from "../../lib/groups";
   import type { GroupView } from "../../api/client";
   import { groups } from "../../state/groups";
   import PeriodPicker from "./PeriodPicker.svelte";
@@ -1022,6 +1022,56 @@
     void scrollToSelected(id);
   }
 
+  /** Where a Shift-click's run of rows starts. */
+  let anchor: number | null = null;
+  const pickedSet = $derived(new Set($pickedActivities));
+  /** The activities a list action applies to: those picked, else the selected one. */
+  const chosen = $derived(
+    $pickedActivities.length > 0 ? $pickedActivities : $selectedActivity !== null ? [$selectedActivity] : [],
+  );
+
+  /** Selects a row; with Cmd/Ctrl picks it too, with Shift the rows from the last click. */
+  function clickRow(e: MouseEvent, id: number) {
+    const toggle = e.metaKey || e.ctrlKey;
+    const range = e.shiftKey;
+    const next = pickAfterClick($pickedActivities, visibleIds(listRows, openGroup), id, {
+      toggle,
+      range,
+      anchor,
+      selected: $selectedActivity,
+    });
+    // One pick is just the selection.
+    pickedActivities.set(next.length > 1 ? next : []);
+    if (!range) anchor = id;
+    const shown = next.includes(id) || next.length === 0 ? id : next[next.length - 1];
+    if (shown !== $selectedActivity) select(shown);
+  }
+
+  let menu = $state<{ x: number; y: number } | null>(null);
+  const plan = $derived(planGrouping(chosen, $groups));
+  const groupLabel = $derived.by(() => {
+    if ("error" in plan) return "Group activities…";
+    if (plan.existing && plan.add.length > 0) return `Add to “${plan.existing.group.name}”…`;
+    if (plan.existing) return "Edit group…";
+    return chosen.length > 1 ? `Group ${chosen.length} activities…` : "Group with…";
+  });
+
+  /** Opens the row's menu, picking the row unless it is among those picked. */
+  function openMenu(e: MouseEvent, id: number) {
+    e.preventDefault();
+    if (!chosen.includes(id)) {
+      pickedActivities.set([]);
+      anchor = id;
+      select(id);
+    }
+    menu = { x: e.clientX, y: e.clientY };
+  }
+
+  function menuAction(id: string) {
+    menu = null;
+    runAction(id);
+  }
+
   function keydown(e: KeyboardEvent) {
     if ((e.key === "ArrowDown" && step(1)) || (e.key === "ArrowUp" && step(-1))) e.preventDefault();
   }
@@ -1478,8 +1528,10 @@
     data-activity-id={c.id}
     class="group-row"
     class:selected={c.id === $selectedActivity}
+    class:picked={pickedSet.has(c.id)}
     class:open
-    onclick={() => select(c.id)}
+    onclick={(e) => clickRow(e, c.id)}
+    oncontextmenu={(e) => openMenu(e, c.id)}
   >
     <span class="bar group-bar">
       {#each v.parts as p, i (i)}
@@ -1512,9 +1564,11 @@
         class:member={inGroup}
         class:transition={inGroup && a.sub_sport === "transition"}
         class:selected={a.id === $selectedActivity}
+        class:picked={pickedSet.has(a.id)}
         class:has-unconfirmed={unconfirmedActivityIds.has(a.id)}
         class:has-pending-merge={!!pendingMerge}
-        onclick={() => select(a.id)}
+        onclick={(e) => clickRow(e, a.id)}
+        oncontextmenu={(e) => openMenu(e, a.id)}
       >
         <span class="bar" style:background={SPORT_COLOURS[a.sport]}></span>
         <div class="grow">
@@ -1545,6 +1599,31 @@
         </div>
       </li>
 {/snippet}
+
+{#if menu}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div
+    class="menu-catcher"
+    onclick={() => (menu = null)}
+    oncontextmenu={(e) => {
+      e.preventDefault();
+      menu = null;
+    }}
+  ></div>
+  <div class="row-menu panel" role="menu" style:left="{menu.x}px" style:top="{menu.y}px" use:escapeClose={() => (menu = null)}>
+    <button
+      type="button"
+      role="menuitem"
+      disabled={"error" in plan}
+      title={"error" in plan ? plan.error : "Group the parts of one session, such as a triathlon's legs and transitions"}
+      onclick={() => menuAction("activity-group")}
+    >{groupLabel}</button>
+    <button type="button" role="menuitem" disabled={chosen.length !== 1} onclick={() => menuAction("activity-merge")}>Merge with…</button>
+    {#if $pickedActivities.length > 0}
+      <button type="button" role="menuitem" onclick={() => { pickedActivities.set([]); menu = null; }}>Clear selection</button>
+    {/if}
+  </div>
+{/if}
 
 {#if expandedSearchOpen}
   <div
@@ -2027,6 +2106,36 @@
   }
   li.group-row.open {
     border-left: 3px solid var(--accent);
+  }
+  li.picked {
+    background: color-mix(in srgb, var(--selection) 70%, transparent);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  li.picked.selected {
+    background: var(--selection);
+  }
+  .menu-catcher {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+  }
+  .row-menu {
+    position: fixed;
+    z-index: 61;
+    display: flex;
+    flex-direction: column;
+    min-width: 180px;
+    padding: 4px;
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+  }
+  .row-menu button {
+    text-align: left;
+    border: none;
+    background: none;
+    padding: 4px 8px;
+  }
+  .row-menu button:not(:disabled):hover {
+    background: var(--selection);
   }
   li.member {
     margin-left: 12px;

@@ -97,6 +97,49 @@ export function gapSeconds(before: Activity | null, after: Activity | null): num
   return gap > 0 ? gap : null;
 }
 
+/**
+ * The ids picked after a click: Cmd/Ctrl toggles one (starting from the
+ * selected activity), Shift picks the run of rows from the anchor, a plain
+ * click picks none beyond the selection.
+ */
+export function pickAfterClick(
+  picked: number[],
+  rows: number[],
+  id: number,
+  opts: { toggle: boolean; range: boolean; anchor: number | null; selected: number | null },
+): number[] {
+  if (opts.range) {
+    const from = rows.indexOf(opts.anchor ?? opts.selected ?? id);
+    const to = rows.indexOf(id);
+    if (from < 0 || to < 0) return [id];
+    return rows.slice(Math.min(from, to), Math.max(from, to) + 1);
+  }
+  if (opts.toggle) {
+    const base = picked.length > 0 ? picked : opts.selected !== null ? [opts.selected] : [];
+    return base.includes(id) ? base.filter((x) => x !== id) : [...base, id];
+  }
+  return [];
+}
+
+/** What grouping picked activities does: start a group, or add to the one group they touch. */
+export type GroupingPlan = { existing: GroupView | null; add: number[] } | { error: string };
+
+/**
+ * Plans grouping `ids` (a group's combined activity stands for its group):
+ * the group they touch, if one, and the activities to add to it.
+ */
+export function planGrouping(ids: number[], index: GroupIndex): GroupingPlan {
+  const touched = new Map<number, GroupView>();
+  const add: number[] = [];
+  for (const id of ids) {
+    const g = index.byCombined.get(id) ?? index.byMember.get(id);
+    if (g && g.group.id !== null) touched.set(g.group.id, g);
+    else if (!add.includes(id)) add.push(id);
+  }
+  if (touched.size > 1) return { error: "These activities are in different groups. Ungroup one first." };
+  return { existing: [...touched.values()][0] ?? null, add };
+}
+
 /** The members with a part moved one place up (-1) or down (1). */
 export function moveMember<T>(list: T[], i: number, by: -1 | 1): T[] {
   const j = i + by;

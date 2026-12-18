@@ -1,8 +1,10 @@
 <script lang="ts">
   // Groups activities done as one session in parts, such as a triathlon's
-  // legs and transitions, or edits a group. First pick the activities that
-  // go with the one shown; then order the parts, and between each two legs
-  // type the transition time, use a recorded transition, or skip it.
+  // legs and transitions, or edits a group. Activities picked in the list
+  // (`ids`) start the group, or join the `existing` one; with none, first
+  // pick those that go with the one shown. Then order the parts, and
+  // between each two legs type the transition time, use a recorded
+  // transition, or skip it.
   import { api, errorMessage } from "../../api/client";
   import type { Activity, ActivityGroup, GroupMember, GroupView, MemberRole } from "../../api/client";
   import { runAction } from "../../app/actions";
@@ -12,16 +14,33 @@
   import { GROUP_KINDS, gapSeconds, kindTitle, memberName, moveMember, transitionFits } from "../../lib/groups";
   import { byStart } from "../../lib/merge";
   import { parseClock } from "../../lib/workouts";
-  import { bumpData, selectedActivity } from "../../state/context";
+  import { onMount } from "svelte";
+  import { bumpData, pickedActivities, selectedActivity } from "../../state/context";
   import { groups } from "../../state/groups";
 
-  let { activity, existing, onclose }: { activity: Activity; existing: GroupView | null; onclose: () => void } = $props();
+  let {
+    activity,
+    existing,
+    ids = [],
+    onclose,
+  }: { activity: Activity; existing: GroupView | null; ids?: number[]; onclose: () => void } = $props();
 
   /** Seconds a typed transition starts at when the recordings leave no gap. */
   const DEFAULT_TRANSITION_S = 60;
 
   // svelte-ignore state_referenced_locally
-  let draft = $state<ActivityGroup | null>(existing ? structuredClone($state.snapshot(existing.group)) : null);
+  let draft = $state<ActivityGroup | null>(existing ? withAdded(existing.group, ids) : null);
+
+  /** The group with the activities appended as legs, to put in place. */
+  function withAdded(g: ActivityGroup, add: number[]): ActivityGroup {
+    const copy = structuredClone($state.snapshot(g)) as ActivityGroup;
+    const legs: GroupMember[] = add.map((id) => ({ role: "leg", label: null, activity_id: id, duration_s: null }));
+    return { ...copy, members: [...copy.members, ...legs] };
+  }
+
+  onMount(() => {
+    if (!existing && ids.length >= 2) void suggest(ids);
+  });
   let known = $state<Record<number, Activity>>({});
   let nearby = $state<Activity[]>([]);
   let ticked = $state<Record<number, boolean>>({});
@@ -56,14 +75,25 @@
     });
   });
 
+  // Parts picked from outside the day around the shown activity.
+  $effect(() => {
+    for (const id of inDraft) {
+      if (known[id]) continue;
+      void api
+        .getActivity(id)
+        .then((d) => (known[id] = d.activity))
+        .catch(() => {});
+    }
+  });
+
   const inDraft = $derived(new Set(draft?.members.flatMap((m) => (m.activity_id === null ? [] : [m.activity_id])) ?? []));
   const unused = $derived(nearby.filter((a) => !inDraft.has(a.id)));
   const picked = $derived(nearby.filter((a) => a.id !== activity.id && ticked[a.id]));
 
-  async function suggest() {
+  async function suggest(chosen: number[]) {
     busy = true;
     try {
-      draft = await api.groupsSuggest([activity.id, ...picked.map((a) => a.id)]);
+      draft = await api.groupsSuggest(chosen);
       error = null;
     } catch (e) {
       error = errorMessage(e);
@@ -109,6 +139,7 @@
     try {
       const plain = $state.snapshot(draft) as ActivityGroup;
       const view = plain.id === null ? await api.groupsCreate(plain) : await api.groupsUpdate(plain);
+      pickedActivities.set([]);
       bumpData();
       if (view.group.combined_id !== null) selectedActivity.set(view.group.combined_id);
       onclose();
@@ -161,7 +192,7 @@
       <div class="row">
         <span class="grow"></span>
         <button onclick={onclose}>Cancel</button>
-        <button class="primary" disabled={picked.length === 0 || busy} onclick={suggest}>Next…</button>
+        <button class="primary" disabled={picked.length === 0 || busy} onclick={() => suggest([activity.id, ...picked.map((a) => a.id)])}>Next…</button>
       </div>
     {:else}
       <h3>{draft.id === null ? "New group" : `Edit “${existing?.group.name ?? draft.name}”`}</h3>

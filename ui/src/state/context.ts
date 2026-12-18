@@ -160,6 +160,11 @@ export const theme: Writable<Theme> = writable(prefersDark() ? "dark" : "light")
 /** The selected activity id and its loaded detail. */
 export const selectedActivity: Writable<number | null> = writable(null);
 export const activityDetail: Writable<ActivityDetail | null> = writable(null);
+/**
+ * Activities picked together in the list with Cmd- or Shift-click, for
+ * grouping; empty when only the selected activity is.
+ */
+export const pickedActivities: Writable<number[]> = writable([]);
 
 /** The overview date range, set by choosing a season or rolling range. */
 export const rangeChoice: Writable<RangeChoice> = writable(

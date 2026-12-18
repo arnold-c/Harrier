@@ -6,7 +6,8 @@ import type { Activity, ActivityDetail, ActivityFilter, ActivitySearchEntry, Sea
 import { activityDate } from "../src/lib/format";
 import { staged } from "../src/app/review";
 import { routeCandidates, routeCandidatesOnly, sessionSkippedRouteActivities } from "../src/lib/segments";
-import { activityListLimit, dataVersion, selectedActivity } from "../src/state/context";
+import { onActions } from "../src/app/actions";
+import { activityListLimit, dataVersion, pickedActivities, selectedActivity } from "../src/state/context";
 import { groupViews } from "../src/state/groups";
 import ActivityList from "../src/views/activities/ActivityList.svelte";
 
@@ -111,6 +112,7 @@ describe("ActivityList", () => {
     Element.prototype.scrollIntoView = vi.fn();
 
     selectedActivity.set(null);
+    pickedActivities.set([]);
     activityListLimit.set(3);
     dataVersion.set(0);
     staged.set([]);
@@ -809,5 +811,44 @@ describe("ActivityList", () => {
     await flush();
     expect(get(selectedActivity)).toBe(1);
     groupViews.set([]);
+  });
+
+  it("picks activities with Cmd- and Shift-click and groups them from the row menu", async () => {
+    const ran: string[] = [];
+    const off = onActions({ "activity-group": () => ran.push("group") });
+    selectedActivity.set(1);
+    mountList(false);
+    await flush();
+    const row = (id: number) => target.querySelector<HTMLLIElement>(`li[data-activity-id="${id}"]`)!;
+    const picked = () => [...target.querySelectorAll<HTMLLIElement>("li.picked")].map((li) => Number(li.dataset.activityId));
+
+    row(3).dispatchEvent(new MouseEvent("click", { bubbles: true, metaKey: true }));
+    await flush();
+    expect(get(pickedActivities)).toEqual([1, 3]);
+    expect(picked()).toEqual([1, 3]);
+
+    // Shift-click picks the run from the last click.
+    row(1).dispatchEvent(new MouseEvent("click", { bubbles: true, shiftKey: true }));
+    await flush();
+    expect(get(pickedActivities)).toEqual([1, 2, 3]);
+
+    // Right-clicking a picked row keeps the picks and offers to group them.
+    row(2).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 20 }));
+    await flush();
+    const item = [...target.ownerDocument.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) =>
+      b.textContent?.startsWith("Group 3 activities"),
+    )!;
+    expect(item.disabled).toBe(false);
+    item.click();
+    await flush();
+    expect(ran).toEqual(["group"]);
+    expect(target.ownerDocument.querySelector('[role="menu"]')).toBeNull();
+
+    // A plain click picks just that one again.
+    row(2).click();
+    await flush();
+    expect(get(pickedActivities)).toEqual([]);
+    expect(get(selectedActivity)).toBe(2);
+    off();
   });
 });

@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { Activity, GroupMember, GroupView } from "../src/api/bindings";
-import { foldGroups, gapSeconds, groupIndex, groupOf, memberName, moveMember, transitionFits, visibleIds } from "../src/lib/groups";
+import {
+  foldGroups,
+  gapSeconds,
+  groupIndex,
+  groupOf,
+  memberName,
+  moveMember,
+  pickAfterClick,
+  planGrouping,
+  transitionFits,
+  visibleIds,
+} from "../src/lib/groups";
 
 const act = (id: number, start: string, duration_s = 600, name = `A${id}`): Activity =>
   ({ id, name, start_utc: start, tz_offset_s: 0, duration_s, sport: "run", sub_sport: null }) as Activity;
@@ -46,5 +57,29 @@ describe("activity groups", () => {
     expect(gapSeconds(act(2, "2025-06-01T07:00:00Z"), act(3, "2025-06-01T07:05:00Z"))).toBeNull();
     expect(moveMember([1, 2, 3], 0, 1)).toEqual([2, 1, 3]);
     expect(moveMember([1, 2, 3], 0, -1)).toEqual([1, 2, 3]);
+  });
+
+  it("picks rows with Cmd- and Shift-click", () => {
+    const rows = [9, 50, 2, 3, 1];
+    const click = (picked: number[], id: number, o: Partial<Parameters<typeof pickAfterClick>[3]>) =>
+      pickAfterClick(picked, rows, id, { toggle: false, range: false, anchor: null, selected: 9, ...o });
+    // Cmd-click adds to the shown activity, and takes off again.
+    expect(click([], 2, { toggle: true })).toEqual([9, 2]);
+    expect(click([9, 2], 3, { toggle: true })).toEqual([9, 2, 3]);
+    expect(click([9, 2, 3], 9, { toggle: true })).toEqual([2, 3]);
+    // Shift-click picks the run from the last click, either way.
+    expect(click([], 3, { range: true, anchor: 50 })).toEqual([50, 2, 3]);
+    expect(click([], 9, { range: true, anchor: 2 })).toEqual([9, 50, 2]);
+    // A plain click picks nothing beyond the selection.
+    expect(click([9, 2], 1, {})).toEqual([]);
+  });
+
+  it("plans a new group, or adding to the one group the picks touch", () => {
+    const index = groupIndex([tri]);
+    expect(planGrouping([7, 8], index)).toEqual({ existing: null, add: [7, 8] });
+    expect(planGrouping([50, 7], index)).toEqual({ existing: tri, add: [7] });
+    expect(planGrouping([2, 3], index)).toEqual({ existing: tri, add: [] });
+    const other = { ...tri, group: { ...tri.group, id: 2, members: [leg(8)], combined_id: 60 } };
+    expect(planGrouping([2, 8], groupIndex([tri, other]))).toHaveProperty("error");
   });
 });

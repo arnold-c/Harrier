@@ -8,8 +8,8 @@
   import { api, errorMessage, inTauri } from "../../api/client";
   import { onActions } from "../../app/actions";
   import type { CalendarDay, CalendarView, PlannedView, SportTotal } from "../../api/client";
-  import { monthRange, monthTitle, shift, weekRange, weekdayNames } from "../../lib/calendar";
-  import type { WeekStart } from "../../lib/calendar";
+  import { inSpan, shiftSpan, spanRange, spanTitle, weekdayNames } from "../../lib/calendar";
+  import type { Span, WeekStart } from "../../lib/calendar";
   import { SPORT_COLOURS, SPORT_LABELS, distance, duration, isoDate, parseDate, weight } from "../../lib/format";
   import { openActivity } from "../../layout/context";
   import { bumpData, dataVersion, units } from "../../state/context";
@@ -25,7 +25,7 @@
 
   let { focus }: { focus: string | null } = $props();
 
-  let mode = $state<"month" | "week">("month");
+  let mode = $state<Span>("1mo");
   let anchor = $state(isoDate(new Date()));
   let weekStart = $state<WeekStart>("mon");
   let view = $state<CalendarView | null>(null);
@@ -53,14 +53,14 @@
 
   onMount(() =>
     onActions({
-      "calendar-previous": () => (anchor = shift(anchor, mode, -1)),
-      "calendar-next": () => (anchor = shift(anchor, mode, 1)),
+      "calendar-previous": () => (anchor = shiftSpan(anchor, mode, -1)),
+      "calendar-next": () => (anchor = shiftSpan(anchor, mode, 1)),
       "calendar-today": () => (anchor = isoDate(new Date())),
-      "calendar-mode": () => (mode = mode === "month" ? "week" : "month"),
+      "calendar-mode": () => (mode = mode === "week" ? "1mo" : "week"),
     }),
   );
 
-  const span = $derived(mode === "month" ? monthRange(anchor, weekStart) : weekRange(anchor, weekStart));
+  const span = $derived(spanRange(anchor, mode, weekStart));
 
   $effect(() => {
     void $dataVersion;
@@ -79,7 +79,6 @@
     view ? view.weeks.map((w, i) => ({ total: w, days: view!.days.slice(i * 7, i * 7 + 7) })) : [],
   );
   const maxLoad = $derived(Math.max(1, ...(view?.days.map((d) => d.load) ?? [1])));
-  const month = $derived(parseDate(anchor).getMonth());
   const today = isoDate(new Date());
 
   /** Hours the week view offers as drop slots. */
@@ -155,12 +154,12 @@
 <div class="calendar">
   <TodayPanel />
   <div class="row bar">
-    <button onclick={() => (anchor = shift(anchor, mode, -1))}>‹</button>
+    <button onclick={() => (anchor = shiftSpan(anchor, mode, -1))}>‹</button>
     <button onclick={() => (anchor = isoDate(new Date()))}>Today</button>
-    <button onclick={() => (anchor = shift(anchor, mode, 1))}>›</button>
-    <h2 class="grow">{mode === "month" ? monthTitle(anchor) : `Week of ${span.from}`}</h2>
+    <button onclick={() => (anchor = shiftSpan(anchor, mode, 1))}>›</button>
+    <h2 class="grow">{spanTitle(anchor, mode, weekStart)}</h2>
     <select bind:value={mode}>
-      <option value="month">Month</option>
+      <option value="1mo">Month</option>
       <option value="week">Week</option>
     </select>
     <button class:active={showLibrary} onclick={toggleLibrary} title="Show the workout library">Workouts</button>
@@ -177,7 +176,7 @@
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div
           class="day"
-          class:other={mode === "month" && parseDate(day.date).getMonth() !== month}
+          class:other={!inSpan(day.date, anchor, mode)}
           class:today={day.date === today}
           onclick={() => (openDay = day)}
           use:dropzone={{ ondrop: (pl, copy) => drop(pl, copy, day.date, mode === "week" ? null : undefined) }}
@@ -204,7 +203,7 @@
               {duration(a.duration_s)}{a.load ? ` · ${Math.round(a.load)}` : ""}{a.is_test ? " · test" : ""}
             </button>
           {/each}
-          {#if mode === "month"}
+          {#if mode !== "week"}
             {#each day.planned as p (p.planned.id)}{@render plannedChip(p)}{/each}
           {:else}
             {#each day.planned.filter((p) => !p.planned.time) as p (p.planned.id)}{@render plannedChip(p)}{/each}

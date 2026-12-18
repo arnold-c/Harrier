@@ -2,7 +2,7 @@
 // at a time, and its sub-pages on the Plan tab.
 
 import type { PlannedView, Sport } from "../api/bindings";
-import { monthRange, monthTitle, shift, type WeekStart } from "./calendar";
+import { shiftSpan as shiftCalendar, spanRange as calendarRange, spanTitle as calendarTitle, type WeekStart } from "./calendar";
 import { addDays, duration, parseDate } from "./format";
 
 /** The Plan tab's pages: the adaptive plan, then the manual planner. */
@@ -56,16 +56,16 @@ export function daysBetween(from: string, to: string): string[] {
 
 /** First and last day shown: 14 days from `anchor`, or whole weeks covering its month. */
 export function spanRange(anchor: string, span: PlanSpan, weekStart: WeekStart): { from: string; to: string } {
-  return span === "2w" ? { from: anchor, to: addDays(anchor, 13) } : monthRange(anchor, weekStart);
+  return span === "2w" ? { from: anchor, to: addDays(anchor, 13) } : calendarRange(anchor, "1mo", weekStart);
 }
 
 /** The anchor `by` spans on. */
 export function shiftSpan(anchor: string, span: PlanSpan, by: number): string {
-  return span === "2w" ? addDays(anchor, 14 * by) : shift(anchor, "month", by);
+  return span === "2w" ? addDays(anchor, 14 * by) : shiftCalendar(anchor, "1mo", by);
 }
 
 export function spanTitle(anchor: string, span: PlanSpan, weekStart: WeekStart): string {
-  if (span === "1mo") return monthTitle(anchor);
+  if (span === "1mo") return calendarTitle(anchor, "1mo", weekStart);
   const { from, to } = spanRange(anchor, span, weekStart);
   const day = (d: string) => parseDate(d).toLocaleDateString(undefined, { day: "numeric", month: "short" });
   return `${day(from)} – ${day(to)}`;

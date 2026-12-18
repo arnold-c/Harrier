@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { monthRange, shift, weekOf, weekRange, weekdayNames } from "../src/lib/calendar";
+import { inSpan, monthRange, shift, shiftSpan, spanRange, weekOf, weekRange, weekdayNames } from "../src/lib/calendar";
 
 describe("calendar ranges", () => {
   it("finds the start of the week", () => {
@@ -18,6 +18,15 @@ describe("calendar ranges", () => {
   it("names weekdays from the chosen start", () => {
     expect(weekdayNames("sun")[0]).toBe("Sun");
     expect(weekdayNames("mon")[6]).toBe("Sun");
+  });
+
+  it("shows a week or the weeks covering a month", () => {
+    expect(spanRange("2025-03-05", "week", "mon")).toEqual(weekRange("2025-03-05", "mon"));
+    expect(spanRange("2025-03-15", "1mo", "mon")).toEqual(monthRange("2025-03-15", "mon"));
+    expect(shiftSpan("2025-01-31", "1mo", 1)).toBe("2025-02-01");
+    expect(shiftSpan("2025-01-31", "week", -1)).toBe("2025-01-24");
+    expect(inSpan("2025-02-24", "2025-03-15", "1mo")).toBe(false);
+    expect(inSpan("2025-02-24", "2025-03-01", "week")).toBe(true);
   });
 
   it("moves by month and week", () => {

@@ -43,3 +43,25 @@ export function shift(anchor: string, mode: "month" | "week", by: number): strin
 export function monthTitle(anchor: string): string {
   return parseDate(anchor).toLocaleDateString(undefined, { month: "long", year: "numeric" });
 }
+
+/** How much a calendar shows around its anchor. */
+export type Span = "week" | "1mo";
+
+/** First and last day a calendar shows. */
+export function spanRange(anchor: string, span: Span, start: WeekStart): { from: string; to: string } {
+  return span === "week" ? weekRange(anchor, start) : monthRange(anchor, start);
+}
+
+/** The anchor `by` steps on. */
+export function shiftSpan(anchor: string, span: Span, by: number): string {
+  return shift(anchor, span === "week" ? "week" : "month", by);
+}
+
+/** Whether a shown day is in the span itself, not a week's spill into the next month. */
+export function inSpan(date: string, anchor: string, span: Span): boolean {
+  return span === "week" || parseDate(date).getMonth() === parseDate(anchor).getMonth();
+}
+
+export function spanTitle(anchor: string, span: Span, start: WeekStart): string {
+  return span === "week" ? `Week of ${weekRange(anchor, start).from}` : monthTitle(anchor);
+}

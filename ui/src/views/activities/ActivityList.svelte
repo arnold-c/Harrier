@@ -52,6 +52,7 @@
   import type { GroupView } from "../../api/client";
   import { groups } from "../../state/groups";
   import PeriodPicker from "./PeriodPicker.svelte";
+  import BulkEditDialog from "./BulkEditDialog.svelte";
 
   const STREAM_OPTIONS: { key: string; label: string }[] = [
     { key: "power", label: "Power" },
@@ -1104,6 +1105,16 @@
     runAction(id);
   }
 
+  /** The listed activities among those chosen; a group's own row is not one. */
+  const editable = $derived(activities.filter((a) => chosen.includes(a.id)));
+  /** The activities the bulk editor is open on. */
+  let bulkEditing = $state<Activity[] | null>(null);
+
+  function editChosen() {
+    menu = null;
+    if (editable.length > 0) bulkEditing = editable;
+  }
+
   function keydown(e: KeyboardEvent) {
     if ((e.key === "ArrowDown" && step(1)) || (e.key === "ArrowUp" && step(-1))) e.preventDefault();
   }
@@ -1126,6 +1137,7 @@
       },
       "activity-filters-clear": clearFilters,
       "activity-discover-routes": discoverRoutesInList,
+      "activity-edit-picked": editChosen,
     });
   });
 </script>
@@ -1652,11 +1664,22 @@
       title={"error" in plan ? plan.error : "Group the parts of one session, such as a triathlon's legs and transitions"}
       onclick={() => menuAction("activity-group")}
     >{groupLabel}</button>
+    <button
+      type="button"
+      role="menuitem"
+      disabled={editable.length === 0}
+      title="Change the sport, sub-sport, workout code and zone, RPE, weight or keywords"
+      onclick={editChosen}
+    >{editable.length > 1 ? `Edit ${editable.length} activities…` : "Edit details…"}</button>
     <button type="button" role="menuitem" disabled={chosen.length !== 1} onclick={() => menuAction("activity-merge")}>Merge with…</button>
     {#if $pickedActivities.length > 0}
       <button type="button" role="menuitem" onclick={() => { pickedActivities.set([]); menu = null; }}>Clear selection</button>
     {/if}
   </div>
+{/if}
+
+{#if bulkEditing}
+  <BulkEditDialog activities={bulkEditing} onclose={() => (bulkEditing = null)} />
 {/if}
 
 {#if expandedSearchOpen}

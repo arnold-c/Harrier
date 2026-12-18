@@ -80,6 +80,7 @@ export const ACTIONS = [
   action("activity-delete", "Delete activity…", "Activities"),
   action("activity-merge", "Merge with other activities…", "Activities", [], true),
   action("activity-group", "Group the picked activities, or the shown one with others…", "Activities", [], true),
+  action("activity-edit-picked", "Edit the picked activities' details…", "Activities"),
   action("x-axis-toggle", "Switch the x axis between time and distance", "Activities"),
   action("selection-clear", "Clear the selection", "Activities"),
   action("selection-segment", "Create a segment from the selection…", "Activities"),

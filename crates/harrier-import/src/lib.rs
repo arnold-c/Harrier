@@ -64,7 +64,7 @@ pub fn parse(bytes: &[u8]) -> Result<(Format, Vec<RawActivity>)> {
     let bytes = unwrap_gzip(bytes)?;
     let format = detect(&bytes).ok_or(ImportError::UnknownFormat)?;
     let activities = match format {
-        Format::Fit => vec![fit::parse(&bytes)?],
+        Format::Fit => fit::parse(&bytes)?,
         Format::Gpx => vec![gpx::parse(&bytes)?],
         Format::Tcx => tcx::parse(&bytes)?,
         Format::Liftosaur => liftosaur::parse_csv(&bytes)?,

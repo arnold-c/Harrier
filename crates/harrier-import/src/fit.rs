@@ -10,7 +10,9 @@ use std::collections::{HashMap, HashSet};
 use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use fitparser::profile::MesgNum;
 use fitparser::{FitDataRecord, Value};
-use harrier_core::{RawActivity, RawField, RawLap, RawSample, RawSet, SourceFormat, Sport};
+use harrier_core::{
+    RawActivity, RawField, RawLap, RawPart, RawSample, RawSet, SourceFormat, Sport,
+};
 
 use crate::{ImportError, Result};
 
@@ -38,23 +40,85 @@ const SAMPLE_FIELDS: &[&str] = &[
 /// Stryd's Connect IQ field records running power as `Power`.
 const STAND_INS: &[(&str, &str)] = &[("power", "Power")];
 
-pub fn parse(bytes: &[u8]) -> Result<RawActivity> {
+/// Reads every activity in a FIT file: one, or for a multisport file (a
+/// triathlon, say) one per session, legs and transitions in order.
+pub fn parse(bytes: &[u8]) -> Result<Vec<RawActivity>> {
     let records = fitparser::from_bytes(bytes).map_err(|e| ImportError::Fit(e.to_string()))?;
-    from_records(&records)
+    from_file(&records)
+}
+
+fn from_file(records: &[FitDataRecord]) -> Result<Vec<RawActivity>> {
+    let sessions: Vec<&FitDataRecord> = records
+        .iter()
+        .filter(|r| r.kind() == MesgNum::Session)
+        .collect();
+    if sessions.len() < 2 {
+        return Ok(vec![from_records(records)?]);
+    }
+    let ends: Vec<Option<DateTime<Utc>>> = sessions.iter().map(|s| time(s, "timestamp")).collect();
+    let mut transitions = 0;
+    sessions
+        .iter()
+        .enumerate()
+        .map(|(i, session)| {
+            let own: Vec<&FitDataRecord> = records
+                .iter()
+                .filter(|r| session_of(r, &ends) == Some(i))
+                .collect();
+            let mut raw = read(records, &own, Some(session))?;
+            let transition = text(session, "sport").as_deref() == Some("transition");
+            if transition {
+                transitions += 1;
+                raw.sub_sport = Some("transition".into());
+                raw.name = Some(format!("Transition {transitions}"));
+            }
+            raw.part = Some(RawPart {
+                index: i as u32,
+                transition,
+            });
+            Ok(raw)
+        })
+        .collect()
+}
+
+/// The session a timed message belongs to: the first that ends at or
+/// after it, or the last. `None` for messages that belong to the file.
+fn session_of(r: &FitDataRecord, ends: &[Option<DateTime<Utc>>]) -> Option<usize> {
+    if !matches!(r.kind(), MesgNum::Record | MesgNum::Lap | MesgNum::Set) {
+        return None;
+    }
+    let t = time(r, "timestamp")?;
+    Some(
+        ends.iter()
+            .position(|end| end.is_some_and(|end| t <= end))
+            .unwrap_or(ends.len() - 1),
+    )
 }
 
 fn from_records(records: &[FitDataRecord]) -> Result<RawActivity> {
-    let of = |kind: MesgNum| records.iter().filter(move |r| r.kind() == kind);
-    let session = of(MesgNum::Session).next();
-    let sport_msg = of(MesgNum::Sport).next();
-    let file_id = of(MesgNum::FileId).next();
+    let session = records.iter().find(|r| r.kind() == MesgNum::Session);
+    let all: Vec<&FitDataRecord> = records.iter().collect();
+    read(records, &all, session)
+}
+
+/// One activity from `own`'s records, laps and sets, with what the whole
+/// `file` says of its device and time zone.
+fn read(
+    file: &[FitDataRecord],
+    own: &[&FitDataRecord],
+    session: Option<&FitDataRecord>,
+) -> Result<RawActivity> {
+    let of = |kind: MesgNum| own.iter().copied().filter(move |r| r.kind() == kind);
+    let in_file = |kind: MesgNum| file.iter().find(move |r| r.kind() == kind);
+    let sport_msg = in_file(MesgNum::Sport);
+    let file_id = in_file(MesgNum::FileId);
 
     let points: Vec<(DateTime<Utc>, &FitDataRecord)> = of(MesgNum::Record)
         .filter_map(|r| Some((time(r, "timestamp")?, r)))
         .collect();
 
     let start = session
-        .and_then(|s| time(s, "start_time"))
+        .and_then(|s| span(s).map(|(begin, _)| begin))
         .or_else(|| points.first().map(|p| p.0))
         .or_else(|| file_id.and_then(|f| time(f, "time_created")))
         .ok_or_else(|| ImportError::Invalid("FIT file has no start time".into()))?;
@@ -68,7 +132,7 @@ fn from_records(records: &[FitDataRecord]) -> Result<RawActivity> {
     // FIT has no activity title: `sport_profile_name` is the watch profile
     // ("Bike"), so the normaliser's default name is used instead.
     raw.device = file_id.and_then(device_name);
-    raw.tz_offset_s = of(MesgNum::Activity).next().and_then(tz_offset);
+    raw.tz_offset_s = in_file(MesgNum::Activity).and_then(tz_offset);
 
     let stand_ins = stand_ins(&points);
     raw.samples = points
@@ -193,14 +257,43 @@ fn fields(
 }
 
 fn lap(start: DateTime<Utc>, l: &FitDataRecord) -> Option<RawLap> {
-    let begin = time(l, "start_time")?;
     let elapsed = num(l, "total_elapsed_time")?;
-    let start_s = (begin - start).num_milliseconds() as f64 / 1000.0;
+    let (begin, _) = span(l)?;
+    let start_s = offset_s(start, begin);
     Some(RawLap {
         start_s,
         end_s: start_s + elapsed,
         trigger: text(l, "lap_trigger"),
     })
+}
+
+/// Start times later than the elapsed time allows by more than this were
+/// written when a paused timer restarted.
+const LATE_START_S: f64 = 2.0;
+
+/// When a session or lap began and ended. It began at its start time,
+/// unless that is well after its end less its elapsed time: a
+/// transition's timer may restart only as the next leg begins.
+fn span(m: &FitDataRecord) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
+    let start = time(m, "start_time");
+    let end = time(m, "timestamp");
+    let elapsed = num(m, "total_elapsed_time");
+    match (start, end, elapsed) {
+        (Some(s), Some(e), Some(x)) => {
+            let by_elapsed = e - millis(x);
+            let late = offset_s(by_elapsed, s) > LATE_START_S;
+            Some((if late { by_elapsed } else { s }, e))
+        }
+        (Some(s), None, Some(x)) => Some((s, s + millis(x))),
+        (None, Some(e), Some(x)) => Some((e - millis(x), e)),
+        (Some(s), Some(e), None) => Some((s, e)),
+        (Some(s), None, None) => Some((s, s)),
+        _ => None,
+    }
+}
+
+fn millis(seconds: f64) -> chrono::Duration {
+    chrono::Duration::milliseconds((seconds * 1000.0).round() as i64)
 }
 
 fn set(idx: u32, s: &FitDataRecord) -> RawSet {

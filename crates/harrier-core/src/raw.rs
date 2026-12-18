@@ -126,6 +126,19 @@ pub struct RawActivity {
     pub laps: Vec<RawLap>,
     pub sets: Vec<RawSet>,
     pub totals: RawTotals,
+    /// Its place in a file that records one session in several parts, such
+    /// as a triathlon's legs and transitions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<RawPart>,
+}
+
+/// One part of a multisport recording.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RawPart {
+    /// Position in the file, from 0.
+    pub index: u32,
+    /// A transition between two legs rather than a leg.
+    pub transition: bool,
 }
 
 impl RawActivity {
@@ -151,6 +164,7 @@ impl RawActivity {
             laps: Vec::new(),
             sets: Vec::new(),
             totals: RawTotals::default(),
+            part: None,
         }
     }
 }

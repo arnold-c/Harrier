@@ -21,7 +21,7 @@ pub use profile::{
     Athlete, BodyMetric, DerivedRef, Profile, Threshold, ThresholdKind, ZoneBound, ZoneKind,
     ZonePriority, ZoneRef, ZoneSet, zone_index,
 };
-pub use raw::{RawActivity, RawField, RawLap, RawSample, RawSet, RawTotals, SourceFormat};
+pub use raw::{RawActivity, RawField, RawLap, RawPart, RawSample, RawSet, RawTotals, SourceFormat};
 pub use sport::Sport;
 pub use streams::Streams;
 pub use units::Unit;

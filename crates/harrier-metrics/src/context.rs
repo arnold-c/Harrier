@@ -216,6 +216,7 @@ pub(crate) mod tests {
                     tz_offset_s: 0,
                     sport,
                     sub_sport: None,
+                    custom_sport: None,
                     name: "test".into(),
                     duration_s: len,
                     moving_s: len,

@@ -72,6 +72,7 @@ pub fn normalise(raw: &RawActivity) -> Normalised {
         tz_offset_s,
         sport: raw.sport,
         sub_sport: raw.sub_sport.clone(),
+        custom_sport: None,
         name: raw.name.clone().unwrap_or_else(|| {
             let local = start_utc + Duration::seconds(tz_offset_s.into());
             default_name(raw.sport, local.hour())

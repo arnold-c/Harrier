@@ -475,6 +475,11 @@ export type ActivityPatch = {
 	sport?: Sport | null,
 	/**  `null` clears the sub-sport; leaving it out keeps it. */
 	sub_sport?: string | null,
+	/**
+	 *  The user's own sport by its key; `null` or blank makes it the
+	 *  built-in `sport` again; leaving it out keeps it.
+	 */
+	custom_sport?: string | null,
 	/**  `null` clears the RPE; leaving it out keeps it. */
 	rpe?: number | null,
 	/**
@@ -1795,6 +1800,12 @@ export type NewActivity = {
 	tz_offset_s: number,
 	sport: Sport,
 	sub_sport: string | null,
+	/**
+	 *  The user's own sport the activity is, by its key in the sports
+	 *  settings (such as "kayak"); `sport` is the built-in sport it counts
+	 *  as for metrics, thresholds and zones. `None` for a built-in sport.
+	 */
+	custom_sport?: string | null,
 	name: string,
 	duration_s: number,
 	moving_s: number,

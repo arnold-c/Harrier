@@ -109,6 +109,7 @@ fn pmc_over_five_years() {
                 tz_offset_s: 0,
                 sport: Sport::Bike,
                 sub_sport: None,
+                custom_sport: None,
                 name: "ride".into(),
                 duration_s: 3600.0,
                 moving_s: 3600.0,

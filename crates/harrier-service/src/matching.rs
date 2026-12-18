@@ -638,6 +638,7 @@ mod tests {
                 tz_offset_s: 0,
                 sport: Sport::Bike,
                 sub_sport: None,
+                custom_sport: None,
                 name: String::new(),
                 duration_s,
                 moving_s: duration_s,

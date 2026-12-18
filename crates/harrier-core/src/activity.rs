@@ -16,6 +16,11 @@ pub struct NewActivity {
     pub tz_offset_s: i32,
     pub sport: Sport,
     pub sub_sport: Option<String>,
+    /// The user's own sport the activity is, by its key in the sports
+    /// settings (such as "kayak"); `sport` is the built-in sport it counts
+    /// as for metrics, thresholds and zones. `None` for a built-in sport.
+    #[serde(default)]
+    pub custom_sport: Option<String>,
     pub name: String,
     pub duration_s: f64,
     pub moving_s: f64,

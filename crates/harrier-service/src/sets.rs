@@ -101,6 +101,7 @@ mod tests {
                 tz_offset_s: 0,
                 sport: Sport::Strength,
                 sub_sport: None,
+                custom_sport: None,
                 name: "Lift".into(),
                 duration_s: 1800.0,
                 moving_s: 1800.0,

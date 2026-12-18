@@ -510,6 +510,7 @@ mod tests {
                     tz_offset_s: 0,
                     sport: harrier_core::Sport::Bike,
                     sub_sport: None,
+                    custom_sport: None,
                     name: String::new(),
                     duration_s: len as f64,
                     moving_s: len as f64,

@@ -164,6 +164,7 @@ impl Library {
             tz_offset_s: offset,
             sport: m.sport,
             sub_sport: m.sub_sport.clone(),
+            custom_sport: None,
             name: m
                 .name
                 .clone()

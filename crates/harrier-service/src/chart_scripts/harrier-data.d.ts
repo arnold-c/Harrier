@@ -7,7 +7,10 @@ export type Activity = {
 
 /**  Narrows an activity listing. Empty fields do not filter. */
 export type ActivityFilter = {
-	/**  Every word must appear in the name, notes, workout code or a place. */
+	/**
+	 *  Every word must appear in the name, notes, workout code, sub-sport,
+	 *  a place, a keyword or the name of the activity's group.
+	 */
 	text?: string | null,
 	sports?: Sport[],
 	/**  Sub-sports by their FIT names, such as `road` or `commuting`. */
@@ -383,6 +386,12 @@ export type NewActivity = {
 	tz_offset_s: number,
 	sport: Sport,
 	sub_sport: string | null,
+	/**
+	 *  The user's own sport the activity is, by its key in the sports
+	 *  settings (such as "kayak"); `sport` is the built-in sport it counts
+	 *  as for metrics, thresholds and zones. `None` for a built-in sport.
+	 */
+	custom_sport?: string | null,
 	name: string,
 	duration_s: number,
 	moving_s: number,

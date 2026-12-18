@@ -47,6 +47,11 @@ pub struct ActivityPatch {
     #[serde(deserialize_with = "double_option")]
     #[specta(type = Option<String>, optional)]
     pub sub_sport: Option<Option<String>>,
+    /// The user's own sport by its key; `null` or blank makes it the
+    /// built-in `sport` again; leaving it out keeps it.
+    #[serde(deserialize_with = "double_option")]
+    #[specta(type = Option<String>, optional)]
+    pub custom_sport: Option<Option<String>>,
     /// `null` clears the RPE; leaving it out keeps it.
     #[serde(deserialize_with = "double_option")]
     #[specta(type = Option<f64>, optional)]
@@ -115,6 +120,12 @@ fn tidy_code(code: &str) -> Option<String> {
     (!tidy.is_empty()).then_some(tidy)
 }
 
+/// A custom sport's key trimmed; `None` when blank.
+fn tidy_sport_key(key: &str) -> Option<String> {
+    let tidy = key.trim();
+    (!tidy.is_empty()).then(|| tidy.to_string())
+}
+
 /// A `LIKE … ESCAPE '\'` pattern matching `word` anywhere.
 fn contains(word: &str) -> String {
     let escaped: String = word
@@ -152,7 +163,7 @@ pub fn clean_keywords(keywords: &[String]) -> Vec<String> {
 const COLUMNS: &str = "id, athlete_id, start_utc, tz_offset_s, sport, sub_sport, name, \
     duration_s, moving_s, distance_m, ascent_m, device, format, file_hash, source_path, \
     rpe, notes_md, manual, is_test, workout_zone, workout_code, places_json, weight_kg, \
-    keywords_json, edited_fields_json";
+    keywords_json, edited_fields_json, custom_sport";
 
 /// A row with its enum and JSON columns still as text; see [`parse`].
 type RawRow = (Activity, String, String, Option<String>, String, String);
@@ -165,6 +176,7 @@ fn from_row(row: &Row) -> rusqlite::Result<RawRow> {
         tz_offset_s: row.get(3)?,
         sport: Sport::Other,
         sub_sport: row.get(5)?,
+        custom_sport: row.get(25)?,
         name: row.get(6)?,
         duration_s: row.get(7)?,
         moving_s: row.get(8)?,
@@ -218,9 +230,9 @@ pub fn insert(conn: &Connection, a: &NewActivity) -> Result<ActivityId> {
         "INSERT INTO activity (athlete_id, start_utc, tz_offset_s, local_date, sport, sub_sport,
            name, duration_s, moving_s, distance_m, ascent_m, device, format, file_hash,
            source_path, rpe, notes_md, manual, is_test, workout_zone, workout_code, places_json,
-           weight_kg, keywords_json, edited_fields_json)
+           weight_kg, keywords_json, edited_fields_json, custom_sport)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19,
-           ?20, ?21, ?22, ?23, ?24, ?25)",
+           ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
         params![
             a.athlete_id,
             a.start_utc.timestamp(),
@@ -247,6 +259,7 @@ pub fn insert(conn: &Connection, a: &NewActivity) -> Result<ActivityId> {
             a.weight_kg,
             serde_json::to_string(&keywords)?,
             serde_json::to_string(&edited)?,
+            a.custom_sport.as_deref().and_then(tidy_sport_key),
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -403,6 +416,13 @@ fn apply(
         a.sub_sport = v.clone();
         mark(&mut a.edited_fields, "sport");
     }
+    if let Some(v) = &patch.custom_sport {
+        let next = v.as_deref().and_then(tidy_sport_key);
+        if next != a.custom_sport {
+            a.custom_sport = next;
+            mark(&mut a.edited_fields, "sport");
+        }
+    }
     if let Some(v) = patch.rpe
         && v != a.rpe
     {
@@ -458,7 +478,7 @@ fn apply(
     conn.execute(
         "UPDATE activity SET name = ?2, sport = ?3, sub_sport = ?4, rpe = ?5, notes_md = ?6,
            is_test = ?7, workout_zone = ?8, workout_code = ?9, weight_kg = ?10,
-           keywords_json = ?11, edited_fields_json = ?12 WHERE id = ?1",
+           keywords_json = ?11, edited_fields_json = ?12, custom_sport = ?13 WHERE id = ?1",
         params![
             id,
             a.name,
@@ -472,6 +492,7 @@ fn apply(
             a.weight_kg,
             serde_json::to_string(&a.keywords)?,
             serde_json::to_string(&a.edited_fields)?,
+            a.custom_sport,
         ],
     )?;
     get(conn, id)
@@ -667,6 +688,7 @@ pub(crate) mod tests {
             tz_offset_s: 3600,
             sport,
             sub_sport: None,
+            custom_sport: None,
             name: "Morning ride".into(),
             duration_s: 3600.0,
             moving_s: 3500.0,
@@ -938,6 +960,30 @@ pub(crate) mod tests {
         assert_eq!(clear.rpe, Some(None));
         let set: ActivityPatch = serde_json::from_str(r#"{"rpe": 6}"#).unwrap();
         assert_eq!(set.rpe, Some(Some(6.0)));
+    }
+
+    #[test]
+    fn keeps_the_users_own_sport_beside_the_built_in_one() {
+        let conn = crate::open_in_memory().unwrap();
+        let mut kayak = sample(at(1, 8), Sport::Row);
+        kayak.custom_sport = Some(" kayak ".into());
+        let id = insert(&conn, &kayak).unwrap();
+        let a = get(&conn, id).unwrap();
+        assert_eq!(
+            (a.fields.sport, a.fields.custom_sport.as_deref()),
+            (Sport::Row, Some("kayak"))
+        );
+
+        let canoe: ActivityPatch = serde_json::from_str(r#"{"custom_sport": "canoe"}"#).unwrap();
+        let a = update(&conn, id, &canoe).unwrap();
+        assert_eq!(a.fields.custom_sport.as_deref(), Some("canoe"));
+        assert!(a.fields.edited_fields.iter().any(|f| f == "sport"));
+
+        // Leaving it out keeps it; null or blank makes it the built-in sport again.
+        let a = update(&conn, id, &ActivityPatch::default()).unwrap();
+        assert_eq!(a.fields.custom_sport.as_deref(), Some("canoe"));
+        let clear: ActivityPatch = serde_json::from_str(r#"{"custom_sport": "  "}"#).unwrap();
+        assert_eq!(update(&conn, id, &clear).unwrap().fields.custom_sport, None);
     }
 
     #[test]

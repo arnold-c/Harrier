@@ -153,10 +153,9 @@ impl Library {
     }
 
     pub fn plans(&self) -> Result<Vec<PlanView>> {
-        repo::plans(&self.conn(), self.athlete())?
-            .into_iter()
-            .map(|p| self.plan_view(p))
-            .collect()
+        // Its own statement, so the connection is free again for plan_view.
+        let plans = repo::plans(&self.conn(), self.athlete())?;
+        plans.into_iter().map(|p| self.plan_view(p)).collect()
     }
 
     fn plan_view(&self, plan: TrainingPlan) -> Result<PlanView> {
@@ -272,6 +271,13 @@ impl Library {
     fn lay_out(&self, plan: &TrainingPlan) -> Result<()> {
         let id = plan.id.expect("saved");
         let today = today();
+        // Read before locking: custom workouts come from the database.
+        let versions: Vec<(String, u32)> = plan
+            .spec
+            .workout_ids()
+            .into_iter()
+            .map(|w| Ok((w.to_string(), self.workout(w)?.version)))
+            .collect::<Result<_>>()?;
         let conn = self.conn();
         let mut kept: HashSet<(NaiveDate, String)> = HashSet::new();
         for p in planned_repo::for_plan(&conn, self.athlete(), id)? {
@@ -281,12 +287,6 @@ impl Library {
                 kept.insert((p.date, w.clone()));
             }
         }
-        let versions: Vec<(String, u32)> = plan
-            .spec
-            .workout_ids()
-            .into_iter()
-            .map(|w| Ok((w.to_string(), self.workout(w)?.version)))
-            .collect::<Result<_>>()?;
         for slot in plan.spec.generate(plan.start) {
             if slot.date < today || kept.contains(&(slot.date, slot.workout_id.clone())) {
                 continue;
@@ -407,6 +407,34 @@ mod tests {
         let rows = lib.planned(start, again.end).unwrap();
         assert_eq!(rows.len(), 1, "the edited day stays");
         assert!(lib.plans().unwrap().is_empty());
+    }
+
+    /// Runs `f` on its own thread, failing rather than hanging when it
+    /// does not finish, as when it locks the connection it already holds.
+    fn within_seconds<T: Send + 'static>(secs: u64, f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(f()).unwrap());
+        rx.recv_timeout(std::time::Duration::from_secs(secs))
+            .expect("deadlocked on the library connection")
+    }
+
+    #[test]
+    fn listing_and_laying_out_plans_release_the_connection() {
+        let (dir, lib) = lib();
+        let views = within_seconds(10, move || {
+            let start = harrier_workout::plan::monday_of(today() + Duration::days(7));
+            let v = lib
+                .apply_plan_template("builtin:strength-maintenance-4", None, Some(start), None)
+                .unwrap();
+            // A custom workout, so laying out reads it from the database.
+            let mut plan = v.plan.clone();
+            let slot = &mut plan.spec.phases[0].slots[0];
+            slot.workout_id = lib.duplicate_workout(&slot.workout_id).unwrap().id;
+            lib.save_plan(&plan).unwrap();
+            lib.plans().unwrap()
+        });
+        assert_eq!(views.len(), 1);
+        drop(dir);
     }
 
     #[test]

@@ -20,6 +20,7 @@ import {
   withOverrides,
 } from "../src/app/actions";
 import { SYSTEM_CHORDS, actsInFields, chordOf, formatChord } from "../src/lib/keys";
+import { escapeClose } from "../src/lib/escape";
 
 const key = (code: string, mods: Partial<Record<"ctrlKey" | "altKey" | "shiftKey" | "metaKey", boolean>> = {}, key = "") => ({
   code,
@@ -76,7 +77,8 @@ describe("action catalogue", () => {
 
   it("opens settings with ⌘, and leaves page and view actions unbound", () => {
     expect(actionFor(DEFAULT_BINDINGS, "Cmd+Comma")).toBe("settings");
-    const bound = ["calendar-previous", "calendar-next"];
+    const bound = ["calendar-previous", "calendar-next", "selection-clear"];
+    expect(actionFor(DEFAULT_BINDINGS, "Escape")).toBe("selection-clear");
     for (const a of ACTIONS.filter((a) => ["Pages", "Activities", "Calendar", "Overview", "Segments"].includes(a.group) && !bound.includes(a.id))) {
       expect(a.keys, a.id).toEqual([]);
     }
@@ -208,6 +210,34 @@ describe("running actions", () => {
     setRecording(true);
     press();
     expect(edits).toBe(1);
+    off();
+  });
+
+  it("leaves Escape to popups, and to others when there is nothing to clear", () => {
+    bindings.set(DEFAULT_BINDINGS);
+    let selected = true;
+    const off = onActions({
+      "selection-clear": () => {
+        if (!selected) return false;
+        selected = false;
+      },
+    });
+    const press = () => {
+      const e = new KeyboardEvent("keydown", { code: "Escape", key: "Escape", cancelable: true });
+      Object.defineProperty(e, "target", { value: document.body });
+      handleKey(e);
+      return e;
+    };
+    const popup = document.createElement("div");
+    document.body.appendChild(popup);
+    const closer = escapeClose(popup, () => {});
+    expect(press().defaultPrevented).toBe(false);
+    expect(selected).toBe(true);
+    closer.destroy();
+    popup.remove();
+    expect(press().defaultPrevented).toBe(true);
+    expect(selected).toBe(false);
+    expect(press().defaultPrevented).toBe(false);
     off();
   });
 

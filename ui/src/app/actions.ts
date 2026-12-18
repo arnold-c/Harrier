@@ -9,6 +9,7 @@
 
 import { get, writable } from "svelte/store";
 import { api, inTauri } from "../api/client";
+import { popupOpen } from "../lib/escape";
 import { SYSTEM_CHORDS, actsInFields, chordOf, formatChord, isTextEntry } from "../lib/keys";
 
 export const GROUPS = ["Go", "File", "View", "Athlete", "Pages", "Activities", "Merge", "Calendar", "Overview", "Segments"] as const;
@@ -82,7 +83,7 @@ export const ACTIONS = [
   action("activity-group", "Group the picked activities, or the shown one with others…", "Activities", [], true),
   action("activity-edit-picked", "Edit the picked activities' details…", "Activities"),
   action("x-axis-toggle", "Switch the x axis between time and distance", "Activities"),
-  action("selection-clear", "Clear the selection", "Activities"),
+  action("selection-clear", "Clear the selection", "Activities", ["Escape"]),
   action("selection-segment", "Create a segment from the selection…", "Activities"),
   action("selection-test", "Add the selection as a test interval", "Activities"),
   action("replay-toggle", "Play or pause the replay", "Activities"),
@@ -286,12 +287,15 @@ export function onActions(map: Partial<Record<ActionId, Handler>>): () => void {
   };
 }
 
-/** Runs an action; false when nothing on screen can run it. */
+/**
+ * Runs an action; false when nothing on screen can run it, or its handler
+ * returns false for having nothing to do (so the key press goes on to
+ * whatever else uses it).
+ */
 export function runAction(id: string): boolean {
   const h = handlers.get(id)?.at(-1);
   if (!h) return false;
-  h();
-  return true;
+  return h() !== false;
 }
 
 let recording = false;
@@ -306,6 +310,8 @@ export function handleKey(e: KeyboardEvent): void {
   if (recording || e.defaultPrevented || e.isComposing) return;
   const chord = chordOf(e);
   if (!chord || (isTextEntry(e.target) && !actsInFields(chord))) return;
+  // Escape closes the topmost popup before it does anything else.
+  if (chord === "Escape" && popupOpen()) return;
   const b = get(bindings);
   const ids = actionsFor(b, chord);
   // A menu item with this chord as its accelerator runs it.

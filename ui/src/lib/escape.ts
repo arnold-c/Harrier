@@ -39,6 +39,11 @@ function topmost(): Entry | null {
   return best;
 }
 
+/** Whether a popup is open that Escape would close. */
+export function popupOpen(): boolean {
+  return topmost() !== null;
+}
+
 function onKeydown(e: KeyboardEvent): void {
   if (e.defaultPrevented || e.isComposing) return;
   if (e.key !== "Escape" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;

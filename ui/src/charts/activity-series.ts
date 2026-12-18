@@ -725,9 +725,14 @@ export const activitySeries: ChartType<SeriesConfig> = {
       ctx.selection.subscribe((s) => {
         sel = s;
         drawSelection(s);
-        // Another selection unpicks the chosen lap.
+        // Another selection unpicks the chosen lap; clearing it (Escape)
+        // also zooms back out of the lap.
         if (chosenLap && (!s || s[0] !== chosenLap.range[0] || s[1] !== chosenLap.range[1])) {
           chosenLap = null;
+          if (!s) {
+            if (ctx.setZoom) ctx.setZoom(null);
+            else zoomTo(null);
+          }
           drawLaps();
         }
       }),

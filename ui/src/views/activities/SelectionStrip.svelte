@@ -137,7 +137,11 @@
 
   onMount(() =>
     onActions({
-      "selection-clear": () => selection.set(null),
+      // Nothing selected leaves Escape to anything else that uses it.
+      "selection-clear": () => {
+        if ($selection === null) return false;
+        selection.set(null);
+      },
       "selection-segment": () => $activityDetail?.channels.includes("lat") && createSegment(),
       "selection-test": () => $activityDetail?.activity.is_test && addTest(),
     }),

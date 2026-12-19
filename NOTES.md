@@ -536,7 +536,8 @@ cannot be finished from the sandbox.
   `osascript`) unless `chart_open_on_create` is false, when a toast gives
   the path. `harrier-data.d.ts` is generated from the request types by
   `crates/harrier-query/tests/ipc_types.rs`. Backups include the scripts
-  (restored into `<library>/charts`). Not yet: page bundles do not carry
+  (restored into `<library>/charts`, and the restore clears
+  `charts_folder` so the restored library uses them). Not yet: page bundles do not carry
   scripts, and there is no in-app editor.
 - **Chart script imports** (Review): frames load code from blob URLs, which
   cannot resolve relative imports, so `ui/src/scripts/modules.ts` resolves
@@ -579,7 +580,10 @@ cannot be finished from the sandbox.
 - Pages share as `.harrierpage` **JSON bundles**, not zips (Review): a
   page, the custom metrics it uses and the plugin ids it needs.
 - Backups are a **folder** (database via `VACUUM INTO`, originals,
-  plugins), not a zip; restore replaces the library and restarts.
+  plugins, chart scripts), not a zip; restore replaces the library and
+  restarts. Preferences live in the database's settings so backups carry
+  them; localStorage only caches them for start-up (custom overview
+  ranges, `overview_custom_ranges`, moved there from localStorage).
 - **Plugins** (Review): sandboxed `srcdoc` iframes (`allow-scripts` only,
   CSP `default-src 'none'`), d3 injected as text, a checked postMessage
   protocol limited to the manifest's request kinds. Because a `srcdoc`

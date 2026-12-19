@@ -538,7 +538,7 @@ The 25 m, 90% and 10% values are starting points to tune against your own files.
 - **Updates:** `tauri-plugin-updater` with signed update manifests, hosted on GitHub Releases.
 - **CI:** a GitHub Actions macOS runner with `tauri-action` to build, sign, notarise and attach the files to a release.
 - **Data location:** `~/Library/Application Support/<bundle id>/` holds the database, original files, pages, custom metrics and plugins.
-- **Backups:** “Export library” writes a zip made with SQLite `VACUUM INTO` plus the original files. Import restores it.
+- **Backups:** “Export library” writes a folder made with SQLite `VACUUM INTO` plus the original files, plugins and chart scripts. Import restores it.
 - **Minimum macOS version:** set `minimumSystemVersion` in `tauri.conf.json` once you know which WebKit features you rely on.
 - **Licence:** pick one before the first public build. MIT or Apache-2.0 suit a plugin ecosystem. GoldenCheetah is GPL, so porting its code (rather than using the published formulas) would make your app GPL too.
 

@@ -16,6 +16,7 @@
     hasUserPickedRange,
     parseDefaultOverviewRange,
     resolveDefaultOverviewRange,
+    restoreCustomRanges,
     seasonsReversed,
     selectedActivity,
     tab,
@@ -160,9 +161,9 @@
       .settingsGet("overview_seasons_reversed")
       .then((v) => typeof v === "boolean" && seasonsReversed.set(v))
       .catch(() => {});
-    api
-      .settingsGet("overview_default_range")
-      .then(async (raw) => {
+    // The default may be a custom range, so both load before it resolves.
+    Promise.all([api.settingsGet("overview_default_range"), restoreCustomRanges().catch(() => {})])
+      .then(async ([raw]) => {
         if (raw !== null && raw !== undefined) {
           defaultOverviewRange.set(parseDefaultOverviewRange(raw));
         }

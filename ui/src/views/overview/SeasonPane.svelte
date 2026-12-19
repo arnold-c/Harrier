@@ -21,6 +21,7 @@
     resolveCustomRange,
     resolveDefaultOverviewRange,
     rolling,
+    saveCustomRanges,
     seasonsReversed,
     selectRangeChoice,
   } from "../../state/context";
@@ -99,22 +100,16 @@
             from: editingCustomRange.from <= editingCustomRange.to ? editingCustomRange.from : editingCustomRange.to,
             to: editingCustomRange.from <= editingCustomRange.to ? editingCustomRange.to : editingCustomRange.from,
           };
-    customRanges.update((list) => {
-      const idx = list.findIndex((x) => x.id === id);
-      if (idx >= 0) {
-        const next = [...list];
-        next[idx] = def;
-        return next;
-      }
-      return [...list, def];
-    });
+    const list = $customRanges;
+    const next = list.some((x) => x.id === id) ? list.map((x) => (x.id === id ? def : x)) : [...list, def];
+    void saveCustomRanges(next).catch(() => {});
     selectRangeChoice(resolveCustomRange(def));
     editingCustomRange = null;
   }
 
   function deleteCustomRange(def: CustomRangeDef) {
     const remaining = $customRanges.filter((x) => x.id !== def.id);
-    customRanges.set(remaining);
+    void saveCustomRanges(remaining).catch(() => {});
     if ($rangeChoice.type === "custom" && $rangeChoice.id === def.id) {
       selectRangeChoice(resolveDefaultOverviewRange($defaultOverviewRange, seasons, remaining));
     }

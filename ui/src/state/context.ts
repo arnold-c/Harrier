@@ -4,6 +4,8 @@
 import { derived, get, writable } from "svelte/store";
 import type { Readable, Writable } from "svelte/store";
 import type { ActivityDetail, Season, Sport, XAxis } from "../api/bindings";
+import { api, inTauri } from "../api/client";
+import type { Value } from "../api/client";
 import { currentTheme } from "../lib/appearance";
 import { NO_CHOICE } from "../lib/efforts";
 import type { EffortChoice } from "../lib/efforts";
@@ -20,7 +22,10 @@ export type PageTab = "activities" | "overview" | "segments";
 export type Theme = "light" | "dark";
 export type DateRange = { from: string; to: string };
 
-/** A user-defined custom overview range (saved in localStorage). */
+/**
+ * A user-defined custom overview range, saved in the library's settings
+ * (and cached in localStorage for start-up).
+ */
 export type CustomRangeDef =
   | { id: string; name: string; kind: "rolling"; days: number }
   | { id: string; name: string; kind: "fixed"; from: string; to: string };
@@ -103,14 +108,25 @@ export function resolveDefaultOverviewRange(
 }
 
 const CUSTOM_RANGES_KEY = "harrier.customRanges.v1";
+const CUSTOM_RANGES_SETTING = "overview_custom_ranges";
+
+function isCustomRange(x: unknown): x is CustomRangeDef {
+  if (!x || typeof x !== "object") return false;
+  const r = x as Record<string, unknown>;
+  if (typeof r.id !== "string" || typeof r.name !== "string") return false;
+  if (r.kind === "rolling") return typeof r.days === "number" && r.days > 0;
+  return r.kind === "fixed" && typeof r.from === "string" && typeof r.to === "string";
+}
+
+/** The well-formed custom ranges in a saved value. */
+export function parseCustomRanges(raw: unknown): CustomRangeDef[] {
+  return Array.isArray(raw) ? raw.filter(isCustomRange) : [];
+}
 
 function loadCustomRanges(): CustomRangeDef[] {
   if (typeof localStorage === "undefined") return [];
   try {
-    const raw = localStorage.getItem(CUSTOM_RANGES_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return parseCustomRanges(JSON.parse(localStorage.getItem(CUSTOM_RANGES_KEY) ?? "[]"));
   } catch {
     return [];
   }
@@ -126,6 +142,23 @@ customRanges.subscribe((list) => {
     // Ignore storage quota / privacy mode errors.
   }
 });
+
+/** Sets the custom ranges and saves them in the library, so backups keep them. */
+export async function saveCustomRanges(list: CustomRangeDef[]): Promise<void> {
+  customRanges.set(list);
+  if (inTauri()) await api.settingsSet(CUSTOM_RANGES_SETTING, list as unknown as Value);
+}
+
+/**
+ * Loads the library's custom ranges. A library without any saved takes
+ * those cached here, which is how ranges kept only in localStorage (before
+ * they were library settings) move into the library.
+ */
+export async function restoreCustomRanges(): Promise<void> {
+  const raw = await api.settingsGet(CUSTOM_RANGES_SETTING);
+  if (raw !== null && raw !== undefined) customRanges.set(parseCustomRanges(raw));
+  else if (get(customRanges).length > 0) await saveCustomRanges(get(customRanges));
+}
 
 const OVERVIEW_DEFAULT_KEY = "harrier.overviewDefaultRange.v1";
 

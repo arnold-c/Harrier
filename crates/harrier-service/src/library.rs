@@ -13,6 +13,15 @@ use crate::{Result, ServiceError};
 /// File name of the database inside a library folder.
 pub const DATABASE_FILE: &str = "harrier.db";
 
+/// The folders a library keeps beside its database: original files,
+/// plugins and (unless kept elsewhere) chart scripts.
+pub(crate) const LIBRARY_FOLDERS: [&str; 3] = ["originals", "plugins", "charts"];
+
+/// The database's files, its write-ahead log and shared memory first.
+pub(crate) fn database_files() -> [String; 3] {
+    ["-wal", "-shm", ""].map(|suffix| format!("{DATABASE_FILE}{suffix}"))
+}
+
 /// The macOS bundle identifier, which also names the data folder.
 pub const BUNDLE_ID: &str = "io.github.arnold-c.harrier";
 

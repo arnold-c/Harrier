@@ -9,6 +9,7 @@
 use std::path::Path;
 
 use crate::chart_scripts::FOLDER_SETTING;
+use crate::library::{LIBRARY_FOLDERS, database_files};
 use crate::{DATABASE_FILE, Library, Result, ServiceError};
 
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<u64> {
@@ -62,8 +63,8 @@ pub fn restore_library(backup: &Path, root: &Path) -> Result<()> {
         ));
     }
     std::fs::create_dir_all(root).map_err(io)?;
-    for suffix in ["", "-wal", "-shm"] {
-        let f = root.join(format!("{DATABASE_FILE}{suffix}"));
+    for name in database_files() {
+        let f = root.join(name);
         if f.exists() {
             std::fs::remove_file(&f).map_err(io)?;
         }
@@ -71,7 +72,7 @@ pub fn restore_library(backup: &Path, root: &Path) -> Result<()> {
     std::fs::copy(backup.join(DATABASE_FILE), root.join(DATABASE_FILE)).map_err(io)?;
     harrier_store::open(&root.join(DATABASE_FILE))?
         .execute("DELETE FROM setting WHERE key = ?1", [FOLDER_SETTING])?;
-    for sub in ["originals", "plugins", "charts"] {
+    for sub in LIBRARY_FOLDERS {
         copy_tree(&backup.join(sub), &root.join(sub)).map_err(io)?;
     }
     Ok(())

@@ -76,6 +76,8 @@ fn ipc_types() -> Types {
         .register::<harrier_service::auto_import::AutoImport>()
         .register::<harrier_service::food_tracker::FoodTracker>()
         .register::<harrier_service::food_tracker::FoodTrackerUser>()
+        .register::<harrier_service::garmin::GarminSync>()
+        .register::<harrier_service::garmin::GarminStatus>()
         .register::<harrier_service::auto_import::StagedActivity>()
         .register::<harrier_store::imports::IgnoredFile>()
         .register::<harrier_service::matching::MatchOptions>()

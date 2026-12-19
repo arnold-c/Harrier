@@ -9,6 +9,7 @@ mod state;
 use tauri::Manager;
 use tauri_specta::{Builder, collect_commands, collect_events};
 
+use commands::garmin::GarminSignIn;
 use commands::*;
 use menu::MenuAction;
 use state::{AppState, ChartScriptChanged, JobsProgress};
@@ -43,6 +44,14 @@ fn specta_builder() -> Builder<tauri::Wry> {
             library::food_tracker_set,
             library::food_tracker_users,
             library::food_tracker_sync,
+            garmin::garmin_status,
+            garmin::garmin_get,
+            garmin::garmin_set,
+            garmin::garmin_sync,
+            garmin::garmin_fetch_again,
+            garmin::garmin_use_tokens,
+            garmin::garmin_sign_out,
+            garmin::garmin_sign_in,
             library::match_options_get,
             library::match_options_set,
             library::library_location,
@@ -215,7 +224,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
         .events(collect_events![
             JobsProgress,
             MenuAction,
-            ChartScriptChanged
+            ChartScriptChanged,
+            GarminSignIn
         ])
         .dangerously_cast_bigints_to_number()
         // One TypeScript type per Rust type, so names stay stable.

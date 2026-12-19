@@ -37,7 +37,8 @@
         p.label === "Duplicate scan" ||
         p.label === "Import" ||
         p.label === "GoldenCheetah import" ||
-        ((p.label === "Auto-import" || p.label === "Folder scan") && autoImportNews(p.reports))
+        ((p.label === "Auto-import" || p.label === "Folder scan" || p.label === "Garmin Connect") &&
+          autoImportNews(p.reports))
       ) {
         note(summarise(p.reports));
         for (const r of p.reports.filter((r) => r.outcome.status === "failed")) {

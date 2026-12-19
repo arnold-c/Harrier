@@ -292,6 +292,10 @@ impl Library {
                 self.stage_bytes(bytes, Some(shown), keep, true)
             } else {
                 self.import_bytes_keeping(bytes, Some(shown), DuplicatePolicy::Ask, keep)
+                    .and_then(|reports| match origin {
+                        Origin::Fetched => self.stage_likely_duplicates(bytes, shown, reports),
+                        Origin::Folder => Ok(reports),
+                    })
             };
             let unreadable = match &read {
                 Err(ServiceError::Import(_)) => true,
@@ -310,6 +314,28 @@ impl Library {
             read
         })();
         result.unwrap_or_else(|e| failed(shown, e))
+    }
+
+    /// Stages for review the activities of a fetched file that were left
+    /// out as likely duplicates: unlike a file in a watched folder, it has
+    /// no place to import them from by hand later.
+    fn stage_likely_duplicates(
+        &self,
+        bytes: &[u8],
+        shown: &str,
+        reports: Vec<ImportReport>,
+    ) -> Result<Vec<ImportReport>> {
+        let likely = |r: &ImportReport| matches!(r.outcome, ImportOutcome::LikelyDuplicate { .. });
+        if !reports.iter().any(likely) {
+            return Ok(reports);
+        }
+        // Activities imported a moment ago are recognised as such.
+        let staged = self.stage_bytes(bytes, Some(shown), true, true)?;
+        Ok(reports
+            .into_iter()
+            .zip(staged)
+            .map(|(r, s)| if likely(&r) { s } else { r })
+            .collect())
     }
 
     /// Records `path` as where a file left in place now is, when the
@@ -870,6 +896,24 @@ mod tests {
             lib.auto_import_bytes(&bytes, "Garmin Connect 1", false)[0].outcome,
             ImportOutcome::Ignored
         );
+    }
+
+    #[test]
+    fn likely_duplicates_of_fetched_files_wait_for_review() {
+        let (_dir, lib) = library();
+        let (stored, _) = ride_from_another_device(&lib);
+        lib.set_match_options(&crate::matching::MatchOptions {
+            auto: false,
+            ..Default::default()
+        })
+        .unwrap();
+        let bytes = std::fs::read(fixture(RIDE)).unwrap();
+        let r = lib.auto_import_bytes(&bytes, "Garmin Connect 1", false);
+        assert!(
+            matches!(r[0].outcome, ImportOutcome::Staged { likely_duplicate: Some(d), .. } if d == stored),
+            "{r:?}"
+        );
+        assert_eq!(lib.staged().unwrap().len(), 1);
     }
 
     #[test]

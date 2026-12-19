@@ -13,10 +13,11 @@ use tauri_specta::Event;
 use crate::error::AppResult;
 
 /// A menu item was chosen; the UI runs the action with that id
-/// ("import-files", "import-folder", "import-scan", "duplicates-scan",
-/// "export-library", "search", "settings", the Activity menu's
-/// "activity-group" and "activity-merge", and the Athlete menu's
-/// "athlete-settings", "body-import", "thresholds-edit" and "zones-…").
+/// ("import-files", "import-folder", "import-scan", "garmin-sync",
+/// "duplicates-scan", "export-library", "search", "settings", the
+/// Activity menu's "activity-group" and "activity-merge", and the Athlete
+/// menu's "athlete-settings", "body-import", "thresholds-edit" and
+/// "zones-…").
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct MenuAction(pub String);
 
@@ -37,6 +38,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let import_folder = item("import-folder", "Import Folder…")?;
     let import_gc = item("import-gc-athlete", "Import GoldenCheetah Athlete…")?;
     let import_scan = item("import-scan", "Scan Watched Folders…")?;
+    let garmin_sync = item("garmin-sync", "Sync Garmin Connect")?;
     let duplicates_scan = item("duplicates-scan", "Scan Library for Duplicates…")?;
     let search = item("search", "Search…")?;
     let export = item("export-library", "Export Library…")?;
@@ -45,11 +47,12 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         PredefinedMenuItem::separator(app)?,
         PredefinedMenuItem::separator(app)?,
     );
-    let ours: [&dyn IsMenuItem<Wry>; 9] = [
+    let ours: [&dyn IsMenuItem<Wry>; 10] = [
         &import_files,
         &import_folder,
         &import_gc,
         &import_scan,
+        &garmin_sync,
         &duplicates_scan,
         &sep1,
         &search,

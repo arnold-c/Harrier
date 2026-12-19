@@ -1,4 +1,5 @@
-//! App state: the open library, the job queue and the folder watchers.
+//! App state: the open library, the job queue, the folder watchers and
+//! the Garmin Connect sync schedule.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -6,8 +7,10 @@ use std::sync::{Arc, Mutex};
 use harrier_service::auto_import::AutoImport;
 use harrier_service::chart_scripts::{ChartScriptChange, ScriptWatcher};
 use harrier_service::food_tracker::FoodTracker;
+use harrier_service::garmin::{GarminAccount, GarminSync};
 use harrier_service::ics::{CalendarFeed, CalendarFeedStatus, FEED_FILE, FeedServer};
 use harrier_service::jobs::{Job, JobProgress, Jobs, ProgressSink};
+use harrier_service::schedule::Every;
 use harrier_service::watch::{FileWatcher, FolderWatcher};
 use harrier_service::{Library, default_library_dir, library_override};
 use serde::{Deserialize, Serialize};
@@ -38,6 +41,7 @@ pub struct AppState {
     pub scripts: Mutex<Option<ScriptWatcher>>,
     pub food: Mutex<Option<FileWatcher>>,
     pub feed: Mutex<Option<FeedServer>>,
+    pub garmin: Mutex<Option<Every>>,
 }
 
 /// Where the user chose to keep the library, stored outside it.
@@ -94,6 +98,7 @@ impl AppState {
             scripts: Mutex::new(None),
             food: Mutex::new(None),
             feed: Mutex::new(None),
+            garmin: Mutex::new(None),
         };
         // A port in use only leaves the calendar feed unserved.
         if let Ok(feed) = state.lib.calendar_feed() {
@@ -112,6 +117,12 @@ impl AppState {
         if let Ok(options) = state.lib.food_tracker() {
             let _ = state.watch_food(&options);
             state.sync_food(&options);
+        }
+        // Without a sign-in or the network, Garmin Connect just isn't
+        // synced.
+        if let Ok(options) = state.lib.garmin_options() {
+            state.schedule_garmin(&options);
+            state.sync_garmin_if_enabled();
         }
         // Catch up on metrics left stale by a previous session.
         state.jobs.submit(Job::Recompute);
@@ -200,9 +211,42 @@ impl AppState {
         }
     }
 
+    /// Syncs Garmin Connect every so often as the options say, or stops
+    /// when automatic sync is off.
+    pub fn schedule_garmin(&self, options: &GarminSync) {
+        let mut every = self.garmin.lock().unwrap_or_else(|p| p.into_inner());
+        *every = None;
+        if let Some(interval) = options.every() {
+            let jobs = self.jobs.clone();
+            *every = Some(Every::start(interval, move || {
+                submit_garmin_sync(&jobs);
+            }));
+        }
+    }
+
+    /// Fetches new activities from Garmin Connect now, if signed in.
+    /// Returns the job id.
+    pub fn sync_garmin_if_signed_in(&self) -> Option<u64> {
+        submit_garmin_sync(&self.jobs)
+    }
+
+    /// Fetches new activities from Garmin Connect now, if signed in and
+    /// automatic sync is on. Returns the job id.
+    pub fn sync_garmin_if_enabled(&self) -> Option<u64> {
+        let enabled = self.lib.garmin_options().is_ok_and(|o| o.enabled);
+        enabled.then(|| self.sync_garmin_if_signed_in()).flatten()
+    }
+
     /// Reads files added to the watched folders while they were not
     /// watched, if the options ask for it. Returns the job id.
     pub fn scan(&self, options: &AutoImport) -> Option<u64> {
         self.lib.scan_job(options).map(|job| self.jobs.submit(job))
     }
+}
+
+/// Queues a Garmin Connect sync if there is a sign-in to sync with.
+/// Returns the job id.
+fn submit_garmin_sync(jobs: &Jobs) -> Option<u64> {
+    let signed_in = GarminAccount::default_account().is_ok_and(|a| a.signed_in());
+    signed_in.then(|| jobs.submit(Job::SyncGarmin { since: None }))
 }

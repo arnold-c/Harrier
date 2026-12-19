@@ -19,6 +19,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 harrier-core.workspace = true
+harrier-garmin.workspace = true
 harrier-import.workspace = true
 harrier-metrics.workspace = true
 harrier-model.workspace = true

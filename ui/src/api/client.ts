@@ -3,7 +3,14 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { commands, events } from "./bindings";
-import type { StreamChannel as Channel, ChartScriptChange, DataRequest, JobProgress, RequestEnvelope } from "./bindings";
+import type {
+  StreamChannel as Channel,
+  ChartScriptChange,
+  DataRequest,
+  GarminSignIn,
+  JobProgress,
+  RequestEnvelope,
+} from "./bindings";
 import { decodeResults, decodeStreams } from "./raw";
 import type { DecodedResult, Streams } from "./raw";
 
@@ -48,6 +55,11 @@ export function onJobProgress(cb: (p: JobProgress) => void): Promise<() => void>
 /** A chart script was saved or deleted in the scripts folder. */
 export function onChartScriptChanged(cb: (c: ChartScriptChange) => void): Promise<() => void> {
   return events.chartScriptChanged.listen((e) => cb(e.payload));
+}
+
+/** A sign-in on Garmin's page ended. */
+export function onGarminSignIn(cb: (s: GarminSignIn) => void): Promise<() => void> {
+  return events.garminSignIn.listen((e) => cb(e.payload));
 }
 
 export function onMenu(cb: (action: string) => void): Promise<() => void> {

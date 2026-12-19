@@ -57,6 +57,39 @@ export const commands = {
 	foodTrackerUsers: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<FoodTrackerUser[]>("food_tracker_users", { path }, options),
 	/**  Reads the food tracker's database now. Returns the job id. */
 	foodTrackerSync: (options?: InvokeOptions) => __TAURI_INVOKE<number>("food_tracker_sync", undefined, options),
+	/**
+	 *  Whether Harrier is signed in to Garmin Connect, and how the last sync
+	 *  went.
+	 */
+	garminStatus: (options?: InvokeOptions) => __TAURI_INVOKE<GarminStatus>("garmin_status", undefined, options),
+	garminGet: (options?: InvokeOptions) => __TAURI_INVOKE<GarminSync>("garmin_get", undefined, options),
+	/**
+	 *  Saves the sync options and syncs on their schedule; turning automatic
+	 *  sync on syncs now.
+	 */
+	garminSet: (garmin: GarminSync, options?: InvokeOptions) => __TAURI_INVOKE<null>("garmin_set", { garmin }, options),
+	/**
+	 *  Fetches new activities now, from `since` on when given (otherwise from
+	 *  a little before the last sync). Returns the job id.
+	 */
+	garminSync: (since: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("garmin_sync", { since }, options),
+	/**
+	 *  Forgets which activities were fetched from `since` on (all when
+	 *  `null`), so the next sync fetches them again. Returns how many.
+	 */
+	garminFetchAgain: (since: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("garmin_fetch_again", { since }, options),
+	/**
+	 *  Signs in with the tokens python-garminconnect saved (its
+	 *  `garmin_tokens.json`, or the folder holding it).
+	 */
+	garminUseTokens: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<GarminStatus>("garmin_use_tokens", { path }, options),
+	garminSignOut: (options?: InvokeOptions) => __TAURI_INVOKE<GarminStatus>("garmin_sign_out", undefined, options),
+	/**
+	 *  Opens Garmin's sign-in page in a window of its own. Once the user has
+	 *  signed in there, the window closes and a `GarminSignIn` event says how
+	 *  it went; closing the window cancels.
+	 */
+	garminSignIn: (options?: InvokeOptions) => __TAURI_INVOKE<null>("garmin_sign_in", undefined, options),
 	/**  How imported activities are matched to library activities. */
 	matchOptionsGet: (options?: InvokeOptions) => __TAURI_INVOKE<MatchOptions>("match_options_get", undefined, options),
 	matchOptionsSet: (matchOptions: MatchOptions, options?: InvokeOptions) => __TAURI_INVOKE<null>("match_options_set", { matchOptions }, options),
@@ -400,6 +433,7 @@ export const commands = {
 /** Events */
 export const events = {
 	chartScriptChanged: makeEvent<ChartScriptChanged, ChartScriptChanged>("chart-script-changed"),
+	garminSignIn: makeEvent<GarminSignIn, GarminSignIn>("garmin-sign-in"),
 	jobsProgress: makeEvent<JobsProgress, JobsProgress>("jobs-progress"),
 	menuAction: makeEvent<MenuAction, MenuAction>("menu-action"),
 };
@@ -1274,6 +1308,45 @@ export type ForecastModelRow = {
 	stack_weight: number,
 };
 
+/**
+ *  How a sign-in on Garmin's page ended: signed in (as `account`, when
+ *  Garmin gave a name), failed with `error`, or cancelled by closing the
+ *  window (neither).
+ */
+export type GarminSignIn = {
+	signed_in: boolean,
+	account: string | null,
+	error: string | null,
+};
+
+/**  The sync as the settings show it. */
+export type GarminStatus = {
+	signed_in: boolean,
+	account: string | null,
+	/**  Where the tokens are kept. */
+	tokens_path: string | null,
+	/**  When the last sync that reached Garmin finished. */
+	last_sync: string | null,
+	/**  Why the last sync stopped or what it could not fetch. */
+	last_error: string | null,
+	/**  Activities fetched into this library so far. */
+	fetched: number,
+};
+
+/**  Garmin Connect sync options. */
+export type GarminSync = {
+	/**  Sync at start-up and every `interval_minutes` while Harrier runs. */
+	enabled?: boolean,
+	interval_minutes?: number,
+	/**  Hold new activities for review; otherwise import them at once. */
+	review?: boolean,
+	/**
+	 *  Never fetch activities from before this day. Without it, the first
+	 *  sync fetches the last 30 days.
+	 */
+	since?: string | null,
+};
+
 export type Gate = {
 	lat: number,
 	lon: number,
@@ -1661,10 +1734,11 @@ export type MemberRole =
 
 /**
  *  A menu item was chosen; the UI runs the action with that id
- *  ("import-files", "import-folder", "import-scan", "duplicates-scan",
- *  "export-library", "search", "settings", the Activity menu's
- *  "activity-group" and "activity-merge", and the Athlete menu's
- *  "athlete-settings", "body-import", "thresholds-edit" and "zones-…").
+ *  ("import-files", "import-folder", "import-scan", "garmin-sync",
+ *  "duplicates-scan", "export-library", "search", "settings", the
+ *  Activity menu's "activity-group" and "activity-merge", and the Athlete
+ *  menu's "athlete-settings", "body-import", "thresholds-edit" and
+ *  "zones-…").
  */
 export type MenuAction = string;
 

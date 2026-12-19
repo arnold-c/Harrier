@@ -117,6 +117,7 @@
       "import-gc-athlete": importGcAthleteDialog,
       "import-review": openReview,
       "import-scan": () => scanOpen.set(true),
+      "garmin-sync": () => api.garminSync(null).catch((e) => notify(errorMessage(e))),
       "duplicates-scan": scanDuplicatesDialog,
       "segments-review": () => (segmentReviewOpen = true),
       "export-library": exportLibraryDialog,

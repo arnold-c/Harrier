@@ -56,6 +56,23 @@ cannot be finished from the sandbox.
    `bindings.ts` comes out the same, then try dragging workouts onto the
    calendar in the webview. Import a plan's openGym… and Liftosaur…
    exports into the apps, which has not been tried.
+10. **Try the Garmin Connect sign-in on macOS.** `commands/garmin.rs`,
+   the sync schedule in `state.rs`, the File menu's Sync Garmin Connect
+   and `GarminSettings.svelte` were written without compiling the Tauri
+   crate or running `yarn test` (the sandbox's node_modules hold macOS
+   binaries); `bindings.ts` was patched by hand from the `ipc_types`
+   export. Run `cargo test -p harrier-app` and `yarn test`, then Settings
+   → Import → Garmin Connect → Sign in…. Untested against Garmin itself:
+   whether the sign-in widget's last step is a navigation the window sees
+   (it was in a Playwright login), and whether the DI token exchange
+   accepts a ticket for the `/sso/embed` service from a browser login
+   (python-garminconnect's widget strategy does exactly this). If the
+   window never closes, try the CLI first: `cargo run -p harrier-cli --
+   garmin sign-in`, then `garmin sync`. Also check that ureq's native-tls
+   provider builds and connects on macOS (`harrier garmin status` after
+   signing in makes no request; `garmin sync` does). jj: `wqnnsvlx` is
+   an empty revision left by a `jj new` that raced a checkout:
+   `jj abandon wqnnsvlx`.
 7. **Check the Athlete menu and new bindings on macOS.** The Athlete
    menu (`menu.rs`), the `weight_kg` activity edit and the athlete's
    `height_cm` and `zone_priorities` were written without compiling the
@@ -315,6 +332,56 @@ cannot be finished from the sandbox.
   so edits survive; added channels make metrics stale. Only FIT gained
   fields so far; GoldenCheetah's extra series (`RCON`, `RVERT`, ...) and
   TCX extensions are still dropped.
+
+## Garmin Connect
+
+- **Client** (Review; `harrier-garmin`): a port of the parts of
+  python-garminconnect 0.3.22 (MIT, `crates/harrier-garmin/NOTICE.md`)
+  Harrier needs: the CAS service-ticket exchange for the Connect app's
+  OAuth2 ("DI") tokens, refresh (15 minutes before expiry, and once on a
+  401), the activity list (`activitylist-service`, 50 a page) and the
+  original-file download (`download-service/files/activity/<id>`, a zip).
+  Client ids, app headers and endpoints sit in `constants.rs`; when
+  Garmin changes them, copy the new ones from python-garminconnect's
+  latest release. Requests are a second apart. macOS builds use the
+  system's TLS (native-tls), other platforms rustls.
+- **Sign-in** (Review): python-garminconnect logs in by posting the
+  password through five strategies that dodge Cloudflare (TLS
+  fingerprints, delays). Harrier instead opens Garmin's own sign-in
+  widget (`sso.garmin.com/sso/signin?…service=…/sso/embed`) in a Tauri
+  window and stops the navigation to `…/sso/embed?ticket=ST-…`, taking
+  the ticket from it: WebKit passes Cloudflare as a browser, Garmin's page
+  asks for two-factor codes itself, and Harrier never sees the password.
+  The window has no IPC (capabilities name only `main`). The CLI's
+  `harrier garmin sign-in` prints the page for a browser and takes the
+  address it ends on.
+- **Tokens** live outside every library, in python-garminconnect's
+  `garmin_tokens.json` layout (mode 0600, replaced atomically):
+  `~/Library/Application Support/io.github.arnold-c.harrier/` on macOS,
+  `$XDG_CONFIG_HOME/harrier/` elsewhere, or `$HARRIER_GARMIN_TOKENS`. So
+  backups never carry them and every library syncs from one sign-in.
+  "Use python-garminconnect tokens…" copies that library's file in; both
+  programs then refresh their own copies, and if Garmin retires a
+  refresh token one used, that one signs in again.
+- **Sync** (`harrier_service::garmin`, `Job::SyncGarmin`): lists Connect
+  activities from 14 days before the last sync (the first sync: 30
+  days, or from the options' "never before" day), downloads those not in
+  `remote_activity`, oldest first, and reads each file with
+  `auto_import_bytes`, like a watched folder's file: review or import,
+  stacking onto matching recordings, the ignore list. Files are always
+  kept in the library (source path `Garmin Connect activity <id>`). With
+  review off, likely duplicates are staged rather than only reported,
+  as there is no file to import by hand later. An activity is recorded
+  as fetched once read (or when Connect has no file for it, a 404);
+  other failures are retried at the next sync. A refused session, rate
+  limiting or a network failure stops the sync, keeping what was read;
+  the last problem shows in Settings → Import → Garmin Connect.
+- **Schedule**: with automatic sync on, at start-up and every
+  `interval_minutes` (at least 15) while the app runs
+  (`schedule::Every`), only when signed in. File → Sync Garmin Connect
+  and "Sync now" queue a sync whatever the setting. "Fetch everything
+  from" forgets fetched ids from a day and syncs from it; files still in
+  the library come back as duplicates, skipped ones stay skipped.
 
 ## Merging
 

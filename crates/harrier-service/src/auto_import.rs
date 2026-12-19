@@ -109,6 +109,27 @@ pub struct StagedActivity {
     pub from_library: bool,
 }
 
+/// Where a file the auto-import reads comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    /// A watched folder: the file may be left there, and may move.
+    Folder,
+    /// An account, such as Garmin Connect: the file has no place of its
+    /// own.
+    Fetched,
+}
+
+/// The report of a file that could not be read.
+fn failed(shown: &str, e: ServiceError) -> Vec<ImportReport> {
+    vec![ImportReport {
+        path: shown.to_string(),
+        index: 0,
+        outcome: ImportOutcome::Failed {
+            error: e.to_string(),
+        },
+    }]
+}
+
 /// The path with links and `..` resolved as far as it exists.
 pub(crate) fn real(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| match (p.parent(), p.file_name()) {
@@ -217,54 +238,78 @@ impl Library {
     /// nothing readable is reported once, then ignored.
     pub fn auto_import_file(&self, path: &Path, mode: ReadMode) -> Vec<ImportReport> {
         let shown = path.display().to_string();
+        match std::fs::read(path) {
+            Ok(bytes) => self.read_new(&bytes, &shown, mode, Origin::Folder),
+            Err(e) => failed(&shown, ServiceError::Io(shown.clone(), e)),
+        }
+    }
+
+    /// Reads a file fetched from an account, such as Garmin Connect, as
+    /// the auto-import reads a file found in a watched folder: one in the
+    /// ignore list or already read is left alone, others are staged for
+    /// review or imported as `review` says. The file is always kept in the
+    /// library, as it has no place of its own; `source` names it.
+    pub fn auto_import_bytes(&self, bytes: &[u8], source: &str, review: bool) -> Vec<ImportReport> {
+        let mode = ReadMode {
+            review,
+            leave_originals: false,
+        };
+        self.read_new(bytes, source, mode, Origin::Fetched)
+    }
+
+    /// Reads a file the auto-import has not seen; see
+    /// [`Library::auto_import_file`].
+    fn read_new(
+        &self,
+        bytes: &[u8],
+        shown: &str,
+        mode: ReadMode,
+        origin: Origin,
+    ) -> Vec<ImportReport> {
         let report = |outcome| {
             vec![ImportReport {
-                path: shown.clone(),
+                path: shown.to_string(),
                 index: 0,
                 outcome,
             }]
         };
-        let result = std::fs::read(path)
-            .map_err(|e| ServiceError::Io(shown.clone(), e))
-            .and_then(|bytes| {
-                let hash = originals::hash(&bytes);
-                let conn = self.conn();
-                if imports::is_ignored(&conn, self.athlete(), &hash)? {
-                    return Ok(report(ImportOutcome::Ignored));
-                }
-                if let Some(existing) = activities::find_file(&conn, self.athlete(), &hash)? {
-                    drop(conn);
-                    self.relink(existing, &hash, &shown)?;
-                    return Ok(report(ImportOutcome::Duplicate { existing }));
-                }
+        let result = (|| {
+            let hash = originals::hash(bytes);
+            let conn = self.conn();
+            if imports::is_ignored(&conn, self.athlete(), &hash)? {
+                return Ok(report(ImportOutcome::Ignored));
+            }
+            if let Some(existing) = activities::find_file(&conn, self.athlete(), &hash)? {
                 drop(conn);
-                let keep = !mode.leave_originals;
-                let read = if mode.review {
-                    self.stage_bytes(&bytes, Some(&shown), keep, true)
-                } else {
-                    self.import_bytes_keeping(&bytes, Some(&shown), DuplicatePolicy::Ask, keep)
-                };
-                let unreadable = match &read {
-                    Err(ServiceError::Import(_)) => true,
-                    Ok(reports) => reports.is_empty(),
-                    Err(_) => false,
-                };
-                if unreadable {
-                    imports::ignore(
-                        &self.conn(),
-                        self.athlete(),
-                        &hash,
-                        Some(&shown),
-                        IgnoreReason::Unreadable,
-                    )?;
+                if origin == Origin::Folder {
+                    self.relink(existing, &hash, shown)?;
                 }
-                read
-            });
-        result.unwrap_or_else(|e| {
-            report(ImportOutcome::Failed {
-                error: e.to_string(),
-            })
-        })
+                return Ok(report(ImportOutcome::Duplicate { existing }));
+            }
+            drop(conn);
+            let keep = !mode.leave_originals;
+            let read = if mode.review {
+                self.stage_bytes(bytes, Some(shown), keep, true)
+            } else {
+                self.import_bytes_keeping(bytes, Some(shown), DuplicatePolicy::Ask, keep)
+            };
+            let unreadable = match &read {
+                Err(ServiceError::Import(_)) => true,
+                Ok(reports) => reports.is_empty(),
+                Err(_) => false,
+            };
+            if unreadable {
+                imports::ignore(
+                    &self.conn(),
+                    self.athlete(),
+                    &hash,
+                    Some(shown),
+                    IgnoreReason::Unreadable,
+                )?;
+            }
+            read
+        })();
+        result.unwrap_or_else(|e| failed(shown, e))
     }
 
     /// Records `path` as where a file left in place now is, when the
@@ -804,6 +849,26 @@ mod tests {
         assert!(
             matches!(r[0].outcome, ImportOutcome::Staged { likely_duplicate: Some(d), .. } if d == stored),
             "{r:?}"
+        );
+    }
+
+    #[test]
+    fn fetched_files_are_read_like_watched_ones_and_always_kept() {
+        let (dir, lib) = library();
+        let bytes = std::fs::read(fixture(RIDE)).unwrap();
+        let id = staged_id(&lib.auto_import_bytes(&bytes, "Garmin Connect 1", true));
+        let a = lib.activity(id).unwrap().fields;
+        assert_eq!(a.source_path.as_deref(), Some("Garmin Connect 1"));
+        let hash = a.file_hash.unwrap();
+        assert!(originals::path_for(dir.path(), &hash, "fit").exists());
+        assert_eq!(
+            lib.auto_import_bytes(&bytes, "Garmin Connect 1", true)[0].outcome,
+            ImportOutcome::Duplicate { existing: id }
+        );
+        lib.skip_staged(&[id], true).unwrap();
+        assert_eq!(
+            lib.auto_import_bytes(&bytes, "Garmin Connect 1", false)[0].outcome,
+            ImportOutcome::Ignored
         );
     }
 

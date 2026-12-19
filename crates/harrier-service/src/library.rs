@@ -54,14 +54,48 @@ pub fn library_override(
     env.filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
-/// `~/Library/Application Support/<bundle id>`, the app's data folder.
+/// The default library folder's name in `~/Library/Application Support`.
+/// It used to be the bundle id, `BUNDLE_ID`.
+const DEFAULT_FOLDER: &str = "Harrier";
+
+/// `~/Library/Application Support/Harrier`, the default library folder,
+/// moving a library there from the old default folder first.
 pub fn default_library_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
-    Some(
-        PathBuf::from(home)
-            .join("Library/Application Support")
-            .join(BUNDLE_ID),
-    )
+    Some(adopt_default_dir(
+        &PathBuf::from(home).join("Library/Application Support"),
+    ))
+}
+
+/// The default library folder in `support`. A library in the old default
+/// folder (named for the bundle id) moves there when the new one holds
+/// none; only the library's entries move, as Tauri keeps its own files in
+/// that folder too. Should the move fail before the database moved, the
+/// library is used where it is.
+fn adopt_default_dir(support: &Path) -> PathBuf {
+    let dir = support.join(DEFAULT_FOLDER);
+    let old = support.join(BUNDLE_ID);
+    if dir.join(DATABASE_FILE).exists() || !old.join(DATABASE_FILE).is_file() {
+        return dir;
+    }
+    let _ = move_entries(&old, &dir);
+    if dir.join(DATABASE_FILE).is_file() {
+        dir
+    } else {
+        old
+    }
+}
+
+/// Moves a library's entries from `from` to `to`, the database last.
+fn move_entries(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for name in library_entries() {
+        let src = from.join(&name);
+        if src.exists() {
+            std::fs::rename(src, to.join(name))?;
+        }
+    }
+    Ok(())
 }
 
 /// One data folder: the database and the original files.
@@ -96,6 +130,45 @@ mod tests {
         );
         assert_eq!(library_override(args(&["app"]), Some("".into())), None);
         assert_eq!(library_override(args(&["app", "--library"]), None), None);
+    }
+
+    #[test]
+    fn the_default_folder_takes_a_library_from_the_old_one() {
+        let support = tempfile::tempdir().unwrap();
+        let old = support.path().join(BUNDLE_ID);
+        drop(Library::open(&old).unwrap());
+        std::fs::create_dir_all(old.join("originals/ab")).unwrap();
+        std::fs::write(old.join("originals/ab/abc.fit"), "ride").unwrap();
+        std::fs::write(old.join("location.json"), "{}").unwrap();
+
+        let dir = adopt_default_dir(support.path());
+
+        assert_eq!(dir, support.path().join(DEFAULT_FOLDER));
+        assert!(dir.join(DATABASE_FILE).is_file());
+        assert!(dir.join("originals/ab/abc.fit").is_file());
+        assert!(!old.join(DATABASE_FILE).exists());
+        assert!(
+            old.join("location.json").is_file(),
+            "the app's config stays"
+        );
+        assert_eq!(adopt_default_dir(support.path()), dir, "only once");
+    }
+
+    #[test]
+    fn the_default_folder_keeps_its_own_library() {
+        let support = tempfile::tempdir().unwrap();
+        let old = support.path().join(BUNDLE_ID);
+        assert_eq!(
+            adopt_default_dir(support.path()),
+            support.path().join(DEFAULT_FOLDER)
+        );
+        assert!(!old.exists(), "nothing to move, nothing made");
+
+        let new = support.path().join(DEFAULT_FOLDER);
+        drop(Library::open(&new).unwrap());
+        drop(Library::open(&old).unwrap());
+        assert_eq!(adopt_default_dir(support.path()), new);
+        assert!(old.join(DATABASE_FILE).is_file(), "the old library is left");
     }
 }
 

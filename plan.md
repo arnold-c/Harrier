@@ -128,7 +128,7 @@ Store everything in SI units and UTC, and keep each original file so any activit
 
 **Resampling decision:** convert every activity to 1 Hz on import. Mark gaps with a `moving` mask, not zeros. Metrics, plots and segment matching then share one time base, and the original file is still kept for full-resolution work.
 
-**File store:** `~/Library/Application Support/<bundle id>/originals/<hash[0..2]>/<hash>.<ext>`.
+**File store:** `~/Library/Application Support/Harrier/originals/<hash[0..2]>/<hash>.<ext>`.
 
 ## Import pipeline
 
@@ -537,7 +537,7 @@ The 25 m, 90% and 10% values are starting points to tune against your own files.
 - **Signing and notarisation:** join the Apple Developer Program, create a Developer ID Application certificate, and give Tauri the signing identity and notarisation credentials (an App Store Connect API key is easiest in CI) through its environment variables.
 - **Updates:** `tauri-plugin-updater` with signed update manifests, hosted on GitHub Releases.
 - **CI:** a GitHub Actions macOS runner with `tauri-action` to build, sign, notarise and attach the files to a release.
-- **Data location:** `~/Library/Application Support/<bundle id>/` holds the database, original files, pages, custom metrics and plugins.
+- **Data location:** `~/Library/Application Support/Harrier/` holds the database, original files, pages, custom metrics and plugins.
 - **Backups:** “Export library” writes a folder made with SQLite `VACUUM INTO` plus the original files, plugins and chart scripts. Import restores it.
 - **Minimum macOS version:** set `minimumSystemVersion` in `tauri.conf.json` once you know which WebKit features you rely on.
 - **Licence:** pick one before the first public build. MIT or Apache-2.0 suit a plugin ecosystem. GoldenCheetah is GPL, so porting its code (rather than using the published formulas) would make your app GPL too.

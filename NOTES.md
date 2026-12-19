@@ -79,10 +79,11 @@ cannot be finished from the sandbox.
   built inside tests.
 - `justfile` replaces the plan's `xtask/` (bindings, icons, dev, bundle,
   seed, perf).
-- Bundle id `io.github.arnold-c.harrier`; data in
-  `~/Library/Application Support/io.github.arnold-c.harrier/`. Settings >
-  Library > Reset library deletes the library's own entries and restarts
-  empty. The chosen
+- Bundle id `io.github.arnold-c.harrier`; the default library is
+  `~/Library/Application Support/Harrier/` (it was the bundle-id folder,
+  which Tauri still uses for its config; a library found there moves to
+  `Harrier/` on first launch). Settings > Library > Reset library deletes
+  the library's own entries and restarts empty. The chosen
   library folder is stored outside the library (app config dir), so it can
   be moved from Settings. For one launch, `--library <path>` or
   `HARRIER_LIBRARY` overrides it (`just dev /tmp/lib`; for the built app,

@@ -155,6 +155,86 @@ pub fn delete_body_metric(conn: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// What [`sync_body_metrics`] changed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SyncChanges {
+    pub added: u32,
+    pub updated: u32,
+    pub removed: u32,
+    /// Days that already have a value from another source, left alone.
+    pub skipped: u32,
+    /// The first date added, updated or removed.
+    pub earliest: Option<NaiveDate>,
+}
+
+impl SyncChanges {
+    pub fn changed(&self) -> bool {
+        self.earliest.is_some()
+    }
+
+    fn touch(&mut self, date: NaiveDate) {
+        self.earliest = Some(self.earliest.map_or(date, |e| e.min(date)));
+    }
+}
+
+/// Makes the `kind` values from `source` match `wanted` (one per day, in
+/// `source`): adds new days, updates changed ones and removes days no
+/// longer wanted. Days holding a value from another source are kept.
+pub fn sync_body_metrics(
+    conn: &Connection,
+    athlete: AthleteId,
+    kind: &str,
+    source: &str,
+    wanted: &[BodyMetric],
+) -> Result<SyncChanges> {
+    use std::collections::BTreeMap;
+
+    let existing: BTreeMap<NaiveDate, BodyMetric> =
+        body_metrics(conn, athlete, &[kind.to_string()], None, None)?
+            .into_iter()
+            .map(|m| (m.date, m))
+            .collect();
+    let same =
+        |a: &BodyMetric, b: &BodyMetric| (a.value - b.value).abs() < 1e-9 && a.time == b.time;
+    let mut changes = SyncChanges::default();
+    let tx = conn.unchecked_transaction()?;
+    for m in wanted {
+        let m = BodyMetric {
+            id: None,
+            kind: kind.into(),
+            source: source.into(),
+            ..m.clone()
+        };
+        match existing.get(&m.date) {
+            Some(old) if old.source != source => changes.skipped += 1,
+            Some(old) if same(old, &m) => {}
+            Some(old) => {
+                let id = BodyMetric {
+                    id: old.id,
+                    ..m.clone()
+                };
+                upsert_body_metric(&tx, athlete, &id, true)?;
+                changes.updated += 1;
+                changes.touch(m.date);
+            }
+            None => {
+                upsert_body_metric(&tx, athlete, &m, false)?;
+                changes.added += 1;
+                changes.touch(m.date);
+            }
+        }
+    }
+    for old in existing.values().filter(|o| o.source == source) {
+        if !wanted.iter().any(|m| m.date == old.date) {
+            delete_body_metric(&tx, old.id.unwrap_or_default())?;
+            changes.removed += 1;
+            changes.touch(old.date);
+        }
+    }
+    tx.commit()?;
+    Ok(changes)
+}
+
 // ---- thresholds -----------------------------------------------------------
 
 pub fn thresholds(conn: &Connection, athlete: AthleteId) -> Result<Vec<Threshold>> {
@@ -320,6 +400,7 @@ pub fn load_profile(conn: &Connection, athlete: AthleteId) -> Result<Profile> {
         thresholds: thresholds(conn, athlete)?,
         zone_sets: zone_sets(conn, athlete)?,
         weights: body_metrics(conn, athlete, &["weight".into()], None, None)?,
+        trend_weights: Vec::new(),
         zone_priorities: a.zone_priorities,
     })
 }
@@ -371,6 +452,54 @@ mod tests {
         assert_eq!(ranged.len(), 1);
         delete_body_metric(&conn, id).unwrap();
         assert_eq!(body_metrics(&conn, 1, &[], None, None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn sync_follows_its_source_and_leaves_others_alone() {
+        let conn = crate::open_in_memory().unwrap();
+        let food = |date, kg| BodyMetric {
+            source: "food".into(),
+            ..weight(date, kg)
+        };
+        upsert_body_metric(&conn, 1, &weight(d(1, 2), 90.0), false).unwrap();
+        let first = sync_body_metrics(
+            &conn,
+            1,
+            "weight",
+            "food",
+            &[
+                food(d(1, 1), 80.0),
+                food(d(1, 2), 81.0),
+                food(d(1, 3), 82.0),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            (first.added, first.skipped, first.earliest),
+            (2, 1, Some(d(1, 1)))
+        );
+
+        let unchanged = sync_body_metrics(
+            &conn,
+            1,
+            "weight",
+            "food",
+            &[food(d(1, 1), 80.0), food(d(1, 3), 82.0)],
+        )
+        .unwrap();
+        assert!(!unchanged.changed());
+
+        let edited = sync_body_metrics(&conn, 1, "weight", "food", &[food(d(1, 3), 81.5)]).unwrap();
+        assert_eq!(
+            (edited.updated, edited.removed, edited.earliest),
+            (1, 1, Some(d(1, 1)))
+        );
+        let left: Vec<(f64, String)> = body_metrics(&conn, 1, &[], None, None)
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.value, m.source))
+            .collect();
+        assert_eq!(left, vec![(90.0, "manual".into()), (81.5, "food".into())]);
     }
 
     #[test]

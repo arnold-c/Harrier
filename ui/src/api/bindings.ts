@@ -47,6 +47,16 @@ export const commands = {
 	 *  `null` when the auto-import is off or has no folders.
 	 */
 	autoImportScan: (days: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("auto_import_scan", { days }, options),
+	foodTrackerGet: (options?: InvokeOptions) => __TAURI_INVOKE<FoodTracker>("food_tracker_get", undefined, options),
+	/**
+	 *  Saves the food tracker options, watches its database and reads it
+	 *  now. Returns the sync job's id, or `null` when the tracker is off.
+	 */
+	foodTrackerSet: (foodTracker: FoodTracker, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("food_tracker_set", { foodTracker }, options),
+	/**  The users with weigh-ins in a food tracker database. */
+	foodTrackerUsers: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<FoodTrackerUser[]>("food_tracker_users", { path }, options),
+	/**  Reads the food tracker's database now. Returns the job id. */
+	foodTrackerSync: (options?: InvokeOptions) => __TAURI_INVOKE<number>("food_tracker_sync", undefined, options),
 	/**  How imported activities are matched to library activities. */
 	matchOptionsGet: (options?: InvokeOptions) => __TAURI_INVOKE<MatchOptions>("match_options_get", undefined, options),
 	matchOptionsSet: (matchOptions: MatchOptions, options?: InvokeOptions) => __TAURI_INVOKE<null>("match_options_set", { matchOptions }, options),
@@ -1225,6 +1235,32 @@ export type ExerciseBlock = {
 export type FieldInfo = {
 	key: string,
 	unit: string,
+};
+
+/**  Food tracker options. */
+export type FoodTracker = {
+	enabled?: boolean,
+	/**  The tracker's SQLite database. */
+	path?: string | null,
+	/**
+	 *  Whose weigh-ins to read, by the tracker's user id; the only user
+	 *  with weigh-ins when unset.
+	 */
+	user?: string | null,
+	/**  Also bring in the trend weight. */
+	trend?: boolean,
+	/**  How far the trend moves towards each day's weight, 0 to 1. */
+	trend_smoothing?: number,
+	/**  Activities use the trend weight instead of scale weight. */
+	trend_for_activities?: boolean,
+};
+
+/**  A user of the food tracker with weigh-ins. */
+export type FoodTrackerUser = {
+	id: string,
+	/**  The login name, where the tracker has one. */
+	name: string | null,
+	weigh_ins: number,
 };
 
 /**  Registered forecast model metadata & backtest scores from `forecast_model`. */

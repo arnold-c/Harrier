@@ -15,6 +15,7 @@ harrier-model.workspace = true
 harrier-store.workspace = true
 harrier-workout.workspace = true
 chrono.workspace = true
+chrono-tz.workspace = true
 hex.workspace = true
 notify.workspace = true
 serde.workspace = true

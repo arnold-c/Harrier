@@ -1875,6 +1875,7 @@ name = "harrier-service"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "chrono-tz",
  "harrier-core",
  "harrier-geo",
  "harrier-import",

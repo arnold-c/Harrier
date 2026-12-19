@@ -235,6 +235,9 @@ pub struct Profile {
     pub zone_sets: Vec<ZoneSet>,
     /// Weight entries only.
     pub weights: Vec<BodyMetric>,
+    /// Trend weights (a smoothed weight), when activities use them; see
+    /// [`Profile::weight`].
+    pub trend_weights: Vec<BodyMetric>,
     pub zone_priorities: Vec<ZonePriority>,
 }
 
@@ -254,6 +257,14 @@ fn specificity(
         (Some(_), Some(rs)) if Some(rs) == sub => Some(2),
         _ => None,
     }
+}
+
+/// The latest entry on or before `date`.
+fn latest_by(entries: &[BodyMetric], date: NaiveDate) -> Option<&BodyMetric> {
+    entries
+        .iter()
+        .filter(|w| w.date <= date)
+        .max_by_key(|w| (w.date, w.time))
 }
 
 /// Picks the most specific record valid on `date`, latest first among
@@ -411,12 +422,18 @@ impl Profile {
             })
     }
 
-    /// The latest weight on or before `date`, else the profile default.
+    /// The latest weight on or before `date`, else the profile default. A
+    /// trend weight is preferred to a scale weight of the same day or
+    /// earlier, so scale weights only fill in where the trend has none.
     pub fn weight(&self, date: NaiveDate) -> Option<WeightUsed> {
-        self.weights
-            .iter()
-            .filter(|w| w.date <= date)
-            .max_by_key(|w| (w.date, w.time))
+        let chosen = match (
+            latest_by(&self.trend_weights, date),
+            latest_by(&self.weights, date),
+        ) {
+            (Some(t), Some(s)) if s.date > t.date => Some(s),
+            (t, s) => t.or(s),
+        };
+        chosen
             .map(|w| WeightUsed {
                 kg: w.value,
                 date: Some(w.date),
@@ -535,6 +552,37 @@ mod tests {
                 date: Some(d(3, 1))
             })
         );
+    }
+
+    #[test]
+    fn trend_weight_wins_unless_a_scale_weight_is_newer() {
+        let w = |date, kind: &str, kg| BodyMetric {
+            id: None,
+            date,
+            time: None,
+            kind: kind.into(),
+            value: kg,
+            unit: "kg".into(),
+            source: "food tracker".into(),
+        };
+        let p = Profile {
+            weights: vec![
+                w(d(1, 1), "weight", 81.0),
+                w(d(2, 1), "weight", 79.0),
+                w(d(3, 1), "weight", 78.0),
+            ],
+            trend_weights: vec![w(d(2, 1), "trend_weight", 80.2)],
+            ..Default::default()
+        };
+        assert_eq!(p.weight(d(1, 15)).unwrap().kg, 81.0);
+        assert_eq!(
+            p.weight(d(2, 15)),
+            Some(WeightUsed {
+                kg: 80.2,
+                date: Some(d(2, 1))
+            })
+        );
+        assert_eq!(p.weight(d(3, 1)).unwrap().kg, 78.0);
     }
 
     #[test]

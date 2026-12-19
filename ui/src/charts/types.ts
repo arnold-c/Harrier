@@ -32,6 +32,11 @@ export type JSONSchema = {
    * the setting with format `channel-groups` shows (by stream key).
    */
   format?: "metric" | "exercise" | "channel" | "channel-groups" | "streams" | "colour" | "stream-colours";
+  /**
+   * Built-in charts only (not JSON): whether the form shows this setting
+   * for the chart's current settings, defaults included. Shown when unset.
+   */
+  visible?: (config: Record<string, unknown>) => boolean;
 };
 
 export type Theme = "light" | "dark";

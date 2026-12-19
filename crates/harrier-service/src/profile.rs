@@ -3,7 +3,9 @@
 use chrono::NaiveDate;
 use harrier_core::{Athlete, BodyMetric, Profile, Threshold, ZonePriority, ZoneSet};
 use harrier_store::profile as repo;
+use harrier_store::rusqlite::params;
 
+use crate::food_tracker::TREND_KIND;
 use crate::{Library, Result};
 
 impl Library {
@@ -22,9 +24,14 @@ impl Library {
         Ok(a)
     }
 
-    /// Everything dated about the athlete, for metric computation.
+    /// Everything dated about the athlete, for metric computation, with
+    /// the trend weights when activities use them.
     pub fn profile(&self) -> Result<Profile> {
-        Ok(repo::load_profile(&self.conn(), self.athlete())?)
+        let trend_weights = self.trend_weights_in_use()?;
+        Ok(Profile {
+            trend_weights,
+            ..repo::load_profile(&self.conn(), self.athlete())?
+        })
     }
 
     pub fn body_metrics(
@@ -49,7 +56,7 @@ impl Library {
                 id
             }
         };
-        if m.kind == "weight" {
+        if m.kind == "weight" || m.kind == TREND_KIND {
             self.profile_changed(Some(m.date))?;
         }
         Ok(BodyMetric {
@@ -62,8 +69,8 @@ impl Library {
         let conn = self.conn();
         let date: Option<String> = conn
             .query_row(
-                "SELECT local_date FROM body_metric WHERE id = ?1 AND kind = 'weight'",
-                [id],
+                "SELECT local_date FROM body_metric WHERE id = ?1 AND kind IN ('weight', ?2)",
+                params![id, TREND_KIND],
                 |r| r.get(0),
             )
             .ok();

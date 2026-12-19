@@ -5,9 +5,10 @@ use std::sync::{Arc, Mutex};
 
 use harrier_service::auto_import::AutoImport;
 use harrier_service::chart_scripts::{ChartScriptChange, ScriptWatcher};
+use harrier_service::food_tracker::FoodTracker;
 use harrier_service::ics::{CalendarFeed, CalendarFeedStatus, FEED_FILE, FeedServer};
 use harrier_service::jobs::{Job, JobProgress, Jobs, ProgressSink};
-use harrier_service::watch::FolderWatcher;
+use harrier_service::watch::{FileWatcher, FolderWatcher};
 use harrier_service::{Library, default_library_dir, library_override};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -35,6 +36,7 @@ pub struct AppState {
     pub jobs: Arc<Jobs>,
     pub watcher: Mutex<Option<FolderWatcher>>,
     pub scripts: Mutex<Option<ScriptWatcher>>,
+    pub food: Mutex<Option<FileWatcher>>,
     pub feed: Mutex<Option<FeedServer>>,
 }
 
@@ -90,6 +92,7 @@ impl AppState {
             jobs,
             watcher: Mutex::new(None),
             scripts: Mutex::new(None),
+            food: Mutex::new(None),
             feed: Mutex::new(None),
         };
         // A port in use only leaves the calendar feed unserved.
@@ -104,6 +107,11 @@ impl AppState {
         if let Ok(options) = state.lib.auto_import() {
             let _ = state.watch(&options);
             state.scan(&options);
+        }
+        // A missing food tracker database only stops its weights coming in.
+        if let Ok(options) = state.lib.food_tracker() {
+            let _ = state.watch_food(&options);
+            state.sync_food(&options);
         }
         // Catch up on metrics left stale by a previous session.
         state.jobs.submit(Job::Recompute);
@@ -139,6 +147,28 @@ impl AppState {
             )?);
         }
         Ok(())
+    }
+
+    /// Watches the food tracker's database, syncing its weights whenever
+    /// it changes, or stops watching when the tracker is off.
+    pub fn watch_food(&self, options: &FoodTracker) -> harrier_service::Result<()> {
+        let mut w = self.food.lock().unwrap_or_else(|p| p.into_inner());
+        *w = None;
+        if let Some(path) = options.watched() {
+            let jobs = self.jobs.clone();
+            *w = Some(FileWatcher::start(path, move || {
+                jobs.submit(Job::SyncFoodTracker);
+            })?);
+        }
+        Ok(())
+    }
+
+    /// Reads the food tracker's database now, if it is on. Returns the
+    /// job id.
+    pub fn sync_food(&self, options: &FoodTracker) -> Option<u64> {
+        options
+            .watched()
+            .map(|_| self.jobs.submit(Job::SyncFoodTracker))
     }
 
     /// Serves the calendar feed as `feed` asks, or stops serving it.

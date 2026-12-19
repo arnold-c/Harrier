@@ -12,6 +12,7 @@
   import AutoImportSettings from "./AutoImportSettings.svelte";
   import ChartScripts from "./ChartScripts.svelte";
   import CustomMetrics from "./CustomMetrics.svelte";
+  import FoodTrackerSettings from "./FoodTrackerSettings.svelte";
   import GeneralSettings from "./GeneralSettings.svelte";
   import Keybindings from "./Keybindings.svelte";
   import LibrarySettings from "./LibrarySettings.svelte";
@@ -33,7 +34,7 @@
     appearance: [AppearanceSettings, ColourThemes],
     sports: [SportSettings],
     library: [LibrarySettings],
-    import: [AutoImportSettings, MatchSettings, MergeSettings],
+    import: [AutoImportSettings, FoodTrackerSettings, MatchSettings, MergeSettings],
     maps: [MapSettings],
     charts: [PageImport, ChartScripts, Plugins],
     metrics: [CustomMetrics],

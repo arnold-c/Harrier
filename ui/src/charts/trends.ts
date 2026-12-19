@@ -3,7 +3,7 @@
 // request.
 
 import * as d3 from "d3";
-import type { Aggregation, DataRequest, LoadModel, Sport, Stat, StrengthMeasure } from "../api/bindings";
+import type { Aggregation, BodyPoint, DataRequest, LoadModel, Sport, Stat, StrengthMeasure } from "../api/bindings";
 import { SPORT_COLOURS, addDays, isoDate, metric, parseDate, weight } from "../lib/format";
 import { nameOf, unitOf } from "../lib/metrics";
 import type { ChartContext, ChartType, DataResult } from "./types";
@@ -569,7 +569,40 @@ export const scatter: ChartType<ScatterConfig> = {
 
 // ---- Weight trend ------------------------------------------------------------
 
-type WeightConfig = { kind: string; smoothing_days: number };
+/** The line through the dots: their rolling average, or (for weight) the
+ * food tracker's trend weight. */
+type WeightLine = "average" | "trend";
+type WeightConfig = { kind: string; smoothing_days: number; line?: WeightLine };
+
+const TREND_KIND = "trend_weight";
+const showsTrend = (c: WeightConfig) => c.kind === "weight" && c.line === "trend";
+
+/** One day of the chart: the measured value and the line's value. */
+type WeightRow = { date: string; d: Date; ms: number; value: number | null; line: number | null };
+
+/** Days with a measurement or a line value, oldest first. */
+function weightRows(points: BodyPoint[], config: WeightConfig): WeightRow[] {
+  const trend = showsTrend(config);
+  const byDate = new Map<string, WeightRow>();
+  const row = (date: string) => {
+    let r = byDate.get(date);
+    if (!r) {
+      const d = parseDate(date);
+      r = { date, d, ms: d.getTime(), value: null, line: null };
+      byDate.set(date, r);
+    }
+    return r;
+  };
+  for (const p of points) {
+    if (trend && p.kind === TREND_KIND) row(p.date).line = p.value;
+    else if (p.kind === config.kind) {
+      const r = row(p.date);
+      r.value = p.value;
+      if (!trend) r.line = p.smoothed;
+    }
+  }
+  return [...byDate.values()].sort((a, b) => a.ms - b.ms);
+}
 
 export const weightTrend: ChartType<WeightConfig> = {
   id: "weight-trend",
@@ -579,28 +612,47 @@ export const weightTrend: ChartType<WeightConfig> = {
     type: "object",
     properties: {
       kind: { type: "string", title: "Kind", enum: ["weight", "body_fat", "resting_hr", "hrv", "sleep_h"] },
-      smoothing_days: { type: "integer", title: "Average over (days)" },
+      line: {
+        type: "string",
+        title: "Line",
+        enum: ["average", "trend"],
+        enumTitles: ["Rolling average", "Trend weight (food tracker)"],
+        default: "average",
+        visible: (c) => c.kind === "weight",
+      },
+      smoothing_days: { type: "integer", title: "Average over (days)", visible: (c) => !showsTrend(c as WeightConfig) },
     },
   },
-  defaultConfig: { kind: "weight", smoothing_days: 7 },
+  defaultConfig: { kind: "weight", smoothing_days: 7, line: "average" },
   requests: (c, ctx) => [
-    { kind: "body-metrics", kinds: [c.kind], from: ctx.range?.from ?? null, to: ctx.range?.to ?? null, smoothing_days: c.smoothing_days },
+    {
+      kind: "body-metrics",
+      kinds: showsTrend(c) ? [c.kind, TREND_KIND] : [c.kind],
+      from: ctx.range?.from ?? null,
+      to: ctx.range?.to ?? null,
+      // The trend is smooth already.
+      smoothing_days: showsTrend(c) ? 0 : c.smoothing_days,
+    },
     annotationsRequest(ctx),
   ],
   mount(el, data, config, ctx) {
     return chart(el, data, config, ({ data, config, width, height, zoom, setZoom }) => {
-      const pts = (pick(data, "body-metrics")?.points ?? []).map((p) => ({ ...p, d: parseDate(p.date), ms: parseDate(p.date).getTime() }));
-      if (pts.length === 0) return message(el, errors(data)[0] ?? `No ${config.kind.replace("_", " ")} entries in this range.`);
+      const trend = showsTrend(config);
+      const rows = weightRows(pick(data, "body-metrics")?.points ?? [], config);
+      if (rows.length === 0) return message(el, errors(data)[0] ?? `No ${config.kind.replace("_", " ")} entries in this range.`);
+      const label = config.kind.replace("_", " ");
+      const lineLabel = trend ? "trend" : `${config.smoothing_days}-day avg`;
       const { svg, g, margin } = frame(el);
       const w = Math.max(80, width - margin.left - margin.right);
       const h = Math.max(60, height - margin.top - margin.bottom);
       svg.attr("width", width).attr("height", height);
-      const baseX = timeScale(ctx, pts.map((p) => p.d), w);
+      const baseX = timeScale(ctx, rows.map((r) => r.d), w);
       const x = zoom ? d3.scaleTime().domain(zoom).range([0, w]) : baseX;
       const [xMinMs, xMaxMs] = x.domain().map((d) => d.getTime());
-      const visPts = pts.filter((p) => p.ms >= xMinMs && p.ms <= xMaxMs);
-      const refPts = visPts.length > 0 ? visPts : pts;
-      const [lo, hi] = d3.extent(refPts, (p) => p.value) as [number, number];
+      const visRows = rows.filter((r) => r.ms >= xMinMs && r.ms <= xMaxMs);
+      const refRows = visRows.length > 0 ? visRows : rows;
+      const values = refRows.flatMap((r) => [r.value, r.line]).filter((v): v is number => v !== null);
+      const [lo, hi] = d3.extent(values) as [number, number];
       const pad = (hi - lo) * 0.1 || 1;
       const y = d3.scaleLinear().domain([lo - pad, hi + pad]).nice().range([h, 0]);
       const fmt = (v: number) => (config.kind === "weight" ? weight(v, ctx.unitsFor()) : d3.format(",.1f")(v));
@@ -611,15 +663,17 @@ export const weightTrend: ChartType<WeightConfig> = {
       const body = g.append("g").attr("clip-path", `url(#${clipId})`);
       body
         .selectAll("circle")
-        .data(pts)
+        .data(rows.filter((r) => r.value !== null))
         .join("circle")
-        .attr("cx", (p) => x(p.d))
-        .attr("cy", (p) => y(p.value))
+        .attr("cx", (r) => x(r.d))
+        .attr("cy", (r) => y(r.value!))
         .attr("r", 2.5)
         .attr("fill", "var(--muted)");
-      const smoothed = pts.filter((p) => p.smoothed !== null);
-      if (smoothed.length) {
-        body.append("path").datum(smoothed).attr("fill", "none").attr("stroke", "var(--accent)").attr("stroke-width", 2).attr("d", d3.line<(typeof smoothed)[0]>().x((p) => x(p.d)).y((p) => y(p.smoothed!)));
+      const lineRows = rows.filter((r) => r.line !== null);
+      if (lineRows.length) {
+        body.append("path").datum(lineRows).attr("fill", "none").attr("stroke", "var(--accent)").attr("stroke-width", 2).attr("d", d3.line<WeightRow>().x((r) => x(r.d)).y((r) => y(r.line!)));
+      } else if (trend) {
+        g.append("text").attr("class", "muted").attr("x", 8).attr("y", 14).attr("font-size", 11).attr("fill", "var(--muted)").text("No trend weight: turn it on in Settings → Import → Food tracker.");
       }
       drawAnnotations(body, x, h, pick(data, "annotations"));
       attachTimeInteraction({
@@ -632,12 +686,21 @@ export const weightTrend: ChartType<WeightConfig> = {
         zoomed: zoom !== null,
         onZoom: setZoom,
         tooltip(date) {
-          const pt = nearestByDate(refPts, (p) => p.ms, date.getTime());
-          if (!pt) return null;
+          // Snap to the nearest day with a measurement, where the dot and
+          // the line both have a value (the trend holds between weigh-ins).
+          const measured = refRows.filter((r) => r.value !== null);
+          const r = nearestByDate(measured.length > 0 ? measured : refRows, (r) => r.ms, date.getTime());
+          if (!r) return null;
+          const markers = [
+            ...(r.value !== null ? [{ cy: y(r.value), colour: "var(--fg)" }] : []),
+            ...(r.line !== null ? [{ cy: y(r.line), colour: "var(--accent)" }] : []),
+          ];
+          const value = (name: string, v: number | null, colour: string) =>
+            v === null ? "" : `<div><span style="color:${colour}">●</span> ${esc(name)}: <b>${esc(fmt(v))}</b></div>`;
           return {
-            xPx: x(pt.d),
-            markers: [{ cy: y(pt.smoothed ?? pt.value), colour: "var(--accent)" }],
-            html: `<div style="font-weight:600">${esc(pt.date)}</div><div>${esc(config.kind.replace("_", " "))}: <b>${esc(fmt(pt.value))}</b>${pt.smoothed != null ? ` (avg ${esc(fmt(pt.smoothed))})` : ""}</div>`,
+            xPx: x(r.d),
+            markers,
+            html: `<div style="font-weight:600">${esc(r.date)}</div>${value(label, r.value, "var(--fg)")}${value(lineLabel, r.line, "var(--accent)")}`,
           };
         },
       });

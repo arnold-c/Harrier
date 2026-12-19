@@ -242,6 +242,7 @@ pub(crate) mod tests {
                 },
             ],
             weights: vec![],
+            trend_weights: vec![],
             zone_priorities: vec![],
         }
     }

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use harrier_service::DuplicatePolicy;
 use harrier_service::auto_import::AutoImport;
+use harrier_service::food_tracker::{FoodTracker, FoodTrackerUser};
 use harrier_service::jobs::Job;
 use harrier_service::matching::MatchOptions;
 use serde_json::Value;
@@ -76,6 +77,48 @@ pub fn auto_import_set(state: State<'_, AppState>, auto_import: AutoImport) -> A
     state.watch(&auto_import)?;
     state.scan(&auto_import);
     Ok(())
+}
+
+#[tauri::command(async)]
+#[specta::specta]
+pub fn food_tracker_get(state: State<'_, AppState>) -> AppResult<FoodTracker> {
+    Ok(state.lib.food_tracker()?)
+}
+
+/// Saves the food tracker options, watches its database and reads it
+/// now. Returns the sync job's id, or `null` when the tracker is off.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn food_tracker_set(
+    state: State<'_, AppState>,
+    food_tracker: FoodTracker,
+) -> AppResult<Option<u32>> {
+    state.lib.set_food_tracker(&food_tracker)?;
+    state.watch_food(&food_tracker)?;
+    let job = state.sync_food(&food_tracker);
+    // Turning the trend on or off for activities needs no read, only a
+    // recompute.
+    if job.is_none() {
+        state.jobs.submit(Job::Recompute);
+    }
+    Ok(job.map(|id| id as u32))
+}
+
+/// The users with weigh-ins in a food tracker database.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn food_tracker_users(
+    state: State<'_, AppState>,
+    path: PathBuf,
+) -> AppResult<Vec<FoodTrackerUser>> {
+    Ok(state.lib.food_tracker_users(&path)?)
+}
+
+/// Reads the food tracker's database now. Returns the job id.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn food_tracker_sync(state: State<'_, AppState>) -> AppResult<u32> {
+    Ok(state.jobs.submit(Job::SyncFoodTracker) as u32)
 }
 
 /// How imported activities are matched to library activities.

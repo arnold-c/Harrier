@@ -474,6 +474,25 @@ cannot be finished from the sandbox.
   weight entries for that activity (`Profile::activity_weight`), for
   metrics, range stats, W/kg streams and per-kg curves. A merge keeps the
   first part's.
+- **Food tracker** (Review): Settings → Import watches a food tracker's
+  SQLite database (`FileWatcher`: the file, `-wal` and `-journal`, not
+  `-shm`, which reads change; a size/mtime fingerprint skips no-op
+  events, such as our own read-only open creating an empty `-wal`). A
+  sync job reads `weigh_ins` (soft-deleted rows left out) into `weight`
+  entries with source `food tracker`, one per day, the (running) mean of
+  that day's weigh-ins; days with a weight from another source keep it,
+  and entries whose weigh-in went are removed. Several tracker users need
+  a choice. The tracker stores no trend, so with "trend weight" on
+  Harrier works it out as `trend_weight` entries the way the tracker
+  does (`causal_trend_weights`): an EWMA (α default 0.1, settable to
+  match) updated only on weigh-in days and carried across gaps, one
+  entry per day through the last weigh-in. With "use for
+  activities", `Profile::weight` prefers the latest trend weight unless a
+  scale weight is newer. The weight chart's own Line setting (rolling
+  average or trend weight) picks the line drawn through the scale-weight
+  dots; it is per tile, not global. Settings the line makes moot (the
+  average's days) are hidden through `JSONSchema.visible`, a predicate
+  for built-in charts only.
 - **PMC is computed on demand** from cached per-activity loads, not stored
   as a daily series (Review): five years take ~1 ms, so caching was not
   worth the invalidation logic.

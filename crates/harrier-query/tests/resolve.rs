@@ -201,6 +201,43 @@ fn resolves_the_request_vocabulary() {
     ));
 }
 
+/// The weight chart's trend line: scale and trend weights in one request.
+#[test]
+fn scale_and_trend_weights_come_together() {
+    use harrier_service::food_tracker::TREND_KIND;
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Library::open(dir.path()).unwrap();
+    let metric = |kind: &str, kg| BodyMetric {
+        id: None,
+        date: NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+        time: None,
+        kind: kind.into(),
+        value: kg,
+        unit: "kg".into(),
+        source: "food tracker".into(),
+    };
+    lib.upsert_body_metric(&metric("weight", 80.0)).unwrap();
+    lib.upsert_body_metric(&metric(TREND_KIND, 79.5)).unwrap();
+    let DataResult::BodyMetrics { points } = one(
+        &lib,
+        serde_json::json!({"kind": "body-metrics", "kinds": ["weight", TREND_KIND]}),
+    ) else {
+        panic!()
+    };
+    let mut got: Vec<(String, f64, Option<f64>)> = points
+        .into_iter()
+        .map(|p| (p.kind, p.value, p.smoothed))
+        .collect();
+    got.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        got,
+        vec![
+            (TREND_KIND.to_string(), 79.5, None),
+            ("weight".to_string(), 80.0, None)
+        ]
+    );
+}
+
 #[test]
 fn watts_per_kg_and_range_stats() {
     let (_dir, lib, ride) = library();

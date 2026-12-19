@@ -50,12 +50,15 @@
     return Array.isArray(panels) ? [...new Set(panels.filter(Array.isArray).flat() as StreamKey[])] : [];
   });
 
+  /** The settings that apply to the current choices. */
+  const shown = $derived(Object.entries(schema.properties ?? {}).filter(([, s]) => s.visible?.(value) ?? true));
+
   const colours = (v: unknown): Record<string, string> =>
     v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, string>) : {};
 </script>
 
 <div class="form">
-  {#each Object.entries(schema.properties ?? {}) as [key, s] (key)}
+  {#each shown as [key, s] (key)}
     {#if s.format === "channel-groups"}
       <!-- Not a <label>: it holds several controls. -->
       <div class="field">

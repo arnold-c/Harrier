@@ -43,6 +43,9 @@ pub enum Job {
         /// reports as "Folder scan", so the UI can say when nothing is new.
         scan: bool,
     },
+    /// Read the food tracker's weigh-ins (and trend weight) into body
+    /// metrics, then recompute metrics that use the weights changed.
+    SyncFoodTracker,
     /// Match activities just accepted into the library against every
     /// segment.
     MatchSegments { activities: Vec<ActivityId> },
@@ -192,6 +195,12 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             }
             after_import(reports)
         }
+        Job::SyncFoodTracker => {
+            emit("Reading the food tracker", 0, 1);
+            lib.sync_food_tracker()?;
+            lib.recompute_stale(&mut |d, t| emit("Computing metrics", d, t))?;
+            Ok(vec![])
+        }
         Job::MatchSegments { activities } => {
             match_segments(lib, activities, &emit)?;
             Ok(vec![])
@@ -235,6 +244,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
         Job::ImportGcAthlete { .. } => "GoldenCheetah import",
         Job::AutoImport { scan: true, .. } => "Folder scan",
         Job::AutoImport { .. } => "Auto-import",
+        Job::SyncFoodTracker => "Food tracker",
         Job::MatchSegments { .. } => "Segments",
         Job::ScanDuplicates => "Duplicate scan",
         Job::Recompute => "Metrics",

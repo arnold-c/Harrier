@@ -15,6 +15,7 @@ pub mod duplicates;
 pub mod export;
 pub mod food_tracker;
 pub mod forecast;
+pub mod garmin;
 pub mod gc_import;
 pub mod groups;
 pub mod ics;
@@ -37,6 +38,7 @@ pub mod plugins;
 mod profile;
 pub mod races;
 mod reread;
+pub mod schedule;
 pub mod segments;
 mod sets;
 pub mod sources;
@@ -56,6 +58,8 @@ pub enum ServiceError {
     Import(#[from] harrier_import::ImportError),
     #[error(transparent)]
     Model(#[from] harrier_model::ModelError),
+    #[error(transparent)]
+    Garmin(#[from] harrier_garmin::Error),
     #[error(transparent)]
     Sqlite(#[from] harrier_store::rusqlite::Error),
     #[error("{0}: {1}")]

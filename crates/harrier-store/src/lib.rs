@@ -15,6 +15,7 @@ pub mod planned;
 pub mod planner;
 pub mod plans;
 pub mod profile;
+pub mod remote;
 pub mod segments;
 pub mod streams;
 pub mod strength;

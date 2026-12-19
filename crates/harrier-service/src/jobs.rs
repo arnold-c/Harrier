@@ -14,6 +14,7 @@ use specta::Type;
 use harrier_core::ActivityId;
 
 use crate::auto_import::{ReadMode, modified_since as modified_since_at};
+use crate::garmin::GarminAccount;
 use crate::import::collect_files;
 use crate::{DuplicatePolicy, ImportOutcome, ImportReport, Library};
 
@@ -46,6 +47,10 @@ pub enum Job {
     /// Read the food tracker's weigh-ins (and trend weight) into body
     /// metrics, then recompute metrics that use the weights changed.
     SyncFoodTracker,
+    /// Fetch new activities from Garmin Connect with the default sign-in,
+    /// from `since` on (by default, from a little before the last sync),
+    /// and stage them for review or import them as the options say.
+    SyncGarmin { since: Option<chrono::NaiveDate> },
     /// Match activities just accepted into the library against every
     /// segment.
     MatchSegments { activities: Vec<ActivityId> },
@@ -201,6 +206,17 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             lib.recompute_stale(&mut |d, t| emit("Computing metrics", d, t))?;
             Ok(vec![])
         }
+        Job::SyncGarmin { since } => {
+            let account = GarminAccount::default_account()?;
+            let sync = lib.sync_garmin(&account, *since, &mut |d, t| {
+                emit("Fetching from Garmin Connect", d, t)
+            })?;
+            let reports = after_import(sync.reports)?;
+            match sync.stopped {
+                Some(why) => Err(crate::ServiceError::Invalid(why)),
+                None => Ok(reports),
+            }
+        }
         Job::MatchSegments { activities } => {
             match_segments(lib, activities, &emit)?;
             Ok(vec![])
@@ -245,6 +261,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
         Job::AutoImport { scan: true, .. } => "Folder scan",
         Job::AutoImport { .. } => "Auto-import",
         Job::SyncFoodTracker => "Food tracker",
+        Job::SyncGarmin { .. } => "Garmin Connect",
         Job::MatchSegments { .. } => "Segments",
         Job::ScanDuplicates => "Duplicate scan",
         Job::Recompute => "Metrics",

@@ -32,6 +32,7 @@ pub use client::{Client, exchange_ticket};
 pub use sign_in::Ticket;
 pub use tokens::Tokens;
 pub use transport::{Http, Method, Request, Response, Transport};
+pub use url::Url;
 
 /// Errors talking to Garmin Connect.
 #[derive(Debug, thiserror::Error)]

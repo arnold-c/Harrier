@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 harrier-core.workspace = true
+harrier-garmin.workspace = true
 harrier-geo.workspace = true
 harrier-import.workspace = true
 harrier-metrics.workspace = true
@@ -26,3 +27,4 @@ thiserror.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+zip.workspace = true

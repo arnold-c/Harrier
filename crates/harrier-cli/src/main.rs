@@ -1,5 +1,7 @@
 //! `harrier`: bulk import and inspection of a Harrier library without the UI.
 
+mod garmin;
+
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -58,6 +60,15 @@ enum Command {
         #[arg(long, value_delimiter = ',')]
         channels: Vec<String>,
     },
+    /// Sign in to Garmin Connect and fetch new activities from it.
+    Garmin {
+        /// The token file. Defaults to $HARRIER_GARMIN_TOKENS, then the
+        /// app's (shared by every library).
+        #[arg(long, env = "HARRIER_GARMIN_TOKENS")]
+        tokens: Option<PathBuf>,
+        #[command(subcommand)]
+        command: garmin::GarminCommand,
+    },
 }
 
 fn main() -> Result<()> {
@@ -74,6 +85,16 @@ fn main() -> Result<()> {
         Command::List { sport, text, limit } => list(&lib, sport, text, limit, &mut out),
         Command::Show { id } => show(&lib, id, &mut out),
         Command::Streams { id, channels } => dump_streams(&lib, id, &channels, &mut out),
+        Command::Garmin { tokens, command } => {
+            let account = garmin::account(tokens)?;
+            garmin::run(
+                &lib,
+                &account,
+                command,
+                &mut out,
+                &mut std::io::stdin().lock(),
+            )
+        }
     }
 }
 

@@ -12,9 +12,11 @@ path = "src/main.rs"
 
 [dependencies]
 harrier-core.workspace = true
+harrier-garmin.workspace = true
 harrier-service.workspace = true
 harrier-store.workspace = true
 anyhow.workspace = true
+chrono.workspace = true
 clap.workspace = true
 serde_json.workspace = true
 

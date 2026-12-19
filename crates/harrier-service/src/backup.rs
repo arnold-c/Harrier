@@ -3,10 +3,12 @@
 //! too), the plugins and the chart scripts.
 //! Scripts are backed up from wherever their folder is and restored into
 //! the library's own `charts`, so a restore never writes into a folder
-//! outside the library.
+//! outside the library. The restored library forgets any other scripts
+//! folder, so it uses the restored scripts.
 
 use std::path::Path;
 
+use crate::chart_scripts::FOLDER_SETTING;
 use crate::{DATABASE_FILE, Library, Result, ServiceError};
 
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<u64> {
@@ -67,6 +69,8 @@ pub fn restore_library(backup: &Path, root: &Path) -> Result<()> {
         }
     }
     std::fs::copy(backup.join(DATABASE_FILE), root.join(DATABASE_FILE)).map_err(io)?;
+    harrier_store::open(&root.join(DATABASE_FILE))?
+        .execute("DELETE FROM setting WHERE key = ?1", [FOLDER_SETTING])?;
     for sub in ["originals", "plugins", "charts"] {
         copy_tree(&backup.join(sub), &root.join(sub)).map_err(io)?;
     }
@@ -102,5 +106,10 @@ mod tests {
         assert_eq!(lib2.list_activities(&Default::default()).unwrap().len(), 1);
         assert!(restored.join("originals").exists());
         assert!(restored.join("charts/gct.js").is_file());
+        assert_eq!(
+            lib2.charts_folder().unwrap(),
+            restored.join("charts"),
+            "uses the restored scripts, not the old folder"
+        );
     }
 }

@@ -1,6 +1,7 @@
-//! Library backups: a folder with a consistent copy of the database (SQLite
-//! `VACUUM INTO`), the original files (those left in watched folders
-//! too), the plugins and the chart scripts.
+//! Library backups, restores and resets. A backup is a folder with a
+//! consistent copy of the database (SQLite `VACUUM INTO`), the original
+//! files (those left in watched folders too), the plugins and the chart
+//! scripts.
 //! Scripts are backed up from wherever their folder is and restored into
 //! the library's own `charts`, so a restore never writes into a folder
 //! outside the library. The restored library forgets any other scripts
@@ -9,7 +10,7 @@
 use std::path::Path;
 
 use crate::chart_scripts::FOLDER_SETTING;
-use crate::library::{LIBRARY_FOLDERS, database_files};
+use crate::library::{LIBRARY_FOLDERS, database_files, library_entries};
 use crate::{DATABASE_FILE, Library, Result, ServiceError};
 
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<u64> {
@@ -78,6 +79,28 @@ pub fn restore_library(backup: &Path, root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Deletes the library at `root`, its database and everything Harrier keeps
+/// beside it, so the next open starts an empty library. Other files in the
+/// folder and a scripts folder kept elsewhere stay. The library must be
+/// closed, or the app restart straight after.
+pub fn reset_library(root: &Path) -> Result<()> {
+    for name in library_entries() {
+        let path = root.join(name);
+        let gone = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        match gone {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(ServiceError::Io(path.display().to_string(), e));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,5 +135,39 @@ mod tests {
             restored.join("charts"),
             "uses the restored scripts, not the old folder"
         );
+    }
+
+    #[test]
+    fn reset_leaves_an_empty_library_and_other_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("lib");
+        let lib = Library::open(&root).unwrap();
+        let ride = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-files/activities/20240920-091232-activity_17083981009.fit");
+        lib.import_file(&ride, DuplicatePolicy::Ask);
+        lib.create_chart_script("GCT").unwrap();
+        let elsewhere = dir.path().join("my-charts");
+        lib.set_charts_folder(Some(&elsewhere)).unwrap();
+        lib.create_chart_script("Mine").unwrap();
+        std::fs::write(root.join("notes.txt"), "mine").unwrap();
+
+        reset_library(&root).unwrap();
+        drop(lib);
+
+        assert!(root.join("notes.txt").is_file(), "other files stay");
+        assert!(
+            elsewhere.join("mine.js").is_file(),
+            "scripts kept elsewhere stay"
+        );
+        assert!(!root.join("originals").exists());
+        let fresh = Library::open(&root).unwrap();
+        assert!(
+            fresh
+                .list_activities(&Default::default())
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(fresh.charts_folder().unwrap(), root.join("charts"));
+        assert!(!root.join("charts/gct.js").exists());
     }
 }

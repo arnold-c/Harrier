@@ -63,6 +63,11 @@ export const commands = {
 	exportLibrary: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("export_library", { folder }, options),
 	/**  Restores a backup into the current library folder and restarts. */
 	restoreLibrary: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_library", { folder }, options),
+	/**
+	 *  Deletes everything in the library, settings included, and restarts with
+	 *  an empty one in the same folder.
+	 */
+	resetLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reset_library", undefined, options),
 	getCalendar: (from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<CalendarView>("get_calendar", { from, to }, options),
 	upsertDayNote: (note: DayNote, options?: InvokeOptions) => __TAURI_INVOKE<null>("upsert_day_note", { note }, options),
 	seasonsList: (options?: InvokeOptions) => __TAURI_INVOKE<Season[]>("seasons_list", undefined, options),

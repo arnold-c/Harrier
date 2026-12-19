@@ -45,6 +45,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             library::set_library_location,
             library::export_library,
             library::restore_library,
+            library::reset_library,
             calendar::get_calendar,
             calendar::upsert_day_note,
             calendar::seasons_list,

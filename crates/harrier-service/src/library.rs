@@ -22,6 +22,16 @@ pub(crate) fn database_files() -> [String; 3] {
     ["-wal", "-shm", ""].map(|suffix| format!("{DATABASE_FILE}{suffix}"))
 }
 
+/// Everything Harrier keeps in a library folder, the database last.
+pub(crate) fn library_entries() -> Vec<String> {
+    LIBRARY_FOLDERS
+        .iter()
+        .map(|f| f.to_string())
+        .chain([crate::ics::FEED_FILE.to_string()])
+        .chain(database_files())
+        .collect()
+}
+
 /// The macOS bundle identifier, which also names the data folder.
 pub const BUNDLE_ID: &str = "io.github.arnold-c.harrier";
 

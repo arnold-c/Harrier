@@ -137,3 +137,13 @@ pub fn restore_library(app: AppHandle, folder: PathBuf) -> AppResult<()> {
     harrier_service::backup::restore_library(&folder, &root)?;
     app.restart();
 }
+
+/// Deletes everything in the library, settings included, and restarts with
+/// an empty one in the same folder.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn reset_library(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    // As with a restore, the open connection is left behind by the restart.
+    harrier_service::backup::reset_library(state.lib.root())?;
+    app.restart();
+}

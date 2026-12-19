@@ -1,0 +1,27 @@
+[package]
+name = "harrier-garmin"
+description = "A Garmin Connect client for Harrier: sign-in tickets, tokens, the activity list and original files."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+base64.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+zip.workspace = true
+
+# macOS's own TLS on a Mac, so requests look like an Apple client's;
+# rustls elsewhere, which needs no system libraries.
+[target.'cfg(target_os = "macos")'.dependencies]
+ureq = { workspace = true, features = ["native-tls"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+ureq = { workspace = true, features = ["rustls"] }
+
+[dev-dependencies]
+tempfile.workspace = true

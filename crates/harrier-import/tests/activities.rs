@@ -44,6 +44,10 @@ fn channel_summary(v: &[f32]) -> ChannelSummary {
     }
 }
 
+/// Position channels are left out: their means say where the athlete
+/// trains, and the other channels already catch parser changes.
+const PRIVATE_CHANNELS: [&str; 2] = ["lat", "lon"];
+
 fn round(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
 }
@@ -73,7 +77,9 @@ fn summarise(path: &Path) -> Vec<Summary> {
                 channels: n
                     .streams
                     .channels()
-                    .map(|(c, v)| (c.to_string(), channel_summary(v)))
+                    .map(|(c, v)| (c.to_string(), v))
+                    .filter(|(c, _)| !PRIVATE_CHANNELS.contains(&c.as_str()))
+                    .map(|(c, v)| (c, channel_summary(v)))
                     .collect(),
                 fields: n
                     .streams

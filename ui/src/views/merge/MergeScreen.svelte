@@ -14,5 +14,5 @@
 </script>
 
 {#key index}
-  <MergeView request={queue[index]} position={index + 1} total={queue.length} ondone={next} />
+  <MergeView request={queue[index]} position={index + 1} total={queue.length} ondone={next} onexit={closeFullScreen} />
 {/key}

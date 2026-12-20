@@ -37,7 +37,16 @@
     position,
     total,
     ondone,
-  }: { request: MergeRequest; position: number; total: number; ondone: () => void } = $props();
+    onexit,
+  }: {
+    request: MergeRequest;
+    position: number;
+    total: number;
+    /** After this merge is committed, skipped or kept separate. */
+    ondone: () => void;
+    /** Leaves the whole queue, skipping this merge and those after it. */
+    onexit: () => void;
+  } = $props();
 
   const MODES: MergeMode[] = ["combine", "join"];
   /** Channels the alignment chart can show, most telling first. */
@@ -328,10 +337,11 @@
     finished = true;
   }
 
-  const cancel = () =>
+  /** Drops the preview, then goes on to `then`. */
+  const leave = (then: () => void) =>
     run(async () => {
       await discard();
-      ondone();
+      then();
     });
 
   /** Imports the new parts as activities of their own instead of merging. */
@@ -361,7 +371,14 @@
     </span>
     <span class="grow"></span>
     {#if error}<span class="error">{error}</span>{/if}
-    <button disabled={busy} onclick={cancel}>{position < total ? "Skip this merge" : "Cancel"}</button>
+    {#if position < total}
+      <button
+        disabled={busy}
+        onclick={() => leave(onexit)}
+        title="Leave without merging this or the {total - position} remaining {total - position === 1 ? 'merge' : 'merges'}"
+      >Stop merging</button>
+    {/if}
+    <button disabled={busy} onclick={() => leave(ondone)}>{position < total ? "Skip this merge" : "Cancel"}</button>
     {#if incoming.length > 0}
       <button
         disabled={busy}

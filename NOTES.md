@@ -440,6 +440,9 @@ cannot be finished from the sandbox.
   typing in a field) suggests a new plan and previews it at once.
   "Keep separate" (shown when a part is still staged) discards the
   preview and accepts the staged parts as activities of their own.
+  With merges still queued after this one, "Stop merging" discards the
+  preview and leaves the queue (back to the review list if it came from
+  there); "Skip this merge" goes on to the next.
 - Picking out a part: clicking a part in the side panel (again to undo;
   not on its controls) shows what of the preview comes from it strongly
   and the rest faded (opacity 0.25–0.4), through `MergeHighlights.

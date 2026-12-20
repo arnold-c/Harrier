@@ -5,9 +5,9 @@
 //! skipped for good or deleted.
 //!
 //! The sign-in is the user's, not the library's: its tokens live in one
-//! file outside any library ([`default_tokens_path`]), so every library on
-//! the computer can sync from the same account. What each library fetched,
-//! its options and when it last synced are its own.
+//! file ([`default_tokens_path`]) that is not part of any library, so
+//! every library on the computer can sync from the same account. What
+//! each library fetched, its options and when it last synced are its own.
 
 use std::path::{Path, PathBuf};
 
@@ -17,6 +17,7 @@ use harrier_store::remote;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::library::{DEFAULT_FOLDER, adopt_file, application_support};
 use crate::{BUNDLE_ID, ImportOutcome, ImportReport, Library, Result, ServiceError};
 
 /// The setting the options are kept under.
@@ -117,24 +118,31 @@ pub struct GarminSyncReport {
     pub stopped: Option<String>,
 }
 
-/// The token file: `HARRIER_GARMIN_TOKENS`, else beside the app's own
-/// settings (`~/Library/Application Support/<bundle id>` on macOS,
-/// `$XDG_CONFIG_HOME/harrier` elsewhere), outside every library, so
-/// backups and synced library folders never carry it.
+/// The token file: `HARRIER_GARMIN_TOKENS`, else in [`crate::app_dir`] on
+/// macOS (see [`macos_tokens_path`]) or `$XDG_CONFIG_HOME/harrier`
+/// elsewhere. It is not one of a library's entries, so backups never
+/// carry it and resetting a library keeps it.
 pub fn default_tokens_path() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os(TOKENS_ENV).filter(|v| !v.is_empty()) {
         return Some(p.into());
     }
+    if cfg!(target_os = "macos") {
+        return Some(macos_tokens_path(&application_support()?));
+    }
     let home = PathBuf::from(std::env::var_os("HOME").filter(|v| !v.is_empty())?);
-    let dir = if cfg!(target_os = "macos") {
-        home.join("Library/Application Support").join(BUNDLE_ID)
-    } else {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .filter(|v| !v.is_empty())
-            .map_or_else(|| home.join(".config"), PathBuf::from)
-            .join("harrier")
-    };
-    Some(dir.join(TOKENS_FILE))
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| home.join(".config"), PathBuf::from);
+    Some(config.join("harrier").join(TOKENS_FILE))
+}
+
+/// The token file in `support`'s `Harrier` folder, moved there from the
+/// bundle-id folder earlier versions kept it in.
+fn macos_tokens_path(support: &Path) -> PathBuf {
+    adopt_file(
+        &support.join(BUNDLE_ID).join(TOKENS_FILE),
+        &support.join(DEFAULT_FOLDER).join(TOKENS_FILE),
+    )
 }
 
 /// A Garmin Connect sign-in: where its tokens are kept, and how Garmin is
@@ -734,6 +742,18 @@ mod tests {
             })
             .is_err()
         );
+    }
+
+    #[test]
+    fn macos_tokens_move_from_the_bundle_id_folder_once() {
+        let support = tempfile::tempdir().unwrap();
+        let new = support.path().join("Harrier").join(TOKENS_FILE);
+        let old = support.path().join(BUNDLE_ID).join(TOKENS_FILE);
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "old").unwrap();
+        assert_eq!(macos_tokens_path(support.path()), new);
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "old");
+        assert!(!old.exists());
     }
 
     #[test]

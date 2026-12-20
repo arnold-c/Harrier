@@ -96,13 +96,18 @@ cannot be finished from the sandbox.
   built inside tests.
 - `justfile` replaces the plan's `xtask/` (bindings, icons, dev, bundle,
   seed, perf).
-- Bundle id `io.github.arnold-c.harrier`; the default library is
-  `~/Library/Application Support/Harrier/` (it was the bundle-id folder,
-  which Tauri still uses for its config; a library found there moves to
-  `Harrier/` on first launch). Settings > Library > Reset library deletes
-  the library's own entries and restarts empty. The chosen
-  library folder is stored outside the library (app config dir), so it can
-  be moved from Settings. For one launch, `--library <path>` or
+- Bundle id `io.github.arnold-c.harrier` (`identifier` in
+  `tauri.conf.json`; keep it reverse-DNS, as signing, notarisation and
+  macOS's own folders such as `~/Library/WebKit/<id>` and
+  `~/Library/Caches/<id>` go by it). Harrier's own files all live in
+  `~/Library/Application Support/Harrier/` (`harrier_service::app_dir`):
+  the default library, `location.json` and `garmin_tokens.json`. Earlier
+  builds used the bundle-id folder there; a library, `location.json` or
+  token file found in it moves to `Harrier/` on first launch.
+  Settings > Library > Reset library deletes the library's own entries
+  and restarts empty. The chosen library folder is stored in
+  `location.json`, which is no library entry, so it can be moved from
+  Settings. For one launch, `--library <path>` or
   `HARRIER_LIBRARY` overrides it (`just dev /tmp/lib`; for the built app,
   `open -a Harrier --args --library /tmp/lib`); the CLI reads the same
   variable.
@@ -355,11 +360,13 @@ cannot be finished from the sandbox.
   The window has no IPC (capabilities name only `main`). The CLI's
   `harrier garmin sign-in` prints the page for a browser and takes the
   address it ends on.
-- **Tokens** live outside every library, in python-garminconnect's
-  `garmin_tokens.json` layout (mode 0600, replaced atomically):
-  `~/Library/Application Support/io.github.arnold-c.harrier/` on macOS,
-  `$XDG_CONFIG_HOME/harrier/` elsewhere, or `$HARRIER_GARMIN_TOKENS`. So
-  backups never carry them and every library syncs from one sign-in.
+- **Tokens** live in one file that is no library's entry, in
+  python-garminconnect's `garmin_tokens.json` layout (mode 0600, replaced
+  atomically): `~/Library/Application Support/Harrier/` on macOS (beside
+  the default library; a file in the bundle-id folder earlier builds used
+  moves there once), `$XDG_CONFIG_HOME/harrier/` elsewhere, or
+  `$HARRIER_GARMIN_TOKENS`. Backups never carry it, resetting a library
+  keeps it, and every library syncs from one sign-in.
   "Use python-garminconnect tokens…" copies that library's file in; both
   programs then refresh their own copies, and if Garmin retires a
   refresh token one used, that one signs in again.

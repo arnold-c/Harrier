@@ -32,7 +32,10 @@ pub(crate) fn library_entries() -> Vec<String> {
         .collect()
 }
 
-/// The macOS bundle identifier, which also names the data folder.
+/// The macOS bundle identifier (`identifier` in `tauri.conf.json`). Tauri
+/// names its own folders after it; Harrier's files used to live in
+/// `~/Library/Application Support/<bundle id>` and are moved to
+/// [`app_dir`] when found there.
 pub const BUNDLE_ID: &str = "io.github.arnold-c.harrier";
 
 /// A library folder given on launch: `--library <path>` (or
@@ -56,15 +59,44 @@ pub fn library_override(
 
 /// The default library folder's name in `~/Library/Application Support`.
 /// It used to be the bundle id, `BUNDLE_ID`.
-const DEFAULT_FOLDER: &str = "Harrier";
+pub(crate) const DEFAULT_FOLDER: &str = "Harrier";
+
+/// `~/Library/Application Support`.
+pub(crate) fn application_support() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").filter(|h| !h.is_empty())?;
+    Some(PathBuf::from(home).join("Library/Application Support"))
+}
+
+/// `~/Library/Application Support/Harrier`: the default library, and the
+/// app's own files beside it (where the library is, the Garmin Connect
+/// sign-in), which are none of a library's entries, so backups and
+/// resets leave them alone.
+pub fn app_dir() -> Option<PathBuf> {
+    Some(application_support()?.join(DEFAULT_FOLDER))
+}
+
+/// `new`, moving the file at `old` there first when there is none at
+/// `new`; `old` should the move fail. For files earlier versions kept
+/// elsewhere.
+pub fn adopt_file(old: &Path, new: &Path) -> PathBuf {
+    if new.exists() || !old.is_file() {
+        return new.to_path_buf();
+    }
+    let moved = new
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|_| std::fs::rename(old, new));
+    if moved.is_ok() {
+        new.to_path_buf()
+    } else {
+        old.to_path_buf()
+    }
+}
 
 /// `~/Library/Application Support/Harrier`, the default library folder,
 /// moving a library there from the old default folder first.
 pub fn default_library_dir() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")?;
-    Some(adopt_default_dir(
-        &PathBuf::from(home).join("Library/Application Support"),
-    ))
+    Some(adopt_default_dir(&application_support()?))
 }
 
 /// The default library folder in `support`. A library in the old default
@@ -152,6 +184,29 @@ mod tests {
             "the app's config stays"
         );
         assert_eq!(adopt_default_dir(support.path()), dir, "only once");
+    }
+
+    #[test]
+    fn files_move_from_where_earlier_versions_kept_them_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old/location.json");
+        let new = dir.path().join("Harrier/location.json");
+        assert_eq!(adopt_file(&old, &new), new);
+        assert!(!new.exists(), "nothing to move, nothing made");
+
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "a").unwrap();
+        assert_eq!(adopt_file(&old, &new), new);
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "a");
+        assert!(!old.exists());
+
+        std::fs::write(&old, "stale").unwrap();
+        assert_eq!(adopt_file(&old, &new), new);
+        assert_eq!(
+            std::fs::read_to_string(&new).unwrap(),
+            "a",
+            "the new one wins"
+        );
     }
 
     #[test]

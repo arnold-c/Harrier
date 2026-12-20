@@ -47,7 +47,9 @@ pub mod watch;
 pub mod workouts;
 
 pub use import::{DuplicatePolicy, ImportOutcome, ImportReport};
-pub use library::{BUNDLE_ID, DATABASE_FILE, Library, default_library_dir, library_override};
+pub use library::{
+    BUNDLE_ID, DATABASE_FILE, Library, adopt_file, app_dir, default_library_dir, library_override,
+};
 
 /// Errors from service operations.
 #[derive(Debug, thiserror::Error)]

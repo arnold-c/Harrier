@@ -12,7 +12,7 @@ use harrier_service::ics::{CalendarFeed, CalendarFeedStatus, FEED_FILE, FeedServ
 use harrier_service::jobs::{Job, JobProgress, Jobs, ProgressSink};
 use harrier_service::schedule::Every;
 use harrier_service::watch::{FileWatcher, FolderWatcher};
-use harrier_service::{Library, default_library_dir, library_override};
+use harrier_service::{Library, adopt_file, app_dir, default_library_dir, library_override};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager, Runtime};
@@ -50,11 +50,18 @@ struct Location {
     library: Option<PathBuf>,
 }
 
+/// The file the chosen library location is kept in.
+const LOCATION_FILE: &str = "location.json";
+
+/// `location.json` in `~/Library/Application Support/Harrier`, moved
+/// there from Tauri's config folder (named for the bundle id), where
+/// earlier versions kept it.
 fn location_file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
-    app.path()
-        .app_config_dir()
-        .ok()
-        .map(|d| d.join("location.json"))
+    let file = app_dir()?.join(LOCATION_FILE);
+    Some(match app.path().app_config_dir() {
+        Ok(old) => adopt_file(&old.join(LOCATION_FILE), &file),
+        Err(_) => file,
+    })
 }
 
 /// The library folder: `--library <path>` or `HARRIER_LIBRARY` for this
@@ -68,7 +75,6 @@ pub fn library_dir<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
         .and_then(|s| serde_json::from_str::<Location>(&s).ok())
         .and_then(|l| l.library)
         .or_else(default_library_dir)
-        .or_else(|| app.path().app_data_dir().ok())
         .unwrap_or_else(|| PathBuf::from("harrier-library"))
 }
 

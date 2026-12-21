@@ -244,8 +244,14 @@
 
   async function exportPage() {
     if (!page) return;
-    const path = await saveFile("Harrier page", ["harrierpage"], `${page.name}.harrierpage`);
-    if (path) await api.pagesExport(page.id, path).catch((e) => (error = errorMessage(e)));
+    try {
+      const target = await saveFile("Harrier page", ["harrierpage"], `${page.name}.harrierpage`);
+      if (!target) return;
+      await api.pagesExport(page.id, target.path);
+      await target.finish();
+    } catch (e) {
+      error = errorMessage(e);
+    }
   }
 
   function cancel() {

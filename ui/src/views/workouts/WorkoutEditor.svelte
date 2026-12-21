@@ -103,10 +103,11 @@
   async function exportFit() {
     error = null;
     try {
-      const path = await saveFile("FIT workout", ["fit"], `${date} ${draft.workout.name.replace(/[\\/:*?"<>|]/g, "-")}.fit`);
-      if (!path) return;
-      await api.workoutExportFit($state.snapshot(draft.workout) as LibraryWorkout["workout"], date, path);
-      notify(`Saved ${path}`);
+      const target = await saveFile("FIT workout", ["fit"], `${date} ${draft.workout.name.replace(/[\\/:*?"<>|]/g, "-")}.fit`);
+      if (!target) return;
+      await api.workoutExportFit($state.snapshot(draft.workout) as LibraryWorkout["workout"], date, target.path);
+      await target.finish();
+      notify(`Saved to ${target.where}`);
     } catch (e) {
       error = errorMessage(e);
     }

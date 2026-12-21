@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { FoodTracker, FoodTrackerUser } from "../../api/client";
-  import { pickFile } from "../../lib/dialog";
+  import { chooseLocation } from "../../lib/dialog";
 
   const DEFAULTS: Required<FoodTracker> = {
     enabled: false,
@@ -47,7 +47,7 @@
   }
 
   async function choose() {
-    const path = await pickFile("Food tracker database", ["sqlite", "sqlite3", "db"]);
+    const path = await chooseLocation("file", "Food tracker database", { name: "Food tracker database", extensions: ["sqlite", "sqlite3", "db"] });
     if (!path) return;
     await save({ path, user: null, enabled: true });
     try {

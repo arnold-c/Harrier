@@ -7,7 +7,7 @@
   import type { AutoImport, IgnoreReason, IgnoredFile } from "../../api/client";
   import { loadStaged } from "../../app/review";
   import { askConfirm, notify } from "../../lib/ask";
-  import { pickFolder } from "../../lib/dialog";
+  import { chooseLocation } from "../../lib/dialog";
   import { describeVerdict } from "../../lib/matching";
 
   const DEFAULTS: Required<AutoImport> = {
@@ -53,7 +53,7 @@
   }
 
   async function addFolder() {
-    const folder = await pickFolder("Folder to watch for new activity files");
+    const folder = await chooseLocation("folder", "Folder to watch for new activity files");
     if (folder && !options.folders.includes(folder)) await save({ folders: [...options.folders, folder], enabled: true });
   }
 

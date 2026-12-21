@@ -7,7 +7,7 @@
   import { api, inAppShell, inTauri, servedByServer, serverVersion } from "../../api/client";
   import { exportLibraryDialog } from "../../app/library";
   import { askConfirm } from "../../lib/ask";
-  import { pickFolder } from "../../lib/dialog";
+  import { chooseLocation } from "../../lib/dialog";
   import { Feedback } from "./feedback.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
 
@@ -24,12 +24,12 @@
   });
 
   async function moveLibrary() {
-    const f = await pickFolder("Choose the library folder (an existing library or an empty folder)");
+    const f = await chooseLocation("folder", "Choose the library folder (an existing library or an empty folder)");
     if (f && (await askConfirm(`Switch to the library in ${f}? Harrier will restart.`, { action: "Switch" }))) await feedback.run(() => api.setLibraryLocation(f));
   }
 
   async function restore() {
-    const f = await pickFolder("Choose a backup folder to restore");
+    const f = await chooseLocation("folder", "Choose a backup folder to restore");
     if (f && (await askConfirm("Replace the current library with this backup? Harrier will restart.", { action: "Restore", danger: true }))) await feedback.run(() => api.restoreLibrary(f));
   }
 

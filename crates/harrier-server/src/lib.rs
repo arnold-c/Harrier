@@ -11,12 +11,17 @@
 //! - `GET /api/events` streams job progress and chart script changes as
 //!   server-sent events, each `{ "event": …, "payload": … }`.
 //! - `GET /api/version` names the server and its version.
+//! - `POST /api/uploads/<batch>/<path>` saves a file a page picked, for
+//!   commands to read; `POST /api/downloads` makes a folder for a command
+//!   to write into, and `GET /api/downloads/<batch>[/<path>]` sends what
+//!   it wrote (see `files.rs`).
 //!
 //! Every other `GET` is the UI. Requests that change state must carry an
 //! `Origin` the server was told to expect.
 
 mod desktop_only;
 mod events;
+mod files;
 mod http;
 mod ui;
 
@@ -63,6 +68,7 @@ impl Server {
     pub fn start(config: Config) -> Result<Self, String> {
         let events = Arc::new(events::Broadcaster::default());
         let host = Host::open(&config.library, events.clone())?;
+        files::prune(host.lib.root());
         let http = Arc::new(
             tiny_http::Server::http(config.listen)
                 .map_err(|e| format!("listening on {}: {e}", config.listen))?,

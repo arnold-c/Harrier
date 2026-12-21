@@ -22,6 +22,7 @@ rust-embed = { version = "8", optional = true }
 serde.workspace = true
 serde_json.workspace = true
 tiny_http = "0.12"
+zip.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

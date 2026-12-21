@@ -30,7 +30,7 @@ export function inAppShell(win: Window = window): boolean {
 }
 
 /** A failed request as commands' errors are: `{ message }`. */
-async function errorOf(res: Response): Promise<{ message: string }> {
+export async function errorOf(res: Response): Promise<{ message: string }> {
   try {
     const body: unknown = await res.json();
     if (body && typeof body === "object" && typeof (body as { message?: unknown }).message === "string") {

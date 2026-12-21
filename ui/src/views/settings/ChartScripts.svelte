@@ -3,7 +3,7 @@
   // whether a new script opens in it or Harrier only says where it is.
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
-  import { pickFolder } from "../../lib/dialog";
+  import { chooseLocation } from "../../lib/dialog";
   import { loadChartScripts } from "../../scripts/host";
 
   let folder = $state("");
@@ -41,7 +41,7 @@
   }
 
   async function chooseFolder() {
-    const f = await pickFolder("Folder for chart scripts");
+    const f = await chooseLocation("folder", "Folder for chart scripts");
     if (f) await setFolder(f);
   }
 </script>

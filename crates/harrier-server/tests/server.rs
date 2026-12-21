@@ -247,6 +247,87 @@ fn events_reach_open_streams() {
 }
 
 #[test]
+fn uploads_land_where_commands_read_them() {
+    let s = start();
+    let addr = s.server.addr();
+    let reply = request(
+        addr,
+        &format!("POST /api/uploads/b1/Athlete/body%20weights.csv HTTP/1.1\r\nOrigin: {ORIGIN}"),
+        b"date,weight\n2026-01-01,70\n",
+    );
+    assert_eq!(reply.status, 200);
+    let path = reply.json()["path"].as_str().unwrap().to_string();
+    assert!(
+        path.ends_with("uploads/b1/Athlete/body weights.csv"),
+        "{path}"
+    );
+    assert!(
+        reply.json()["folder"]
+            .as_str()
+            .unwrap()
+            .ends_with("uploads/b1")
+    );
+    let preview = invoke(addr, "body_csv_preview", json!({ "path": path }));
+    assert_eq!(
+        preview.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&preview.body)
+    );
+
+    let escape = request(
+        addr,
+        &format!("POST /api/uploads/b1/..%2Fescape HTTP/1.1\r\nOrigin: {ORIGIN}"),
+        b"x",
+    );
+    assert_eq!(escape.status, 400);
+    let foreign = request(addr, "POST /api/uploads/b1/a.csv HTTP/1.1", b"x");
+    assert_eq!(foreign.status, 403, "uploads need an expected origin too");
+}
+
+#[test]
+fn what_commands_write_is_downloaded() {
+    let s = start();
+    let addr = s.server.addr();
+    let made = request(
+        addr,
+        &format!("POST /api/downloads HTTP/1.1\r\nOrigin: {ORIGIN}"),
+        b"",
+    );
+    assert_eq!(made.status, 200);
+    let batch = made.json()["batch"].as_str().unwrap().to_string();
+    let folder = made.json()["folder"].as_str().unwrap().to_string();
+
+    let backup = invoke(addr, "export_library", json!({ "folder": folder }));
+    assert_eq!(
+        backup.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&backup.body)
+    );
+    let zip = request(addr, &format!("GET /api/downloads/{batch} HTTP/1.1"), b"");
+    assert_eq!(zip.status, 200);
+    assert!(zip.body.starts_with(b"PK"), "a zip");
+    assert_eq!(
+        zip.header("Content-Disposition"),
+        Some(format!("attachment; filename=\"{batch}.zip\"").as_str())
+    );
+
+    let page = format!("{folder}/page.harrierpage");
+    std::fs::write(&page, "{}").unwrap();
+    let file = request(
+        addr,
+        &format!("GET /api/downloads/{batch}/page.harrierpage HTTP/1.1"),
+        b"",
+    );
+    assert_eq!(file.status, 200);
+    assert_eq!(file.body, b"{}");
+
+    let missing = request(addr, "GET /api/downloads/nothing HTTP/1.1", b"");
+    assert_eq!(missing.status, 404);
+}
+
+#[test]
 fn a_library_is_served_by_one_server_at_a_time() {
     let s = start();
     let second = Server::start(Config {

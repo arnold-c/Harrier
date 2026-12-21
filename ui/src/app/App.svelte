@@ -4,9 +4,10 @@
   // review and merge views, which replace the tabs while open.
   import { onMount } from "svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
-  import { api, errorMessage, inTauri, onMenu } from "../api/client";
+  import { api, errorMessage, inTauri, onMenu, servedByServer } from "../api/client";
+  import { onFileDrop } from "../api/files";
   import { exportLibraryDialog } from "./library";
-  import { importFilesDialog, importFolderDialog, importGcAthleteDialog, importPaths, scanDuplicatesDialog } from "./import";
+  import { importDropped, importFilesDialog, importFolderDialog, importGcAthleteDialog, importPaths, scanDuplicatesDialog } from "./import";
   import type { SegmentInfo } from "../api/client";
   import { bindings, handleKey, loadBindings, onActions, runAction, shortcutHint } from "./actions";
   import type { ActionId } from "./actions";
@@ -195,10 +196,14 @@
         importPaths(e.payload.paths);
       }
     });
+    // A page served by harrier-server gets the browser's drops: files
+    // are uploaded, then imported.
+    const unBrowserDrop = servedByServer() ? onFileDrop(window, (on) => (dropping = on), importDropped) : () => {};
     return () => {
       unMenu.then((f) => f());
       unDrop.then((f) => f());
       unScripts.then((f) => f());
+      unBrowserDrop();
     };
   });
 </script>

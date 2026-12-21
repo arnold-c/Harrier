@@ -18,7 +18,7 @@
   import { currentTheme } from "../../lib/appearance";
   import { bumpData, dataVersion, sportUnits, units } from "../../state/context";
   import { draggable, dropzone, type DragPayload } from "../../lib/drag";
-  import { pickFolder } from "../../lib/dialog";
+  import { pickExportFolder } from "../../lib/dialog";
   import { notify } from "../../lib/ask";
   import DayPanel from "./DayPanel.svelte";
   import TodayPanel from "../plan/TodayPanel.svelte";
@@ -124,11 +124,12 @@
   /** Writes the shown range's planned workouts still to do as FIT files. */
   async function exportFit() {
     try {
-      const folder = await pickFolder("Choose a folder for the FIT workouts");
-      if (!folder) return;
+      const target = await pickExportFolder("Choose a folder for the FIT workouts", "harrier-workouts.zip");
+      if (!target) return;
       const from = span.from > today ? span.from : today;
-      const paths = await api.plannedExportFit(from, span.to, folder);
-      notify(paths.length ? `Saved ${paths.length} FIT workout${paths.length === 1 ? "" : "s"} to ${folder}` : "No planned workouts to export.");
+      const paths = await api.plannedExportFit(from, span.to, target.path);
+      if (paths.length) await target.finish();
+      notify(paths.length ? `Saved ${paths.length} FIT workout${paths.length === 1 ? "" : "s"} to ${target.where}` : "No planned workouts to export.");
     } catch (e) {
       error = errorMessage(e);
     }

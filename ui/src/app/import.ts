@@ -3,6 +3,7 @@
 
 import { api, errorMessage } from "../api/client";
 import type { DuplicatePolicy, ImportReport } from "../api/client";
+import { upload } from "../api/files";
 import { askConfirm, notify } from "../lib/ask";
 import { pickActivityFiles, pickFolder } from "../lib/dialog";
 import { writable } from "svelte/store";
@@ -13,6 +14,16 @@ export async function importPaths(paths: string[], policy: DuplicatePolicy = "as
   if (paths.length === 0) return;
   try {
     await api.importFiles(paths, policy);
+  } catch (e) {
+    importError.set(errorMessage(e));
+  }
+}
+
+/** Imports files dropped on a page served by harrier-server, uploading them first. */
+export async function importDropped(files: File[]): Promise<void> {
+  try {
+    const uploaded = await upload(files);
+    if (uploaded) await importPaths(uploaded.paths);
   } catch (e) {
     importError.set(errorMessage(e));
   }

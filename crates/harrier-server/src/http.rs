@@ -9,15 +9,20 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tiny_http::{Header, Method, Request, Response};
 
-use crate::{State, desktop_only, ui};
+use crate::{State, desktop_only, files, ui};
 
 /// The largest command arguments read.
 const MAX_ARGS: u64 = 64 * 1024 * 1024;
+
+/// The largest file uploaded.
+const MAX_UPLOAD: u64 = 2 * 1024 * 1024 * 1024;
 
 /// How often an idle event stream sends a comment, so proxies keep it open.
 const KEEPALIVE: Duration = Duration::from_secs(20);
 
 const INVOKE: &str = "/api/invoke/";
+const UPLOADS: &str = "/api/uploads/";
+const DOWNLOADS: &str = "/api/downloads";
 
 pub fn handle(state: &State, request: Request) {
     let path = request.url().split('?').next().unwrap_or("/").to_string();
@@ -33,6 +38,11 @@ pub fn handle(state: &State, request: Request) {
     }
     let _ = match (&method, path.as_str()) {
         (Method::Post, p) if p.starts_with(INVOKE) => invoke(state, request, &p[INVOKE.len()..]),
+        (Method::Post, p) if p.starts_with(UPLOADS) => upload(state, request, &p[UPLOADS.len()..]),
+        (Method::Post, DOWNLOADS) => new_download(state, request),
+        (Method::Get, p) if p.starts_with(&format!("{DOWNLOADS}/")) => {
+            download(state, request, &p[DOWNLOADS.len() + 1..])
+        }
         (Method::Get, "/api/events") => events(state, request),
         (Method::Get, "/api/version") => json_reply(
             request,
@@ -88,6 +98,63 @@ fn invoke(state: &State, mut request: Request, name: &str) -> io::Result<()> {
         Some(Ok(())) => json_reply(request, 200, &Value::Null),
         Some(Err(why)) => error(request, 400, why),
         None => error(request, 404, &format!("no command {name}")),
+    }
+}
+
+/// Saves a file a page picked, as `<batch>/<path>`; answers where it is
+/// on this computer (`path`) and the batch's folder (`folder`).
+fn upload(state: &State, mut request: Request, rest: &str) -> io::Result<()> {
+    let Some((batch, rel)) = rest.split_once('/') else {
+        return error(request, 404, "not found");
+    };
+    let Some(rel) = files::relative_path(rel).filter(|_| files::valid_batch(batch)) else {
+        return error(request, 400, "not a file name to upload");
+    };
+    let root = state.host.lib.root();
+    match files::save_upload(root, batch, &rel, request.as_reader(), MAX_UPLOAD) {
+        Ok((path, folder)) => json_reply(request, 200, &json!({ "path": path, "folder": folder })),
+        Err(e) => error(request, 400, &format!("upload failed: {e}")),
+    }
+}
+
+/// Makes an empty folder for a command to write into; answers its batch
+/// and where it is on this computer.
+fn new_download(state: &State, request: Request) -> io::Result<()> {
+    match files::new_download(state.host.lib.root()) {
+        Ok((batch, folder)) => {
+            json_reply(request, 200, &json!({ "batch": batch, "folder": folder }))
+        }
+        Err(e) => error(request, 500, &format!("no folder for the download: {e}")),
+    }
+}
+
+/// Sends a file a command wrote into a download folder (`/<batch>/<path>`)
+/// or the whole folder as a zip (`/<batch>`).
+fn download(state: &State, request: Request, rest: &str) -> io::Result<()> {
+    let (batch, rel) = match rest.split_once('/') {
+        Some((batch, rel)) => (batch, files::relative_path(rel)),
+        None => (rest, None),
+    };
+    let malformed = !files::valid_batch(batch) || (rest.contains('/') && rel.is_none());
+    if malformed {
+        return error(request, 404, "not found");
+    }
+    match files::download(state.host.lib.root(), batch, rel.as_deref()) {
+        Ok(Some(path)) => {
+            let name = files::header_file_name(&path);
+            let file = std::fs::File::open(&path)?;
+            request.respond(
+                Response::from_file(file)
+                    .with_header(header_line("Content-Type", "application/octet-stream"))
+                    .with_header(header_line(
+                        "Content-Disposition",
+                        &format!("attachment; filename=\"{name}\""),
+                    ))
+                    .with_header(header_line("Cache-Control", "no-store")),
+            )
+        }
+        Ok(None) => error(request, 404, "no such download"),
+        Err(e) => error(request, 500, &format!("download failed: {e}")),
     }
 }
 

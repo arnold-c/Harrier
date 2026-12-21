@@ -5,7 +5,7 @@
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { CalendarFeed, CalendarFeedStatus } from "../../api/bindings";
-  import { saveFile } from "../../lib/dialog";
+  import { chooseLocation } from "../../lib/dialog";
 
   let status = $state<CalendarFeedStatus | null>(null);
   let feed = $state<CalendarFeed | null>(null);
@@ -33,7 +33,7 @@
   }
 
   async function choosePath() {
-    const p = await saveFile("Calendar", ["ics"], "harrier-plan.ics");
+    const p = await chooseLocation("new file", "Calendar feed file", { name: "Calendar", extensions: ["ics"], defaultPath: "harrier-plan.ics" });
     if (p && feed) {
       feed.path = p;
       await save();

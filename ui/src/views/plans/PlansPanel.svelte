@@ -158,9 +158,10 @@
   async function exportLifting(v: PlanView, app: LiftingApp) {
     try {
       const label = LIFTING_APPS.find((a) => a.app === app)?.label ?? app;
-      const path = await saveFile(`${label} plan`, ["json"], liftingFileName(v.plan.name, app));
-      if (!path) return;
-      const r = await api.planExportLifting(v.plan.id!, app, today(), path);
+      const target = await saveFile(`${label} plan`, ["json"], liftingFileName(v.plan.name, app));
+      if (!target) return;
+      const r = await api.planExportLifting(v.plan.id!, app, today(), target.path);
+      await target.finish();
       await tell(`Exported “${v.plan.name}” for ${label}`, liftingSummary(r, app));
     } catch (e) {
       error = errorMessage(e);

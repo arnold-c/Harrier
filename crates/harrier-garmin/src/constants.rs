@@ -17,6 +17,10 @@ pub const ORIGINAL_FILE: &str = "/download-service/files/activity";
 /// The user's profile settings, which hold their display name.
 pub const USER_SETTINGS: &str = "/userprofile-service/userprofile/settings";
 
+/// The environment variable a Personal API key may be given in: the one
+/// Garmin's own client reads, so one password manager entry serves both.
+pub const KEY_ENV_VAR: &str = "GARMIN_PERSONAL_API_KEY";
+
 /// The Garmin Connect page where users create Personal API keys.
 pub const KEY_PAGE: &str = "https://connect.garmin.com/app/settings/personalApiToken";
 

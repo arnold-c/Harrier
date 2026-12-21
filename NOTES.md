@@ -411,15 +411,46 @@ cannot be finished from the sandbox.
   (`garmin_set_key`, a shared command, so a server's settings page can
   set it too) or `harrier garmin set-key` (pasted, or `--from` a file
   such as Garmin's client's `~/.config/garmin/connect-personal-api-key`).
-  It is checked by exchanging it before it is kept. It lives, with the
-  last access token, in one file that is no library's entry
-  (`garmin_personal_api.json`, mode 0600, replaced atomically):
-  `~/Library/Application Support/Harrier/` on macOS,
-  `$XDG_CONFIG_HOME/harrier/` elsewhere, or `$HARRIER_GARMIN_KEY_FILE`.
-  Backups never carry it, resetting a library keeps it, and every
-  library syncs with one key. Saving or forgetting a key deletes the
-  `garmin_tokens.json` beside it that earlier builds kept (the Connect
-  app's OAuth tokens, from the unofficial sign-in this replaced).
+  It is checked by exchanging it before it is kept. It lives in a file
+  that is no library's entry (`garmin_personal_api.json`, mode 0600,
+  replaced atomically): `~/Library/Application Support/Harrier/` on
+  macOS, `$XDG_CONFIG_HOME/harrier/` elsewhere, or
+  `$HARRIER_GARMIN_KEY_FILE`. Backups never carry it, resetting a library
+  keeps it, and every library syncs with one key. Saving or forgetting a
+  key deletes the `garmin_tokens.json` beside it that earlier builds kept
+  (the Connect app's OAuth tokens, from the unofficial sign-in this
+  replaced).
+- **Key from a password manager**: `$GARMIN_PERSONAL_API_KEY` (the
+  variable Garmin's own client reads) takes the place of the key file's,
+  read by `GarminAccount::open`/`default_account`, so the CLI, the server
+  and the app all honour it when started under `pass-cli run --env-file
+  .env -- …` (or `op run`). It is never written down; `garmin_set_key`
+  refuses while it is set, the settings hide Forget key, and the account
+  name recorded with a kept key is not shown. A value with `://` is an
+  unresolved reference (`pass://…`, `op://…`) and stops the sync with a
+  hint. Tokens are cached for either source in `<key file>.token.json`
+  (`garmin_personal_api.token.json`) with the source's SHA-256, and only
+  reused for the same source. The app started from the Finder gets no
+  variables; the docs run `Harrier.app/Contents/MacOS/harrier-app` under
+  `pass-cli run` (untried).
+- **Key command**: the key file holds `{"api_key": …}` or
+  `{"key_command": …}` (`KeySource`), set in the settings
+  (`garmin_set_key_command`) or `harrier garmin set-key-command`, e.g.
+  `pass-cli item view pass://…` or `op read op://…`. It runs
+  (`key_command.rs`: `/bin/sh -c`, stdin closed, 60 s limit, PATH plus
+  `/opt/homebrew/bin` and `/usr/local/bin` for apps opened from the
+  Finder; it must print one line) once when set, then only when the
+  client needs a token: none cached, within an hour of expiry, or a
+  401. The token cache's fingerprint is of the command text, so the
+  cached token is checked without running it; replacing the key in the
+  manager under the same command keeps the old token until it expires
+  or is refused. A failure (`Error::KeyCommand`, with its last stderr
+  line) stops the sync. harrier-server refuses `garmin_set_key_command`
+  (`desktop_only`, now checked before shared commands), since a page
+  could otherwise run programs there; a command set with the CLI on the
+  server's computer is used. Untried against a real `pass-cli`: whether
+  `item view` of one field prints the bare value (anything over one line
+  is refused), and whether its session works from the app.
 - **Sync** (`harrier_service::garmin`, `Job::SyncGarmin`): lists Connect
   activities from 14 days before the last sync (the first sync: 30
   days, or from the options' "never before" day), downloads those not in

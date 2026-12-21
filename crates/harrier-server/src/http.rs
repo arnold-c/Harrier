@@ -87,16 +87,16 @@ fn invoke(state: &State, mut request: Request, name: &str) -> io::Result<()> {
         Ok(args) => args,
         Err((status, message)) => return error(request, status, &message),
     };
-    if let Some(answer) = harrier_api::commands::dispatch(&state.host, name, args) {
-        return match answer {
-            Ok(Reply::Json(value)) => json_reply(request, 200, &value),
-            Ok(Reply::Bytes(bytes)) => reply(request, 200, "application/octet-stream", bytes),
-            Err(e) => json_reply(request, 400, &e),
-        };
-    }
+    // Desktop-only first: some are shared commands the server refuses.
     match desktop_only::answer(name) {
-        Some(Ok(())) => json_reply(request, 200, &Value::Null),
-        Some(Err(why)) => error(request, 400, why),
+        Some(Ok(())) => return json_reply(request, 200, &Value::Null),
+        Some(Err(why)) => return error(request, 400, why),
+        None => {}
+    }
+    match harrier_api::commands::dispatch(&state.host, name, args) {
+        Some(Ok(Reply::Json(value))) => json_reply(request, 200, &value),
+        Some(Ok(Reply::Bytes(bytes))) => reply(request, 200, "application/octet-stream", bytes),
+        Some(Err(e)) => json_reply(request, 400, &e),
         None => error(request, 404, &format!("no command {name}")),
     }
 }

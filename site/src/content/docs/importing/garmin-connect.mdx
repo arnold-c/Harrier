@@ -45,6 +45,82 @@ only by you. Every library uses the same key, and backups never carry it.
 **Forget key** removes the key from Harrier. To stop it working for good,
 delete it on the Personal API Key page too.
 
+## With a password manager
+
+Instead of saving the key in Harrier, you can keep it in a password manager.
+Harrier then never writes the key down: it caches only Garmin's day-long
+access token, tagged with a fingerprint of where the key came from.
+
+### A command Harrier runs
+
+In **Settings → Import → Garmin Connect**, enter a command that prints the
+key, and choose **Use command**. For
+[Proton Pass](https://protonpass.github.io/pass-cli/commands/contents/view/):
+
+```sh
+pass-cli item view pass://Personal/Garmin/api_key
+```
+
+or for 1Password, `op read op://Personal/Garmin/api_key`. Harrier runs it
+once to check the key with Garmin, then only when it needs a new token,
+about once a day, so a manager that asks for Touch ID asks rarely. The
+command runs through the shell with no input and must print the key alone,
+within a minute. Harrier also looks in `/opt/homebrew/bin` and
+`/usr/local/bin`, which an app opened from the Finder doesn't otherwise
+see; give the full path to a command kept elsewhere. Your manager's CLI
+must be signed in.
+
+If the command fails (the manager is locked or signed out, say), the sync
+stops and the settings show the command's last line of errors. If you
+replace the key in your manager without changing the command, Harrier
+keeps using its current token until it expires or Garmin refuses it.
+
+From the command line:
+
+```sh
+harrier garmin set-key-command 'pass-cli item view pass://Personal/Garmin/api_key'
+```
+
+A library server's settings page can't set a command, since that would let a
+page run programs on the server's computer: set it on the server's Mac
+instead, as [Running a server](../../server/running-a-server/#garmin-connect-sync)
+describes.
+
+### An environment variable
+
+Or have the manager supply the key each time Harrier starts, in the
+`GARMIN_PERSONAL_API_KEY` environment variable (the one Garmin's own client
+reads). The variable takes the place of a key or command saved in the
+settings.
+
+With [Proton Pass's CLI](https://protonpass.github.io/pass-cli/commands/contents/run/),
+put a reference to the key in a `.env` file:
+
+```sh
+# .env
+GARMIN_PERSONAL_API_KEY=pass://Personal/Garmin/api_key
+```
+
+and start Harrier through `pass-cli run`, which swaps the reference for the
+key:
+
+```sh
+# The command line
+pass-cli run --env-file .env -- harrier garmin sync
+
+# A library server
+pass-cli run --env-file .env -- harrier-server --library ~/Harrier
+
+# The app (opening it from the Finder or Dock passes no variables)
+pass-cli run --env-file .env -- /Applications/Harrier.app/Contents/MacOS/harrier-app
+```
+
+Other managers' `run` commands work the same way, such as 1Password's
+`op run --env-file .env -- …` with an `op://` reference. The settings show
+**Connected, with the key in `GARMIN_PERSONAL_API_KEY`**. If Harrier was
+started without the manager, so the variable still holds the reference,
+they say so and syncs stop.
+
 <Video
   name="garmin-sync"
   title="Connecting to Garmin Connect and syncing"
@@ -61,7 +137,8 @@ delete it on the Personal API Key page too.
 - **Sync now**, or **File → Sync Garmin Connect**, fetches new activities.
 - With **Sync automatically, at start-up and every…** ticked, Harrier
   syncs at start-up and at the interval you choose (at least 15 minutes)
-  while it runs.
+  while it runs. With a [library server](../../server/running-a-server/#garmin-connect-sync),
+  the server syncs, whether or not any app is open.
 - **Review new activities before importing them** works as it does for
   watched folders.
 - Each sync looks back two weeks from the last one, so late uploads are
@@ -80,6 +157,11 @@ stops and keeps what it fetched; the last problem shows in the settings.
 
 ## From the command line
 
+The `harrier` command-line tool isn't packaged yet. In a checkout of
+Harrier's repository, install it with `cargo install --path crates/harrier-cli`
+(it lands in `~/.cargo/bin`), or run it in place as
+`cargo run -p harrier-cli -- garmin …`.
+
 ```sh
 harrier garmin set-key   # paste the key when asked
 harrier garmin sync
@@ -89,4 +171,5 @@ harrier garmin status
 `harrier garmin set-key --from <file>` reads the key from a file instead,
 such as the `~/.config/garmin/connect-personal-api-key` that Garmin's own
 [Python client](https://github.com/garmin/connect-personal-api-python)
-reads.
+reads. Or skip `set-key` and supply the key from a
+[password manager](#with-a-password-manager).

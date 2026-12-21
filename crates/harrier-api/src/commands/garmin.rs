@@ -56,6 +56,17 @@ commands! {
         status(state)
     }
 
+    /// Gets the Personal API key from `command` from now on, such as a
+    /// password manager's `pass-cli item view pass://…`, once the key it
+    /// prints is accepted; syncs if automatic sync is on. The command runs
+    /// now, then only when a new token is needed. A server refuses it.
+    fn garmin_set_key_command(state: &Host, command: String) -> AppResult<GarminStatus> {
+        let name = GarminAccount::default_account()?.set_key_command(&command)?;
+        state.lib.set_garmin_account(name)?;
+        state.sync_garmin_if_enabled();
+        status(state)
+    }
+
     /// Forgets the Personal API key. Garmin keeps it until it expires or is
     /// deleted on Garmin Connect.
     fn garmin_forget_key(state: &Host) -> AppResult<GarminStatus> {

@@ -94,6 +94,13 @@ export const commands = {
 	 */
 	garminSetKey: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<GarminStatus>("garmin_set_key", { key }, options),
 	/**
+	 *  Gets the Personal API key from `command` from now on, such as a
+	 *  password manager's `pass-cli item view pass://…`, once the key it
+	 *  prints is accepted; syncs if automatic sync is on. The command runs
+	 *  now, then only when a new token is needed. A server refuses it.
+	 */
+	garminSetKeyCommand: (command: string, options?: InvokeOptions) => __TAURI_INVOKE<GarminStatus>("garmin_set_key_command", { command }, options),
+	/**
 	 *  Forgets the Personal API key. Garmin keeps it until it expires or is
 	 *  deleted on Garmin Connect.
 	 */
@@ -1322,8 +1329,15 @@ export type GarminStatus = {
 	/**  Whether there is a Personal API key to sync with. */
 	connected: boolean,
 	account: string | null,
-	/**  Where the key is kept. */
+	/**  Where a key the user gives Harrier is kept. */
 	key_path: string | null,
+	/**
+	 *  The environment variable the key comes from, when it does: it then
+	 *  takes the place of a kept key, and is changed where it is set.
+	 */
+	key_env: string | null,
+	/**  The command the key comes from, when it does. */
+	key_command: string | null,
 	/**  When the last sync that reached Garmin finished. */
 	last_sync: string | null,
 	/**  Why the last sync stopped or what it could not fetch. */

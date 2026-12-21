@@ -62,10 +62,16 @@ enum Command {
     },
     /// Connect to Garmin Connect's Personal API and fetch new activities
     /// from it.
+    #[command(
+        after_help = "A key in $GARMIN_PERSONAL_API_KEY takes the place of the kept one, \
+        so a password manager can supply it, as in\n  \
+        pass-cli run --env-file .env -- harrier garmin sync\n\
+        with GARMIN_PERSONAL_API_KEY=pass://<vault>/<item>/<field> in .env."
+    )]
     Garmin {
         /// The file the Personal API key is kept in. Defaults to
         /// $HARRIER_GARMIN_KEY_FILE, then the app's (shared by every
-        /// library).
+        /// library). Its token cache sits beside it.
         #[arg(long, env = "HARRIER_GARMIN_KEY_FILE")]
         key_file: Option<PathBuf>,
         #[command(subcommand)]

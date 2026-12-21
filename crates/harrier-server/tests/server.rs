@@ -143,6 +143,16 @@ fn errors_carry_a_message() {
             .contains("stop harrier-server")
     );
 
+    // A shared command, refused: it would run a program on the server.
+    let command = invoke(addr, "garmin_set_key_command", json!({ "command": "true" }));
+    assert_eq!(command.status, 400);
+    assert!(
+        command.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains("cannot make the server run a command")
+    );
+
     let menu = invoke(addr, "set_menu_shortcuts", json!({ "shortcuts": [] }));
     assert_eq!(menu.status, 200, "nothing to do without a menu bar");
 }

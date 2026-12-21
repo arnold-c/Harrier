@@ -166,11 +166,55 @@ After editing the file, unload it with `bootout` and load it again with
   folder, the food tracker database, the calendar feed file — are paths on
   the server's Mac, typed in rather than picked.
 - **On the server's Mac only:** moving, restoring or resetting the library
-  (stop the server and use the app there). A Garmin Connect key saved in
-  the settings is kept on the server's Mac.
+  (stop the server and use the app there), and setting a command for the
+  Garmin Connect key ([below](#garmin-connect-sync)). A Garmin Connect key
+  saved in the settings is kept on the server's Mac.
 - **Two computers at once** both see the library, but a page shows the
   other computer's changes when it reloads its data. Job progress reaches
   every open page.
+
+## Garmin Connect sync
+
+The server does the [Garmin Connect](../../importing/garmin-connect/) sync
+itself, whether or not any app or browser has its pages open: at start-up,
+then at the interval set in **Settings → Import → Garmin Connect** once
+**Sync automatically** is ticked (from any computer). It syncs as long as
+the server runs: a launch agent runs while you are logged in, and a Mac
+that sleeps pauses it until it wakes.
+
+The key the server uses can be:
+
+- **Pasted in the settings** from any computer. It is kept on the server's
+  Mac.
+- **Got from a password manager with a command**, such as
+  `pass-cli item view pass://Personal/Garmin/api_key`. The settings page
+  of a server can't set one, since anyone who can reach the server could
+  then make it run programs. Set it on the server's Mac instead, either:
+  - stop the server (`brew services stop harrier-server`), open the
+    Harrier app there on its own library, enter the command under
+    **Settings → Import → Garmin Connect**, quit the app and start the
+    server again; or
+  - with the [command-line tool](../../importing/garmin-connect/#from-the-command-line),
+    while the server runs: `harrier garmin set-key-command '…'`. Add
+    `--library <folder>` before `garmin` if the server serves a library
+    other than the default.
+
+  Both use the same key file as the server, which picks the command up at
+  its next sync.
+
+The command runs as the server does: under `brew services` or launchd, its
+`PATH` holds only the system's folders plus `/opt/homebrew/bin` and
+`/usr/local/bin`, so give the full path to a command kept elsewhere. It
+must work without a terminal and without anyone at the Mac: your password
+manager's CLI must be signed in as the user the server runs as, and one
+that asks for Touch ID each time won't do on an unattended Mac. It runs
+about once a day, when the server needs a new token from Garmin. If it
+fails, syncs stop and **Last problem** in the settings shows why.
+
+The `GARMIN_PERSONAL_API_KEY` variable suits a server you start by hand,
+as in `pass-cli run --env-file .env -- harrier-server …`. For a service,
+prefer a command: launchd would need the key itself written in its
+settings.
 
 ## Troubleshooting
 

@@ -4,12 +4,14 @@
 //!
 //! 1. The user creates a Personal API key on Garmin Connect
 //!    ([`constants::KEY_PAGE`]) and gives it to Harrier, which keeps it in
-//!    a file only the user can read ([`credentials`]). Keys last from 30
-//!    days to a year, as the user chooses.
+//!    a file only the user can read ([`credentials`]), or keeps it in a
+//!    password manager, for Harrier to get with a command or find in
+//!    [`constants::KEY_ENV_VAR`]. Keys last from 30 days to a year, as the
+//!    user chooses.
 //! 2. [`obtain_token`] exchanges the key for an access token, which lasts
 //!    a day.
-//! 3. A [`Client`] calls the API with it, obtaining a new token as the
-//!    old one nears expiry or is refused.
+//! 3. A [`Client`] calls the API with it, obtaining a new token (and
+//!    only then the key) as the old one nears expiry or is refused.
 //!
 //! The endpoints are in [`constants`]; Garmin documents them in its
 //! [Swagger reference](https://developer.garmin.com/gc-developer-program/personal/swagger-docs/).
@@ -19,11 +21,12 @@ pub mod archive;
 mod client;
 pub mod constants;
 pub mod credentials;
+mod key_command;
 pub mod transport;
 
 pub use activity::{ActivitySummary, Profile};
 pub use client::{Client, obtain_token};
-pub use credentials::Credentials;
+pub use credentials::KeySource;
 pub use transport::{Http, Method, Request, Response, Transport};
 
 /// Errors talking to Garmin Connect.
@@ -38,6 +41,9 @@ pub enum Error {
          create a new one and enter it"
     )]
     KeyRefused,
+    /// The command that prints the key gave none.
+    #[error("the command for the Garmin Connect key failed: {0}")]
+    KeyCommand(String),
     #[error("Garmin Connect is limiting requests; try again later")]
     RateLimited,
     #[error("Garmin Connect answered HTTP {status} to {what}")]
@@ -56,7 +62,11 @@ impl Error {
     pub fn stops_sync(&self) -> bool {
         matches!(
             self,
-            Error::NoKey | Error::KeyRefused | Error::RateLimited | Error::Network(_)
+            Error::NoKey
+                | Error::KeyRefused
+                | Error::KeyCommand(_)
+                | Error::RateLimited
+                | Error::Network(_)
         )
     }
 }

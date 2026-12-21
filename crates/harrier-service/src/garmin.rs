@@ -14,7 +14,8 @@
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use harrier_garmin::{ActivitySummary, Client, Credentials, Transport, archive, credentials};
+use harrier_garmin::constants::KEY_ENV_VAR;
+use harrier_garmin::{ActivitySummary, Client, KeySource, Transport, archive, credentials};
 use harrier_store::remote;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -107,8 +108,13 @@ pub struct GarminStatus {
     /// Whether there is a Personal API key to sync with.
     pub connected: bool,
     pub account: Option<String>,
-    /// Where the key is kept.
+    /// Where a key the user gives Harrier is kept.
     pub key_path: Option<String>,
+    /// The environment variable the key comes from, when it does: it then
+    /// takes the place of a kept key, and is changed where it is set.
+    pub key_env: Option<String>,
+    /// The command the key comes from, when it does.
+    pub key_command: Option<String>,
     /// When the last sync that reached Garmin finished.
     pub last_sync: Option<DateTime<Utc>>,
     /// Why the last sync stopped or what it could not fetch.
@@ -149,25 +155,54 @@ pub fn default_key_path() -> Option<PathBuf> {
     }
 }
 
-/// A Garmin Connect account: where its Personal API key is kept, and how
-/// Garmin is reached.
+/// The key in [`KEY_ENV_VAR`], if it holds one.
+fn key_from_env() -> Option<String> {
+    std::env::var(KEY_ENV_VAR)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// A Garmin Connect account: where its Personal API key comes from, where
+/// its tokens are cached, and how Garmin is reached.
 pub struct GarminAccount {
-    key: PathBuf,
+    /// Where Harrier keeps a key the user gives it.
+    key_file: PathBuf,
+    /// A key from the environment, such as a password manager's `run`
+    /// command fills in. It takes the place of the key file's.
+    env_key: Option<String>,
     transport: Box<dyn Transport>,
     /// The sign-in tokens an earlier version kept, to delete.
     legacy_tokens: Option<PathBuf>,
 }
 
 impl GarminAccount {
-    pub fn new(key: PathBuf, transport: Box<dyn Transport>) -> Self {
+    pub fn new(key_file: PathBuf, transport: Box<dyn Transport>) -> Self {
         Self {
-            key,
+            key_file,
+            env_key: None,
             transport,
             legacy_tokens: None,
         }
     }
 
-    /// The account in the default key file, over HTTPS.
+    /// Uses `key` (none: the key file's) as if it came from
+    /// [`KEY_ENV_VAR`].
+    pub fn with_env_key(self, key: Option<String>) -> Self {
+        Self {
+            env_key: key,
+            ..self
+        }
+    }
+
+    /// The account with the key in [`KEY_ENV_VAR`], else in `key_file`,
+    /// over HTTPS.
+    pub fn open(key_file: PathBuf) -> Self {
+        Self::new(key_file, Box::new(harrier_garmin::Http::default())).with_env_key(key_from_env())
+    }
+
+    /// The account with the key in [`KEY_ENV_VAR`], else in the default
+    /// key file, over HTTPS.
     pub fn default_account() -> Result<Self> {
         let path = default_key_path().ok_or_else(|| {
             ServiceError::Invalid(format!(
@@ -176,44 +211,77 @@ impl GarminAccount {
         })?;
         Ok(Self {
             legacy_tokens: default_key_dir().map(|d| d.join(LEGACY_TOKENS_FILE)),
-            ..Self::new(path, Box::new(harrier_garmin::Http::default()))
+            ..Self::open(path)
         })
     }
 
     pub fn key_path(&self) -> &Path {
-        &self.key
+        &self.key_file
     }
 
-    /// Whether there is a key to sync with. Garmin may still refuse it.
+    /// Where tokens are cached: beside the key file, as `<name>.token.json`.
+    fn token_path(&self) -> PathBuf {
+        self.key_file.with_extension("token.json")
+    }
+
+    /// Whether the key comes from [`KEY_ENV_VAR`].
+    pub fn key_from_env(&self) -> bool {
+        self.env_key.is_some()
+    }
+
+    /// Where the key comes from: the environment, else the key file.
+    fn source(&self) -> Result<Option<KeySource>> {
+        match &self.env_key {
+            // A password manager's reference left unresolved: Harrier was
+            // started without the manager's `run` command.
+            Some(key) if key.contains("://") => Err(ServiceError::Invalid(format!(
+                "{KEY_ENV_VAR} holds a secret reference, not a key; start Harrier \
+                 through your password manager, such as `pass-cli run --env-file .env -- …`"
+            ))),
+            Some(key) => Ok(Some(KeySource::key(key))),
+            None => Ok(credentials::load_source(&self.key_file)?),
+        }
+    }
+
+    /// The command the key comes from, if it does.
+    pub fn key_command(&self) -> Option<String> {
+        let source = self.source().ok()??;
+        source.command_line().map(str::to_string)
+    }
+
+    /// Whether there is a key to sync with. Garmin may still refuse it, and
+    /// a command may not give it.
     pub fn connected(&self) -> bool {
-        matches!(credentials::load(&self.key), Ok(Some(_)))
+        matches!(self.source(), Ok(Some(_)))
     }
 
-    /// A client with these credentials that saves them whenever it
-    /// obtains a new token.
-    fn client_with(&self, credentials: Credentials) -> Client<'_> {
-        let path = self.key.clone();
-        Client::new(self.transport.as_ref(), credentials)
-            .on_token(move |c| credentials::save(&path, c))
+    /// A client for `source`, with the token cached for it, that caches
+    /// every token it obtains.
+    fn client_for(&self, source: KeySource) -> Client<'_> {
+        let path = self.token_path();
+        let token = credentials::load_token(&path, &source);
+        let cached = source.clone();
+        Client::new(self.transport.as_ref(), source)
+            .with_token(token)
+            .on_token(move |t| credentials::save_token(&path, &cached, t))
     }
 
     fn client(&self) -> Result<Client<'_>> {
-        let credentials = credentials::load(&self.key)?.ok_or(harrier_garmin::Error::NoKey)?;
-        Ok(self.client_with(credentials))
+        let source = self.source()?.ok_or(harrier_garmin::Error::NoKey)?;
+        Ok(self.client_for(source))
     }
 
-    /// Keeps `key` once Garmin accepts it, replacing any key kept before.
-    /// Returns the user's name.
-    pub fn set_key(&self, key: &str) -> Result<Option<String>> {
-        let key = key.trim();
-        if key.is_empty() {
-            return Err(ServiceError::Invalid(
-                "enter the Personal API key Garmin Connect showed".into(),
-            ));
+    /// Keeps the key `source` gives once Garmin accepts it, replacing any
+    /// kept before. Returns the user's name.
+    fn set_source(&self, source: KeySource) -> Result<Option<String>> {
+        if self.key_from_env() {
+            return Err(ServiceError::Invalid(format!(
+                "the Garmin Connect key comes from {KEY_ENV_VAR}; change it where that is set"
+            )));
         }
-        let mut client = self.client_with(Credentials::new(key));
-        // Saves the key with its first token.
+        let mut client = self.client_for(source.clone());
         client.renew_token()?;
+        credentials::save_source(&self.key_file, &source)?;
         self.delete_legacy_tokens();
         // Connected even if the name cannot be had just now.
         Ok(client
@@ -222,10 +290,37 @@ impl GarminAccount {
             .and_then(|p| p.name().map(str::to_string)))
     }
 
-    /// Forgets the key.
+    /// Keeps `key` once Garmin accepts it. Returns the user's name.
+    pub fn set_key(&self, key: &str) -> Result<Option<String>> {
+        if key.trim().is_empty() {
+            return Err(ServiceError::Invalid(
+                "enter the Personal API key Garmin Connect showed".into(),
+            ));
+        }
+        self.set_source(KeySource::key(key))
+    }
+
+    /// Gets the key from `command` from now on, such as a password
+    /// manager's, once it gives a key Garmin accepts. It runs now and then
+    /// only when a new token is needed, about once a day. Returns the
+    /// user's name.
+    pub fn set_key_command(&self, command: &str) -> Result<Option<String>> {
+        if command.trim().is_empty() {
+            return Err(ServiceError::Invalid(
+                "enter a command that prints the key, such as \
+                 `pass-cli item view pass://<vault>/<item>/<field>`"
+                    .into(),
+            ));
+        }
+        self.set_source(KeySource::command(command))
+    }
+
+    /// Forgets the kept key and the cached token. A key from the
+    /// environment stays in use.
     pub fn forget_key(&self) -> Result<()> {
         self.delete_legacy_tokens();
-        Ok(credentials::delete(&self.key)?)
+        credentials::delete(&self.token_path())?;
+        Ok(credentials::delete(&self.key_file)?)
     }
 
     fn delete_legacy_tokens(&self) {
@@ -282,11 +377,16 @@ impl Library {
     pub fn garmin_status(&self, account: Option<&GarminAccount>) -> Result<GarminStatus> {
         let state = self.garmin_state()?;
         let connected = account.is_some_and(GarminAccount::connected);
+        let from_env = account.is_some_and(GarminAccount::key_from_env);
         let fetched = remote::fetched(&self.conn(), self.athlete(), PROVIDER)?.len();
         Ok(GarminStatus {
             connected,
-            account: state.account.filter(|_| connected),
+            // The name was recorded with a kept key, whose account the
+            // environment's may not be.
+            account: state.account.filter(|_| connected && !from_env),
             key_path: account.map(|a| a.key_path().display().to_string()),
+            key_env: from_env.then(|| KEY_ENV_VAR.to_string()),
+            key_command: account.and_then(GarminAccount::key_command),
             last_sync: state.last_sync,
             last_error: state.last_error,
             fetched: fetched as u32,
@@ -467,9 +567,15 @@ mod tests {
         list: Arc<Mutex<Vec<serde_json::Value>>>,
         files: Arc<Mutex<Vec<(u64, Response)>>>,
         sent: Arc<Mutex<Vec<Request>>>,
+        /// Tokens answered with 401.
+        refused: Arc<Mutex<Vec<String>>>,
     }
 
     impl Connect {
+        fn refuse_token(&self, token: &str) {
+            self.refused.lock().unwrap().push(token.into());
+        }
+
         fn add(&self, id: u64, start: &str, file: Response) {
             self.list.lock().unwrap().insert(
                 0,
@@ -485,6 +591,27 @@ mod tests {
                 .iter()
                 .filter(|r| r.url.contains("/download-service/"))
                 .map(|r| r.url.rsplit('/').next().unwrap().to_string())
+                .collect()
+        }
+
+        /// Keys exchanged for tokens so far.
+        fn exchanges(&self) -> usize {
+            self.sent
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|r| r.url.contains("/personalapitoken-service/"))
+                .count()
+        }
+
+        /// The token each request for data was sent with.
+        fn bearers(&self) -> Vec<String> {
+            self.sent
+                .lock()
+                .unwrap()
+                .iter()
+                .filter_map(|r| r.header_value("Authorization")?.strip_prefix("Bearer "))
+                .map(str::to_string)
                 .collect()
         }
 
@@ -504,6 +631,12 @@ mod tests {
         fn send(&self, r: &Request) -> harrier_garmin::Result<Response> {
             self.sent.lock().unwrap().push(r.clone());
             let answer = |status, body: Vec<u8>| Response { status, body };
+            let bearer = r
+                .header_value("Authorization")
+                .and_then(|a| a.strip_prefix("Bearer "));
+            if bearer.is_some_and(|t| self.refused.lock().unwrap().iter().any(|x| x == t)) {
+                return Ok(answer(401, vec![]));
+            }
             if r.url.contains("/activitylist-service/") {
                 let start = r.query.iter().find(|(k, _)| k == "start").unwrap();
                 let list = self.list.lock().unwrap();
@@ -514,8 +647,10 @@ mod tests {
                 return Ok(answer(200, br#"{"displayName": "Ada"}"#.to_vec()));
             }
             if r.url.contains("/personalapitoken-service/") {
+                // Keys `KEY` and `OTHER` work, each with a token of its own.
                 return Ok(match r.header_value("Authorization") {
-                    Some("ApiKey KEY") => answer(200, b"TOKEN".to_vec()),
+                    Some("ApiKey KEY") => answer(200, b"T1".to_vec()),
+                    Some("ApiKey OTHER") => answer(200, b"T2".to_vec()),
                     _ => answer(401, vec![]),
                 });
             }
@@ -574,32 +709,135 @@ mod tests {
 
         assert_eq!(account.set_key(" KEY\n").unwrap().as_deref(), Some("Ada"));
         assert!(account.connected());
-        let kept = credentials::load(account.key_path()).unwrap().unwrap();
-        assert_eq!(kept.api_key, "KEY");
-        assert_eq!(kept.access_token.as_deref(), Some("TOKEN"));
+        assert_eq!(
+            credentials::load_source(account.key_path()).unwrap(),
+            Some(KeySource::key("KEY"))
+        );
         lib.set_garmin_account(Some("Ada".into())).unwrap();
         let status = lib.garmin_status(Some(&account)).unwrap();
         assert!(status.connected && status.last_error.is_none());
         assert_eq!(status.account.as_deref(), Some("Ada"));
+        assert_eq!(status.key_env, None);
 
-        // The kept token is used, not exchanged again.
-        let exchanges = || {
-            connect
-                .sent
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|r| r.url.contains("/personalapitoken-service/"))
-                .count()
-        };
-        let before = exchanges();
+        // The cached token is used, not exchanged again.
+        let before = connect.exchanges();
         sync(&lib, &account);
-        assert_eq!(exchanges(), before);
+        assert_eq!(connect.exchanges(), before);
+        assert_eq!(connect.bearers().last().map(String::as_str), Some("T1"));
 
         account.forget_key().unwrap();
+        assert!(!account.token_path().exists());
         let status = lib.garmin_status(Some(&account)).unwrap();
         assert!(!status.connected);
         assert_eq!(status.account, None);
+    }
+
+    #[test]
+    fn a_key_from_the_environment_takes_the_kept_ones_place_and_is_never_written() {
+        let (dir, lib, connect, account) = setup();
+        connect_account(&account);
+        lib.set_garmin_account(Some("Ada".into())).unwrap();
+        let account = account.with_env_key(Some("OTHER".into()));
+        assert!(account.connected() && account.key_from_env());
+        let status = lib.garmin_status(Some(&account)).unwrap();
+        assert_eq!(status.key_env.as_deref(), Some(KEY_ENV_VAR));
+        assert_eq!(status.account, None, "perhaps not the kept key's account");
+        assert!(account.set_key("KEY").is_err(), "changed where it is set");
+
+        // The kept key's token is not used with the environment's key, and
+        // the environment's key is cached by fingerprint only.
+        let before = connect.exchanges();
+        sync(&lib, &account);
+        assert_eq!(connect.exchanges(), before + 1);
+        assert_eq!(connect.bearers().last().map(String::as_str), Some("T2"));
+        sync(&lib, &account);
+        assert_eq!(connect.exchanges(), before + 1, "its token is cached");
+        for file in std::fs::read_dir(dir.path().join("config")).unwrap() {
+            let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            assert!(!text.contains("OTHER"), "{text}");
+        }
+        assert_eq!(
+            credentials::load_source(account.key_path()).unwrap(),
+            Some(KeySource::key("KEY")),
+            "the kept key stays for when the environment has none"
+        );
+
+        // A reference the password manager never resolved.
+        let unresolved = account.with_env_key(Some("pass://Personal/Garmin/key".into()));
+        assert!(!unresolved.connected());
+        let e = lib
+            .sync_garmin(&unresolved, None, &mut |_, _| {})
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("secret reference") && e.contains("pass-cli run"),
+            "{e}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_command_runs_only_when_a_new_token_is_needed() {
+        let (dir, lib, connect, account) = setup();
+        assert!(account.set_key_command(" ").is_err());
+        let e = account.set_key_command("exit 2").unwrap_err().to_string();
+        assert!(e.contains("command") && e.contains('2'), "{e}");
+        assert!(account.set_key_command("printf WRONG").is_err());
+        assert!(
+            !account.connected(),
+            "a command giving no good key is not kept"
+        );
+
+        // The command counts its runs in a file.
+        let runs = dir.path().join("runs");
+        let command = format!("echo run >> '{}'; printf KEY", runs.display());
+        let count = || {
+            std::fs::read_to_string(&runs)
+                .map(|t| t.lines().count())
+                .unwrap_or(0)
+        };
+        assert_eq!(
+            account.set_key_command(&command).unwrap().as_deref(),
+            Some("Ada")
+        );
+        assert_eq!(count(), 1);
+        let status = lib.garmin_status(Some(&account)).unwrap();
+        assert!(status.connected);
+        assert_eq!(status.key_command.as_deref(), Some(command.as_str()));
+
+        // Syncs use the cached token, without running it.
+        sync(&lib, &account);
+        sync(&lib, &account);
+        assert_eq!(count(), 1);
+        assert_eq!(connect.bearers().last().map(String::as_str), Some("T1"));
+        // A refused token runs it again.
+        credentials::save_token(
+            &account.token_path(),
+            &KeySource::command(&command),
+            "STALE",
+        )
+        .unwrap();
+        connect.refuse_token("STALE");
+        sync(&lib, &account);
+        assert_eq!(count(), 2);
+        for file in std::fs::read_dir(dir.path().join("config")).unwrap() {
+            let text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+            assert!(!text.contains("\"KEY\""), "no key is kept: {text}");
+        }
+
+        // Its failure stops the sync and shows.
+        credentials::save_source(account.key_path(), &KeySource::command("exit 4")).unwrap();
+        assert!(lib.sync_garmin(&account, None, &mut |_, _| {}).is_err());
+        let status = lib.garmin_status(Some(&account)).unwrap();
+        assert!(
+            status
+                .last_error
+                .unwrap()
+                .contains("command for the Garmin Connect key")
+        );
+
+        account.forget_key().unwrap();
+        assert_eq!(lib.garmin_status(Some(&account)).unwrap().key_command, None);
     }
 
     #[test]

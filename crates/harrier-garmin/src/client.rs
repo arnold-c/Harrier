@@ -6,7 +6,7 @@ use serde::de::DeserializeOwned;
 
 use crate::activity::{ActivitySummary, Profile};
 use crate::constants::{ACTIVITY_SEARCH, ORIGINAL_FILE, PERSONAL_API, TOKEN, USER_SETTINGS};
-use crate::credentials::Credentials;
+use crate::credentials::{KeySource, usable};
 use crate::transport::{Request, Response, Transport};
 use crate::{Error, Result};
 
@@ -54,47 +54,54 @@ pub fn obtain_token(transport: &dyn Transport, api_key: &str) -> Result<String> 
     Ok(token)
 }
 
-/// Calls the Personal API with a user's key. A newly obtained token is
-/// handed to `on_token`, to keep for later calls.
+/// Calls the Personal API with a user's key. The key is only got from its
+/// source (which may run a command) when a token is needed; a newly
+/// obtained token is handed to `on_token`, to keep for later calls.
 pub struct Client<'a> {
     transport: &'a dyn Transport,
-    credentials: Credentials,
-    on_token: Box<dyn FnMut(&Credentials) -> Result<()> + 'a>,
+    source: KeySource,
+    token: Option<String>,
+    on_token: Box<dyn FnMut(&str) -> Result<()> + 'a>,
 }
 
 impl<'a> Client<'a> {
-    pub fn new(transport: &'a dyn Transport, credentials: Credentials) -> Self {
+    pub fn new(transport: &'a dyn Transport, source: KeySource) -> Self {
         Self {
             transport,
-            credentials,
+            source,
+            token: None,
             on_token: Box::new(|_| Ok(())),
         }
     }
 
-    /// Calls `f` with the credentials whenever a new token is obtained, to
-    /// save them.
-    pub fn on_token(mut self, f: impl FnMut(&Credentials) -> Result<()> + 'a) -> Self {
+    /// Starts with `token`, obtained with this source before.
+    pub fn with_token(self, token: Option<String>) -> Self {
+        Self { token, ..self }
+    }
+
+    /// Calls `f` with every new token, to keep it.
+    pub fn on_token(mut self, f: impl FnMut(&str) -> Result<()> + 'a) -> Self {
         self.on_token = Box::new(f);
         self
     }
 
-    pub fn credentials(&self) -> &Credentials {
-        &self.credentials
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
     }
 
     /// Obtains a new access token with the key.
     pub fn renew_token(&mut self) -> Result<String> {
-        let token = obtain_token(self.transport, &self.credentials.api_key)?;
-        self.credentials.access_token = Some(token.clone());
-        (self.on_token)(&self.credentials)?;
+        let token = obtain_token(self.transport, &self.source.get()?)?;
+        self.token = Some(token.clone());
+        (self.on_token)(&token)?;
         Ok(token)
     }
 
     /// The access token, renewed first when there is none or it is about
     /// to expire.
-    fn token(&mut self) -> Result<String> {
-        match self.credentials.usable_token(Utc::now()) {
-            Some(token) => Ok(token.to_string()),
+    fn usable_token(&mut self) -> Result<String> {
+        match self.token.clone().filter(|t| usable(t, Utc::now())) {
+            Some(token) => Ok(token),
             None => self.renew_token(),
         }
     }
@@ -116,7 +123,7 @@ impl<'a> Client<'a> {
                 |r, (k, v)| r.query(k, v),
             )
         };
-        let token = self.token()?;
+        let token = self.usable_token()?;
         let mut r = self.transport.send(&request(&token))?;
         if r.status == 401 {
             let token = self.renew_token()?;
@@ -187,7 +194,7 @@ impl<'a> Client<'a> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::credentials::tests::{credentials_expiring, token_expiring};
+    use crate::credentials::tests::token_expiring;
     use crate::transport::Method;
     use std::sync::Mutex;
 
@@ -226,9 +233,14 @@ pub(crate) mod tests {
         }
     }
 
-    /// Credentials whose token is good for a while yet.
-    fn fresh() -> Credentials {
-        credentials_expiring(Utc::now() + chrono::Duration::hours(12))
+    fn key() -> KeySource {
+        KeySource::key("KEY")
+    }
+
+    /// A client with the key `KEY` and a token good for a while yet.
+    fn fresh(transport: &dyn Transport) -> Client<'_> {
+        let token = token_expiring(Utc::now() + chrono::Duration::hours(12));
+        Client::new(transport, key()).with_token(Some(token))
     }
 
     #[test]
@@ -268,8 +280,9 @@ pub(crate) mod tests {
             }
         });
         let saved = Mutex::new(Vec::new());
-        let mut client = Client::new(&fake, credentials_expiring(Utc::now()))
-            .on_token(|c| Ok(saved.lock().unwrap().push(c.clone())));
+        let mut client = Client::new(&fake, key())
+            .with_token(Some(token_expiring(Utc::now())))
+            .on_token(|t| Ok(saved.lock().unwrap().push(t.to_string())));
         assert_eq!(
             client.profile().unwrap().display_name.as_deref(),
             Some("me")
@@ -287,10 +300,33 @@ pub(crate) mod tests {
             sent[1].header_value("Authorization"),
             Some(format!("Bearer {new}").as_str())
         );
-        let saved = saved.into_inner().unwrap();
-        assert_eq!(saved.len(), 1);
-        assert_eq!(saved[0].access_token.as_deref(), Some(new.as_str()));
-        assert_eq!(saved[0].api_key, "KEY");
+        assert_eq!(saved.into_inner().unwrap(), [new]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn runs_the_key_command_only_for_a_new_token() {
+        let fake = Fake::new(|r| {
+            if r.url == TOKEN_URL {
+                answer(200, "new")
+            } else {
+                answer(200, "{}")
+            }
+        });
+        let fresh_token = token_expiring(Utc::now() + chrono::Duration::hours(12));
+        let failing = KeySource::command("exit 1");
+        let mut client = Client::new(&fake, failing.clone()).with_token(Some(fresh_token));
+        assert!(client.profile().is_ok(), "not run while the token is good");
+        let mut client = Client::new(&fake, failing);
+        assert!(matches!(client.profile(), Err(Error::KeyCommand(_))));
+
+        let mut client = Client::new(&fake, KeySource::command("printf KEY"));
+        client.profile().unwrap();
+        let exchange = fake.sent().into_iter().rfind(|r| r.url == TOKEN_URL);
+        assert_eq!(
+            exchange.unwrap().header_value("Authorization"),
+            Some("ApiKey KEY")
+        );
     }
 
     #[test]
@@ -308,14 +344,14 @@ pub(crate) mod tests {
                 answer(200, "[]")
             }
         });
-        let mut client = Client::new(&fake, fresh());
+        let mut client = fresh(&fake);
         assert!(
             client
                 .activities_since(NaiveDate::from_ymd_opt(2026, 1, 1).unwrap())
                 .unwrap()
                 .is_empty()
         );
-        assert_eq!(client.credentials().access_token.as_deref(), Some("new"));
+        assert_eq!(client.token(), Some("new"));
         assert_eq!(fake.sent().len(), 3);
 
         // Refused again with a new token: the key is no good.
@@ -326,11 +362,11 @@ pub(crate) mod tests {
                 answer(401, "")
             }
         });
-        let mut client = Client::new(&refused, fresh());
+        let mut client = fresh(&refused);
         assert!(matches!(client.profile(), Err(Error::KeyRefused)));
         // As is a key Garmin will not exchange.
         let gone = Fake::new(|_| answer(401, ""));
-        let mut client = Client::new(&gone, Credentials::new("KEY"));
+        let mut client = Client::new(&gone, key());
         assert!(matches!(client.profile(), Err(Error::KeyRefused)));
     }
 
@@ -351,7 +387,7 @@ pub(crate) mod tests {
                 .collect();
             answer(200, serde_json::to_vec(&page).unwrap())
         });
-        let mut client = Client::new(&fake, fresh());
+        let mut client = fresh(&fake);
         let since = NaiveDate::from_ymd_opt(2026, 3, 4).unwrap();
         let list = client.activities_since(since).unwrap();
         assert_eq!(list.len(), PAGE as usize + 3);
@@ -380,7 +416,7 @@ pub(crate) mod tests {
                 answer(429, "")
             }
         });
-        let mut client = Client::new(&fake, fresh());
+        let mut client = fresh(&fake);
         assert_eq!(client.original(42).unwrap(), b"zip");
         let sent = fake.sent();
         assert_eq!(

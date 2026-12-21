@@ -11,6 +11,7 @@ members = [
   "crates/harrier-garmin",
   "crates/harrier-query",
   "crates/harrier-service",
+  "crates/harrier-api",
   "crates/harrier-cli",
   "app/src-tauri",
 ]
@@ -27,6 +28,7 @@ default-members = [
   "crates/harrier-garmin",
   "crates/harrier-query",
   "crates/harrier-service",
+  "crates/harrier-api",
   "crates/harrier-cli",
 ]
 
@@ -47,6 +49,7 @@ harrier-geo = { path = "crates/harrier-geo" }
 harrier-garmin = { path = "crates/harrier-garmin" }
 harrier-query = { path = "crates/harrier-query" }
 harrier-service = { path = "crates/harrier-service" }
+harrier-api = { path = "crates/harrier-api" }
 
 anyhow = "1"
 thiserror = "2"

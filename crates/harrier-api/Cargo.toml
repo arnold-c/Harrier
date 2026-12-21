@@ -1,0 +1,27 @@
+[package]
+name = "harrier-api"
+description = "The commands the Harrier app and server answer, and the host they run in."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+harrier-core.workspace = true
+harrier-garmin.workspace = true
+harrier-geo.workspace = true
+harrier-import.workspace = true
+harrier-metrics.workspace = true
+harrier-model.workspace = true
+harrier-query.workspace = true
+harrier-service.workspace = true
+harrier-store.workspace = true
+harrier-workout.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+specta = { workspace = true, features = ["function"] }
+url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

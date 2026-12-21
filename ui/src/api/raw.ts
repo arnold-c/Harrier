@@ -1,6 +1,6 @@
 // Decoders for the two raw-byte commands, which carry float arrays without
 // JSON: `resolve_requests_raw` (see crates/harrier-query/src/binary.rs) and
-// `get_streams` (see app/src-tauri/src/commands/activity.rs).
+// `get_streams` (see crates/harrier-api/src/commands/raw.rs).
 
 import type { StreamChannel as Channel, DataResult, ResultEnvelope, Series } from "./bindings";
 

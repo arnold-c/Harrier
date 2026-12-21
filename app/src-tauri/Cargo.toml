@@ -18,20 +18,12 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-harrier-core.workspace = true
+harrier-api.workspace = true
 harrier-garmin.workspace = true
-harrier-import.workspace = true
-harrier-metrics.workspace = true
-harrier-model.workspace = true
-harrier-geo.workspace = true
-harrier-query.workspace = true
 harrier-service.workspace = true
-harrier-store.workspace = true
-harrier-workout.workspace = true
-chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-specta.workspace = true
+specta = { workspace = true, features = ["function"] }
 specta-typescript.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"

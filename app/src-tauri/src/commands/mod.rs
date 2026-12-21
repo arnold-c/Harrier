@@ -1,16 +1,5 @@
-//! Tauri commands: thin wrappers over `harrier-service` and `harrier-query`.
+//! The commands only the desktop app answers: they need its windows or a
+//! restart. Every other command is `harrier_api`'s.
 
-pub mod activity;
-pub mod calendar;
 pub mod garmin;
-pub mod groups;
-pub mod layout;
 pub mod library;
-pub mod merge;
-pub mod metrics;
-pub mod planner;
-pub mod profile;
-pub mod review;
-pub mod scripts;
-pub mod segments;
-pub mod training;

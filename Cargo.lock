@@ -1817,7 +1817,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "harrier-app"
+name = "harrier-api"
 version = "0.1.0"
 dependencies = [
  "chrono",
@@ -1831,6 +1831,20 @@ dependencies = [
  "harrier-service",
  "harrier-store",
  "harrier-workout",
+ "serde",
+ "serde_json",
+ "specta",
+ "tempfile",
+ "url",
+]
+
+[[package]]
+name = "harrier-app"
+version = "0.1.0"
+dependencies = [
+ "harrier-api",
+ "harrier-garmin",
+ "harrier-service",
  "serde",
  "serde_json",
  "specta",

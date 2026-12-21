@@ -1,0 +1,17 @@
+//! The commands the Harrier desktop app and `harrier-server` answer, and
+//! the [`Host`] they run in.
+//!
+//! Each command is defined once, in [`commands`], as a function of the
+//! host and its arguments. The app's IPC and the server's HTTP both call
+//! it by name through [`commands::dispatch`], with the arguments as a JSON
+//! object keyed in camelCase, as Tauri sends them. The same definitions
+//! give the app its typed TypeScript bindings
+//! ([`commands::specta_functions`]).
+
+pub mod commands;
+mod error;
+mod host;
+pub mod rpc;
+
+pub use error::{AppError, AppResult};
+pub use host::{Events, Host};

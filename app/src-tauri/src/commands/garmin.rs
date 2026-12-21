@@ -1,16 +1,13 @@
-//! Garmin Connect: signing in on Garmin's own page, the sync options and
-//! syncing. See `harrier_service::garmin`.
+//! Signing in to Garmin Connect on Garmin's own page, in a window of
+//! the app's. The sync options and syncing are `harrier_api`'s.
 
-use std::path::PathBuf;
 use std::sync::mpsc;
 
-use chrono::NaiveDate;
 use harrier_garmin::sign_in::{self, Ticket};
-use harrier_service::garmin::{GarminAccount, GarminStatus, GarminSync};
-use harrier_service::jobs::Job;
+use harrier_service::garmin::GarminAccount;
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_specta::Event;
 
 use crate::error::AppResult;
@@ -29,75 +26,6 @@ pub struct GarminSignIn {
     pub signed_in: bool,
     pub account: Option<String>,
     pub error: Option<String>,
-}
-
-fn status(state: &AppState) -> AppResult<GarminStatus> {
-    let account = GarminAccount::default_account().ok();
-    Ok(state.lib.garmin_status(account.as_ref())?)
-}
-
-/// Whether Harrier is signed in to Garmin Connect, and how the last sync
-/// went.
-#[tauri::command(async)]
-#[specta::specta]
-pub fn garmin_status(state: State<'_, AppState>) -> AppResult<GarminStatus> {
-    status(&state)
-}
-
-#[tauri::command(async)]
-#[specta::specta]
-pub fn garmin_get(state: State<'_, AppState>) -> AppResult<GarminSync> {
-    Ok(state.lib.garmin_options()?)
-}
-
-/// Saves the sync options and syncs on their schedule; turning automatic
-/// sync on syncs now.
-#[tauri::command(async)]
-#[specta::specta]
-pub fn garmin_set(state: State<'_, AppState>, garmin: GarminSync) -> AppResult<()> {
-    let was_on = state.lib.garmin_options()?.enabled;
-    state.lib.set_garmin_options(&garmin)?;
-    state.schedule_garmin(&garmin);
-    if garmin.enabled && !was_on {
-        state.sync_garmin_if_signed_in();
-    }
-    Ok(())
-}
-
-/// Fetches new activities now, from `since` on when given (otherwise from
-/// a little before the last sync). Returns the job id.
-#[tauri::command(async)]
-#[specta::specta]
-pub fn garmin_sync(state: State<'_, AppState>, since: Option<NaiveDate>) -> AppResult<u32> {
-    Ok(state.jobs.submit(Job::SyncGarmin { since }) as u32)
-}
-
-/// Forgets which activities were fetched from `since` on (all when
-/// `null`), so the next sync fetches them again. Returns how many.
-#[tauri::command(async)]
-#[specta::specta]
-pub fn garmin_fetch_again(state: State<'_, AppState>, since: Option<NaiveDate>) -> AppResult<u32> {
-    Ok(state.lib.garmin_fetch_again(since)? as u32)
-}
-
-/// Signs in with the tokens python-garminconnect saved (its
-/// `garmin_tokens.json`, or the folder holding it).
-#[tauri::command(async)]
-#[specta::specta]
-pub fn garmin_use_tokens(state: State<'_, AppState>, path: PathBuf) -> AppResult<GarminStatus> {
-    let account = GarminAccount::default_account()?;
-    let name = account.use_tokens_from(&path)?;
-    state.lib.garmin_signed_in(name)?;
-    state.sync_garmin_if_enabled();
-    status(&state)
-}
-
-#[tauri::command(async)]
-#[specta::specta]
-pub fn garmin_sign_out(state: State<'_, AppState>) -> AppResult<GarminStatus> {
-    GarminAccount::default_account()?.sign_out()?;
-    state.lib.garmin_signed_in(None)?;
-    status(&state)
 }
 
 /// Opens Garmin's sign-in page in a window of its own. Once the user has
@@ -156,12 +84,13 @@ pub fn garmin_sign_in(app: AppHandle) -> AppResult<()> {
 /// automatic sync on, syncs.
 fn finish_sign_in(app: &AppHandle, ticket: &Ticket) -> GarminSignIn {
     let state = app.state::<AppState>();
+    let host = &state.host;
     let signed_in = GarminAccount::default_account()
         .and_then(|account| account.sign_in(ticket))
-        .and_then(|name| state.lib.garmin_signed_in(name.clone()).map(|_| name));
+        .and_then(|name| host.lib.garmin_signed_in(name.clone()).map(|_| name));
     match signed_in {
         Ok(account) => {
-            state.sync_garmin_if_enabled();
+            host.sync_garmin_if_enabled();
             GarminSignIn {
                 signed_in: true,
                 account,

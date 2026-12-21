@@ -1,7 +1,7 @@
 <script lang="ts">
   // Which planners the Plan tab offers and which it opens on, and whether
-  // a banner above the Calendar and Activities tabs shows the next workout
-  // on the calendar (off by default).
+  // a banner under the tab bar shows the next workout on the calendar
+  // (off by default).
   import { PLAN_PAGES, type PlanPage } from "../../lib/plan-calendar";
   import { nextWorkoutBanner, plannerPrefs, saveNextWorkoutBanner, savePlannerPrefs } from "../../state/planner";
   import { Feedback } from "./feedback.svelte";
@@ -41,6 +41,6 @@
       checked={$nextWorkoutBanner}
       onchange={(e) => feedback.run(() => saveNextWorkoutBanner((e.target as HTMLInputElement).checked), "Saved.")}
     />
-    Show the next planned workout above the Calendar and Activities tabs
+    Show the next planned workout on the Activities, Overview, Calendar and Plan tabs
   </label>
 </div>

@@ -12,7 +12,7 @@ const NEXT_WORKOUT_BANNER = "next_workout_banner";
 
 export const plannerPrefs: Writable<PlannerPrefs> = writable(DEFAULT_PLANNER_PREFS);
 
-/** Show today's (or tomorrow's) workout above the Calendar and Activities tabs. Off by default. */
+/** Show today's (or tomorrow's) workouts under the tab bar. Off by default. */
 export const nextWorkoutBanner: Writable<boolean> = writable(false);
 
 export async function loadPlannerPrefs(): Promise<void> {

@@ -1,4 +1,4 @@
-// The banner above the Calendar and Activities tabs (an opt-in setting):
+// The banner under the tab bar (an opt-in setting):
 // the workouts on the calendar still to do today, or tomorrow's when
 // today has none left. Only workouts on the calendar count, not the
 // adaptive planner's unsaved suggestions.

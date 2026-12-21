@@ -17,9 +17,16 @@ cannot be finished from the sandbox.
      `crates/harrier-query/tests/ipc_types.rs` repeats tauri-specta's type
      export so most binding problems also show up in plain `cargo test`.
    - `just dev` to run it.
-2. **Signing, notarisation and updates.** `.github/workflows/release.yml`
-   lists the secrets it needs (Developer ID certificate, App Store Connect
-   key, updater signing key). The updater plugin is not wired in yet
+2. **Releases, signing, notarisation and updates.** Pushing a `v<version>`
+   tag (matching `tauri.conf.json`) runs `.github/workflows/release.yml`:
+   it builds `Harrier-<version>-universal.dmg`, attaches it to the GitHub
+   release (creating it if needed) and renders
+   `app/src-tauri/homebrew/harrier.rb.in` into `Casks/harrier.rb` in
+   `arnold-c/homebrew-tap`. Needs the `HOMEBREW_TAP_TOKEN` secret, and the
+   repository must be public for Homebrew to download the .dmg. Without
+   the optional Apple secrets the workflow lists, builds are ad-hoc signed
+   and unnotarised; once they are set, drop the cask's caveats and the
+   docs' first-launch note. The updater plugin is not wired in yet
    because it needs your public key in `tauri.conf.json`
    (`cargo tauri signer generate`).
 3. **Licence text.** Add `LICENSE` (`curl -o LICENSE

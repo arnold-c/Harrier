@@ -1,14 +1,42 @@
 ---
 title: Getting started
-description: Build Harrier, choose a library folder and import your first activities.
+description: Install Harrier, choose a library folder and import your first activities.
 ---
 
 import { Aside, FileTree, Steps } from "@astrojs/starlight/components";
 
-Harrier is a macOS app built with Rust and [Tauri](https://tauri.app). There
-are no signed downloads yet, so for now you build it from source.
+Harrier is a macOS app built with Rust and [Tauri](https://tauri.app). It
+runs on macOS 12 (Monterey) or later, on Apple silicon and Intel Macs.
 
-## Build and install
+## macOS downloads
+
+### Homebrew
+
+```sh
+brew install --cask arnold-c/tap/harrier
+```
+
+Update it with `brew upgrade --cask harrier`.
+
+`brew uninstall --cask harrier` removes the app and leaves your library
+where it is. `brew uninstall --zap --cask harrier` also deletes the
+app's files in `~/Library`, **including the default library and its
+activities**; back it up first (**Settings → Library**). A library you
+moved elsewhere is left alone.
+
+### Disk image
+
+Download `Harrier-<version>-universal.dmg` from the
+[latest release](https://github.com/arnold-c/Harrier/releases/latest),
+open it and drag Harrier to Applications.
+
+<Aside type="caution" title="First launch">
+  Harrier is not notarised by Apple yet, so macOS blocks it the first time
+  you open it. Open **System Settings → Privacy & Security** and click
+  **Open Anyway**.
+</Aside>
+
+## Build from source
 
 <Steps>
 

@@ -1,45 +1,194 @@
 name: Release
 
-# Builds, signs and notarises a universal macOS app and attaches it to a
-# GitHub release. Needs these repository secrets:
-#   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD   Developer ID Application (.p12, base64)
-#   APPLE_SIGNING_IDENTITY                          e.g. "Developer ID Application: Name (TEAMID)"
-#   APPLE_API_ISSUER, APPLE_API_KEY, APPLE_API_KEY_PATH  App Store Connect API key for notarisation
-#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD  updater signing key
+# Builds the universal macOS .dmg for a v<version> tag, attaches it to the
+# GitHub release (creating the release if needed) and updates the
+# Homebrew cask in the tap (Casks/harrier.rb in arnold-c/homebrew-tap).
+# Pushing the tag starts it; run it by hand to rebuild an existing tag.
+#
+# Repository secrets:
+#   HOMEBREW_TAP_TOKEN    fine-grained token with Contents: read and write
+#                         on the tap; without it the cask is only uploaded
+#                         as a run artifact.
+# Optional, for a signed and notarised build (otherwise it is ad-hoc
+# signed and users must click Open Anyway on first launch):
+#   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD  Developer ID Application (.p12, base64)
+#   APPLE_SIGNING_IDENTITY  e.g. "Developer ID Application: Name (TEAMID)"
+#   APPLE_API_ISSUER, APPLE_API_KEY                App Store Connect API key id and issuer
+#   APPLE_API_PRIVATE_KEY                          the key's .p8 contents
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build (e.g. v0.1.0); it must exist"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
-  macos:
+  build-macos:
+    name: Build universal .dmg
     runs-on: macos-latest
-    permissions:
-      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - name: Check the tag matches the app version
+        id: version
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_TAG#v}"
+          APP_VERSION="$(jq -r .version app/src-tauri/tauri.conf.json)"
+          if [ "$VERSION" != "$APP_VERSION" ]; then
+            echo "::error::Tag ${RELEASE_TAG} does not match version ${APP_VERSION} in app/src-tauri/tauri.conf.json."
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
       - uses: actions/setup-node@v4
         with:
           node-version: 24
       - run: corepack enable
       - run: yarn install --immutable
-      - uses: tauri-apps/tauri-action@v0
+
+      - name: Build the .dmg
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_KEY_PATH: ${{ secrets.APPLE_API_KEY_PATH }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APPLE_CERTIFICATE" ]; then
+            # Ad-hoc signing: an unsigned app downloaded on Apple silicon
+            # is reported as damaged, an ad-hoc signed one can be opened.
+            echo "::warning::No Developer ID certificate; building an ad-hoc signed, unnotarised app."
+            unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD
+            export APPLE_SIGNING_IDENTITY="-"
+          fi
+          if [ -n "$APPLE_API_PRIVATE_KEY" ] && [ -n "${APPLE_CERTIFICATE:-}" ]; then
+            export APPLE_API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
+            printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$APPLE_API_KEY_PATH"
+          else
+            unset APPLE_API_ISSUER APPLE_API_KEY
+          fi
+          unset APPLE_API_PRIVATE_KEY
+          just bundle
+          mkdir -p release-assets
+          cp target/universal-apple-darwin/release/bundle/dmg/*.dmg \
+            "release-assets/Harrier-${VERSION}-universal.dmg"
+
+      - uses: actions/upload-artifact@v4
         with:
-          projectPath: app/src-tauri
-          tagName: v__VERSION__
-          releaseName: Harrier v__VERSION__
-          releaseDraft: true
-          args: --target universal-apple-darwin
+          name: macos-dmg
+          path: release-assets/*.dmg
+          if-no-files-found: error
+
+  publish:
+    name: Publish release and cask
+    needs: build-macos
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.build-macos.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-dmg
+          path: release-assets
+
+      - name: Attach the .dmg to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            PRERELEASE=()
+            case "$RELEASE_TAG" in *-*) PRERELEASE=(--prerelease) ;; esac
+            gh release create "$RELEASE_TAG" --verify-tag "${PRERELEASE[@]}" \
+              --title "Harrier ${VERSION}" --generate-notes
+          fi
+          gh release upload "$RELEASE_TAG" release-assets/*.dmg --clobber
+          if [ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = "true" ]; then
+            echo "::warning::Release ${RELEASE_TAG} is a draft, so Homebrew cannot download the .dmg until it is published."
+          fi
+
+      - name: Render the Homebrew cask
+        run: |
+          set -euo pipefail
+          SHA256="$(sha256sum "release-assets/Harrier-${VERSION}-universal.dmg" | cut -d ' ' -f 1)"
+          sed -e "s/@VERSION@/${VERSION}/g" \
+              -e "s/@SHA256@/${SHA256}/g" \
+              -e "s|@REPO@|${GITHUB_REPOSITORY}|g" \
+              app/src-tauri/homebrew/harrier.rb.in > harrier.rb
+          ruby -c harrier.rb
+          cat harrier.rb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homebrew-cask
+          path: harrier.rb
+          if-no-files-found: error
+
+      - name: Update Casks/harrier.rb in the tap
+        env:
+          TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || 'arnold-c/homebrew-tap' }}
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN is not set; skipping the tap. Download harrier.rb from this run's artifacts instead."
+            exit 0
+          fi
+          case "$RELEASE_TAG" in
+            *-*)
+              echo "::notice::Skipping the tap for prerelease ${RELEASE_TAG}."
+              exit 0
+              ;;
+          esac
+          if [ "$REPO_PRIVATE" = "true" ]; then
+            echo "::warning::${GITHUB_REPOSITORY} is private, so Homebrew cannot download the .dmg. Make the repository public or host the release assets elsewhere."
+          fi
+          AUTH_B64="$(printf 'x-access-token:%s' "$TAP_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::${AUTH_B64}"
+          GIT_AUTH=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}")
+          git "${GIT_AUTH[@]}" clone --no-tags --depth=1 "https://github.com/${TAP_REPO}.git" homebrew-tap
+          mkdir -p homebrew-tap/Casks
+          cp harrier.rb homebrew-tap/Casks/harrier.rb
+          cd homebrew-tap
+          if [ -z "$(git status --porcelain Casks/harrier.rb)" ]; then
+            echo "Casks/harrier.rb is already up to date for ${VERSION}."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/harrier.rb
+          git commit -m "harrier ${VERSION}"
+          git "${GIT_AUTH[@]}" push origin HEAD

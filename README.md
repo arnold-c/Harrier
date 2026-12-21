@@ -9,6 +9,9 @@ and CP fitting, seasons and events, a calendar, body metrics, strength
 progression, segments, custom Rhai metrics, and user-editable pages with
 sandboxed chart plugins.
 
+Install it with `brew install --cask arnold-c/tap/harrier`, or download
+the .dmg from the [latest release](https://github.com/arnold-c/Harrier/releases/latest).
+
 See the [documentation](https://harrier.callumarnold.com) (source in
 `site/`) for how to use it, `plan.md` for the design and `NOTES.md` for
 implementation decisions and what still needs doing on a Mac.

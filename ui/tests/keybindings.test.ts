@@ -93,6 +93,10 @@ describe("action catalogue", () => {
     expect(actionFor(DEFAULT_BINDINGS, "Tab")).toBe("merge-mode-toggle");
   });
 
+  it("merges with ⌘↩ by default", () => {
+    expect(actionFor(DEFAULT_BINDINGS, "Cmd+Enter")).toBe("merge-commit");
+  });
+
   it("never binds a menu-bar chord by default", () => {
     for (const c of ACTIONS.flatMap((a) => a.keys)) expect(SYSTEM_CHORDS[c], c).toBeUndefined();
   });

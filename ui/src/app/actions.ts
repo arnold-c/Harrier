@@ -90,6 +90,7 @@ export const ACTIONS = [
   action("replay-toggle", "Play or pause the replay", "Activities"),
 
   action("merge-mode-toggle", "Switch between stacking and extending", "Merge", ["Tab"]),
+  action("merge-commit", "Confirm and merge", "Merge", ["Cmd+Enter"]),
 
   action("calendar-previous", "A week or month earlier", "Calendar", ["ArrowLeft"]),
   action("calendar-next", "A week or month later", "Calendar", ["ArrowRight"]),

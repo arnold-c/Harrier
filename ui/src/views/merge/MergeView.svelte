@@ -150,7 +150,7 @@
       api.settingsGet("merge_delete_sources").then((v) => (deleteSources = v === true));
     }
     suggest(true);
-    return onActions({ "merge-mode-toggle": toggleMode });
+    return onActions({ "merge-mode-toggle": toggleMode, "merge-commit": commitIfReady });
   });
 
   onDestroy(() => {
@@ -318,6 +318,12 @@
       ondone();
     });
 
+  /** Merges from the keyboard; false while the Merge button is disabled, so the key press goes on. */
+  function commitIfReady() {
+    if (busy || !plan) return false;
+    void commit();
+  }
+
   /** What the user should know after merging, keeping `kept` as copies. */
   function mergedMessage(kept: number[]): string {
     if (kept.length === 0) return "Merged.";
@@ -387,7 +393,7 @@
       >Keep separate</button>
     {/if}
     <button disabled={busy || !plan} onclick={() => run(buildPreview)}>{preview === null ? "Preview" : "Update preview"}</button>
-    <button class="primary" disabled={busy || !plan} onclick={commit}>Merge</button>
+    <button class="primary" disabled={busy || !plan} onclick={commit} title={`Merge${shortcutHint($bindings, "merge-commit")}`}>Merge</button>
   </header>
   <div class="body">
     <SplitView name="merge" width={440} max={760}>

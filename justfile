@@ -31,6 +31,7 @@ dev library="":
 # library folder) stops the dev server and leaves a blank window; this
 # keeps Vite running until Ctrl-C. Without a library it opens the saved
 # library or server, as the installed app does (they share location.json).
+# Connected to a server, it shows the server's UI (ui/dist), not Vite's.
 # Run the app with restarts that work, e.g. to connect to `just serve`.
 dev-restartable library="":
     #!/usr/bin/env bash
@@ -55,11 +56,13 @@ install dest="/Applications":
     rm -rf "{{dest}}/Harrier.app"
     cp -R target/release/bundle/macos/Harrier.app "{{dest}}/"
 
-# Serves the UI built in ui/dist (`yarn build` first); open
-# http://127.0.0.1:3100 here. Without a library, it serves the app's
+# Builds the UI into ui/dist and serves it; open http://127.0.0.1:3100
+# here. After UI changes, `yarn build` and reload: the server reads
+# ui/dist on every request. Without a library, it serves the app's
 # (~/Library/Application Support/Harrier): quit the app first.
 # Serve a library to other computers, e.g. `just serve /tmp/lib https://mini.tailnet.ts.net`.
 serve library="" origin="":
+    yarn build
     cargo run -p harrier-server -- --ui ui/dist \
         {{ if library != "" { "--library " + quote(library) } else { "" } }} \
         {{ if origin != "" { "--origin " + quote(origin) } else { "" } }}

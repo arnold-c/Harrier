@@ -93,8 +93,6 @@ cannot be finished from the sandbox.
    generic IPC handler, and the app can connect to `harrier-server`; none
    of the Tauri crate or the UI could be compiled or tested in the
    sandbox (no WebKit; `node_modules` hold macOS binaries).
-   - Delete the command files the app no longer compiles:
-     `rm app/src-tauri/src/commands/{activity,calendar,groups,layout,merge,metrics,planner,profile,review,scripts,segments,training}.rs`.
    - `cargo test -p harrier-app` (compiles it and regenerates
      `bindings.ts`; expect the commands' order to change and
      `libraryLocation` to gain a doc comment, then commit it; CI's

@@ -55,16 +55,25 @@ open it and drag Harrier to Applications.
 3. Run it in development, or build and install it in `/Applications`:
 
    ```sh
-   just dev       # run the app
-   just install   # build Harrier.app and copy it to /Applications
+   just dev              # run the app
+   just dev-restartable  # the same, but it survives restarts
+   just install          # build Harrier.app and copy it to /Applications
    ```
+
+   Under `just dev`, anything that restarts Harrier (changing the library
+   folder, restoring a backup, connecting to a
+   [server](/server/running-a-server/)) leaves a blank window, because
+   the restart also stops the development server. Use
+   `just dev-restartable` to try those; press Ctrl-C to stop it.
 
 </Steps>
 
 <Aside type="tip" title="Try it on a scratch library">
   `just dev /tmp/harrier-test` runs the app on another library folder, so
   you can experiment without touching your real one. For the installed app,
-  `open -a Harrier --args --library /tmp/harrier-test` does the same.
+  `open -a Harrier --args --library /tmp/harrier-test` does the same. A
+  library given this way comes before a saved server, so Harrier started
+  like this won't connect to one.
 </Aside>
 
 ## Where your data lives

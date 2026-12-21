@@ -53,6 +53,7 @@ yarn install && yarn test  # svelte-check, vitest, production build
 just icons                 # once: generate app icons (Tauri CLI via yarn)
 just dev                   # run the app (macOS)
 just dev /tmp/harrier-test # run it on another library folder
+just dev-restartable       # run it so restarts work (switching library or server)
 just bundle                # universal .app and .dmg (macOS)
 just install               # build and install in /Applications (macOS)
 just serve /tmp/lib        # serve a library and ui/dist on http://127.0.0.1:3100

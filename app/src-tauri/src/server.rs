@@ -9,7 +9,7 @@ use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::error::AppResult;
-use crate::state::set_server;
+use crate::state::{launched_with_library, set_server};
 
 /// The main window's label, which the capabilities name.
 const MAIN_WINDOW: &str = "main";
@@ -90,6 +90,13 @@ fn forget_server(app: &AppHandle) -> ! {
 #[tauri::command(async)]
 #[specta::specta]
 pub fn connect_server(app: AppHandle, address: String) -> AppResult<()> {
+    // After the restart, the launch's library would win over the server.
+    if launched_with_library() {
+        return Err("Harrier was started with a library folder (--library or \
+                    HARRIER_LIBRARY, as `just dev <folder>` sets), which comes \
+                    before a server. Start it without one to connect."
+            .into());
+    }
     let origin = harrier_api::origin_from_input(&address)?;
     harrier_api::check_server(&origin)?;
     set_server(&app, Some(&origin))?;

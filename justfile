@@ -27,6 +27,21 @@ icons:
 dev library="":
     HARRIER_LIBRARY="{{library}}" yarn tauri dev
 
+# Under `tauri dev` a restart (connecting to a server, changing the
+# library folder) stops the dev server and leaves a blank window; this
+# keeps Vite running until Ctrl-C. Without a library it opens the saved
+# library or server, as the installed app does (they share location.json).
+# Run the app with restarts that work, e.g. to connect to `just serve`.
+dev-restartable library="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    yarn dev &
+    vite=$!
+    trap 'kill $vite 2>/dev/null' EXIT
+    HARRIER_LIBRARY="{{library}}" cargo run -p harrier-app
+    # The app may have restarted as a new process: keep Vite for it.
+    wait $vite
+
 # Build a universal macOS app and DMG.
 bundle:
     yarn tauri build --target universal-apple-darwin

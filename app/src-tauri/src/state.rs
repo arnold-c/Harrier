@@ -86,10 +86,22 @@ fn save_location<R: Runtime>(app: &AppHandle<R>, location: &Location) -> std::io
     std::fs::write(file, json)
 }
 
-/// The library folder: `--library <path>` or `HARRIER_LIBRARY` for this
-/// launch, else the saved location, else the default.
+/// The library given for this launch: `--library <path>` or
+/// `HARRIER_LIBRARY` (as `just dev <folder>` sets). It comes before the
+/// saved library and server, and a restart keeps it.
+fn launch_library() -> Option<PathBuf> {
+    library_override(std::env::args(), std::env::var_os("HARRIER_LIBRARY"))
+}
+
+/// Whether this launch was given a library (see [`launch_library`]).
+pub fn launched_with_library() -> bool {
+    launch_library().is_some()
+}
+
+/// The library folder: the one given for this launch, else the saved
+/// location, else the default.
 pub fn library_dir<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
-    if let Some(dir) = library_override(std::env::args(), std::env::var_os("HARRIER_LIBRARY")) {
+    if let Some(dir) = launch_library() {
         return dir;
     }
     load_location(app)
@@ -110,7 +122,7 @@ pub fn set_library_dir<R: Runtime>(app: &AppHandle<R>, dir: &Path) -> std::io::R
 /// The server the app shows instead of a library of its own, if one was
 /// chosen and no library was given for this launch.
 pub fn saved_server<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
-    if library_override(std::env::args(), std::env::var_os("HARRIER_LIBRARY")).is_some() {
+    if launched_with_library() {
         return None;
     }
     let server = load_location(app).server?;

@@ -124,8 +124,8 @@ can give launchd the server yourself instead.
    ```
 
 3. Open the file and set `HARRIER_ORIGIN` to the HTTPS address from step 2
-   of [Setting it up](#setting-it-up). Change `HARRIER_LIBRARY` to serve another library, and the first
-   path if you put the binary elsewhere. launchd expands neither `~` nor
+   of [Setting it up](#setting-it-up). Change `HARRIER_LIBRARY` to serve
+   another library, and the first path if you put the binary elsewhere. launchd expands neither `~` nor
    `$HOME`, so keep every path in full.
 
 4. **Quit the Harrier app on that Mac**, then load the service. It starts
@@ -183,6 +183,13 @@ After editing the file, unload it with `bootout` and load it again with
   server's Mac still has the library open. Quit it, or connect it to the
   server. Until then the server stops at once and is restarted every few
   seconds.
+- **"Harrier was started with a library folder…"** when connecting:
+  Harrier was opened with `--library` or `HARRIER_LIBRARY` (as
+  `just dev <folder>` does), which comes before a server. Open it
+  normally, or with `just dev-restartable` and no folder when working on
+  Harrier itself.
+- **A blank window after connecting, under `just dev`**: the restart
+  stopped the development server. Use `just dev-restartable`.
 - **The server can't read the library** ("operation not permitted" in the
   log), for example on an external drive: macOS keeps background
   processes out of some places without asking. Give `harrier-server` Full

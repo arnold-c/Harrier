@@ -103,8 +103,11 @@ cannot be finished from the sandbox.
    - Serve a copy of a library: `yarn build`, then
      `just serve /tmp/lib-copy`, and open http://127.0.0.1:3100 in
      Safari: browse, edit, import files (picker and drag-and-drop),
-     export a backup (downloads a zip), and watch job progress. Then in
-     the app, Settings → Library → Server → `http://127.0.0.1:3100`:
+     export a backup (downloads a zip), and watch job progress. Then
+     run the app with `just dev-restartable` and no library (`just dev`
+     loses its dev server on a restart, and a library given at launch
+     comes before a server), Settings → Library → Server →
+     `http://127.0.0.1:3100`:
      it restarts on the server's pages, framed by
      `ui/public/server-frame.html` (Tauri's read-only IPC scripts go
      into main frames only). Check there that the file picker, folder

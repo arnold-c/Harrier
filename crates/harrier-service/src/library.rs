@@ -69,7 +69,7 @@ pub(crate) fn application_support() -> Option<PathBuf> {
 
 /// `~/Library/Application Support/Harrier`: the default library, and the
 /// app's own files beside it (where the library is, the Garmin Connect
-/// sign-in), which are none of a library's entries, so backups and
+/// key), which are none of a library's entries, so backups and
 /// resets leave them alone.
 pub fn app_dir() -> Option<PathBuf> {
     Some(application_support()?.join(DEFAULT_FOLDER))

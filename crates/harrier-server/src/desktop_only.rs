@@ -18,8 +18,6 @@ pub fn answer(name: &str) -> Option<Result<(), &'static str>> {
         "connect_server" | "disconnect_server" => {
             Err("Connect to a server from the Harrier app's settings on this computer.")
         }
-        "garmin_sign_in" => Err("Sign in to Garmin Connect on the server's computer with \
-             `harrier garmin sign-in`, or use python-garminconnect's tokens."),
         _ => return None,
     })
 }

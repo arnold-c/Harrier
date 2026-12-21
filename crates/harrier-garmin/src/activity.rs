@@ -1,9 +1,9 @@
-//! The parts of Connect's answers the client reads.
+//! The parts of the Personal API's answers the client reads.
 
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::Deserialize;
 
-/// An activity in the Connect activity list.
+/// An activity in the activity list (a `SummarizedActivityDTO`).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActivitySummary {
@@ -38,24 +38,22 @@ impl ActivitySummary {
     }
 }
 
-/// The signed-in user, for showing whose account is connected.
+/// The key's owner, from their profile settings, for showing whose
+/// account is connected.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Profile {
     #[serde(default)]
     pub display_name: Option<String>,
-    #[serde(default)]
-    pub full_name: Option<String>,
 }
 
 impl Profile {
-    /// The full name, else the display name.
+    /// The display name, if there is one.
     pub fn name(&self) -> Option<&str> {
-        [&self.full_name, &self.display_name]
-            .into_iter()
-            .flatten()
-            .map(|s| s.trim())
-            .find(|s| !s.is_empty())
+        self.display_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
     }
 }
 
@@ -84,8 +82,10 @@ mod tests {
     #[test]
     fn names_the_user() {
         let p: Profile =
-            serde_json::from_str(r#"{"displayName": "abc123", "fullName": " "}"#).unwrap();
+            serde_json::from_str(r#"{"displayName": "abc123", "timeZone": "UTC"}"#).unwrap();
         assert_eq!(p.name(), Some("abc123"));
+        let blank: Profile = serde_json::from_str(r#"{"displayName": " "}"#).unwrap();
+        assert_eq!(blank.name(), None);
         assert_eq!(Profile::default().name(), None);
     }
 }

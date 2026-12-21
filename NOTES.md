@@ -63,23 +63,20 @@ cannot be finished from the sandbox.
    `bindings.ts` comes out the same, then try dragging workouts onto the
    calendar in the webview. Import a plan's openGym… and Liftosaur…
    exports into the apps, which has not been tried.
-10. **Try the Garmin Connect sign-in on macOS.** `commands/garmin.rs`,
-   the sync schedule in `state.rs`, the File menu's Sync Garmin Connect
-   and `GarminSettings.svelte` were written without compiling the Tauri
-   crate or running `yarn test` (the sandbox's node_modules hold macOS
-   binaries); `bindings.ts` was patched by hand from the `ipc_types`
-   export. Run `cargo test -p harrier-app` and `yarn test`, then Settings
-   → Import → Garmin Connect → Sign in…. Untested against Garmin itself:
-   whether the sign-in widget's last step is a navigation the window sees
-   (it was in a Playwright login), and whether the DI token exchange
-   accepts a ticket for the `/sso/embed` service from a browser login
-   (python-garminconnect's widget strategy does exactly this). If the
-   window never closes, try the CLI first: `cargo run -p harrier-cli --
-   garmin sign-in`, then `garmin sync`. Also check that ureq's native-tls
-   provider builds and connects on macOS (`harrier garmin status` after
-   signing in makes no request; `garmin sync` does). jj: `wqnnsvlx` is
-   an empty revision left by a `jj new` that raced a checkout:
-   `jj abandon wqnnsvlx`.
+10. **Try the Garmin Connect Personal API key on macOS.** The sign-in
+   window (`commands/garmin.rs`) was removed from the Tauri crate and
+   `GarminSettings.svelte` rewritten for a key, without compiling the
+   Tauri crate or running `yarn test` (the sandbox's node_modules hold
+   macOS binaries); `bindings.ts` was patched by hand to match the
+   `ipc_types` export. Run `cargo test -p harrier-app` (bindings should
+   come out the same) and `yarn test`. Then create a key on Garmin
+   Connect and try it, CLI first: `cargo run -p harrier-cli -- garmin
+   set-key`, `garmin sync`; then Settings → Import → Garmin Connect →
+   Save key. Untested against Garmin itself: that the token endpoint
+   answers the JWT as plain text (Garmin's Python client reads it so),
+   that a bad key gets 401 or 403, and that ureq's native-tls provider
+   connects on macOS. jj: `wqnnsvlx` is an empty revision left by a
+   `jj new` that raced a checkout: `jj abandon wqnnsvlx`.
 7. **Check the Athlete menu and new bindings on macOS.** The Athlete
    menu (`menu.rs`), the `weight_kg` activity edit and the athlete's
    `height_cm` and `zone_priorities` were written without compiling the
@@ -100,8 +97,8 @@ cannot be finished from the sandbox.
      (`tests/server.test.ts` and `tests/files.test.ts` are new).
    - `just dev`: everything should work as before, including streams
      (`get_streams`, `resolve_requests_raw` now go through the generic
-     handler as raw bytes), job progress, chart script reloads, Garmin
-     sign-in and the menu.
+     handler as raw bytes), job progress, chart script reloads, the Garmin
+     Connect key and the menu.
    - Serve a copy of a library: `yarn build`, then
      `just serve /tmp/lib-copy`, and open http://127.0.0.1:3100 in
      Safari: browse, edit, import files (picker and drag-and-drop),
@@ -144,9 +141,9 @@ cannot be finished from the sandbox.
   macOS's own folders such as `~/Library/WebKit/<id>` and
   `~/Library/Caches/<id>` go by it). Harrier's own files all live in
   `~/Library/Application Support/Harrier/` (`harrier_service::app_dir`):
-  the default library, `location.json` and `garmin_tokens.json`. Earlier
-  builds used the bundle-id folder there; a library, `location.json` or
-  token file found in it moves to `Harrier/` on first launch.
+  the default library, `location.json` and `garmin_personal_api.json`.
+  Earlier builds used the bundle-id folder there; a library or
+  `location.json` found in it moves to `Harrier/` on first launch.
   Settings > Library > Reset library deletes the library's own entries
   and restarts empty. The chosen library folder is stored in
   `location.json`, which is no library entry, so it can be moved from
@@ -383,36 +380,37 @@ cannot be finished from the sandbox.
 
 ## Garmin Connect
 
-- **Client** (Review; `harrier-garmin`): a port of the parts of
-  python-garminconnect 0.3.22 (MIT, `crates/harrier-garmin/NOTICE.md`)
-  Harrier needs: the CAS service-ticket exchange for the Connect app's
-  OAuth2 ("DI") tokens, refresh (15 minutes before expiry, and once on a
-  401), the activity list (`activitylist-service`, 50 a page) and the
-  original-file download (`download-service/files/activity/<id>`, a zip).
-  Client ids, app headers and endpoints sit in `constants.rs`; when
-  Garmin changes them, copy the new ones from python-garminconnect's
-  latest release. Requests are a second apart. macOS builds use the
-  system's TLS (native-tls), other platforms rustls.
-- **Sign-in** (Review): python-garminconnect logs in by posting the
-  password through five strategies that dodge Cloudflare (TLS
-  fingerprints, delays). Harrier instead opens Garmin's own sign-in
-  widget (`sso.garmin.com/sso/signin?…service=…/sso/embed`) in a Tauri
-  window and stops the navigation to `…/sso/embed?ticket=ST-…`, taking
-  the ticket from it: WebKit passes Cloudflare as a browser, Garmin's page
-  asks for two-factor codes itself, and Harrier never sees the password.
-  The window has no IPC (capabilities name only `main`). The CLI's
-  `harrier garmin sign-in` prints the page for a browser and takes the
-  address it ends on.
-- **Tokens** live in one file that is no library's entry, in
-  python-garminconnect's `garmin_tokens.json` layout (mode 0600, replaced
-  atomically): `~/Library/Application Support/Harrier/` on macOS (beside
-  the default library; a file in the bundle-id folder earlier builds used
-  moves there once), `$XDG_CONFIG_HOME/harrier/` elsewhere, or
-  `$HARRIER_GARMIN_TOKENS`. Backups never carry it, resetting a library
-  keeps it, and every library syncs from one sign-in.
-  "Use python-garminconnect tokens…" copies that library's file in; both
-  programs then refresh their own copies, and if Garmin retires a
-  refresh token one used, that one signs in again.
+- **Client** (Review; `harrier-garmin`): Garmin's official Personal API
+  (`personal.connectapi.garmin.com`; reference: the Swagger docs at
+  developer.garmin.com/gc-developer-program/personal/swagger-docs and
+  Garmin's Python client, garmin/connect-personal-api-python). The user
+  creates a key on Garmin Connect (Settings → Personal API Key; 30, 90,
+  180 days or a year; shown once). `POST
+  /personalapitoken-service/personal-api/personal-api-key/token` with
+  `Authorization: ApiKey <key>` answers a JWT access token as plain text,
+  good for 24 hours; there are no refresh tokens. The client renews it an
+  hour before its `exp` (as Garmin's client does) and once on a 401; a
+  key Garmin will not exchange (400/401/403) is `Error::KeyRefused`. It
+  calls the activity list (`activitylist-service`, 50 a page), the
+  original-file download (`download-service/files/activity/<id>`, a zip)
+  and `userprofile-service/userprofile/settings` for the display name.
+  Endpoints sit in `constants.rs`. Requests are a second apart; Garmin
+  publishes no rate limits. macOS builds use the system's TLS
+  (native-tls), other platforms rustls. Only the global host is used;
+  China accounts would need `personal.connectapi.garmin.cn` (untested).
+- **Key** (Review): entered in Settings → Import → Garmin Connect
+  (`garmin_set_key`, a shared command, so a server's settings page can
+  set it too) or `harrier garmin set-key` (pasted, or `--from` a file
+  such as Garmin's client's `~/.config/garmin/connect-personal-api-key`).
+  It is checked by exchanging it before it is kept. It lives, with the
+  last access token, in one file that is no library's entry
+  (`garmin_personal_api.json`, mode 0600, replaced atomically):
+  `~/Library/Application Support/Harrier/` on macOS,
+  `$XDG_CONFIG_HOME/harrier/` elsewhere, or `$HARRIER_GARMIN_KEY_FILE`.
+  Backups never carry it, resetting a library keeps it, and every
+  library syncs with one key. Saving or forgetting a key deletes the
+  `garmin_tokens.json` beside it that earlier builds kept (the Connect
+  app's OAuth tokens, from the unofficial sign-in this replaced).
 - **Sync** (`harrier_service::garmin`, `Job::SyncGarmin`): lists Connect
   activities from 14 days before the last sync (the first sync: 30
   days, or from the options' "never before" day), downloads those not in
@@ -423,12 +421,12 @@ cannot be finished from the sandbox.
   review off, likely duplicates are staged rather than only reported,
   as there is no file to import by hand later. An activity is recorded
   as fetched once read (or when Connect has no file for it, a 404);
-  other failures are retried at the next sync. A refused session, rate
-  limiting or a network failure stops the sync, keeping what was read;
+  other failures are retried at the next sync. No key, a refused key,
+  rate limiting or a network failure stops the sync, keeping what was read;
   the last problem shows in Settings → Import → Garmin Connect.
 - **Schedule**: with automatic sync on, at start-up and every
   `interval_minutes` (at least 15) while the app runs
-  (`schedule::Every`), only when signed in. File → Sync Garmin Connect
+  (`schedule::Every`), only with a key. File → Sync Garmin Connect
   and "Sync now" queue a sync whatever the setting. "Fetch everything
   from" forgets fetched ids from a day and syncs from it; files still in
   the library come back as duplicates, skipped ones stay skipped.

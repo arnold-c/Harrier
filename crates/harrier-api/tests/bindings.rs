@@ -11,7 +11,6 @@ const APP_ONLY: &[&str] = &[
     "set_library_location",
     "restore_library",
     "reset_library",
-    "garmin_sign_in",
     "set_menu_shortcuts",
     "connect_server",
     "disconnect_server",

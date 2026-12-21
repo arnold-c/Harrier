@@ -19,7 +19,6 @@ use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_specta::{Builder, CollectedCommands, Commands, collect_events};
 
-use commands::garmin::GarminSignIn;
 use error::AppError;
 use menu::MenuAction;
 use state::{AppState, ChartScriptChanged, JobsProgress};
@@ -31,7 +30,6 @@ fn app_handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         commands::library::set_library_location,
         commands::library::restore_library,
         commands::library::reset_library,
-        commands::garmin::garmin_sign_in,
         menu::set_menu_shortcuts,
         server::connect_server,
         server::disconnect_server,
@@ -58,7 +56,6 @@ fn commands() -> Commands<Wry> {
                     commands::library::set_library_location,
                     commands::library::restore_library,
                     commands::library::reset_library,
-                    commands::garmin::garmin_sign_in,
                     menu::set_menu_shortcuts,
                     server::connect_server,
                     server::disconnect_server,
@@ -133,8 +130,7 @@ fn specta_builder() -> Builder<Wry> {
         .events(collect_events![
             JobsProgress,
             MenuAction,
-            ChartScriptChanged,
-            GarminSignIn
+            ChartScriptChanged
         ])
         .dangerously_cast_bigints_to_number()
         // One TypeScript type per Rust type, so names stay stable.

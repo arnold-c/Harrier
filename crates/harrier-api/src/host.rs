@@ -108,7 +108,7 @@ impl Host {
             let _ = self.watch_food(&options);
             self.sync_food(&options);
         }
-        // Without a sign-in or the network, Garmin Connect just isn't
+        // Without a key or the network, Garmin Connect just isn't
         // synced.
         if let Ok(options) = self.lib.garmin_options() {
             self.schedule_garmin(&options);
@@ -210,17 +210,17 @@ impl Host {
         }
     }
 
-    /// Fetches new activities from Garmin Connect now, if signed in.
+    /// Fetches new activities from Garmin Connect now, if there is a key.
     /// Returns the job id.
-    pub fn sync_garmin_if_signed_in(&self) -> Option<u64> {
+    pub fn sync_garmin_if_connected(&self) -> Option<u64> {
         submit_garmin_sync(&self.jobs)
     }
 
-    /// Fetches new activities from Garmin Connect now, if signed in and
+    /// Fetches new activities from Garmin Connect now, if there is a key and
     /// automatic sync is on. Returns the job id.
     pub fn sync_garmin_if_enabled(&self) -> Option<u64> {
         let enabled = self.lib.garmin_options().is_ok_and(|o| o.enabled);
-        enabled.then(|| self.sync_garmin_if_signed_in()).flatten()
+        enabled.then(|| self.sync_garmin_if_connected()).flatten()
     }
 
     /// Reads files added to the watched folders while they were not
@@ -230,9 +230,9 @@ impl Host {
     }
 }
 
-/// Queues a Garmin Connect sync if there is a sign-in to sync with.
+/// Queues a Garmin Connect sync if there is a key to sync with.
 /// Returns the job id.
 fn submit_garmin_sync(jobs: &Jobs) -> Option<u64> {
-    let signed_in = GarminAccount::default_account().is_ok_and(|a| a.signed_in());
-    signed_in.then(|| jobs.submit(Job::SyncGarmin { since: None }))
+    let connected = GarminAccount::default_account().is_ok_and(|a| a.connected());
+    connected.then(|| jobs.submit(Job::SyncGarmin { since: None }))
 }

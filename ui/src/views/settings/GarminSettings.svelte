@@ -1,12 +1,11 @@
 <script lang="ts">
-  // Garmin Connect: signing in on Garmin's own page (or with tokens
-  // python-garminconnect saved), syncing new activities automatically or
-  // on demand, and whether they wait for review.
+  // Garmin Connect: the Personal API key the user created on Garmin
+  // Connect, syncing new activities automatically or on demand, and
+  // whether they wait for review.
   import { onMount } from "svelte";
-  import { api, errorMessage, inTauri, onGarminSignIn, onJobProgress } from "../../api/client";
+  import { api, errorMessage, inTauri, onJobProgress } from "../../api/client";
   import type { GarminStatus, GarminSync } from "../../api/client";
   import { askConfirm, notify } from "../../lib/ask";
-  import { pickFile } from "../../lib/dialog";
 
   const DEFAULTS: Required<GarminSync> = {
     enabled: false,
@@ -15,10 +14,12 @@
     since: null,
   };
   const INTERVALS = [15, 30, 60, 120, 240, 720];
+  const KEY_PAGE = "https://connect.garmin.com/app/settings/personalApiToken";
 
   let options = $state<Required<GarminSync>>({ ...DEFAULTS });
   let status = $state<GarminStatus | null>(null);
-  let signingIn = $state(false);
+  let key = $state("");
+  let saving = $state(false);
   let fetchFrom = $state("");
   let error = $state<string | null>(null);
 
@@ -36,17 +37,10 @@
         error = errorMessage(e);
       }
     })();
-    const offSignIn = onGarminSignIn(async (s) => {
-      signingIn = false;
-      error = s.error;
-      if (s.signed_in) notify(`Signed in to Garmin Connect${s.account ? ` as ${s.account}` : ""}.`);
-      await refresh().catch(() => {});
-    });
     const offJobs = onJobProgress((p) => {
       if (p.finished && p.label === "Garmin Connect") refresh().catch(() => {});
     });
     return () => {
-      offSignIn.then((f) => f());
       offJobs.then((f) => f());
     };
   });
@@ -71,25 +65,26 @@
     }
   }
 
-  const signIn = () =>
+  const saveKey = () =>
     run(async () => {
-      signingIn = true;
-      await api.garminSignIn();
-    }).finally(() => {
-      if (error) signingIn = false;
+      if (!key.trim()) return;
+      saving = true;
+      const connected = await api.garminSetKey(key).finally(() => (saving = false));
+      status = connected;
+      key = "";
+      notify(`Connected to Garmin Connect${connected.account ? ` as ${connected.account}` : ""}.`);
     });
 
-  const useTokens = () =>
+  const forgetKey = () =>
     run(async () => {
-      const path = await pickFile("python-garminconnect tokens (garmin_tokens.json)", ["json"]);
-      if (path) status = await api.garminUseTokens(path);
-    });
-
-  const signOut = () =>
-    run(async () => {
-      if (!(await askConfirm("Sign out of Garmin Connect? Automatic sync stops until you sign in again.", { action: "Sign out" })))
+      if (
+        !(await askConfirm(
+          "Forget the Personal API key? Automatic sync stops until you enter one again. The key keeps working until it expires, unless you also delete it on Garmin Connect.",
+          { action: "Forget key" },
+        ))
+      )
         return;
-      status = await api.garminSignOut();
+      status = await api.garminForgetKey();
     });
 
   const syncNow = () => run(() => api.garminSync(null));
@@ -113,28 +108,33 @@
 <p class="muted">
   Harrier fetches the original files of new activities from your Garmin Connect account and reads them like files from a
   watched folder: they wait for review (or are imported at once), recordings of the same session stack, and activities you
-  skip for good or delete are not fetched again. You sign in on Garmin's own page; Harrier keeps only the sign-in tokens, in
-  a file only you can read.
-</p>
-<p class="muted note">
-  Garmin offers no API to individuals, so this uses the Connect app's own interface, as python-garminconnect does. Garmin may
-  change it without notice, and may not allow it in its terms.
+  skip for good or delete are not fetched again. It uses Garmin's Personal API, with a key you create on Garmin Connect;
+  Harrier keeps the key in a file only you can read.
 </p>
 {#if error}<p class="error">{error}</p>{/if}
 <div class="form">
-  <div class="row">
-    {#if status?.signed_in}
-      <span class="grow">Signed in{status.account ? ` as ${status.account}` : ""}</span>
+  {#if status?.connected}
+    <div class="row">
+      <span class="grow">Connected{status.account ? ` as ${status.account}` : ""}</span>
       <button onclick={syncNow} title="Fetch new activities now">Sync now</button>
-      <button onclick={signOut}>Sign out</button>
-    {:else}
-      <span class="grow muted">{signingIn ? "Waiting for you to sign in in the Garmin window…" : "Not signed in"}</span>
-      <button onclick={signIn} disabled={signingIn}>Sign in…</button>
-      <button onclick={useTokens} title="The garmin_tokens.json python-garminconnect saved, usually in ~/.garminconnect">
-        Use python-garminconnect tokens…
-      </button>
-    {/if}
-  </div>
+      <button onclick={forgetKey}>Forget key</button>
+    </div>
+  {:else}
+    <p class="muted note">
+      Signed in to Garmin Connect on the web, open <code class="select">{KEY_PAGE}</code>, choose Create Key, accept the terms
+      and pick how long the key lasts. Garmin shows the key once: paste it here.
+    </p>
+    <form
+      class="row"
+      onsubmit={(e) => {
+        e.preventDefault();
+        saveKey();
+      }}
+    >
+      <input class="grow" type="password" autocomplete="off" placeholder="Personal API key" bind:value={key} />
+      <button type="submit" disabled={saving || !key.trim()}>{saving ? "Checking…" : "Save key"}</button>
+    </form>
+  {/if}
   {#if status}
     <p class="muted indent note">
       Last sync: {when(status.last_sync)}; {status.fetched}
@@ -169,10 +169,13 @@
   <div class="row" title="Also fetches activities fetched before, which are recognised if still in the library">
     Fetch everything from
     <input type="date" bind:value={fetchFrom} />
-    <button onclick={fetchSince} disabled={!fetchFrom || !status?.signed_in}>Fetch</button>
+    <button onclick={fetchSince} disabled={!fetchFrom || !status?.connected}>Fetch</button>
   </div>
-  {#if status?.tokens_path}
-    <p class="muted indent note">Tokens: <code>{status.tokens_path}</code></p>
+  {#if status?.key_path}
+    <p class="muted indent note">
+      Key: <code>{status.key_path}</code>. Keys expire after the time you chose; Garmin emails a reminder a week before. Then
+      create a new one and enter it here.
+    </p>
   {/if}
 </div>
 
@@ -194,5 +197,8 @@
   }
   .note {
     margin: 0;
+  }
+  .select {
+    user-select: all;
   }
 </style>

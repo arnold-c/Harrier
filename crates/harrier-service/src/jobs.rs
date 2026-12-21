@@ -47,7 +47,7 @@ pub enum Job {
     /// Read the food tracker's weigh-ins (and trend weight) into body
     /// metrics, then recompute metrics that use the weights changed.
     SyncFoodTracker,
-    /// Fetch new activities from Garmin Connect with the default sign-in,
+    /// Fetch new activities from Garmin Connect with the default key,
     /// from `since` on (by default, from a little before the last sync),
     /// and stage them for review or import them as the options say.
     SyncGarmin { since: Option<chrono::NaiveDate> },

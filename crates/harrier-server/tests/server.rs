@@ -134,13 +134,13 @@ fn errors_carry_a_message() {
     let unknown = invoke(addr, "no_such_command", json!({}));
     assert_eq!(unknown.status, 404);
 
-    let desktop = invoke(addr, "garmin_sign_in", json!({}));
+    let desktop = invoke(addr, "reset_library", json!({}));
     assert_eq!(desktop.status, 400);
     assert!(
         desktop.json()["message"]
             .as_str()
             .unwrap()
-            .contains("harrier garmin sign-in")
+            .contains("stop harrier-server")
     );
 
     let menu = invoke(addr, "set_menu_shortcuts", json!({ "shortcuts": [] }));

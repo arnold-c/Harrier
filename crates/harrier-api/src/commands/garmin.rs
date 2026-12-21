@@ -1,7 +1,5 @@
-//! Garmin Connect: the sync options and syncing. Signing in on Garmin's
-//! own page is the desktop app's; see `harrier_service::garmin`.
-
-use std::path::PathBuf;
+//! Garmin Connect: the Personal API key, the sync options and syncing;
+//! see `harrier_service::garmin`.
 
 use chrono::NaiveDate;
 use harrier_service::garmin::{GarminAccount, GarminStatus, GarminSync};
@@ -15,8 +13,8 @@ fn status(state: &Host) -> AppResult<GarminStatus> {
 }
 
 commands! {
-    /// Whether Harrier is signed in to Garmin Connect, and how the last sync
-    /// went.
+    /// Whether Harrier has a Garmin Connect Personal API key, and how the
+    /// last sync went.
     fn garmin_status(state: &Host) -> AppResult<GarminStatus> {
         status(state)
     }
@@ -32,7 +30,7 @@ commands! {
         state.lib.set_garmin_options(&garmin)?;
         state.schedule_garmin(&garmin);
         if garmin.enabled && !was_on {
-            state.sync_garmin_if_signed_in();
+            state.sync_garmin_if_connected();
         }
         Ok(())
     }
@@ -49,19 +47,20 @@ commands! {
         Ok(state.lib.garmin_fetch_again(since)? as u32)
     }
 
-    /// Signs in with the tokens python-garminconnect saved (its
-    /// `garmin_tokens.json`, or the folder holding it).
-    fn garmin_use_tokens(state: &Host, path: PathBuf) -> AppResult<GarminStatus> {
-        let account = GarminAccount::default_account()?;
-        let name = account.use_tokens_from(&path)?;
-        state.lib.garmin_signed_in(name)?;
+    /// Keeps the Personal API key created on Garmin Connect, once Garmin
+    /// accepts it, and syncs if automatic sync is on.
+    fn garmin_set_key(state: &Host, key: String) -> AppResult<GarminStatus> {
+        let name = GarminAccount::default_account()?.set_key(&key)?;
+        state.lib.set_garmin_account(name)?;
         state.sync_garmin_if_enabled();
         status(state)
     }
 
-    fn garmin_sign_out(state: &Host) -> AppResult<GarminStatus> {
-        GarminAccount::default_account()?.sign_out()?;
-        state.lib.garmin_signed_in(None)?;
+    /// Forgets the Personal API key. Garmin keeps it until it expires or is
+    /// deleted on Garmin Connect.
+    fn garmin_forget_key(state: &Host) -> AppResult<GarminStatus> {
+        GarminAccount::default_account()?.forget_key()?;
+        state.lib.set_garmin_account(None)?;
         status(state)
     }
 }

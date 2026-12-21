@@ -59,10 +59,10 @@ and ADR 0013 (`arnold-c/macrotracker`).
   chart scripts folder, the food tracker database, the calendar feed
   file) are paths on the server.
 - **Some things stay in the desktop app.** Changing the library folder,
-  restoring and resetting the library, the Garmin Connect sign-in window
-  and the menu bar. The server answers those commands with a message;
-  Garmin can be signed in on the server's Mac with `harrier garmin
-  sign-in`.
+  restoring and resetting the library, and the menu bar. The server
+  answers those commands with a message. (Garmin Connect's sign-in
+  window was one of them until the sync moved to Garmin's Personal API,
+  whose key is entered in the settings like any other.)
 - **A small synchronous HTTP server.** `tiny_http` on std threads, like
   the calendar feed server and the rest of the backend, rather than an
   async stack.

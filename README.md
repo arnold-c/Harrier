@@ -31,7 +31,7 @@ crates/
   harrier-store     SQLite migrations, repositories, stream codec (zstd f32)
   harrier-metrics   metric registry, built-ins, mean-max, PMC, CP fitting, zones, Rhai
   harrier-geo       route simplification, bounds index, segment matching, offline place names
-  harrier-garmin    Garmin Connect client: sign-in ticket exchange, tokens, activity list, original files
+  harrier-garmin    Garmin Connect Personal API client: key and access tokens, activity list, original files
   harrier-service   library, import pipeline, auto-import review, Garmin sync, merging, jobs, watcher, pages, plugins, backups
   harrier-query     data-request resolver used by every chart; LTTB; binary envelope
   harrier-api       the commands the app answers, by name, and the host they run in
@@ -64,7 +64,7 @@ The CLI works on any platform:
 cargo run -p harrier-cli -- --library /tmp/lib import activities/
 cargo run -p harrier-cli -- --library /tmp/lib list
 cargo run -p harrier-cli -- --library /tmp/lib show 1
-cargo run -p harrier-cli -- --library /tmp/lib garmin sign-in   # then: garmin sync
+cargo run -p harrier-cli -- --library /tmp/lib garmin set-key   # then: garmin sync
 ```
 
 ## Custom charts
@@ -94,10 +94,10 @@ GPL-3.0-or-later.
 Place names come from [GeoNames](https://www.geonames.org/) (CC BY 4.0),
 bundled by the `reverse_geocoder` crate.
 
-The Garmin Connect client (`crates/harrier-garmin`) follows
-[python-garminconnect](https://github.com/cyberjunky/python-garminconnect)
-(MIT); see `crates/harrier-garmin/NOTICE.md`. Garmin does not support
-this interface, so it can stop working whenever Garmin changes it.
+The Garmin Connect client (`crates/harrier-garmin`) uses Garmin's
+[Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api),
+with a key each user creates for their own account. Garmin's terms allow
+it for personal, non-commercial use only.
 
 openGym exercise names (`crates/harrier-import/src/opengym/catalogue.tsv`)
 come from [openGym](https://github.com/DuarteSantos8/openGym)'s catalogue

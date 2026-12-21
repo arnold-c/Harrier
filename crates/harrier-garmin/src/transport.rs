@@ -1,6 +1,6 @@
-//! HTTP as the client needs it: GETs with a query and POSTs of a form,
-//! answered with a status and the body. [`Http`] sends them; tests stand
-//! in their own [`Transport`].
+//! HTTP as the client needs it: GETs with a query and POSTs without a
+//! body, answered with a status and the body. [`Http`] sends them; tests
+//! stand in their own [`Transport`].
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -13,14 +13,13 @@ pub enum Method {
     Post,
 }
 
-/// A request: a GET with `query`, or a POST of `form`.
+/// A request: a GET with `query`, or a POST without a body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
     pub method: Method,
     pub url: String,
     pub query: Vec<(String, String)>,
     pub headers: Vec<(String, String)>,
-    pub form: Vec<(String, String)>,
 }
 
 impl Request {
@@ -30,7 +29,6 @@ impl Request {
             url: url.into(),
             query: Vec::new(),
             headers: Vec::new(),
-            form: Vec::new(),
         }
     }
 
@@ -48,17 +46,6 @@ impl Request {
 
     pub fn header(mut self, key: &str, value: impl Into<String>) -> Self {
         self.headers.push((key.into(), value.into()));
-        self
-    }
-
-    pub fn headers<'a>(self, headers: impl IntoIterator<Item = &'a (&'a str, &'a str)>) -> Self {
-        headers
-            .into_iter()
-            .fold(self, |req, (k, v)| req.header(k, *v))
-    }
-
-    pub fn form(mut self, key: &str, value: impl Into<String>) -> Self {
-        self.form.push((key.into(), value.into()));
         self
     }
 
@@ -168,7 +155,7 @@ impl Transport for Http {
                     .fold(self.agent.post(&r.url), |req, (k, v)| {
                         req.header(k.as_str(), v.as_str())
                     });
-                req.send_form(r.form.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+                req.send_empty()
             }
         };
         let mut answer = answer.map_err(network)?;

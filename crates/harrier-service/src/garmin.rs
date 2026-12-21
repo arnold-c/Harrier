@@ -4,21 +4,23 @@
 //! recordings of the same session from other devices, and stay away once
 //! skipped for good or deleted.
 //!
-//! The sign-in is the user's, not the library's: its tokens live in one
-//! file ([`default_tokens_path`]) that is not part of any library, so
-//! every library on the computer can sync from the same account. What
-//! each library fetched, its options and when it last synced are its own.
+//! Garmin is reached through its Personal API, with a key the user
+//! creates on Garmin Connect. The key is the user's, not the library's: it
+//! lives in one file ([`default_key_path`]) that is not part of any
+//! library, so every library on the computer can sync from the same
+//! account. What each library fetched, its options and when it last
+//! synced are its own.
 
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use harrier_garmin::{ActivitySummary, Client, Ticket, Tokens, Transport, archive, tokens};
+use harrier_garmin::{ActivitySummary, Client, Credentials, Transport, archive, credentials};
 use harrier_store::remote;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::library::{DEFAULT_FOLDER, adopt_file, application_support};
-use crate::{BUNDLE_ID, ImportOutcome, ImportReport, Library, Result, ServiceError};
+use crate::library::app_dir;
+use crate::{ImportOutcome, ImportReport, Library, Result, ServiceError};
 
 /// The setting the options are kept under.
 pub const SETTING: &str = "garmin";
@@ -26,10 +28,14 @@ pub const SETTING: &str = "garmin";
 const STATE: &str = "garmin_state";
 /// The provider fetched activities are recorded under.
 pub const PROVIDER: &str = "garmin";
-/// The variable naming another token file, for development and tests.
-pub const TOKENS_ENV: &str = "HARRIER_GARMIN_TOKENS";
-/// The token file's name.
-pub const TOKENS_FILE: &str = "garmin_tokens.json";
+/// The variable naming another key file, for development and tests.
+pub const KEY_ENV: &str = "HARRIER_GARMIN_KEY_FILE";
+/// The key file's name.
+pub const KEY_FILE: &str = "garmin_personal_api.json";
+/// The file earlier versions kept the Connect app's sign-in tokens in,
+/// beside where the key file now is. It grants lasting access to the
+/// account, so it is deleted once it is no longer used.
+const LEGACY_TOKENS_FILE: &str = "garmin_tokens.json";
 /// Each sync looks this far back from the last one, for activities that
 /// reached Connect late (a watch synced days afterwards).
 const LOOKBACK_DAYS: i64 = 14;
@@ -88,7 +94,7 @@ impl GarminSync {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct SyncState {
-    /// Whose account the library was last signed in to, as Garmin names
+    /// Whose account the library was last connected to, as Garmin names
     /// it.
     account: Option<String>,
     last_sync: Option<DateTime<Utc>>,
@@ -98,10 +104,11 @@ struct SyncState {
 /// The sync as the settings show it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct GarminStatus {
-    pub signed_in: bool,
+    /// Whether there is a Personal API key to sync with.
+    pub connected: bool,
     pub account: Option<String>,
-    /// Where the tokens are kept.
-    pub tokens_path: Option<String>,
+    /// Where the key is kept.
+    pub key_path: Option<String>,
     /// When the last sync that reached Garmin finished.
     pub last_sync: Option<DateTime<Utc>>,
     /// Why the last sync stopped or what it could not fetch.
@@ -118,120 +125,113 @@ pub struct GarminSyncReport {
     pub stopped: Option<String>,
 }
 
-/// The token file: `HARRIER_GARMIN_TOKENS`, else in [`crate::app_dir`] on
-/// macOS (see [`macos_tokens_path`]) or `$XDG_CONFIG_HOME/harrier`
-/// elsewhere. It is not one of a library's entries, so backups never
-/// carry it and resetting a library keeps it.
-pub fn default_tokens_path() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os(TOKENS_ENV).filter(|v| !v.is_empty()) {
-        return Some(p.into());
-    }
+/// The folder the key file is in by default: [`crate::app_dir`] on macOS,
+/// `$XDG_CONFIG_HOME/harrier` elsewhere. It holds none of a library's
+/// entries, so backups never carry the key and resetting a library keeps
+/// it.
+fn default_key_dir() -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
-        return Some(macos_tokens_path(&application_support()?));
+        return app_dir();
     }
     let home = PathBuf::from(std::env::var_os("HOME").filter(|v| !v.is_empty())?);
     let config = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|v| !v.is_empty())
         .map_or_else(|| home.join(".config"), PathBuf::from);
-    Some(config.join("harrier").join(TOKENS_FILE))
+    Some(config.join("harrier"))
 }
 
-/// The token file in `support`'s `Harrier` folder, moved there from the
-/// bundle-id folder earlier versions kept it in.
-fn macos_tokens_path(support: &Path) -> PathBuf {
-    adopt_file(
-        &support.join(BUNDLE_ID).join(TOKENS_FILE),
-        &support.join(DEFAULT_FOLDER).join(TOKENS_FILE),
-    )
+/// The key file: `HARRIER_GARMIN_KEY_FILE`, else [`KEY_FILE`] in the
+/// default folder.
+pub fn default_key_path() -> Option<PathBuf> {
+    match std::env::var_os(KEY_ENV).filter(|v| !v.is_empty()) {
+        Some(p) => Some(p.into()),
+        None => Some(default_key_dir()?.join(KEY_FILE)),
+    }
 }
 
-/// A Garmin Connect sign-in: where its tokens are kept, and how Garmin is
-/// reached.
+/// A Garmin Connect account: where its Personal API key is kept, and how
+/// Garmin is reached.
 pub struct GarminAccount {
-    tokens: PathBuf,
+    key: PathBuf,
     transport: Box<dyn Transport>,
+    /// The sign-in tokens an earlier version kept, to delete.
+    legacy_tokens: Option<PathBuf>,
 }
 
 impl GarminAccount {
-    pub fn new(tokens: PathBuf, transport: Box<dyn Transport>) -> Self {
-        Self { tokens, transport }
-    }
-
-    /// The account in the default token file, over HTTPS.
-    pub fn default_account() -> Result<Self> {
-        let path = default_tokens_path().ok_or_else(|| {
-            ServiceError::Invalid(format!(
-                "no home folder for the Garmin Connect tokens; set {TOKENS_ENV}"
-            ))
-        })?;
-        Ok(Self::new(path, Box::new(harrier_garmin::Http::default())))
-    }
-
-    pub fn tokens_path(&self) -> &Path {
-        &self.tokens
-    }
-
-    /// Whether there are tokens to sync with. Garmin may still refuse
-    /// them.
-    pub fn signed_in(&self) -> bool {
-        matches!(tokens::load(&self.tokens), Ok(Some(_)))
-    }
-
-    /// A client with these tokens that saves them whenever they are
-    /// refreshed.
-    fn client_with(&self, tokens: Tokens) -> Client<'_> {
-        let path = self.tokens.clone();
-        Client::new(self.transport.as_ref(), tokens).on_refresh(move |t| tokens::save(&path, t))
-    }
-
-    fn client(&self) -> Result<Client<'_>> {
-        let tokens = tokens::load(&self.tokens)?.ok_or(harrier_garmin::Error::SignedOut)?;
-        Ok(self.client_with(tokens))
-    }
-
-    /// The user's name, as Garmin gives it, checking the tokens work.
-    fn verify(&self, tokens: Tokens) -> Result<Option<String>> {
-        let profile = self.client_with(tokens).profile()?;
-        Ok(profile.name().map(str::to_string))
-    }
-
-    /// Trades the ticket from Garmin's sign-in page for tokens and keeps
-    /// them. Returns the user's name.
-    pub fn sign_in(&self, ticket: &Ticket) -> Result<Option<String>> {
-        let tokens = harrier_garmin::exchange_ticket(self.transport.as_ref(), ticket)?;
-        tokens::save(&self.tokens, &tokens)?;
-        // Signed in even if the name cannot be had just now.
-        Ok(self.verify(tokens).unwrap_or(None))
-    }
-
-    /// Signs in with the tokens another program saved, such as
-    /// python-garminconnect's `garmin_tokens.json` (or a folder holding
-    /// it), once Garmin accepts them. Returns the user's name.
-    ///
-    /// Each program then refreshes its own copy; should Garmin retire the
-    /// refresh token one of them used, that one has to sign in again.
-    pub fn use_tokens_from(&self, file: &Path) -> Result<Option<String>> {
-        let file = if file.is_dir() {
-            file.join(TOKENS_FILE)
-        } else {
-            file.to_path_buf()
-        };
-        let tokens = tokens::load(&file)?.ok_or_else(|| {
-            ServiceError::Invalid(format!("no Garmin Connect tokens in {}", file.display()))
-        })?;
-        tokens::save(&self.tokens, &tokens)?;
-        match self.verify(tokens) {
-            Ok(name) => Ok(name),
-            Err(e) => {
-                let _ = tokens::delete(&self.tokens);
-                Err(e)
-            }
+    pub fn new(key: PathBuf, transport: Box<dyn Transport>) -> Self {
+        Self {
+            key,
+            transport,
+            legacy_tokens: None,
         }
     }
 
-    /// Forgets the tokens.
-    pub fn sign_out(&self) -> Result<()> {
-        Ok(tokens::delete(&self.tokens)?)
+    /// The account in the default key file, over HTTPS.
+    pub fn default_account() -> Result<Self> {
+        let path = default_key_path().ok_or_else(|| {
+            ServiceError::Invalid(format!(
+                "no home folder for the Garmin Connect key; set {KEY_ENV}"
+            ))
+        })?;
+        Ok(Self {
+            legacy_tokens: default_key_dir().map(|d| d.join(LEGACY_TOKENS_FILE)),
+            ..Self::new(path, Box::new(harrier_garmin::Http::default()))
+        })
+    }
+
+    pub fn key_path(&self) -> &Path {
+        &self.key
+    }
+
+    /// Whether there is a key to sync with. Garmin may still refuse it.
+    pub fn connected(&self) -> bool {
+        matches!(credentials::load(&self.key), Ok(Some(_)))
+    }
+
+    /// A client with these credentials that saves them whenever it
+    /// obtains a new token.
+    fn client_with(&self, credentials: Credentials) -> Client<'_> {
+        let path = self.key.clone();
+        Client::new(self.transport.as_ref(), credentials)
+            .on_token(move |c| credentials::save(&path, c))
+    }
+
+    fn client(&self) -> Result<Client<'_>> {
+        let credentials = credentials::load(&self.key)?.ok_or(harrier_garmin::Error::NoKey)?;
+        Ok(self.client_with(credentials))
+    }
+
+    /// Keeps `key` once Garmin accepts it, replacing any key kept before.
+    /// Returns the user's name.
+    pub fn set_key(&self, key: &str) -> Result<Option<String>> {
+        let key = key.trim();
+        if key.is_empty() {
+            return Err(ServiceError::Invalid(
+                "enter the Personal API key Garmin Connect showed".into(),
+            ));
+        }
+        let mut client = self.client_with(Credentials::new(key));
+        // Saves the key with its first token.
+        client.renew_token()?;
+        self.delete_legacy_tokens();
+        // Connected even if the name cannot be had just now.
+        Ok(client
+            .profile()
+            .ok()
+            .and_then(|p| p.name().map(str::to_string)))
+    }
+
+    /// Forgets the key.
+    pub fn forget_key(&self) -> Result<()> {
+        self.delete_legacy_tokens();
+        Ok(credentials::delete(&self.key)?)
+    }
+
+    fn delete_legacy_tokens(&self) {
+        if let Some(path) = &self.legacy_tokens {
+            let _ = credentials::delete(path);
+        }
     }
 }
 
@@ -278,24 +278,24 @@ impl Library {
         self.set_setting(STATE, &value)
     }
 
-    /// The sync's status with `account`'s sign-in.
+    /// The sync's status with `account`'s key.
     pub fn garmin_status(&self, account: Option<&GarminAccount>) -> Result<GarminStatus> {
         let state = self.garmin_state()?;
-        let signed_in = account.is_some_and(GarminAccount::signed_in);
+        let connected = account.is_some_and(GarminAccount::connected);
         let fetched = remote::fetched(&self.conn(), self.athlete(), PROVIDER)?.len();
         Ok(GarminStatus {
-            signed_in,
-            account: state.account.filter(|_| signed_in),
-            tokens_path: account.map(|a| a.tokens_path().display().to_string()),
+            connected,
+            account: state.account.filter(|_| connected),
+            key_path: account.map(|a| a.key_path().display().to_string()),
             last_sync: state.last_sync,
             last_error: state.last_error,
             fetched: fetched as u32,
         })
     }
 
-    /// Records whose account the library is signed in to (none when signed
-    /// out), clearing the last sync's error.
-    pub fn garmin_signed_in(&self, account: Option<String>) -> Result<()> {
+    /// Records whose account the library is connected to (none when the
+    /// key is forgotten), clearing the last sync's error.
+    pub fn set_garmin_account(&self, account: Option<String>) -> Result<()> {
         let state = SyncState {
             account,
             last_error: None,
@@ -511,11 +511,13 @@ mod tests {
                 return Ok(answer(200, serde_json::to_vec(&page).unwrap()));
             }
             if r.url.contains("/userprofile-service/") {
-                return Ok(answer(200, br#"{"fullName": "Ada"}"#.to_vec()));
+                return Ok(answer(200, br#"{"displayName": "Ada"}"#.to_vec()));
             }
-            if r.url.contains("/oauth/token") {
-                let body = serde_json::json!({"access_token": "A", "refresh_token": "R"});
-                return Ok(answer(200, body.to_string().into_bytes()));
+            if r.url.contains("/personalapitoken-service/") {
+                return Ok(match r.header_value("Authorization") {
+                    Some("ApiKey KEY") => answer(200, b"TOKEN".to_vec()),
+                    _ => answer(401, vec![]),
+                });
             }
             let id: u64 = r.url.rsplit('/').next().unwrap().parse().unwrap();
             let files = self.files.lock().unwrap();
@@ -530,25 +532,21 @@ mod tests {
         Response { status: 200, body }
     }
 
-    /// A library, a Connect stand-in and an account signed in to it.
+    /// A library, a Connect stand-in and an account with no key yet.
     fn setup() -> (tempfile::TempDir, Library, Connect, GarminAccount) {
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(&dir.path().join("lib")).unwrap();
         let connect = Connect::default();
         let account = GarminAccount::new(
-            dir.path().join("config/garmin_tokens.json"),
+            dir.path().join("config").join(KEY_FILE),
             Box::new(connect.clone()),
         );
         (dir, lib, connect, account)
     }
 
-    fn sign_in(account: &GarminAccount) -> Option<String> {
-        account
-            .sign_in(&Ticket {
-                ticket: "ST-1".into(),
-                service_url: harrier_garmin::sign_in::service_url(),
-            })
-            .unwrap()
+    /// Gives the account the key the stand-in accepts.
+    fn connect_account(account: &GarminAccount) -> Option<String> {
+        account.set_key("KEY").unwrap()
     }
 
     fn sync(lib: &Library, account: &GarminAccount) -> GarminSyncReport {
@@ -556,34 +554,74 @@ mod tests {
     }
 
     #[test]
-    fn signing_in_keeps_the_tokens_and_names_the_account() {
-        let (_dir, lib, _connect, account) = setup();
-        assert!(!account.signed_in());
+    fn a_key_garmin_accepts_is_kept_and_names_the_account() {
+        let (_dir, lib, connect, account) = setup();
+        assert!(!account.connected());
         assert!(matches!(
             lib.sync_garmin(&account, None, &mut |_, _| {}),
-            Err(ServiceError::Garmin(harrier_garmin::Error::SignedOut))
+            Err(ServiceError::Garmin(harrier_garmin::Error::NoKey))
         ));
         let status = lib.garmin_status(Some(&account)).unwrap();
-        assert!(!status.signed_in);
-        assert!(status.last_error.unwrap().contains("sign in"));
+        assert!(!status.connected);
+        assert!(status.last_error.unwrap().contains("Personal API key"));
 
-        assert_eq!(sign_in(&account).as_deref(), Some("Ada"));
-        assert!(account.signed_in());
-        lib.garmin_signed_in(Some("Ada".into())).unwrap();
+        assert!(account.set_key("  ").is_err());
+        assert!(matches!(
+            account.set_key("WRONG"),
+            Err(ServiceError::Garmin(harrier_garmin::Error::KeyRefused))
+        ));
+        assert!(!account.connected(), "a refused key is not kept");
+
+        assert_eq!(account.set_key(" KEY\n").unwrap().as_deref(), Some("Ada"));
+        assert!(account.connected());
+        let kept = credentials::load(account.key_path()).unwrap().unwrap();
+        assert_eq!(kept.api_key, "KEY");
+        assert_eq!(kept.access_token.as_deref(), Some("TOKEN"));
+        lib.set_garmin_account(Some("Ada".into())).unwrap();
         let status = lib.garmin_status(Some(&account)).unwrap();
-        assert!(status.signed_in && status.last_error.is_none());
+        assert!(status.connected && status.last_error.is_none());
         assert_eq!(status.account.as_deref(), Some("Ada"));
 
-        account.sign_out().unwrap();
+        // The kept token is used, not exchanged again.
+        let exchanges = || {
+            connect
+                .sent
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|r| r.url.contains("/personalapitoken-service/"))
+                .count()
+        };
+        let before = exchanges();
+        sync(&lib, &account);
+        assert_eq!(exchanges(), before);
+
+        account.forget_key().unwrap();
         let status = lib.garmin_status(Some(&account)).unwrap();
-        assert!(!status.signed_in);
+        assert!(!status.connected);
         assert_eq!(status.account, None);
+    }
+
+    #[test]
+    fn the_sign_in_tokens_of_earlier_versions_are_deleted() {
+        let (dir, _lib, connect, _account) = setup();
+        let legacy = dir.path().join("config").join(LEGACY_TOKENS_FILE);
+        let account = GarminAccount {
+            legacy_tokens: Some(legacy.clone()),
+            ..GarminAccount::new(dir.path().join("config").join(KEY_FILE), Box::new(connect))
+        };
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        std::fs::write(&legacy, r#"{"di_token": "a.b.c"}"#).unwrap();
+        assert!(account.set_key("WRONG").is_err());
+        assert!(legacy.exists(), "kept until a key works");
+        connect_account(&account);
+        assert!(!legacy.exists());
     }
 
     #[test]
     fn fetches_new_activities_once_for_review() {
         let (_dir, lib, connect, account) = setup();
-        sign_in(&account);
+        connect_account(&account);
         let today = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
         connect.add(1, &today, ok(zipped("1_ACTIVITY.fit", &fixture(RIDE))));
         connect.add(2, &today, ok(fixture(SKI)));
@@ -624,7 +662,7 @@ mod tests {
     #[test]
     fn without_review_activities_are_imported() {
         let (_dir, lib, connect, account) = setup();
-        sign_in(&account);
+        connect_account(&account);
         lib.set_garmin_options(&GarminSync {
             review: false,
             ..Default::default()
@@ -642,7 +680,7 @@ mod tests {
     #[test]
     fn activities_without_a_file_are_reported_once_and_failures_retried() {
         let (_dir, lib, connect, account) = setup();
-        sign_in(&account);
+        connect_account(&account);
         connect.add(
             1,
             "2026-01-01 08:00:00",
@@ -679,9 +717,9 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_session_stops_the_sync_keeping_what_was_read() {
+    fn rate_limiting_stops_the_sync_keeping_what_was_read() {
         let (_dir, lib, connect, account) = setup();
-        sign_in(&account);
+        connect_account(&account);
         connect.add(1, "2026-01-01 08:00:00", ok(fixture(SKI)));
         connect.add(
             2,
@@ -715,7 +753,7 @@ mod tests {
         assert_eq!(since.window_start(None, today), d(6, 10));
 
         let (_dir, lib, connect, account) = setup();
-        sign_in(&account);
+        connect_account(&account);
         lib.sync_garmin(&account, Some(d(1, 2)), &mut |_, _| {})
             .unwrap();
         assert_eq!(connect.list_starts(), ["2026-01-02"]);
@@ -741,40 +779,6 @@ mod tests {
                 ..on
             })
             .is_err()
-        );
-    }
-
-    #[test]
-    fn macos_tokens_move_from_the_bundle_id_folder_once() {
-        let support = tempfile::tempdir().unwrap();
-        let new = support.path().join("Harrier").join(TOKENS_FILE);
-        let old = support.path().join(BUNDLE_ID).join(TOKENS_FILE);
-        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
-        std::fs::write(&old, "old").unwrap();
-        assert_eq!(macos_tokens_path(support.path()), new);
-        assert_eq!(std::fs::read_to_string(&new).unwrap(), "old");
-        assert!(!old.exists());
-    }
-
-    #[test]
-    fn uses_tokens_another_program_saved() {
-        let (dir, _lib, _connect, account) = setup();
-        let python = dir.path().join(".garminconnect");
-        std::fs::create_dir_all(&python).unwrap();
-        std::fs::write(
-            python.join(TOKENS_FILE),
-            r#"{"di_token": "a.b.c", "di_refresh_token": "r", "di_client_id": "C"}"#,
-        )
-        .unwrap();
-        assert_eq!(
-            account.use_tokens_from(&python).unwrap().as_deref(),
-            Some("Ada")
-        );
-        assert!(account.signed_in());
-        assert!(
-            account
-                .use_tokens_from(&dir.path().join("missing.json"))
-                .is_err()
         );
     }
 }

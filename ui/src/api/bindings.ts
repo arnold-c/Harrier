@@ -41,12 +41,6 @@ export const commands = {
 	 *  were not watched (with `scan_days`, those modified lately).
 	 */
 	autoImportSet: (autoImport: AutoImport, options?: InvokeOptions) => __TAURI_INVOKE<null>("auto_import_set", { autoImport }, options),
-	/**
-	 *  Reads the watched folders now for files not yet seen, only those
-	 *  modified within `days` (all when `null`). Returns the job id, or
-	 *  `null` when the auto-import is off or has no folders.
-	 */
-	autoImportScan: (days: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("auto_import_scan", { days }, options),
 	foodTrackerGet: (options?: InvokeOptions) => __TAURI_INVOKE<FoodTracker>("food_tracker_get", undefined, options),
 	/**
 	 *  Saves the food tracker options, watches its database and reads it
@@ -57,9 +51,25 @@ export const commands = {
 	foodTrackerUsers: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<FoodTrackerUser[]>("food_tracker_users", { path }, options),
 	/**  Reads the food tracker's database now. Returns the job id. */
 	foodTrackerSync: (options?: InvokeOptions) => __TAURI_INVOKE<number>("food_tracker_sync", undefined, options),
+	/**  How imported activities are matched to library activities. */
+	matchOptionsGet: (options?: InvokeOptions) => __TAURI_INVOKE<MatchOptions>("match_options_get", undefined, options),
+	matchOptionsSet: (matchOptions: MatchOptions, options?: InvokeOptions) => __TAURI_INVOKE<null>("match_options_set", { matchOptions }, options),
 	/**
-	 *  Whether Harrier is signed in to Garmin Connect, and how the last sync
-	 *  went.
+	 *  Reads the watched folders now for files not yet seen, only those
+	 *  modified within `days` (all when `null`). Returns the job id, or
+	 *  `null` when the auto-import is off or has no folders.
+	 */
+	autoImportScan: (days: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("auto_import_scan", { days }, options),
+	/**  The open library's folder. */
+	libraryLocation: (options?: InvokeOptions) => __TAURI_INVOKE<string>("library_location", undefined, options),
+	/**
+	 *  Writes a backup folder: the database, original files, plugins and chart
+	 *  scripts.
+	 */
+	exportLibrary: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("export_library", { folder }, options),
+	/**
+	 *  Whether Harrier has a Garmin Connect Personal API key, and how the
+	 *  last sync went.
 	 */
 	garminStatus: (options?: InvokeOptions) => __TAURI_INVOKE<GarminStatus>("garmin_status", undefined, options),
 	garminGet: (options?: InvokeOptions) => __TAURI_INVOKE<GarminSync>("garmin_get", undefined, options),
@@ -79,38 +89,15 @@ export const commands = {
 	 */
 	garminFetchAgain: (since: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("garmin_fetch_again", { since }, options),
 	/**
-	 *  Signs in with the tokens python-garminconnect saved (its
-	 *  `garmin_tokens.json`, or the folder holding it).
+	 *  Keeps the Personal API key created on Garmin Connect, once Garmin
+	 *  accepts it, and syncs if automatic sync is on.
 	 */
-	garminUseTokens: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<GarminStatus>("garmin_use_tokens", { path }, options),
-	garminSignOut: (options?: InvokeOptions) => __TAURI_INVOKE<GarminStatus>("garmin_sign_out", undefined, options),
+	garminSetKey: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<GarminStatus>("garmin_set_key", { key }, options),
 	/**
-	 *  Opens Garmin's sign-in page in a window of its own. Once the user has
-	 *  signed in there, the window closes and a `GarminSignIn` event says how
-	 *  it went; closing the window cancels.
+	 *  Forgets the Personal API key. Garmin keeps it until it expires or is
+	 *  deleted on Garmin Connect.
 	 */
-	garminSignIn: (options?: InvokeOptions) => __TAURI_INVOKE<null>("garmin_sign_in", undefined, options),
-	/**  How imported activities are matched to library activities. */
-	matchOptionsGet: (options?: InvokeOptions) => __TAURI_INVOKE<MatchOptions>("match_options_get", undefined, options),
-	matchOptionsSet: (matchOptions: MatchOptions, options?: InvokeOptions) => __TAURI_INVOKE<null>("match_options_set", { matchOptions }, options),
-	libraryLocation: (options?: InvokeOptions) => __TAURI_INVOKE<string>("library_location", undefined, options),
-	/**
-	 *  Moves to another library folder (an existing one, or an empty folder for
-	 *  a new library) and restarts.
-	 */
-	setLibraryLocation: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_library_location", { folder }, options),
-	/**
-	 *  Writes a backup folder: the database, original files, plugins and chart
-	 *  scripts.
-	 */
-	exportLibrary: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("export_library", { folder }, options),
-	/**  Restores a backup into the current library folder and restarts. */
-	restoreLibrary: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_library", { folder }, options),
-	/**
-	 *  Deletes everything in the library, settings included, and restarts with
-	 *  an empty one in the same folder.
-	 */
-	resetLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reset_library", undefined, options),
+	garminForgetKey: (options?: InvokeOptions) => __TAURI_INVOKE<GarminStatus>("garmin_forget_key", undefined, options),
 	getCalendar: (from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<CalendarView>("get_calendar", { from, to }, options),
 	upsertDayNote: (note: DayNote, options?: InvokeOptions) => __TAURI_INVOKE<null>("upsert_day_note", { note }, options),
 	seasonsList: (options?: InvokeOptions) => __TAURI_INVOKE<Season[]>("seasons_list", undefined, options),
@@ -355,8 +342,6 @@ export const commands = {
 	 *  saved one is listed in its place until deleted.
 	 */
 	planTemplatesReplaceBuiltin: (id: string, spec: PlanSpec, options?: InvokeOptions) => __TAURI_INVOKE<PlanTemplate>("plan_templates_replace_builtin", { id, spec }, options),
-	/**  Deletes a custom template, or leaves a built-in one out of the list. */
-	planTemplatesDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("plan_templates_delete", { id }, options),
 	/**  Built-in templates deleted from the list. */
 	planTemplatesHidden: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("plan_templates_hidden", undefined, options),
 	/**  Lists every deleted built-in template again. */
@@ -366,6 +351,8 @@ export const commands = {
 	 *  unsaved plan template, laid out by `schedule` or as openGym runs it.
 	 */
 	planTemplatesImportOpengym: (path: string, schedule: ImportSchedule | null, options?: InvokeOptions) => __TAURI_INVOKE<PlanImport>("plan_templates_import_opengym", { path, schedule }, options),
+	/**  Deletes a custom template, or leaves a built-in one out of the list. */
+	planTemplatesDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("plan_templates_delete", { id }, options),
 	plansList: (options?: InvokeOptions) => __TAURI_INVOKE<PlanView[]>("plans_list", undefined, options),
 	/**  Saves a plan and lays its workouts out from today on. */
 	plansSave: (plan: TrainingPlan, options?: InvokeOptions) => __TAURI_INVOKE<PlanView>("plans_save", { plan }, options),
@@ -426,6 +413,18 @@ export const commands = {
 	calendarFeedGet: (options?: InvokeOptions) => __TAURI_INVOKE<CalendarFeedStatus>("calendar_feed_get", undefined, options),
 	/**  Saves the calendar feed options, writes the feed and serves it if asked. */
 	calendarFeedSet: (feed: CalendarFeed, options?: InvokeOptions) => __TAURI_INVOKE<CalendarFeedStatus>("calendar_feed_set", { feed }, options),
+	/**
+	 *  Moves to another library folder (an existing one, or an empty folder for
+	 *  a new library) and restarts.
+	 */
+	setLibraryLocation: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_library_location", { folder }, options),
+	/**  Restores a backup into the current library folder and restarts. */
+	restoreLibrary: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("restore_library", { folder }, options),
+	/**
+	 *  Deletes everything in the library, settings included, and restarts with
+	 *  an empty one in the same folder.
+	 */
+	resetLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<null>("reset_library", undefined, options),
 	/**  Sets the accelerators shown on (and handled by) the menu items. */
 	setMenuShortcuts: (shortcuts: MenuShortcut[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_menu_shortcuts", { shortcuts }, options),
 	/**
@@ -444,7 +443,6 @@ export const commands = {
 /** Events */
 export const events = {
 	chartScriptChanged: makeEvent<ChartScriptChanged, ChartScriptChanged>("chart-script-changed"),
-	garminSignIn: makeEvent<GarminSignIn, GarminSignIn>("garmin-sign-in"),
 	jobsProgress: makeEvent<JobsProgress, JobsProgress>("jobs-progress"),
 	menuAction: makeEvent<MenuAction, MenuAction>("menu-action"),
 };
@@ -1319,23 +1317,13 @@ export type ForecastModelRow = {
 	stack_weight: number,
 };
 
-/**
- *  How a sign-in on Garmin's page ended: signed in (as `account`, when
- *  Garmin gave a name), failed with `error`, or cancelled by closing the
- *  window (neither).
- */
-export type GarminSignIn = {
-	signed_in: boolean,
-	account: string | null,
-	error: string | null,
-};
-
 /**  The sync as the settings show it. */
 export type GarminStatus = {
-	signed_in: boolean,
+	/**  Whether there is a Personal API key to sync with. */
+	connected: boolean,
 	account: string | null,
-	/**  Where the tokens are kept. */
-	tokens_path: string | null,
+	/**  Where the key is kept. */
+	key_path: string | null,
 	/**  When the last sync that reached Garmin finished. */
 	last_sync: string | null,
 	/**  Why the last sync stopped or what it could not fetch. */

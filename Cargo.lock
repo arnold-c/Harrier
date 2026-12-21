@@ -1856,7 +1856,6 @@ name = "harrier-app"
 version = "0.1.0"
 dependencies = [
  "harrier-api",
- "harrier-garmin",
  "harrier-service",
  "serde",
  "serde_json",
@@ -1905,7 +1904,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "ureq",
- "url",
  "zip",
 ]
 

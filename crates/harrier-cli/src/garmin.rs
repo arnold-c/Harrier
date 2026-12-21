@@ -1,31 +1,30 @@
-//! `harrier garmin …`: signing in to Garmin Connect and syncing from it.
+//! `harrier garmin …`: connecting to Garmin Connect's Personal API and
+//! syncing from it.
 
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use chrono::NaiveDate;
 use clap::Subcommand;
-use harrier_garmin::{Url, sign_in};
+use harrier_garmin::constants::KEY_PAGE;
 use harrier_service::garmin::GarminAccount;
 use harrier_service::{ImportOutcome, Library};
 
 #[derive(Subcommand)]
 pub enum GarminCommand {
-    /// Show whether Harrier is signed in, and how the last sync went.
+    /// Show whether Harrier has a key, and how the last sync went.
     Status,
-    /// Sign in: open the printed page in a browser, sign in, then paste the
-    /// address the page ends on (it holds `ticket=ST-…`).
-    SignIn {
-        /// That address, instead of pasting it.
+    /// Keep a Personal API key created on Garmin Connect, pasted when
+    /// asked.
+    SetKey {
+        /// Read the key from this file instead, such as Garmin's own
+        /// client's `~/.config/garmin/connect-personal-api-key`.
         #[arg(long)]
-        url: Option<String>,
+        from: Option<PathBuf>,
     },
-    /// Sign in with tokens python-garminconnect saved: its
-    /// `garmin_tokens.json`, or the folder holding it (`~/.garminconnect`).
-    UseTokens { path: PathBuf },
-    /// Forget the sign-in.
-    SignOut,
+    /// Forget the key.
+    ForgetKey,
     /// Fetch new activities into the library, to review or imported as
     /// the library's Garmin options say.
     Sync {
@@ -42,9 +41,9 @@ pub enum GarminCommand {
     },
 }
 
-/// The account in `tokens`, else the default token file.
-pub fn account(tokens: Option<PathBuf>) -> Result<GarminAccount> {
-    Ok(match tokens {
+/// The account whose key is in `key_file`, else in the default one.
+pub fn account(key_file: Option<PathBuf>) -> Result<GarminAccount> {
+    Ok(match key_file {
         Some(path) => GarminAccount::new(path, Box::new(harrier_garmin::Http::default())),
         None => GarminAccount::default_account()?,
     })
@@ -59,28 +58,29 @@ pub fn run(
 ) -> Result<()> {
     match command {
         GarminCommand::Status => status(lib, account, out),
-        GarminCommand::SignIn { url } => {
-            let url = match url {
-                Some(u) => u,
-                None => ask_for_address(out, input)?,
+        GarminCommand::SetKey { from } => {
+            let key = match from {
+                Some(path) => read_key(&path)?,
+                None => ask_for_key(out, input)?,
             };
-            let parsed = Url::parse(url.trim()).context("not a web address")?;
-            let Some(ticket) = sign_in::ticket_in(&parsed) else {
-                bail!("that address holds no sign-in ticket (ticket=ST-…)");
-            };
-            let name = account.sign_in(&ticket)?;
-            lib.garmin_signed_in(name.clone())?;
-            signed_in(name, account, out)
+            let name = account.set_key(&key)?;
+            lib.set_garmin_account(name.clone())?;
+            writeln!(
+                out,
+                "Connected to Garmin Connect{} (key in {})",
+                name.map(|n| format!(" as {n}")).unwrap_or_default(),
+                account.key_path().display()
+            )?;
+            Ok(())
         }
-        GarminCommand::UseTokens { path } => {
-            let name = account.use_tokens_from(&path)?;
-            lib.garmin_signed_in(name.clone())?;
-            signed_in(name, account, out)
-        }
-        GarminCommand::SignOut => {
-            account.sign_out()?;
-            lib.garmin_signed_in(None)?;
-            writeln!(out, "Signed out of Garmin Connect")?;
+        GarminCommand::ForgetKey => {
+            account.forget_key()?;
+            lib.set_garmin_account(None)?;
+            writeln!(
+                out,
+                "Forgot the Garmin Connect key; delete it on Garmin Connect too \
+                 if nothing else uses it:\n  {KEY_PAGE}"
+            )?;
             Ok(())
         }
         GarminCommand::Sync { since } => sync(lib, account, since, out),
@@ -92,12 +92,20 @@ pub fn run(
     }
 }
 
-fn ask_for_address(out: &mut impl Write, input: &mut impl BufRead) -> Result<String> {
+fn read_key(path: &Path) -> Result<String> {
+    let key = std::fs::read_to_string(path)
+        .with_context(|| format!("reading the key from {}", path.display()))?;
+    if key.trim().is_empty() {
+        bail!("{} holds no key", path.display());
+    }
+    Ok(key)
+}
+
+fn ask_for_key(out: &mut impl Write, input: &mut impl BufRead) -> Result<String> {
     writeln!(
         out,
-        "Open this page in a browser and sign in:\n\n  {}\n\n\
-         The page ends on an address holding ticket=ST-…; paste it here:",
-        sign_in::page_url()
+        "Create a Personal API key on Garmin Connect (signed in on the web):\n\n  \
+         {KEY_PAGE}\n\nGarmin shows the key once; paste it here:"
     )?;
     out.flush()?;
     let mut line = String::new();
@@ -105,25 +113,15 @@ fn ask_for_address(out: &mut impl Write, input: &mut impl BufRead) -> Result<Str
     Ok(line)
 }
 
-fn signed_in(name: Option<String>, account: &GarminAccount, out: &mut impl Write) -> Result<()> {
-    writeln!(
-        out,
-        "Signed in to Garmin Connect{} (tokens in {})",
-        name.map(|n| format!(" as {n}")).unwrap_or_default(),
-        account.tokens_path().display()
-    )?;
-    Ok(())
-}
-
 fn status(lib: &Library, account: &GarminAccount, out: &mut impl Write) -> Result<()> {
     let s = lib.garmin_status(Some(account))?;
     let options = lib.garmin_options()?;
-    match (s.signed_in, &s.account) {
-        (true, Some(name)) => writeln!(out, "Signed in as {name}")?,
-        (true, None) => writeln!(out, "Signed in")?,
-        (false, _) => writeln!(out, "Not signed in")?,
+    match (s.connected, &s.account) {
+        (true, Some(name)) => writeln!(out, "Connected as {name}")?,
+        (true, None) => writeln!(out, "Connected")?,
+        (false, _) => writeln!(out, "No Personal API key")?,
     }
-    writeln!(out, "Tokens: {}", account.tokens_path().display())?;
+    writeln!(out, "Key: {}", account.key_path().display())?;
     let when = s.last_sync.map_or("never".to_string(), |t| {
         t.format("%Y-%m-%d %H:%M UTC").to_string()
     });
@@ -183,20 +181,23 @@ mod tests {
     use super::*;
     use harrier_garmin::{Request, Response, Transport};
 
-    /// Garmin Connect accepting any ticket, with no activities.
+    /// Garmin Connect accepting the key `KEY`, with no activities.
     struct Connect;
 
     impl Transport for Connect {
         fn send(&self, r: &Request) -> harrier_garmin::Result<Response> {
-            let body = if r.url.contains("/oauth/token") {
-                r#"{"access_token": "A", "refresh_token": "R"}"#
+            let (status, body) = if r.url.contains("/personalapitoken-service/") {
+                match r.header_value("Authorization") {
+                    Some("ApiKey KEY") => (200, "TOKEN"),
+                    _ => (401, ""),
+                }
             } else if r.url.contains("/userprofile-service/") {
-                r#"{"fullName": "Ada"}"#
+                (200, r#"{"displayName": "Ada"}"#)
             } else {
-                "[]"
+                (200, "[]")
             };
             Ok(Response {
-                status: 200,
+                status,
                 body: body.into(),
             })
         }
@@ -207,38 +208,47 @@ mod tests {
     }
 
     #[test]
-    fn signs_in_with_a_pasted_address_syncs_and_signs_out() {
+    fn keeps_a_pasted_key_syncs_and_forgets_it() {
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(&dir.path().join("lib")).unwrap();
-        let account = GarminAccount::new(dir.path().join("tokens.json"), Box::new(Connect));
+        let account = GarminAccount::new(dir.path().join("key.json"), Box::new(Connect));
         let mut out = Vec::new();
         let mut none: &[u8] = b"";
 
         run(&lib, &account, GarminCommand::Status, &mut out, &mut none).unwrap();
-        assert!(text(&out).starts_with("Not signed in"));
+        assert!(text(&out).starts_with("No Personal API key"));
 
-        let mut pasted: &[u8] = b"https://www.example.com/?ticket=ST-1\n";
+        let mut pasted: &[u8] = b"WRONG\n";
         let wrong = run(
             &lib,
             &account,
-            GarminCommand::SignIn { url: None },
+            GarminCommand::SetKey { from: None },
             &mut out,
             &mut pasted,
         );
         assert!(wrong.is_err());
-        assert!(text(&out).contains("https://sso.garmin.com/sso/signin?"));
+        assert!(text(&out).contains(KEY_PAGE));
 
-        let mut pasted: &[u8] = b"https://sso.garmin.com/sso/embed?ticket=ST-1\n";
+        let mut pasted: &[u8] = b"KEY\n";
         let mut out = Vec::new();
         run(
             &lib,
             &account,
-            GarminCommand::SignIn { url: None },
+            GarminCommand::SetKey { from: None },
             &mut out,
             &mut pasted,
         )
         .unwrap();
-        assert!(text(&out).contains("Signed in to Garmin Connect as Ada"));
+        assert!(text(&out).contains("Connected to Garmin Connect as Ada"));
+
+        let file = dir.path().join("connect-personal-api-key");
+        std::fs::write(&file, "\n").unwrap();
+        let from = |path: &Path| GarminCommand::SetKey {
+            from: Some(path.to_path_buf()),
+        };
+        assert!(run(&lib, &account, from(&file), &mut out, &mut none).is_err());
+        std::fs::write(&file, "KEY\n").unwrap();
+        run(&lib, &account, from(&file), &mut out, &mut none).unwrap();
 
         let mut out = Vec::new();
         run(
@@ -253,10 +263,17 @@ mod tests {
 
         let mut out = Vec::new();
         run(&lib, &account, GarminCommand::Status, &mut out, &mut none).unwrap();
-        assert!(text(&out).starts_with("Signed in as Ada"));
+        assert!(text(&out).starts_with("Connected as Ada"));
         assert!(!text(&out).contains("Last sync: never"));
 
-        run(&lib, &account, GarminCommand::SignOut, &mut out, &mut none).unwrap();
-        assert!(!account.signed_in());
+        run(
+            &lib,
+            &account,
+            GarminCommand::ForgetKey,
+            &mut out,
+            &mut none,
+        )
+        .unwrap();
+        assert!(!account.connected());
     }
 }

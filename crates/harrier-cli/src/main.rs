@@ -60,12 +60,14 @@ enum Command {
         #[arg(long, value_delimiter = ',')]
         channels: Vec<String>,
     },
-    /// Sign in to Garmin Connect and fetch new activities from it.
+    /// Connect to Garmin Connect's Personal API and fetch new activities
+    /// from it.
     Garmin {
-        /// The token file. Defaults to $HARRIER_GARMIN_TOKENS, then the
-        /// app's (shared by every library).
-        #[arg(long, env = "HARRIER_GARMIN_TOKENS")]
-        tokens: Option<PathBuf>,
+        /// The file the Personal API key is kept in. Defaults to
+        /// $HARRIER_GARMIN_KEY_FILE, then the app's (shared by every
+        /// library).
+        #[arg(long, env = "HARRIER_GARMIN_KEY_FILE")]
+        key_file: Option<PathBuf>,
         #[command(subcommand)]
         command: garmin::GarminCommand,
     },
@@ -85,8 +87,8 @@ fn main() -> Result<()> {
         Command::List { sport, text, limit } => list(&lib, sport, text, limit, &mut out),
         Command::Show { id } => show(&lib, id, &mut out),
         Command::Streams { id, channels } => dump_streams(&lib, id, &channels, &mut out),
-        Command::Garmin { tokens, command } => {
-            let account = garmin::account(tokens)?;
+        Command::Garmin { key_file, command } => {
+            let account = garmin::account(key_file)?;
             garmin::run(
                 &lib,
                 &account,

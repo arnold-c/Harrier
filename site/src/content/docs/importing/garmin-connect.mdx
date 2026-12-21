@@ -1,6 +1,6 @@
 ---
 title: Garmin Connect
-description: Sign in once and sync original FIT files from Garmin Connect.
+description: Sync original FIT files from Garmin Connect with a Personal API key.
 sidebar:
   order: 4
 ---
@@ -12,39 +12,45 @@ Harrier can fetch the original files of your Garmin Connect activities and
 read them exactly as it reads files from a [watched folder](../watched-folders/):
 they wait for review, duplicates stack, and files you skip stay skipped.
 
-<Aside type="caution" title="Unofficial">
-  Garmin offers no API to individuals, so Harrier uses the Connect app's own
-  interface, as [python-garminconnect](https://github.com/cyberjunky/python-garminconnect)
-  does. Garmin may change it without notice, and may not allow it in its
-  terms.
-</Aside>
+It uses Garmin's official
+[Personal API](https://developer.garmin.com/gc-developer-program/personal/personal-api),
+which gives you read-only access to your own account with a key you create
+yourself.
 
-## Signing in
+## Connecting
 
 <Steps>
 
-1. Open **Settings → Import → Garmin Connect** and choose **Sign in…**.
-2. Garmin's own sign-in page opens in a window. Sign in there, including any
-   two-factor code. Harrier never sees your password.
-3. The window closes and the settings show **Signed in**.
+1. Signed in to Garmin Connect on the web, open
+   [Personal API Key](https://connect.garmin.com/app/settings/personalApiToken)
+   and choose **Create Key**. Accept the terms, choose how long the key
+   lasts (30 days to a year), and choose **Create**.
+2. Garmin shows the key once. Copy it.
+3. In Harrier, open **Settings → Import → Garmin Connect**, paste the key and
+   choose **Save key**. Harrier checks it with Garmin, and the settings show
+   **Connected**.
 
 </Steps>
 
-Harrier keeps only the sign-in tokens, in
-`~/Library/Application Support/Harrier/garmin_tokens.json`, readable only by
-you. Every library uses the same sign-in, backups never carry it, and
-tokens refresh themselves.
+Harrier keeps the key in
+`~/Library/Application Support/Harrier/garmin_personal_api.json`, readable
+only by you. Every library uses the same key, and backups never carry it.
 
-Already use python-garminconnect? **Use python-garminconnect tokens…** copies
-its `garmin_tokens.json` (usually in `~/.garminconnect`) instead of signing in
-again.
+<Aside type="note" title="When the key expires">
+  Garmin emails you about a week before a key expires. Create a new one and
+  save it in the settings the same way. Until then, syncs stop and the
+  settings show that Garmin refused the key.
+</Aside>
+
+**Forget key** removes the key from Harrier. To stop it working for good,
+delete it on the Personal API Key page too.
 
 <Video
   name="garmin-sync"
-  title="Signing in to Garmin Connect and syncing"
+  title="Connecting to Garmin Connect and syncing"
   shots={[
-    "Settings → Import → Garmin Connect → Sign in…; Garmin's page opens.",
-    "After signing in, the settings read Signed in, with the last sync.",
+    "Settings → Import → Garmin Connect; paste a Personal API key and Save key.",
+    "The settings read Connected, with the last sync.",
     "Sync now; the job fetches the last 30 days.",
     "New activities appear in the review; one stacks onto a watched-folder copy.",
   ]}
@@ -69,13 +75,18 @@ Files from Garmin are always kept in the library, since there is no other
 copy to re-read. With review off, likely duplicates are still staged for
 you to decide — there's no file to import by hand later.
 
-If Garmin refuses the session, rate-limits, or the network drops, the sync
+If Garmin refuses the key, rate-limits, or the network drops, the sync
 stops and keeps what it fetched; the last problem shows in the settings.
 
 ## From the command line
 
 ```sh
-harrier garmin sign-in   # prints the sign-in page; paste back the address it ends on
+harrier garmin set-key   # paste the key when asked
 harrier garmin sync
 harrier garmin status
 ```
+
+`harrier garmin set-key --from <file>` reads the key from a file instead,
+such as the `~/.config/garmin/connect-personal-api-key` that Garmin's own
+[Python client](https://github.com/garmin/connect-personal-api-python)
+reads.

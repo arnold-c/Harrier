@@ -1,16 +1,12 @@
-//! Token exchange and refresh, and the Connect API calls Harrier makes.
+//! The Personal API calls Harrier makes, with access tokens obtained from
+//! the user's key.
 
-use base64::Engine;
 use chrono::{NaiveDate, Utc};
 use serde::de::DeserializeOwned;
 
 use crate::activity::{ActivitySummary, Profile};
-use crate::constants::{
-    ACTIVITY_SEARCH, CONNECT_API, DI_CLIENT_IDS, DI_GRANT_TYPE, DI_TOKEN_URL, NATIVE_HEADERS,
-    ORIGINAL_FILE, SOCIAL_PROFILE,
-};
-use crate::sign_in::Ticket;
-use crate::tokens::{Tokens, client_id_of};
+use crate::constants::{ACTIVITY_SEARCH, ORIGINAL_FILE, PERSONAL_API, TOKEN, USER_SETTINGS};
+use crate::credentials::Credentials;
 use crate::transport::{Request, Response, Transport};
 use crate::{Error, Result};
 
@@ -19,33 +15,8 @@ const PAGE: u32 = 50;
 /// Pages read at most, so a list that never ends cannot loop forever.
 const MAX_PAGES: u32 = 200;
 
-/// A token request on behalf of the OAuth client `client_id`.
-fn token_request(client_id: &str) -> Request {
-    let basic = base64::engine::general_purpose::STANDARD.encode(format!("{client_id}:"));
-    Request::post(DI_TOKEN_URL)
-        .headers(&NATIVE_HEADERS)
-        .header("Authorization", format!("Basic {basic}"))
-        .header("Accept", "application/json")
-        .header("Cache-Control", "no-cache")
-}
-
-/// The tokens in a token endpoint's answer, for the client asked as.
-fn read_tokens(r: &Response, client_id: &str, previous: Option<&Tokens>) -> Result<Tokens> {
-    #[derive(serde::Deserialize)]
-    struct Answer {
-        access_token: String,
-        refresh_token: Option<String>,
-    }
-    let a: Answer = json(r, "the token request")?;
-    let refresh = a
-        .refresh_token
-        .or_else(|| previous.and_then(|p| p.di_refresh_token.clone()));
-    Ok(Tokens {
-        di_client_id: Some(client_id_of(&a.access_token).unwrap_or_else(|| client_id.into())),
-        di_token: a.access_token,
-        di_refresh_token: refresh,
-    })
-}
+const JSON: &str = "application/json";
+const ZIP: &str = "application/zip, application/x-zip-compressed, application/octet-stream";
 
 fn json<T: DeserializeOwned>(r: &Response, what: &str) -> Result<T> {
     serde_json::from_slice(&r.body).map_err(|e| Error::Unexpected {
@@ -54,117 +25,108 @@ fn json<T: DeserializeOwned>(r: &Response, what: &str) -> Result<T> {
     })
 }
 
-/// Trades a service ticket from the sign-in page for tokens, trying the
-/// Connect app's client ids in turn.
-pub fn exchange_ticket(transport: &dyn Transport, ticket: &Ticket) -> Result<Tokens> {
-    let mut last = None;
-    for client_id in DI_CLIENT_IDS {
-        let r = transport.send(
-            &token_request(client_id)
-                .form("client_id", client_id)
-                .form("service_ticket", ticket.ticket.as_str())
-                .form("grant_type", DI_GRANT_TYPE)
-                .form("service_url", ticket.service_url.as_str()),
-        )?;
-        if r.status == 429 {
-            return Err(Error::RateLimited);
+/// Exchanges a Personal API key for an access token, which lasts a day.
+pub fn obtain_token(transport: &dyn Transport, api_key: &str) -> Result<String> {
+    let what = "the key exchange";
+    let r = transport.send(
+        &Request::post(format!("{PERSONAL_API}{TOKEN}"))
+            .header("Authorization", format!("ApiKey {}", api_key.trim()))
+            .header("Accept", "*/*"),
+    )?;
+    match r.status {
+        429 => return Err(Error::RateLimited),
+        400 | 401 | 403 => return Err(Error::KeyRefused),
+        status if !r.ok() => {
+            return Err(Error::Status {
+                status,
+                what: what.into(),
+            });
         }
-        if r.ok() {
-            return read_tokens(&r, client_id, None);
-        }
-        last = Some(r.status);
+        _ => {}
     }
-    Err(Error::Status {
-        status: last.unwrap_or(0),
-        what: "the sign-in ticket exchange".into(),
-    })
+    let token = String::from_utf8_lossy(&r.body).trim().to_string();
+    if token.is_empty() {
+        return Err(Error::Unexpected {
+            what: what.into(),
+            detail: "no token".into(),
+        });
+    }
+    Ok(token)
 }
 
-/// Calls the Connect API with a user's tokens. A refreshed token is handed
-/// to `on_refresh` at once, as the refresh token it replaces may no
-/// longer work.
+/// Calls the Personal API with a user's key. A newly obtained token is
+/// handed to `on_token`, to keep for later calls.
 pub struct Client<'a> {
     transport: &'a dyn Transport,
-    tokens: Tokens,
-    on_refresh: Box<dyn FnMut(&Tokens) -> Result<()> + 'a>,
+    credentials: Credentials,
+    on_token: Box<dyn FnMut(&Credentials) -> Result<()> + 'a>,
 }
 
 impl<'a> Client<'a> {
-    pub fn new(transport: &'a dyn Transport, tokens: Tokens) -> Self {
+    pub fn new(transport: &'a dyn Transport, credentials: Credentials) -> Self {
         Self {
             transport,
-            tokens,
-            on_refresh: Box::new(|_| Ok(())),
+            credentials,
+            on_token: Box::new(|_| Ok(())),
         }
     }
 
-    /// Calls `f` with every refreshed set of tokens, to save them.
-    pub fn on_refresh(mut self, f: impl FnMut(&Tokens) -> Result<()> + 'a) -> Self {
-        self.on_refresh = Box::new(f);
+    /// Calls `f` with the credentials whenever a new token is obtained, to
+    /// save them.
+    pub fn on_token(mut self, f: impl FnMut(&Credentials) -> Result<()> + 'a) -> Self {
+        self.on_token = Box::new(f);
         self
     }
 
-    pub fn tokens(&self) -> &Tokens {
-        &self.tokens
+    pub fn credentials(&self) -> &Credentials {
+        &self.credentials
     }
 
-    /// Renews the access token with the refresh token.
-    pub fn refresh(&mut self) -> Result<()> {
-        let (Some(refresh), Some(client_id)) = (
-            self.tokens.di_refresh_token.clone(),
-            self.tokens
-                .di_client_id
-                .clone()
-                .or_else(|| client_id_of(&self.tokens.di_token)),
-        ) else {
-            return Err(Error::SignedOut);
-        };
-        let r = self.transport.send(
-            &token_request(&client_id)
-                .form("grant_type", "refresh_token")
-                .form("client_id", client_id.as_str())
-                .form("refresh_token", refresh),
-        )?;
-        match r.status {
-            429 => return Err(Error::RateLimited),
-            400 | 401 | 403 => return Err(Error::SignedOut),
-            _ if !r.ok() => {
-                return Err(Error::Status {
-                    status: r.status,
-                    what: "the token refresh".into(),
-                });
-            }
-            _ => {}
-        }
-        self.tokens = read_tokens(&r, &client_id, Some(&self.tokens))?;
-        (self.on_refresh)(&self.tokens)
+    /// Obtains a new access token with the key.
+    pub fn renew_token(&mut self) -> Result<String> {
+        let token = obtain_token(self.transport, &self.credentials.api_key)?;
+        self.credentials.access_token = Some(token.clone());
+        (self.on_token)(&self.credentials)?;
+        Ok(token)
     }
 
-    /// GETs an API path: refreshes a token about to expire first, and
-    /// retries once with a fresh token when Garmin refuses one.
-    fn get(&mut self, path: &str, query: &[(&str, String)], what: &str) -> Result<Vec<u8>> {
-        if self.tokens.expires_soon(Utc::now()) {
-            self.refresh()?;
+    /// The access token, renewed first when there is none or it is about
+    /// to expire.
+    fn token(&mut self) -> Result<String> {
+        match self.credentials.usable_token(Utc::now()) {
+            Some(token) => Ok(token.to_string()),
+            None => self.renew_token(),
         }
-        let request = |tokens: &Tokens| {
+    }
+
+    /// GETs an API path, retrying once with a new token when Garmin
+    /// refuses the one it was sent with.
+    fn get(
+        &mut self,
+        path: &str,
+        query: &[(&str, String)],
+        accept: &str,
+        what: &str,
+    ) -> Result<Vec<u8>> {
+        let request = |token: &str| {
             query.iter().fold(
-                Request::get(format!("{CONNECT_API}{path}"))
-                    .headers(&NATIVE_HEADERS)
-                    .header("Authorization", format!("Bearer {}", tokens.di_token))
-                    .header("Accept", "*/*"),
+                Request::get(format!("{PERSONAL_API}{path}"))
+                    .header("Authorization", format!("Bearer {token}"))
+                    .header("Accept", accept),
                 |r, (k, v)| r.query(k, v),
             )
         };
-        let mut r = self.transport.send(&request(&self.tokens))?;
+        let token = self.token()?;
+        let mut r = self.transport.send(&request(&token))?;
         if r.status == 401 {
-            self.refresh()?;
-            r = self.transport.send(&request(&self.tokens))?;
+            let token = self.renew_token()?;
+            r = self.transport.send(&request(&token))?;
         }
         match r.status {
-            401 => Err(Error::SignedOut),
+            401 => Err(Error::KeyRefused),
             429 => Err(Error::RateLimited),
-            s if !r.ok() => Err(Error::Status {
-                status: s,
+            status if !r.ok() => Err(Error::Status {
+                status,
                 what: what.into(),
             }),
             _ => Ok(r.body),
@@ -177,13 +139,13 @@ impl<'a> Client<'a> {
         query: &[(&str, String)],
         what: &str,
     ) -> Result<T> {
-        let body = self.get(path, query, what)?;
+        let body = self.get(path, query, JSON, what)?;
         json(&Response { status: 200, body }, what)
     }
 
-    /// The signed-in user.
+    /// The key's owner.
     pub fn profile(&mut self) -> Result<Profile> {
-        self.get_json(SOCIAL_PROFILE, &[], "the profile request")
+        self.get_json(USER_SETTINGS, &[], "the profile request")
     }
 
     /// Activities that started on or after `since` (in the account's local
@@ -206,7 +168,7 @@ impl<'a> Client<'a> {
         }
         Err(Error::Unexpected {
             what: "the activity list".into(),
-            detail: format!("more than {} pages", MAX_PAGES),
+            detail: format!("more than {MAX_PAGES} pages"),
         })
     }
 
@@ -216,6 +178,7 @@ impl<'a> Client<'a> {
         self.get(
             &format!("{ORIGINAL_FILE}/{activity_id}"),
             &[],
+            ZIP,
             &format!("the download of activity {activity_id}"),
         )
     }
@@ -224,9 +187,11 @@ impl<'a> Client<'a> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::tokens::tests::{jwt, tokens_expiring};
+    use crate::credentials::tests::{credentials_expiring, token_expiring};
     use crate::transport::Method;
     use std::sync::Mutex;
+
+    const TOKEN_URL: &str = "https://personal.connectapi.garmin.com/personalapitoken-service/personal-api/personal-api-key/token";
 
     /// Answers requests from a script and records them.
     pub struct Fake {
@@ -261,91 +226,50 @@ pub(crate) mod tests {
         }
     }
 
-    fn form<'a>(r: &'a Request, key: &str) -> Option<&'a str> {
-        r.form
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.as_str())
+    /// Credentials whose token is good for a while yet.
+    fn fresh() -> Credentials {
+        credentials_expiring(Utc::now() + chrono::Duration::hours(12))
     }
 
-    fn token_answer(access: &str, refresh: Option<&str>) -> Response {
-        answer(
-            200,
-            serde_json::json!({"access_token": access, "refresh_token": refresh}).to_string(),
-        )
-    }
+    #[test]
+    fn exchanges_the_key_for_a_token() {
+        let fake = Fake::new(|_| answer(200, "a.b.c\n"));
+        assert_eq!(obtain_token(&fake, " KEY ").unwrap(), "a.b.c");
+        let r = &fake.sent()[0];
+        assert_eq!((r.method, r.url.as_str()), (Method::Post, TOKEN_URL));
+        assert_eq!(r.header_value("authorization"), Some("ApiKey KEY"));
 
-    fn ticket() -> Ticket {
-        Ticket {
-            ticket: "ST-1".into(),
-            service_url: crate::sign_in::service_url(),
+        for (status, refused) in [(401, true), (403, true), (400, true), (500, false)] {
+            let fake = Fake::new(move |_| answer(status, ""));
+            let e = obtain_token(&fake, "KEY").unwrap_err();
+            assert_eq!(matches!(e, Error::KeyRefused), refused, "{status}");
         }
-    }
-
-    #[test]
-    fn exchanges_a_ticket_trying_each_client_id() {
-        let access = jwt(serde_json::json!({"client_id": "FROM_TOKEN"}));
-        let token = access.clone();
-        let fake = Fake::new(move |r| {
-            if form(r, "client_id") == Some(DI_CLIENT_IDS[0]) {
-                answer(400, "")
-            } else {
-                token_answer(&token, Some("R"))
-            }
-        });
-        let t = exchange_ticket(&fake, &ticket()).unwrap();
-        assert_eq!(t.di_token, access);
-        assert_eq!(t.di_refresh_token.as_deref(), Some("R"));
-        assert_eq!(t.di_client_id.as_deref(), Some("FROM_TOKEN"));
-
-        let sent = fake.sent();
-        assert_eq!(sent.len(), 2);
-        let r = &sent[1];
-        assert_eq!((r.method, r.url.as_str()), (Method::Post, DI_TOKEN_URL));
-        assert_eq!(form(r, "service_ticket"), Some("ST-1"));
-        assert_eq!(form(r, "grant_type"), Some(DI_GRANT_TYPE));
-        assert_eq!(
-            form(r, "service_url"),
-            Some("https://sso.garmin.com/sso/embed")
-        );
-        let basic =
-            base64::engine::general_purpose::STANDARD.encode(format!("{}:", DI_CLIENT_IDS[1]));
-        assert_eq!(
-            r.header_value("authorization"),
-            Some(format!("Basic {basic}").as_str())
-        );
-        assert_eq!(r.header_value("x-app-ver"), Some("10861"));
-    }
-
-    #[test]
-    fn a_refused_ticket_is_an_error() {
-        let fake = Fake::new(|_| answer(401, ""));
-        assert!(matches!(
-            exchange_ticket(&fake, &ticket()),
-            Err(Error::Status { status: 401, .. })
-        ));
-        assert_eq!(fake.sent().len(), DI_CLIENT_IDS.len());
         let limited = Fake::new(|_| answer(429, ""));
         assert!(matches!(
-            exchange_ticket(&limited, &ticket()),
+            obtain_token(&limited, "KEY"),
             Err(Error::RateLimited)
+        ));
+        let empty = Fake::new(|_| answer(200, " "));
+        assert!(matches!(
+            obtain_token(&empty, "KEY"),
+            Err(Error::Unexpected { .. })
         ));
     }
 
     #[test]
-    fn refreshes_a_token_about_to_expire_and_saves_it_at_once() {
-        let fresh = jwt(serde_json::json!({"exp": Utc::now().timestamp() + 3600}));
-        let token = fresh.clone();
+    fn obtains_a_token_when_it_nears_expiry_and_saves_it_at_once() {
+        let new = token_expiring(Utc::now() + chrono::Duration::hours(24));
+        let token = new.clone();
         let fake = Fake::new(move |r| {
-            if r.url == DI_TOKEN_URL {
-                token_answer(&token, None)
+            if r.url == TOKEN_URL {
+                answer(200, token.clone())
             } else {
                 answer(200, r#"{"displayName": "me"}"#)
             }
         });
         let saved = Mutex::new(Vec::new());
-        let mut client = Client::new(&fake, tokens_expiring(Utc::now()))
-            .on_refresh(|t| Ok(saved.lock().unwrap().push(t.clone())));
+        let mut client = Client::new(&fake, credentials_expiring(Utc::now()))
+            .on_token(|c| Ok(saved.lock().unwrap().push(c.clone())));
         assert_eq!(
             client.profile().unwrap().display_name.as_deref(),
             Some("me")
@@ -353,29 +277,28 @@ pub(crate) mod tests {
         drop(client);
 
         let sent = fake.sent();
-        assert_eq!(form(&sent[0], "grant_type"), Some("refresh_token"));
-        assert_eq!(form(&sent[0], "refresh_token"), Some("refresh"));
-        assert_eq!(form(&sent[0], "client_id"), Some("C"));
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[0].header_value("Authorization"), Some("ApiKey KEY"));
+        assert_eq!(
+            sent[1].url,
+            "https://personal.connectapi.garmin.com/userprofile-service/userprofile/settings"
+        );
         assert_eq!(
             sent[1].header_value("Authorization"),
-            Some(format!("Bearer {fresh}").as_str())
+            Some(format!("Bearer {new}").as_str())
         );
         let saved = saved.into_inner().unwrap();
         assert_eq!(saved.len(), 1);
-        assert_eq!(saved[0].di_token, fresh);
-        assert_eq!(
-            saved[0].di_refresh_token.as_deref(),
-            Some("refresh"),
-            "kept when the answer has none"
-        );
+        assert_eq!(saved[0].access_token.as_deref(), Some(new.as_str()));
+        assert_eq!(saved[0].api_key, "KEY");
     }
 
     #[test]
-    fn a_refused_token_is_refreshed_and_the_request_retried_once() {
+    fn a_refused_token_is_renewed_and_the_request_retried_once() {
         let calls = Mutex::new(0);
         let fake = Fake::new(move |r| {
-            if r.url == DI_TOKEN_URL {
-                return token_answer("new", Some("R2"));
+            if r.url == TOKEN_URL {
+                return answer(200, "new");
             }
             let mut n = calls.lock().unwrap();
             *n += 1;
@@ -385,34 +308,30 @@ pub(crate) mod tests {
                 answer(200, "[]")
             }
         });
-        let tokens = tokens_expiring(Utc::now() + chrono::Duration::hours(2));
-        let mut client = Client::new(&fake, tokens);
+        let mut client = Client::new(&fake, fresh());
         assert!(
             client
                 .activities_since(NaiveDate::from_ymd_opt(2026, 1, 1).unwrap())
                 .unwrap()
                 .is_empty()
         );
-        assert_eq!(client.tokens().di_token, "new");
+        assert_eq!(client.credentials().access_token.as_deref(), Some("new"));
         assert_eq!(fake.sent().len(), 3);
 
-        // Refused again after refreshing: signed out.
+        // Refused again with a new token: the key is no good.
         let refused = Fake::new(|r| {
-            if r.url == DI_TOKEN_URL {
-                token_answer("new", None)
+            if r.url == TOKEN_URL {
+                answer(200, "new")
             } else {
                 answer(401, "")
             }
         });
-        let mut client = Client::new(
-            &refused,
-            tokens_expiring(Utc::now() + chrono::Duration::hours(2)),
-        );
-        assert!(matches!(client.profile(), Err(Error::SignedOut)));
-        // A refused refresh token is signed out too.
-        let gone = Fake::new(|_| answer(400, r#"{"error":"invalid_grant"}"#));
-        let mut client = Client::new(&gone, tokens_expiring(Utc::now()));
-        assert!(matches!(client.profile(), Err(Error::SignedOut)));
+        let mut client = Client::new(&refused, fresh());
+        assert!(matches!(client.profile(), Err(Error::KeyRefused)));
+        // As is a key Garmin will not exchange.
+        let gone = Fake::new(|_| answer(401, ""));
+        let mut client = Client::new(&gone, Credentials::new("KEY"));
+        assert!(matches!(client.profile(), Err(Error::KeyRefused)));
     }
 
     #[test]
@@ -432,8 +351,7 @@ pub(crate) mod tests {
                 .collect();
             answer(200, serde_json::to_vec(&page).unwrap())
         });
-        let tokens = tokens_expiring(Utc::now() + chrono::Duration::hours(2));
-        let mut client = Client::new(&fake, tokens);
+        let mut client = Client::new(&fake, fresh());
         let since = NaiveDate::from_ymd_opt(2026, 3, 4).unwrap();
         let list = client.activities_since(since).unwrap();
         assert_eq!(list.len(), PAGE as usize + 3);
@@ -441,8 +359,9 @@ pub(crate) mod tests {
         assert_eq!(sent.len(), 2);
         assert_eq!(
             sent[0].url,
-            "https://connectapi.garmin.com/activitylist-service/activities/search/activities"
+            "https://personal.connectapi.garmin.com/activitylist-service/activities/search/activities"
         );
+        assert_eq!(sent[0].header_value("accept"), Some(JSON));
         assert!(
             sent[0]
                 .query
@@ -461,13 +380,14 @@ pub(crate) mod tests {
                 answer(429, "")
             }
         });
-        let tokens = tokens_expiring(Utc::now() + chrono::Duration::hours(2));
-        let mut client = Client::new(&fake, tokens);
+        let mut client = Client::new(&fake, fresh());
         assert_eq!(client.original(42).unwrap(), b"zip");
+        let sent = fake.sent();
         assert_eq!(
-            fake.sent()[0].url,
-            "https://connectapi.garmin.com/download-service/files/activity/42"
+            sent[0].url,
+            "https://personal.connectapi.garmin.com/download-service/files/activity/42"
         );
+        assert_eq!(sent[0].header_value("accept"), Some(ZIP));
         assert!(matches!(
             client.original(7),
             Err(Error::Status { status: 404, .. })

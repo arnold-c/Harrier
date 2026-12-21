@@ -254,7 +254,9 @@
     display: grid;
     gap: 8px;
   }
-  .content :global(.fields > label) {
+  /* `.field`: a row like a label's, with nothing to edit. */
+  .content :global(.fields > label),
+  .content :global(.fields > .field) {
     display: grid;
     grid-template-columns: 160px 1fr;
     gap: 8px;

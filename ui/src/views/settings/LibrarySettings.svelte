@@ -54,7 +54,7 @@
 <FeedbackLine {feedback} />
 <div class="fields">
   {#if served}
-    <label>Location <span class="row"><code class="grow">{location}</code><span class="muted">on the server</span></span></label>
+    <div class="field">Location <span class="row"><code class="grow">{location}</code><span class="muted">on the server</span></span></div>
   {:else}
     <label>Location <span class="row"><code class="grow">{location}</code><button onclick={moveLibrary}>Change…</button></span></label>
   {/if}

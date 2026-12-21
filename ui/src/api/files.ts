@@ -64,7 +64,8 @@ export async function upload(files: File[], send: Fetch = fetch): Promise<Upload
     paths.push(saved.path);
     folder = saved.folder;
   }
-  const top = files[0].webkitRelativePath.split("/")[0];
+  // Empty, or missing in some environments, unless a folder was picked.
+  const top = (files[0].webkitRelativePath || "").split("/")[0];
   return { folder, paths, root: top ? `${folder}/${top}` : null };
 }
 

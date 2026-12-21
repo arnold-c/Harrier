@@ -56,16 +56,21 @@ install dest="/Applications":
     rm -rf "{{dest}}/Harrier.app"
     cp -R target/release/bundle/macos/Harrier.app "{{dest}}/"
 
-# Builds the UI into ui/dist and serves it; open http://127.0.0.1:3100
+# Builds the UI into ui/dist and serves it; open http://127.0.0.1:<port>
 # here. After UI changes, `yarn build` and reload: the server reads
 # ui/dist on every request. Without a library, it serves the app's
 # (~/Library/Application Support/Harrier): quit the app first.
 # Serve a library to other computers, e.g. `just serve /tmp/lib https://mini.tailnet.ts.net`.
-serve library="" origin="":
+serve library="" origin="" port="3100":
     yarn build
-    cargo run -p harrier-server -- --ui ui/dist \
+    cargo run -p harrier-server -- --ui ui/dist --listen 127.0.0.1:{{port}} \
         {{ if library != "" { "--library " + quote(library) } else { "" } }} \
         {{ if origin != "" { "--origin " + quote(origin) } else { "" } }}
+
+# `just serve` on port 3101, beside a harrier-server on 3100 (such as
+# `brew services`). Give it a copy of the library: the other server
+# holds the lock on its own, e.g. `just serve-dev ~/harrier-dev-lib`.
+serve-dev library="" origin="": (serve library origin "3101")
 
 # Build harrier-server with the UI built in, into target/release.
 server-build:

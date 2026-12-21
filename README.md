@@ -57,6 +57,7 @@ just dev-restartable       # run it so restarts work (switching library or serve
 just bundle                # universal .app and .dmg (macOS)
 just install               # build and install in /Applications (macOS)
 just serve /tmp/lib        # serve a library and ui/dist on http://127.0.0.1:3100
+just serve-dev /tmp/lib    # the same on port 3101, beside a running server
 ```
 
 The CLI works on any platform:

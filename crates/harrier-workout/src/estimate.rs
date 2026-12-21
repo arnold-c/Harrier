@@ -9,7 +9,9 @@ use harrier_metrics::pmc::LoadModel;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::model::{StepIntensity, StepLength, Workout, WorkoutStep};
+use crate::model::{
+    StepIntensity, StepLength, StepTarget, TargetKind, ValueRange, Workout, WorkoutStep,
+};
 use crate::resolve::{Context, Measure, ResolvedTarget};
 
 /// Seconds a press-the-lap-button step is taken to last.
@@ -144,7 +146,37 @@ pub struct PreviewStep {
     pub if_end: f64,
     pub target: Option<ResolvedTarget>,
     pub label: Option<String>,
+    /// Index path from the workout's top items down to the step this one
+    /// repeats, so an edit made on the drawing reaches the step.
+    pub path: Vec<u32>,
+    /// How the step's target maps to intensity factor; `None` without a
+    /// target whose intensity can be worked out.
+    pub scale: Option<TargetScale>,
 }
+
+/// How a step's target maps to intensity factor, so a drawing can turn a
+/// new intensity back into a target of the same kind.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TargetScale {
+    /// IF = `offset` + `slope` × a value of the target's range: watts,
+    /// bpm, m/s or a percentage.
+    Linear { offset: f64, slope: f64 },
+    /// The ranges the target can move through keeping its width, easiest
+    /// first: zones, RPE or RIR.
+    Levels { levels: Vec<TargetLevel> },
+}
+
+/// One range a stepped target can take, and the step's mean intensity
+/// factor there.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+pub struct TargetLevel {
+    pub range: ValueRange,
+    pub intensity_factor: f64,
+}
+
+/// RPE and RIR move in half points.
+const SCALE_STEP: f64 = 0.5;
 
 impl Context<'_> {
     /// The workout's estimate on this context's date.
@@ -163,7 +195,7 @@ impl Context<'_> {
         let mut e = Estimate::default();
         let mut steps = Vec::new();
         let mut trimp = 0.0;
-        for step in w.expanded() {
+        for (path, step) in w.expanded_with_paths() {
             let effort = ctx.effort(step);
             let seconds = ctx.seconds(step, &effort);
             steps.push(PreviewStep {
@@ -174,6 +206,10 @@ impl Context<'_> {
                 if_end: effort.if_end,
                 target: step.target.as_ref().and_then(|t| ctx.resolve(t)),
                 label: step.label.clone(),
+                path,
+                scale: step
+                    .target
+                    .and_then(|t| ctx.target_scale(step.intensity, t)),
             });
             e.duration_s += seconds;
             e.distance_m += match step.length {
@@ -227,14 +263,79 @@ impl Context<'_> {
         }
     }
 
+    /// How `target` maps to intensity factor on a step of `intensity`:
+    /// linear for the continuous kinds, else the levels it can step
+    /// through. `None` when no threshold or zone set gives it an
+    /// intensity.
+    fn target_scale(&self, intensity: StepIntensity, target: StepTarget) -> Option<TargetScale> {
+        let mean_if = |range: ValueRange| -> Option<f64> {
+            let t = StepTarget { range, ..target };
+            self.resolve(&t)?;
+            Some(self.effort_of(intensity, Some(&t)).mean_if())
+        };
+        let width = target.range.high - target.range.low;
+        let levels = |lows: Vec<f64>| -> Option<TargetScale> {
+            let mut levels: Vec<TargetLevel> = lows
+                .into_iter()
+                .filter_map(|low| {
+                    let range = ValueRange {
+                        low,
+                        high: low + width,
+                    };
+                    Some(TargetLevel {
+                        range,
+                        intensity_factor: mean_if(range)?,
+                    })
+                })
+                .collect();
+            levels.sort_by(|a, b| a.intensity_factor.total_cmp(&b.intensity_factor));
+            let spread = levels.last()?.intensity_factor - levels.first()?.intensity_factor;
+            (spread > 1e-9).then_some(TargetScale::Levels { levels })
+        };
+        let halves = |from: f64, to: f64| -> Vec<f64> {
+            let n = ((to - width - from) / SCALE_STEP).floor().max(-1.0) as i64;
+            (0..=n).map(|i| from + i as f64 * SCALE_STEP).collect()
+        };
+        match target.kind {
+            TargetKind::Zone { zone_kind } => {
+                let n = self.zone_count(zone_kind)? as f64;
+                let top = (n - width).floor() as i64;
+                levels((1..=top).map(|z| z as f64).collect())
+            }
+            TargetKind::Rpe => levels(halves(1.0, 10.0)),
+            TargetKind::Rir => levels(halves(0.0, 5.0)),
+            TargetKind::Weight => None,
+            TargetKind::Percent { .. }
+            | TargetKind::Power
+            | TargetKind::HeartRate
+            | TargetKind::Speed => {
+                let v0 = target.range.mid();
+                let v1 = v0 + (v0.abs() * 0.1).max(0.1);
+                let (i0, i1) = (
+                    mean_if(ValueRange::single(v0))?,
+                    mean_if(ValueRange::single(v1))?,
+                );
+                let slope = (i1 - i0) / (v1 - v0);
+                (slope.abs() > 1e-9).then_some(TargetScale::Linear {
+                    offset: i0 - slope * v0,
+                    slope,
+                })
+            }
+        }
+    }
+
     fn effort(&self, step: &WorkoutStep) -> Effort {
-        let fallback = match step.intensity {
+        self.effort_of(step.intensity, step.target.as_ref())
+    }
+
+    fn effort_of(&self, intensity: StepIntensity, target: Option<&StepTarget>) -> Effort {
+        let fallback = match intensity {
             StepIntensity::Active => 0.7,
             StepIntensity::Warmup | StepIntensity::Cooldown => 0.6,
             StepIntensity::Recovery => 0.5,
             StepIntensity::Rest => 0.0,
         };
-        let Some(t) = step.target.as_ref().and_then(|t| self.resolve(t)) else {
+        let Some(t) = target.and_then(|t| self.resolve(t)) else {
             return Effort::steady(fallback);
         };
         let ends = |f: &dyn Fn(f64) -> Option<f64>| -> Option<(f64, f64)> {
@@ -409,6 +510,73 @@ mod tests {
         assert!((steps[1].if_start - 1.2).abs() < 1e-9);
         assert_eq!(steps[1].target.unwrap().range.low, 300.0);
         assert_eq!(e.duration_s, 1800.0);
+    }
+
+    #[test]
+    fn preview_steps_name_the_step_they_repeat() {
+        let p = profile();
+        let ctx = Context::new(&p, Sport::Bike, day());
+        let (_, steps) = ctx.preview(&workout(Sport::Bike, "- 10m Z1\n2x\n- 5m 120%\n- 5m 60%"));
+        let paths: Vec<Vec<u32>> = steps.iter().map(|s| s.path.clone()).collect();
+        assert_eq!(
+            paths,
+            [vec![0], vec![1, 0], vec![1, 1], vec![1, 0], vec![1, 1]]
+        );
+    }
+
+    #[test]
+    fn linear_scales_give_back_the_step_intensity() {
+        let p = profile();
+        let ctx = Context::new(&p, Sport::Bike, day());
+        let (_, steps) = ctx.preview(&workout(Sport::Bike, "- 5m 120%\n- 5m 200W\n- 5m 150bpm"));
+        for (s, value) in steps.iter().zip([120.0, 200.0, 150.0]) {
+            let Some(TargetScale::Linear { offset, slope }) = s.scale else {
+                panic!("{:?}", s.scale);
+            };
+            assert!((offset + slope * value - s.if_start).abs() < 1e-9, "{s:?}");
+        }
+        let Some(TargetScale::Linear { offset, slope }) = steps[1].scale else {
+            unreachable!()
+        };
+        assert!(
+            offset.abs() < 1e-9 && (slope - 1.0 / 250.0).abs() < 1e-12,
+            "watts over FTP"
+        );
+    }
+
+    #[test]
+    fn zone_scales_step_through_the_zone_set() {
+        let p = profile();
+        let ctx = Context::new(&p, Sport::Bike, day());
+        let (_, steps) = ctx.preview(&workout(Sport::Bike, "- 10m Z2\n- 10m"));
+        let Some(TargetScale::Levels { levels }) = &steps[0].scale else {
+            panic!("{:?}", steps[0].scale);
+        };
+        let lows: Vec<f64> = levels.iter().map(|l| l.range.low).collect();
+        assert_eq!(lows, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0], "six power zones");
+        assert!((levels[1].intensity_factor - steps[0].if_start).abs() < 1e-9);
+        assert!(steps[1].scale.is_none(), "no target, nothing to scale");
+    }
+
+    #[test]
+    fn rpe_scales_keep_the_range_width() {
+        let p = profile();
+        let ctx = Context::new(&p, Sport::Run, day());
+        let (_, steps) = ctx.preview(&workout(Sport::Run, "- 10m RPE 6-7"));
+        let Some(TargetScale::Levels { levels }) = &steps[0].scale else {
+            panic!("{:?}", steps[0].scale);
+        };
+        assert_eq!(levels.len(), 17, "1-2 up to 9-10 in half points");
+        assert!(
+            levels
+                .iter()
+                .all(|l| (l.range.high - l.range.low - 1.0).abs() < 1e-9)
+        );
+        assert!(
+            levels
+                .windows(2)
+                .all(|w| w[0].intensity_factor <= w[1].intensity_factor)
+        );
     }
 
     #[test]

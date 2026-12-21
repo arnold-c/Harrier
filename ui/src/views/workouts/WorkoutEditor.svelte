@@ -2,7 +2,8 @@
   // Edits one workout two ways at once: the step editor and the text
   // format. Either updates the other: steps print to text (unless the text
   // is being typed), and valid text replaces the steps. A profile chart and
-  // the estimate follow the draft, resolved on `date`. The caller supplies
+  // the estimate follow the draft, resolved on `date`; dragging the chart's
+  // steps edits the draft a third way. The caller supplies
   // the save actions, so the same editor serves library and planned
   // workouts. The dialog keeps a fixed height: the steps and the text fill
   // what the fields and chart leave, each scrolling on its own, and the
@@ -171,7 +172,14 @@
         {#if extra}{@render extra()}{/if}
 
         {#if preview}
-          <WorkoutChart steps={preview.steps} {sport} />
+          <WorkoutChart
+            steps={preview.steps}
+            {sport}
+            items={draft.workout.items}
+            pool={draft.workout.pool_length_m}
+            {readonly}
+            onchange={(items) => (draft.workout.items = items)}
+          />
           <p class="summary">
             {duration(preview.estimate.duration_s)}
             {#if preview.estimate.distance_m > 0}· {distance(preview.estimate.distance_m, $sportUnits(sport, draft.workout.sub_sport))}{/if}

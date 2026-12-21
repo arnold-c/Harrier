@@ -2289,6 +2289,16 @@ export type PreviewStep = {
 	if_end: number,
 	target: ResolvedTarget | null,
 	label: string | null,
+	/**
+	 *  Index path from the workout's top items down to the step this one
+	 *  repeats, so an edit made on the drawing reaches the step.
+	 */
+	path: number[],
+	/**
+	 *  How the step's target maps to intensity factor; `None` without a
+	 *  target whose intensity can be worked out.
+	 */
+	scale: TargetScale | null,
 };
 
 export type Priority = "A" | "B" | "C";
@@ -2749,6 +2759,31 @@ export type TargetKind =
 { type: "rir" } | 
 /**  A strength load, kg. */
 { type: "weight" };
+
+/**
+ *  One range a stepped target can take, and the step's mean intensity
+ *  factor there.
+ */
+export type TargetLevel = {
+	range: ValueRange,
+	intensity_factor: number,
+};
+
+/**
+ *  How a step's target maps to intensity factor, so a drawing can turn a
+ *  new intensity back into a target of the same kind.
+ */
+export type TargetScale = 
+/**
+ *  IF = `offset` + `slope` × a value of the target's range: watts,
+ *  bpm, m/s or a percentage.
+ */
+{ kind: "linear"; offset: number; slope: number } | 
+/**
+ *  The ranges the target can move through keeping its width, easiest
+ *  first: zones, RPE or RIR.
+ */
+{ kind: "levels"; levels: TargetLevel[] };
 
 /**  Structured workout contents for a template. */
 export type TemplateContents = { kind: "rest" } | { kind: "endurance"; intervals: IntervalBlock[] } | { kind: "strength"; exercises: ExerciseBlock[] };

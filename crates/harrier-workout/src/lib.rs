@@ -16,7 +16,7 @@ pub mod taper;
 pub mod templates;
 pub mod text;
 
-pub use estimate::{Estimate, PreviewStep};
+pub use estimate::{Estimate, PreviewStep, TargetLevel, TargetScale};
 pub use library::{LibraryWorkout, builtin_workout, builtin_workouts};
 pub use lifts::lifts;
 pub use model::{

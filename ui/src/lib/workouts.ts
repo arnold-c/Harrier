@@ -227,6 +227,21 @@ export function appendAt(items: WorkoutItem[], path: Path, item: WorkoutItem): W
   return updateAt(items, path, (b) => withChildren(b, [...children(b), item]));
 }
 
+/** The item at `path`, or undefined when there is none. */
+export function itemAt(items: WorkoutItem[], path: Path): WorkoutItem | undefined {
+  const [i, ...rest] = path;
+  const item = items[i];
+  return item && rest.length > 0 ? itemAt(children(item), rest) : item;
+}
+
+/** `items` with `item` put right after the item at `path`, among its siblings. */
+export function insertAfter(items: WorkoutItem[], path: Path, item: WorkoutItem): WorkoutItem[] {
+  const parent = path.slice(0, -1);
+  const i = path[path.length - 1];
+  const insert = (list: WorkoutItem[]) => [...list.slice(0, i + 1), item, ...list.slice(i + 1)];
+  return parent.length === 0 ? insert(items) : updateAt(items, parent, (b) => withChildren(b, insert(children(b))));
+}
+
 /** `items` with the item at `path` moved `by` places among its siblings. */
 export function moveAt(items: WorkoutItem[], path: Path, by: number): WorkoutItem[] {
   const parent = path.slice(0, -1);

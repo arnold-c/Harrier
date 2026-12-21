@@ -107,6 +107,14 @@ impl<'a> Context<'a> {
         })
     }
 
+    /// How many zones the zone set of `kind` in effect has.
+    pub fn zone_count(&self, kind: ZoneKind) -> Option<usize> {
+        let set = self
+            .profile
+            .zones(kind, self.sport, self.sub_sport, self.date)?;
+        Some(set.bounds.len())
+    }
+
     /// From the lower edge of zone `low` to the top of zone `high`;
     /// fractional zones interpolate within a zone.
     fn zones(&self, kind: ZoneKind, r: ValueRange) -> Option<ValueRange> {

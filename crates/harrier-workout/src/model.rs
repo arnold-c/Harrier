@@ -172,22 +172,37 @@ pub enum TargetKind {
 impl Workout {
     /// Every step in the order it is done, repeats expanded.
     pub fn expanded(&self) -> Vec<&WorkoutStep> {
+        self.expanded_with_paths()
+            .into_iter()
+            .map(|(_, s)| s)
+            .collect()
+    }
+
+    /// Every step in the order it is done, repeats expanded, each with the
+    /// index path from the top items down to the step it repeats.
+    pub fn expanded_with_paths(&self) -> Vec<(Vec<u32>, &WorkoutStep)> {
         let mut out = Vec::new();
-        expand(&self.items, &mut out);
+        expand(&self.items, &mut Vec::new(), &mut out);
         out
     }
 }
 
-fn expand<'a>(items: &'a [WorkoutItem], out: &mut Vec<&'a WorkoutStep>) {
-    for item in items {
+fn expand<'a>(
+    items: &'a [WorkoutItem],
+    path: &mut Vec<u32>,
+    out: &mut Vec<(Vec<u32>, &'a WorkoutStep)>,
+) {
+    for (i, item) in items.iter().enumerate() {
+        path.push(i as u32);
         match item {
-            WorkoutItem::Step(s) => out.push(s),
+            WorkoutItem::Step(s) => out.push((path.clone(), s)),
             WorkoutItem::Block(b) => {
                 for _ in 0..b.repeat {
-                    expand(&b.items, out);
+                    expand(&b.items, path, out);
                 }
             }
         }
+        path.pop();
     }
 }
 

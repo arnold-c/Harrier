@@ -63,6 +63,7 @@
   import OverviewView from "../views/overview/OverviewView.svelte";
   import CalendarView from "../views/calendar/CalendarView.svelte";
   import PlanView from "../views/plan/PlanView.svelte";
+  import TodayPanel from "../views/plan/TodayPanel.svelte";
   import SegmentsView from "../views/segments/SegmentsView.svelte";
   import AthleteView from "../views/athlete/AthleteView.svelte";
   import AthleteSettingsDialog from "../views/athlete/AthleteSettingsDialog.svelte";
@@ -253,6 +254,7 @@
       <button class="primary" onclick={importFilesDialog}>Import…</button>
       <button class="icon" onclick={() => openSettings()} title={`Settings${shortcutHint($bindings, "settings")}`} aria-label="Settings">⚙</button>
     </nav>
+    <TodayPanel />
     <main>
       {#if $tab === "activities"}
         <ActivitiesView />

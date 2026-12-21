@@ -1,9 +1,9 @@
 <script lang="ts">
-  // Which planners the Plan tab offers and which it opens on. With the
-  // adaptive planner off, the Plan tab is the manual planner alone and the
-  // Calendar and Activities tabs leave out tomorrow's suggested session.
+  // Which planners the Plan tab offers and which it opens on, and whether
+  // a banner above the Calendar and Activities tabs shows the next workout
+  // on the calendar (off by default).
   import { PLAN_PAGES, type PlanPage } from "../../lib/plan-calendar";
-  import { plannerPrefs, savePlannerPrefs } from "../../state/planner";
+  import { nextWorkoutBanner, plannerPrefs, saveNextWorkoutBanner, savePlannerPrefs } from "../../state/planner";
   import { Feedback } from "./feedback.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
 
@@ -17,7 +17,7 @@
 </p>
 <FeedbackLine {feedback} />
 <div class="fields">
-  <label title="Show the adaptive plan on the Plan tab and tomorrow's suggested session on the Calendar and Activities tabs">
+  <label title="Show the adaptive plan on the Plan tab">
     <input
       type="checkbox"
       checked={$plannerPrefs.adaptive}
@@ -34,5 +34,13 @@
     >
       {#each PLAN_PAGES as p (p.page)}<option value={p.page}>{p.label}</option>{/each}
     </select>
+  </label>
+  <label title="Today's workouts on the calendar still to do, or tomorrow's when today has none left. The adaptive planner's suggestions don't count until they are on the calendar.">
+    <input
+      type="checkbox"
+      checked={$nextWorkoutBanner}
+      onchange={(e) => feedback.run(() => saveNextWorkoutBanner((e.target as HTMLInputElement).checked), "Saved.")}
+    />
+    Show the next planned workout above the Calendar and Activities tabs
   </label>
 </div>

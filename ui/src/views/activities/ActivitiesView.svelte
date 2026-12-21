@@ -14,7 +14,6 @@
   import MergePicker from "../merge/MergePicker.svelte";
   import ActivityList from "./ActivityList.svelte";
   import ActivityPane from "./ActivityPane.svelte";
-  import TodayPanel from "../plan/TodayPanel.svelte";
 
   let merging = $state(false);
   /** The group dialog's group to edit, if any, and the activities to add. */
@@ -46,7 +45,6 @@
 </script>
 
 <div class="activities-wrap">
-  <TodayPanel />
   <div class="activities-body">
     <SplitView name="activities" width={320}>
       {#snippet side()}<ActivityList />{/snippet}

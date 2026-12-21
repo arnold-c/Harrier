@@ -21,7 +21,6 @@
   import { pickExportFolder } from "../../lib/dialog";
   import { notify } from "../../lib/ask";
   import DayPanel from "./DayPanel.svelte";
-  import TodayPanel from "../plan/TodayPanel.svelte";
   import WorkoutLibrary from "../workouts/WorkoutLibrary.svelte";
   import PlannedEditor from "../workouts/PlannedEditor.svelte";
   import PlanAlerts from "./PlanAlerts.svelte";
@@ -167,7 +166,6 @@
 
 <div class="page">
 <div class="calendar">
-  <TodayPanel />
   <div class="row bar">
     <button onclick={() => (anchor = shiftSpan(anchor, mode, -1))}>‹</button>
     <button onclick={() => (anchor = isoDate(new Date()))}>Today</button>

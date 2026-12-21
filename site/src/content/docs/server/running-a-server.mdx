@@ -42,6 +42,10 @@ This is optional. Without a server the app works as it always has.
    brew install arnold-c/tap/harrier-server
    ```
 
+   To run it without Homebrew, see
+   [Running it with launchd](#running-it-with-launchd) instead of this
+   step and steps 3 and 4.
+
 2. Put HTTPS in front of it. With Tailscale:
 
    ```sh
@@ -87,6 +91,72 @@ Server → Use this Mac's library…**. If the server can't be reached when
 Harrier opens, it offers to try again or to use the computer's own
 library.
 
+## Running it with launchd
+
+`brew services` is a front end to launchd, macOS's service manager. You
+can give launchd the server yourself instead.
+
+<Steps>
+
+1. Get `harrier-server` and put it in a folder of your own, such as
+   `~/.local/bin`: either from a
+   [release](https://github.com/arnold-c/Harrier/releases/latest)
+   (`harrier-server-<version>-macos-universal.tar.gz`),
+
+   ```sh
+   mkdir -p ~/.local/bin
+   curl -L https://github.com/arnold-c/Harrier/releases/download/v<version>/harrier-server-<version>-macos-universal.tar.gz \
+     | tar -xz -C ~/.local/bin
+   ```
+
+   or built from the source with `just server-build`, which leaves it in
+   `target/release/harrier-server`. A copy downloaded in a browser rather
+   than with `curl` is quarantined: clear that with
+   `xattr -d com.apple.quarantine ~/.local/bin/harrier-server`.
+
+2. Copy the template service definition into your launch agents:
+
+   ```sh
+   mkdir -p ~/Library/LaunchAgents
+   curl -o ~/Library/LaunchAgents/io.github.arnold-c.harrier-server.plist \
+     https://raw.githubusercontent.com/arnold-c/Harrier/main/crates/harrier-server/launchd/io.github.arnold-c.harrier-server.plist
+   sed -i '' "s/YOU/$(whoami)/g" ~/Library/LaunchAgents/io.github.arnold-c.harrier-server.plist
+   ```
+
+3. Open the file and set `HARRIER_ORIGIN` to the HTTPS address from step 2
+   of [Setting it up](#setting-it-up). Change `HARRIER_LIBRARY` to serve another library, and the first
+   path if you put the binary elsewhere. launchd expands neither `~` nor
+   `$HOME`, so keep every path in full.
+
+4. **Quit the Harrier app on that Mac**, then load the service. It starts
+   now and at every login:
+
+   ```sh
+   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.arnold-c.harrier-server.plist
+   ```
+
+</Steps>
+
+To manage it afterwards:
+
+```sh
+launchctl print gui/$(id -u)/io.github.arnold-c.harrier-server      # is it running?
+launchctl kickstart -k gui/$(id -u)/io.github.arnold-c.harrier-server # restart, e.g. after a new binary
+launchctl bootout gui/$(id -u)/io.github.arnold-c.harrier-server     # stop and unload
+```
+
+After editing the file, unload it with `bootout` and load it again with
+`bootstrap`. The log is `~/Library/Logs/harrier-server.log`.
+
+<Aside>
+  A launch agent runs while you are logged in, which suits a Mac mini that
+  logs in automatically. To start the server at boot without anyone
+  logging in, put the file in `/Library/LaunchDaemons` instead (owned by
+  root, mode 644), add a `UserName` key with your user name so the server
+  runs as you rather than as root, and load it with
+  `sudo launchctl bootstrap system /Library/LaunchDaemons/io.github.arnold-c.harrier-server.plist`.
+</Aside>
+
 ## What works differently
 
 - **Files you pick** — activity files, folders to import, CSVs, page and
@@ -106,8 +176,18 @@ library.
 
 - **"This server does not accept requests from that page's origin"**:
   the address you opened differs from `HARRIER_ORIGIN`. Add it (several
-  are separated by commas) and `brew services restart harrier-server`.
+  are separated by commas) and restart the server
+  (`brew services restart harrier-server`, or with launchd `bootout`
+  then `bootstrap`).
 - **"…is open in another Harrier app or harrier-server"**: the app on the
   server's Mac still has the library open. Quit it, or connect it to the
-  server.
-- The server's log is in `$(brew --prefix)/var/log/harrier-server.log`.
+  server. Until then the server stops at once and is restarted every few
+  seconds.
+- **The server can't read the library** ("operation not permitted" in the
+  log), for example on an external drive: macOS keeps background
+  processes out of some places without asking. Give `harrier-server` Full
+  Disk Access in **System Settings → Privacy & Security**, or keep the
+  library on the internal disk.
+- The server's log is in `$(brew --prefix)/var/log/harrier-server.log`
+  with Homebrew, or `~/Library/Logs/harrier-server.log` with the launchd
+  template.

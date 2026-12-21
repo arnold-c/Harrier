@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Runs harrier-server with launchd, without Homebrew. Copy it to
+  ~/Library/LaunchAgents/, replace YOU with your user name (`whoami`) and
+  set HARRIER_ORIGIN, then:
+
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.arnold-c.harrier-server.plist
+
+  launchd expands neither ~ nor $HOME: keep the paths full. See
+  "Running a server" in the documentation (site/src/content/docs/server/).
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>io.github.arnold-c.harrier-server</string>
+
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/YOU/.local/bin/harrier-server</string>
+  </array>
+
+  <key>EnvironmentVariables</key>
+  <dict>
+    <!-- Where the Garmin Connect sign-in is kept. -->
+    <key>HOME</key>
+    <string>/Users/YOU</string>
+    <!-- The library to serve: by default, the desktop app's. -->
+    <key>HARRIER_LIBRARY</key>
+    <string>/Users/YOU/Library/Application Support/Harrier</string>
+    <key>HARRIER_LISTEN</key>
+    <string>127.0.0.1:3100</string>
+    <!-- The HTTPS address you open from other computers, exactly as the
+         browser shows it. Several are separated by commas. -->
+    <key>HARRIER_ORIGIN</key>
+    <string>https://mac-mini.your-tailnet.ts.net</string>
+  </dict>
+
+  <!-- Start at login (or boot, as a LaunchDaemon) and restart if it stops. -->
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+
+  <key>StandardOutPath</key>
+  <string>/Users/YOU/Library/Logs/harrier-server.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/YOU/Library/Logs/harrier-server.log</string>
+</dict>
+</plist>

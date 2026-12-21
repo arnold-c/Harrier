@@ -29,6 +29,7 @@ crates/
   harrier-service   library, import pipeline, auto-import review, Garmin sync, merging, jobs, watcher, pages, plugins, backups
   harrier-query     data-request resolver used by every chart; LTTB; binary envelope
   harrier-api       the commands the app answers, by name, and the host they run in
+  harrier-server    `harrier-server`: one library and the UI over HTTP, for other computers
   harrier-cli       `harrier` command-line tool
 app/src-tauri       Tauri 2 shell (macOS)
 ui/                 Svelte 5 + TypeScript + d3 frontend

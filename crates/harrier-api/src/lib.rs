@@ -11,7 +11,11 @@
 pub mod commands;
 mod error;
 mod host;
+mod lock;
+mod origin;
 pub mod rpc;
 
 pub use error::{AppError, AppResult};
 pub use host::{Events, Host};
+pub use lock::LOCK_FILE;
+pub use origin::{origin_from_input, parse_origin};

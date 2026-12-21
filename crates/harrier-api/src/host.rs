@@ -18,6 +18,12 @@ use specta::Types;
 use specta::datatype::DataType;
 use specta::function::FunctionArg;
 
+use crate::lock::LibraryLock;
+
+/// How long to wait for another process to let go of the library, such as
+/// the app's previous process while it restarts.
+const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Where the host's events go: the app's window, or the server's open
 /// pages.
 pub trait Events: Send + Sync {
@@ -44,6 +50,8 @@ pub struct Host {
     food: Mutex<Option<FileWatcher>>,
     feed: Mutex<Option<FeedServer>>,
     garmin: Mutex<Option<Every>>,
+    /// Held while the host is open; dropped last.
+    _lock: LibraryLock,
 }
 
 /// Commands take the host first; it is not one of their arguments in the
@@ -55,9 +63,11 @@ impl FunctionArg for &Host {
 }
 
 impl Host {
-    /// Opens the library in `dir`, starts the job queue, and starts the
-    /// watchers, the feed and the schedule its options ask for.
+    /// Locks and opens the library in `dir`, starts the job queue, and
+    /// starts the watchers, the feed and the schedule its options ask for.
+    /// Fails when another app or server has the library open.
     pub fn open(dir: &Path, events: Arc<dyn Events>) -> Result<Self, String> {
+        let lock = LibraryLock::acquire(dir, LOCK_WAIT)?;
         let lib =
             Arc::new(Library::open(dir).map_err(|e| format!("opening {}: {e}", dir.display()))?);
         let jobs = Arc::new(Jobs::start(
@@ -73,6 +83,7 @@ impl Host {
             food: Mutex::new(None),
             feed: Mutex::new(None),
             garmin: Mutex::new(None),
+            _lock: lock,
         };
         host.start();
         Ok(host)

@@ -1,0 +1,118 @@
+//! `harrier-server`: one Harrier library served over HTTP, with the UI, for
+//! the desktop app and browsers on other computers (see
+//! `docs/adr/0001-optional-library-server.md`).
+//!
+//! It listens on a loopback address; Caddy or `tailscale serve` give it
+//! HTTPS on a private network. The API is the desktop app's commands:
+//!
+//! - `POST /api/invoke/<command>` with the arguments as a JSON object
+//!   answers JSON, or raw bytes for the stream commands; errors are
+//!   `{ "message": … }` with a 4xx status.
+//! - `GET /api/events` streams job progress and chart script changes as
+//!   server-sent events, each `{ "event": …, "payload": … }`.
+//! - `GET /api/version` names the server and its version.
+//!
+//! Every other `GET` is the UI. Requests that change state must carry an
+//! `Origin` the server was told to expect.
+
+mod desktop_only;
+mod events;
+mod http;
+mod ui;
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::thread::JoinHandle;
+
+use harrier_api::Host;
+
+pub use ui::Ui;
+
+/// How to run the server.
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// The library folder.
+    pub library: PathBuf,
+    /// The address to listen on, normally a loopback one.
+    pub listen: SocketAddr,
+    /// The origins pages may be served from, such as
+    /// `https://harrier.example.com` (see [`harrier_api::parse_origin`]).
+    pub origins: Vec<String>,
+    /// Where the UI comes from, if this server serves one.
+    pub ui: Option<Ui>,
+}
+
+/// What every request needs.
+struct State {
+    host: Host,
+    events: Arc<events::Broadcaster>,
+    origins: Vec<String>,
+    ui: Option<Ui>,
+}
+
+/// A running server; dropping it stops it.
+pub struct Server {
+    http: Arc<tiny_http::Server>,
+    addr: SocketAddr,
+    accept: Option<JoinHandle<()>>,
+}
+
+impl Server {
+    /// Opens the library and starts serving it.
+    pub fn start(config: Config) -> Result<Self, String> {
+        let events = Arc::new(events::Broadcaster::default());
+        let host = Host::open(&config.library, events.clone())?;
+        let http = Arc::new(
+            tiny_http::Server::http(config.listen)
+                .map_err(|e| format!("listening on {}: {e}", config.listen))?,
+        );
+        let addr = http
+            .server_addr()
+            .to_ip()
+            .ok_or_else(|| "not listening on an IP address".to_string())?;
+        let state = Arc::new(State {
+            host,
+            events,
+            origins: config.origins,
+            ui: config.ui,
+        });
+        let requests = http.clone();
+        let accept = std::thread::Builder::new()
+            .name("harrier-server".into())
+            .spawn(move || {
+                for request in requests.incoming_requests() {
+                    let state = state.clone();
+                    // A thread per request: event streams stay open.
+                    std::thread::spawn(move || http::handle(&state, request));
+                }
+            })
+            .map_err(|e| format!("starting the server: {e}"))?;
+        Ok(Self {
+            http,
+            addr,
+            accept: Some(accept),
+        })
+    }
+
+    /// The address it listens on.
+    pub fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// Serves until the process ends.
+    pub fn wait(mut self) {
+        if let Some(accept) = self.accept.take() {
+            let _ = accept.join();
+        }
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.http.unblock();
+        if let Some(accept) = self.accept.take() {
+            let _ = accept.join();
+        }
+    }
+}

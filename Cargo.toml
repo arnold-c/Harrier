@@ -12,6 +12,7 @@ members = [
   "crates/harrier-query",
   "crates/harrier-service",
   "crates/harrier-api",
+  "crates/harrier-server",
   "crates/harrier-cli",
   "app/src-tauri",
 ]
@@ -29,6 +30,7 @@ default-members = [
   "crates/harrier-query",
   "crates/harrier-service",
   "crates/harrier-api",
+  "crates/harrier-server",
   "crates/harrier-cli",
 ]
 

@@ -88,17 +88,14 @@ pub struct Http {
     last: Mutex<Option<Instant>>,
 }
 
-#[cfg(target_os = "macos")]
+/// rustls, for TLS 1.3, which the Personal API requires and macOS's
+/// Secure Transport (native-tls) lacks, checking certificates with the
+/// system's trust store.
 fn tls() -> ureq::tls::TlsConfig {
     ureq::tls::TlsConfig::builder()
-        .provider(ureq::tls::TlsProvider::NativeTls)
+        .provider(ureq::tls::TlsProvider::Rustls)
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .build()
-}
-
-#[cfg(not(target_os = "macos"))]
-fn tls() -> ureq::tls::TlsConfig {
-    ureq::tls::TlsConfig::default()
 }
 
 impl Http {
@@ -167,5 +164,38 @@ impl Transport for Http {
             .read_to_vec()
             .map_err(network)?;
         Ok(Response { status, body })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::constants::{PERSONAL_API, TOKEN};
+
+    #[test]
+    fn uses_rustls_with_the_systems_trust_store() {
+        let tls = tls();
+        assert_eq!(tls.provider(), ureq::tls::TlsProvider::Rustls);
+        assert!(matches!(
+            tls.root_certs(),
+            ureq::tls::RootCerts::PlatformVerifier
+        ));
+    }
+
+    /// Reaches Garmin over TLS 1.3, which refuses a made-up key.
+    #[test]
+    #[ignore = "needs the network"]
+    fn garmin_answers_over_tls_and_refuses_a_made_up_key() {
+        let r = Http::default()
+            .send(
+                &Request::post(format!("{PERSONAL_API}{TOKEN}"))
+                    .header("Authorization", "ApiKey not-a-key")
+                    .header("Accept", "*/*"),
+            )
+            .expect("a TLS connection to Garmin");
+        let body = String::from_utf8_lossy(&r.body);
+        eprintln!("HTTP {}: {body}", r.status);
+        assert!(matches!(r.status, 400 | 401 | 403));
+        assert!(!body.contains("Blocked"), "a proxy's answer, not Garmin's");
     }
 }

@@ -72,11 +72,12 @@ cannot be finished from the sandbox.
    come out the same) and `yarn test`. Then create a key on Garmin
    Connect and try it, CLI first: `cargo run -p harrier-cli -- garmin
    set-key`, `garmin sync`; then Settings → Import → Garmin Connect →
-   Save key. Untested against Garmin itself: that the token endpoint
-   answers the JWT as plain text (Garmin's Python client reads it so),
-   that a bad key gets 401 or 403, and that ureq's native-tls provider
-   connects on macOS. jj: `wqnnsvlx` is an empty revision left by a
-   `jj new` that raced a checkout: `jj abandon wqnnsvlx`.
+   Save key. A made-up key gets HTTP 401 over rustls from the sandbox
+   (`cargo test -p harrier-garmin -- --ignored`); untested: that a real
+   key's token comes back as plain text (Garmin's Python client reads it
+   so), and the platform verifier on macOS. jj: `wqnnsvlx` is an empty
+   revision left by a `jj new` that raced a checkout:
+   `jj abandon wqnnsvlx`.
 7. **Check the Athlete menu and new bindings on macOS.** The Athlete
    menu (`menu.rs`), the `weight_kg` activity edit and the athlete's
    `height_cm` and `zone_priorities` were written without compiling the
@@ -395,8 +396,10 @@ cannot be finished from the sandbox.
   original-file download (`download-service/files/activity/<id>`, a zip)
   and `userprofile-service/userprofile/settings` for the display name.
   Endpoints sit in `constants.rs`. Requests are a second apart; Garmin
-  publishes no rate limits. macOS builds use the system's TLS
-  (native-tls), other platforms rustls. Only the global host is used;
+  publishes no rate limits. TLS is rustls with the platform verifier
+  (the system's trust store) everywhere: the host needs TLS 1.3, and
+  native-tls on macOS (Secure Transport) stops at 1.2, failing with
+  "bad protocol version". Only the global host is used;
   China accounts would need `personal.connectapi.garmin.cn` (untested).
 - **Key** (Review): entered in Settings → Import → Garmin Connect
   (`garmin_set_key`, a shared command, so a server's settings page can

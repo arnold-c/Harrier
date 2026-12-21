@@ -113,6 +113,9 @@ cannot be finished from the sandbox.
      into main frames only). Check there that the file picker, folder
      picks (`webkitdirectory`), drops and downloads (Export library…)
      work in WKWebView, and keyboard shortcuts once the frame has focus;
+     the menu bar is there, its items run and show the page's shortcuts
+     (Cmd+, opens Settings), and File → Import Files… asks "Choose…"
+     before the picker (no user activation from a menu item);
      Use this Mac's library… goes back; stopping the server and
      relaunching shows the Try Again dialog.
    - jj: `yqllzvsy` and `ztxuqtky` are empty revisions left by `jj new`

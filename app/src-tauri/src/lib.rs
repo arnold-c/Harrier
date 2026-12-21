@@ -164,7 +164,12 @@ pub fn run() {
         .setup(move |app| {
             builder.mount_events(app);
             match state::saved_server(app.handle()) {
-                Some(origin) => server::open_server(app.handle(), origin),
+                Some(origin) => {
+                    // The server's pages get the menu bar's items through
+                    // server-frame.html.
+                    menu::install(app.handle())?;
+                    server::open_server(app.handle(), origin);
+                }
                 None => open_library(app.handle())?,
             }
             Ok(())

@@ -12,6 +12,7 @@ import type {
 } from "./bindings";
 import { decodeResults, decodeStreams } from "./raw";
 import type { DecodedResult, Streams } from "./raw";
+import { inAppShell, servedByServer } from "./server";
 
 export * from "./bindings";
 export type { DecodedResult, DecodedSeries, Streams } from "./raw";
@@ -27,6 +28,15 @@ export { disconnectApp, inAppShell, servedByServer, serverVersion } from "./serv
  */
 export function inTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+/**
+ * True when the app's menu bar runs the menu items and their shortcuts:
+ * in the app, with its own library or framing a server's pages
+ * (server.ts passes the items' actions in), but not in a browser.
+ */
+export function hasMenuBar(): boolean {
+  return inTauri() && (!servedByServer() || inAppShell());
 }
 
 /** A command error's message. */

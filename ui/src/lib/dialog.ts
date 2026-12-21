@@ -7,7 +7,7 @@
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { newDownload, downloadUrl, pickBrowserFiles, saveDownload, upload } from "../api/files";
 import { servedByServer } from "../api/server";
-import { askText } from "./ask";
+import { askConfirm, askText } from "./ask";
 
 export const ACTIVITY_EXTENSIONS = ["fit", "FIT", "gpx", "tcx", "gz", "csv", "json"];
 
@@ -25,9 +25,20 @@ function local(path: string): SaveTarget {
   return { path, where: path, finish: async () => {} };
 }
 
+/**
+ * The browser's file picker. Browsers open it only during a click or key
+ * press, which a menu bar item passed in by the app is not: then a button
+ * asks first.
+ */
+async function browserFiles(prompt: string, options: Parameters<typeof pickBrowserFiles>[0]): Promise<File[]> {
+  const activation = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
+  if (activation && !activation.isActive && !(await askConfirm(prompt, { action: "Choose…" }))) return [];
+  return pickBrowserFiles(options);
+}
+
 export async function pickActivityFiles(): Promise<string[]> {
   if (servedByServer()) {
-    const files = await pickBrowserFiles({ multiple: true, accept: ACTIVITY_EXTENSIONS });
+    const files = await browserFiles("Choose activity files to import", { multiple: true, accept: ACTIVITY_EXTENSIONS });
     return (await upload(files))?.paths ?? [];
   }
   const picked = await open({
@@ -40,13 +51,13 @@ export async function pickActivityFiles(): Promise<string[]> {
 
 /** A folder to read from. */
 export async function pickFolder(title = "Choose a folder"): Promise<string | null> {
-  if (servedByServer()) return (await upload(await pickBrowserFiles({ directory: true })))?.root ?? null;
+  if (servedByServer()) return (await upload(await browserFiles(title, { directory: true })))?.root ?? null;
   return nativeFolder(title);
 }
 
 /** A file to read. */
 export async function pickFile(name: string, extensions: string[]): Promise<string | null> {
-  if (servedByServer()) return (await upload(await pickBrowserFiles({ accept: extensions })))?.paths[0] ?? null;
+  if (servedByServer()) return (await upload(await browserFiles(`Choose a file: ${name}`, { accept: extensions })))?.paths[0] ?? null;
   return nativeFile(name, extensions);
 }
 

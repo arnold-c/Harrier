@@ -3,9 +3,10 @@
   The app's window while it is connected to a Harrier server: the server's
   pages in a frame filling the window. In a frame they get none of Tauri's
   IPC scripts (those go into the main frame only), so they talk to the
-  server over HTTP as in a browser (src/api/server.ts). The app sets
-  window.__HARRIER_SERVER_ORIGIN__; a server page asks to disconnect with
-  a "harrier-disconnect" message.
+  server over HTTP as in a browser (src/api/server.ts). This page links
+  them to the app: it passes the menu bar's items in, and the pages'
+  menu shortcuts and requests to disconnect out. The app sets
+  window.__HARRIER_SERVER_ORIGIN__.
 -->
 <html lang="en">
   <head>
@@ -31,14 +32,25 @@
   <body>
     <iframe id="server" title="Harrier" allow="clipboard-read; clipboard-write; fullscreen"></iframe>
     <script>
+      const tauri = window.__TAURI_INTERNALS__;
       const origin = window.__HARRIER_SERVER_ORIGIN__;
       const frame = document.getElementById("server");
       frame.addEventListener("load", () => frame.focus());
       frame.src = `${origin}/`;
+
+      // A menu bar item was chosen: the pages run its action.
+      tauri.invoke("plugin:event|listen", {
+        event: "menu-action",
+        target: { kind: "Any" },
+        handler: tauri.transformCallback((e) => {
+          frame.contentWindow?.postMessage({ type: "harrier-menu-action", action: e.payload }, origin);
+        }),
+      });
+
       window.addEventListener("message", (e) => {
-        if (e.origin === origin && e.data && e.data.type === "harrier-disconnect") {
-          window.__TAURI_INTERNALS__.invoke("disconnect_server", {});
-        }
+        if (e.origin !== origin || e.source !== frame.contentWindow || !e.data) return;
+        if (e.data.type === "harrier-disconnect") tauri.invoke("disconnect_server", {});
+        if (e.data.type === "harrier-menu-shortcuts") tauri.invoke("set_menu_shortcuts", { shortcuts: e.data.shortcuts });
       });
     </script>
   </body>

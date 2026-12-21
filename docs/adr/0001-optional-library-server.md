@@ -43,9 +43,10 @@ and ADR 0013 (`arnold-c/macrotracker`).
   (`ui/public/server-frame.html`). Not in the window itself: Tauri puts
   its IPC scripts, read-only, into every main frame, local or remote,
   where they would stand in for the pages' HTTP transport; frames get
-  none. If the server cannot be reached at launch, the app offers Retry
-  or this Mac's library. A server page disconnects by posting a message
-  to the framing page, which asks the app.
+  none. The framing page links the two by messages: it passes the menu
+  bar's chosen items in, and the pages' menu shortcuts and requests to
+  disconnect out. If the server cannot be reached at launch, the app
+  offers Retry or this Mac's library.
 - **One host per library.** The app and the server hold an exclusive
   lock on `harrier.lock` in the library folder while they have it open,
   so a library served by `harrier-server` cannot also be opened by an app

@@ -8,7 +8,7 @@
 // that never run on the same screen (see `scopeOf`).
 
 import { get, writable } from "svelte/store";
-import { api, inTauri } from "../api/client";
+import { api, hasMenuBar, inTauri } from "../api/client";
 import { popupOpen } from "../lib/escape";
 import { SYSTEM_CHORDS, actsInFields, chordOf, formatChord, isTextEntry } from "../lib/keys";
 
@@ -270,7 +270,7 @@ export async function saveBindings(next: Bindings): Promise<void> {
 }
 
 async function syncMenu(b: Bindings): Promise<void> {
-  if (!inTauri()) return;
+  if (!hasMenuBar()) return;
   await api.setMenuShortcuts(MENU_IDS.map((id) => ({ id, accelerator: b[id]?.[0] ?? null })));
 }
 
@@ -316,8 +316,9 @@ export function handleKey(e: KeyboardEvent): void {
   if (chord === "Escape" && popupOpen()) return;
   const b = get(bindings);
   const ids = actionsFor(b, chord);
-  // A menu item with this chord as its accelerator runs it.
-  if (inTauri() && ids.some((id) => BY_ID.get(id)?.menu && b[id][0] === chord)) return;
+  // A menu item with this chord as its accelerator runs it. A browser
+  // showing a server's pages has no menu bar: the page runs them.
+  if (hasMenuBar() && ids.some((id) => BY_ID.get(id)?.menu && b[id][0] === chord)) return;
   // Actions sharing a chord run on different screens, so at most one has a handler.
   if (ids.some((id) => runAction(id))) e.preventDefault();
 }

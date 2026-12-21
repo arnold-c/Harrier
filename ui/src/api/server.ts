@@ -37,6 +37,15 @@ export function disconnectApp(win: Window = window): void {
   win.parent.postMessage({ type: "harrier-disconnect" }, "*");
 }
 
+/**
+ * Where the app's own pages come from (Tauri's local origin, or the Vite
+ * dev server in development): only they may pass menu items in.
+ */
+export const APP_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", "http://localhost:5173"];
+
+/** The event the app's menu bar sends its items' action ids as. */
+const MENU_ACTION = "menu-action";
+
 /** A failed request as commands' errors are: `{ message }`. */
 export async function errorOf(res: Response): Promise<{ message: string }> {
   try {
@@ -110,8 +119,23 @@ export function installServerTransport(win: Window = window, options: ServerTran
     }
   }
 
+  // Framed by the app: its menu bar is this page's. The framing page
+  // passes the chosen items in, and gets the shortcuts to show on them.
+  const framed = inAppShell(win);
+  if (framed) {
+    win.addEventListener("message", (e: MessageEvent) => {
+      if (e.source !== win.parent || !APP_ORIGINS.includes(e.origin)) return;
+      const data = e.data as { type?: unknown; action?: unknown } | null;
+      if (data?.type === "harrier-menu-action" && typeof data.action === "string") emit(MENU_ACTION, data.action);
+    });
+  }
+
   async function invoke(cmd: string, args: unknown = {}): Promise<unknown> {
     if (cmd.startsWith("plugin:")) return plugin(cmd, (args ?? {}) as Record<string, unknown>);
+    if (cmd === "set_menu_shortcuts" && framed) {
+      win.parent.postMessage({ type: "harrier-menu-shortcuts", shortcuts: (args as { shortcuts?: unknown })?.shortcuts ?? [] }, "*");
+      return null;
+    }
     const res = await send(`/api/invoke/${cmd}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

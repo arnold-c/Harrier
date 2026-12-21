@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { installServerTransport, servedByServer, serverVersion } from "../src/api/server";
+import { inAppShell, installServerTransport, servedByServer, serverVersion } from "../src/api/server";
 
 /** An EventSource the test drives. */
 class FakeSource {
@@ -31,7 +31,66 @@ function install(fetch: (url: string, init?: RequestInit) => Promise<Response>):
 afterEach(() => {
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
   document.head.innerHTML = "";
+  document.body.innerHTML = "";
   FakeSource.last = null;
+});
+
+type Internals = {
+  invoke(cmd: string, args?: unknown): Promise<unknown>;
+  transformCallback(cb: (e: { payload: unknown }) => void): number;
+};
+
+/** A page framed by this window, as the app's server-frame.html frames a server's pages. */
+function framedPage(fetch: (url: string, init?: RequestInit) => Promise<Response>): { frame: Window; internals: Internals } {
+  const iframe = document.createElement("iframe");
+  document.body.appendChild(iframe);
+  const frame = iframe.contentWindow!;
+  installServerTransport(frame, {
+    fetch: fetch as typeof globalThis.fetch,
+    EventSource: FakeSource as unknown as typeof EventSource,
+  });
+  return { frame, internals: (frame as unknown as { __TAURI_INTERNALS__: Internals }).__TAURI_INTERNALS__ };
+}
+
+/**
+ * A message to `frame` from the page framing it, at `origin`. Vitest's
+ * global `window` is not jsdom's window, which `frame.parent` is.
+ */
+function post(frame: Window, data: unknown, origin: string, source: Window = frame.parent): void {
+  frame.dispatchEvent(new MessageEvent("message", { data, origin, source }));
+}
+
+describe("in the app's frame", () => {
+  it("knows it is framed", () => {
+    expect(inAppShell()).toBe(false);
+    const { frame } = framedPage(async () => reply(null));
+    expect(inAppShell(frame)).toBe(true);
+  });
+
+  it("runs the menu bar's items the app passes in", async () => {
+    const { frame, internals } = framedPage(async () => reply(null));
+    const got: unknown[] = [];
+    await internals.invoke("plugin:event|listen", {
+      event: "menu-action",
+      handler: internals.transformCallback((e) => got.push(e.payload)),
+    });
+    post(frame, { type: "harrier-menu-action", action: "settings" }, "tauri://localhost");
+    post(frame, { type: "harrier-menu-action", action: "import-files" }, "https://evil.example.com");
+    post(frame, { type: "harrier-menu-action", action: "import-files" }, "tauri://localhost", frame);
+    expect(got).toEqual(["settings"]);
+  });
+
+  it("gives the menu shortcuts to the app, not the server", async () => {
+    const fetch = vi.fn(async () => reply(null));
+    const { internals } = framedPage(fetch);
+    const sent: unknown[] = [];
+    window.addEventListener("message", (e) => sent.push(e.data), { once: true });
+    const shortcuts = [{ id: "settings", accelerator: "Cmd+," }];
+    expect(await internals.invoke("set_menu_shortcuts", { shortcuts })).toBeNull();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent).toEqual([{ type: "harrier-menu-shortcuts", shortcuts }]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
 });
 
 describe("server transport", () => {

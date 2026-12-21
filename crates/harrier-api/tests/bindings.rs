@@ -13,6 +13,7 @@ const APP_ONLY: &[&str] = &[
     "reset_library",
     "garmin_sign_in",
     "set_menu_shortcuts",
+    "connect_server",
 ];
 
 /// Commands left out of the bindings, called by `api/client.ts`.

@@ -428,6 +428,12 @@ export const commands = {
 	calendarFeedSet: (feed: CalendarFeed, options?: InvokeOptions) => __TAURI_INVOKE<CalendarFeedStatus>("calendar_feed_set", { feed }, options),
 	/**  Sets the accelerators shown on (and handled by) the menu items. */
 	setMenuShortcuts: (shortcuts: MenuShortcut[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_menu_shortcuts", { shortcuts }, options),
+	/**
+	 *  Checks that a Harrier server answers at `address` (`https://` assumed
+	 *  when it has no scheme), then restarts showing its library instead of
+	 *  this computer's.
+	 */
+	connectServer: (address: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("connect_server", { address }, options),
 };
 
 /** Events */

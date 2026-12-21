@@ -9,12 +9,14 @@
 //! ([`commands::specta_functions`]).
 
 pub mod commands;
+mod connect;
 mod error;
 mod host;
 mod lock;
 mod origin;
 pub mod rpc;
 
+pub use connect::check_server;
 pub use error::{AppError, AppResult};
 pub use host::{Events, Host};
 pub use lock::LOCK_FILE;

@@ -15,8 +15,39 @@ pub fn answer(name: &str) -> Option<Result<(), &'static str>> {
             "Restore or reset the library on the server's computer: stop \
              harrier-server and use the desktop app there.",
         ),
+        "connect_server" => {
+            Err("Connect to a server from the Harrier app's settings on this computer.")
+        }
         "garmin_sign_in" => Err("Sign in to Garmin Connect on the server's computer with \
              `harrier garmin sign-in`, or use python-garminconnect's tokens."),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every command the UI's bindings call is the shared one or answered
+    /// here.
+    #[test]
+    fn every_command_in_the_bindings_has_an_answer() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/src/api/bindings.ts");
+        let bindings = std::fs::read_to_string(path).unwrap();
+        let names: Vec<&str> = bindings
+            .lines()
+            .filter_map(|line| {
+                let call = &line[line.find("__TAURI_INVOKE<")?..];
+                let rest = &call[call.find(">(\"")? + 3..];
+                rest.split('"').next()
+            })
+            .collect();
+        assert!(names.len() > 100, "read the bindings");
+        for name in names {
+            assert!(
+                harrier_api::commands::is_command(name) || answer(name).is_some(),
+                "{name} has no answer on the server"
+            );
+        }
+    }
 }

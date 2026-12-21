@@ -23,5 +23,12 @@ serde_json.workspace = true
 specta = { workspace = true, features = ["function"] }
 url.workspace = true
 
+# As harrier-garmin: macOS's own TLS on a Mac, rustls elsewhere.
+[target.'cfg(target_os = "macos")'.dependencies]
+ureq = { workspace = true, features = ["native-tls"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+ureq = { workspace = true, features = ["rustls"] }
+
 [dev-dependencies]
 tempfile.workspace = true

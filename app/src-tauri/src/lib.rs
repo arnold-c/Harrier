@@ -6,6 +6,7 @@
 mod commands;
 mod error;
 mod menu;
+mod server;
 mod state;
 
 use std::collections::BTreeMap;
@@ -14,7 +15,8 @@ use std::sync::Arc;
 use harrier_api::rpc::Reply;
 use serde_json::Value;
 use tauri::ipc::{Invoke, InvokeBody, InvokeError, InvokeResponseBody};
-use tauri::{Manager, Wry};
+use tauri::{AppHandle, Manager, Wry};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_specta::{Builder, CollectedCommands, Commands, collect_events};
 
 use commands::garmin::GarminSignIn;
@@ -31,6 +33,7 @@ fn app_handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         commands::library::reset_library,
         commands::garmin::garmin_sign_in,
         menu::set_menu_shortcuts,
+        server::connect_server,
     ]
 }
 
@@ -56,6 +59,7 @@ fn commands() -> Commands<Wry> {
                     commands::library::reset_library,
                     commands::garmin::garmin_sign_in,
                     menu::set_menu_shortcuts,
+                    server::connect_server,
                 ](types),
             ]
             .concat(),
@@ -99,6 +103,28 @@ fn answer(invoke: Invoke<Wry>) {
     });
 }
 
+/// Opens this computer's library and its window. Should the library not
+/// open (another app or a server has it), the window still opens, so that
+/// Settings → Library → Server can connect to the server instead.
+fn open_library(app: &AppHandle) -> tauri::Result<()> {
+    match AppState::open(app) {
+        Ok(state) => {
+            app.manage(state);
+        }
+        Err(e) => app
+            .dialog()
+            .message(format!(
+                "Harrier could not open the library: {e}\n\nTo use a Harrier server's \
+                 library, choose Settings → Library → Server."
+            ))
+            .title("Library not opened")
+            .kind(MessageDialogKind::Error)
+            .show(|_| {}),
+    }
+    menu::install(app)?;
+    server::open_local(app)
+}
+
 fn specta_builder() -> Builder<Wry> {
     Builder::<Wry>::new()
         .commands(commands())
@@ -139,10 +165,10 @@ pub fn run() {
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
-            let state = AppState::open(app.handle())
-                .map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
-            app.manage(state);
-            menu::install(app.handle())?;
+            match state::saved_server(app.handle()) {
+                Some(origin) => server::open_server(app.handle(), origin),
+                None => open_library(app.handle())?,
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

@@ -185,6 +185,18 @@ fn the_version_names_the_server() {
 }
 
 #[test]
+fn the_app_can_check_it_is_a_server() {
+    let s = start();
+    let origin = format!("http://{}", s.server.addr());
+    assert_eq!(
+        harrier_api::check_server(&origin).as_deref(),
+        Ok(env!("CARGO_PKG_VERSION"))
+    );
+    let nothing = harrier_api::check_server("http://127.0.0.1:1").unwrap_err();
+    assert!(nothing.starts_with("Could not reach"), "{nothing}");
+}
+
+#[test]
 fn the_ui_is_served_marked() {
     let s = start();
     let addr = s.server.addr();

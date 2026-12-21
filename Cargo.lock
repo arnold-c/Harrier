@@ -1847,6 +1847,7 @@ dependencies = [
  "serde_json",
  "specta",
  "tempfile",
+ "ureq",
  "url",
 ]
 

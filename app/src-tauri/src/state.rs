@@ -47,10 +47,13 @@ impl AppState {
     }
 }
 
-/// Where the user chose to keep the library, stored outside it.
+/// Where the user chose to keep the library, or the server whose library
+/// the app shows instead, stored outside the library.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Location {
     library: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    server: Option<String>,
 }
 
 /// The file the chosen library location is kept in.
@@ -67,29 +70,59 @@ fn location_file<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     })
 }
 
+fn load_location<R: Runtime>(app: &AppHandle<R>) -> Location {
+    location_file(app)
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|s| serde_json::from_str::<Location>(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_location<R: Runtime>(app: &AppHandle<R>, location: &Location) -> std::io::Result<()> {
+    let file = location_file(app).ok_or_else(|| std::io::Error::other("no config dir"))?;
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let json = serde_json::to_string(location).map_err(std::io::Error::other)?;
+    std::fs::write(file, json)
+}
+
 /// The library folder: `--library <path>` or `HARRIER_LIBRARY` for this
 /// launch, else the saved location, else the default.
 pub fn library_dir<R: Runtime>(app: &AppHandle<R>) -> PathBuf {
     if let Some(dir) = library_override(std::env::args(), std::env::var_os("HARRIER_LIBRARY")) {
         return dir;
     }
-    location_file(app)
-        .and_then(|f| std::fs::read_to_string(f).ok())
-        .and_then(|s| serde_json::from_str::<Location>(&s).ok())
-        .and_then(|l| l.library)
+    load_location(app)
+        .library
         .or_else(default_library_dir)
         .unwrap_or_else(|| PathBuf::from("harrier-library"))
 }
 
 /// Saves a new library location; takes effect after a restart.
 pub fn set_library_dir<R: Runtime>(app: &AppHandle<R>, dir: &Path) -> std::io::Result<()> {
-    let file = location_file(app).ok_or_else(|| std::io::Error::other("no config dir"))?;
-    if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let json = serde_json::to_string(&Location {
+    let location = Location {
         library: Some(dir.to_path_buf()),
-    })
-    .map_err(std::io::Error::other)?;
-    std::fs::write(file, json)
+        ..load_location(app)
+    };
+    save_location(app, &location)
+}
+
+/// The server the app shows instead of a library of its own, if one was
+/// chosen and no library was given for this launch.
+pub fn saved_server<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
+    if library_override(std::env::args(), std::env::var_os("HARRIER_LIBRARY")).is_some() {
+        return None;
+    }
+    let server = load_location(app).server?;
+    harrier_api::parse_origin(&server).ok()
+}
+
+/// Saves the server to show (`None` for this computer's library); takes
+/// effect after a restart.
+pub fn set_server<R: Runtime>(app: &AppHandle<R>, origin: Option<&str>) -> std::io::Result<()> {
+    let location = Location {
+        server: origin.map(str::to_string),
+        ..load_location(app)
+    };
+    save_location(app, &location)
 }

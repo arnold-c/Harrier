@@ -1,15 +1,23 @@
 <script lang="ts">
-  // The library: where it is, recomputing metrics, backups, and starting over.
+  // The library: where it is, recomputing metrics, backups, and starting
+  // over; and the Harrier server whose library the app shows instead of
+  // its own. A page served by a server can't move, restore or reset the
+  // library: that is done on the server's computer.
   import { onMount } from "svelte";
-  import { api, inTauri } from "../../api/client";
+  import { api, inAppShell, inTauri, servedByServer, serverVersion } from "../../api/client";
   import { exportLibraryDialog } from "../../app/library";
   import { askConfirm } from "../../lib/ask";
   import { pickFolder } from "../../lib/dialog";
   import { Feedback } from "./feedback.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
 
+  /** The app intercepts this address and goes back to this computer's library. */
+  const DISCONNECT = "https://harrier-disconnect.invalid/";
+
   const feedback = new Feedback();
+  const served = servedByServer();
   let location = $state("");
+  let serverAddress = $state("");
 
   onMount(async () => {
     if (inTauri()) location = await api.libraryLocation();
@@ -32,22 +40,63 @@
     );
     if (sure) await feedback.run(() => api.resetLibrary());
   }
+
+  async function connect() {
+    const address = serverAddress.trim();
+    if (address && (await askConfirm(`Show the library of the Harrier server at ${address} instead of this Mac's? Harrier will restart.`, { action: "Connect" }))) {
+      await feedback.run(() => api.connectServer(address));
+    }
+  }
+
+  async function disconnect() {
+    if (await askConfirm("Go back to this Mac's own library? Harrier will restart.", { action: "Disconnect" })) window.location.href = DISCONNECT;
+  }
 </script>
 
 <h3>Library</h3>
 <FeedbackLine {feedback} />
 <div class="fields">
-  <label>Location <span class="row"><code class="grow">{location}</code><button onclick={moveLibrary}>Change…</button></span></label>
+  {#if served}
+    <label>Location <span class="row"><code class="grow">{location}</code><span class="muted">on the server</span></span></label>
+  {:else}
+    <label>Location <span class="row"><code class="grow">{location}</code><button onclick={moveLibrary}>Change…</button></span></label>
+  {/if}
   <label>Metrics <span class="row"><button onclick={() => feedback.run(() => api.recomputeMetrics(), "Recomputing in the background.")}>Recompute stale metrics</button></span></label>
   <label>Backup
     <span class="row">
       <button onclick={exportLibraryDialog}>Export library…</button>
-      <button onclick={restore}>Restore from backup…</button>
+      {#if !served}<button onclick={restore}>Restore from backup…</button>{/if}
     </span>
   </label>
-  <label>Start over
-    <span class="row">
-      <button class="danger" onclick={reset} title="Delete everything in this library and start with an empty one">Reset library…</button>
-    </span>
-  </label>
+  {#if !served}
+    <label>Start over
+      <span class="row">
+        <button class="danger" onclick={reset} title="Delete everything in this library and start with an empty one">Reset library…</button>
+      </span>
+    </label>
+  {/if}
 </div>
+
+<h3>Server</h3>
+{#if served}
+  <p class="muted">
+    This library is served by harrier-server {serverVersion()} at <code>{window.location.origin}</code>. Its watched folders, food tracker, Garmin Connect sync and calendar feed run on the server's computer, so their folders and files are paths there.
+  </p>
+  {#if inAppShell()}
+    <div class="fields">
+      <label>Connection <span class="row"><span class="grow">Connected</span><button onclick={disconnect}>Use this Mac's library…</button></span></label>
+    </div>
+  {/if}
+{:else if inTauri()}
+  <p class="muted">
+    Show the library of a Harrier server, such as one on an always-on Mac reached over Tailscale, instead of this Mac's. Edits go straight to the server's library.
+  </p>
+  <div class="fields">
+    <label>Address
+      <span class="row">
+        <input class="grow" bind:value={serverAddress} placeholder="harrier.example.com or http://127.0.0.1:3100" onkeydown={(e) => e.key === "Enter" && connect()} />
+        <button onclick={connect} disabled={!serverAddress.trim()}>Connect…</button>
+      </span>
+    </label>
+  </div>
+{/if}

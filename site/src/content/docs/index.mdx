@@ -1,0 +1,73 @@
+---
+title: Harrier
+description: A macOS training log for mixed endurance and strength training.
+template: splash
+hero:
+  tagline: A macOS training log for mixed endurance and strength training. Your files, your charts, your plan — all on your own computer.
+  image:
+    file: ../../assets/harrier.svg
+  actions:
+    - text: Get started
+      link: getting-started/
+      icon: right-arrow
+    - text: View on GitHub
+      link: https://github.com/arnold-c/Harrier
+      icon: external
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
+import Video from "../../components/Video.astro";
+
+<Video
+  name="overview"
+  title="A tour of Harrier: activities, the overview, the calendar and the plan"
+  shots={[
+    "Open an activity on the Activities tab; hover the plots and watch the map marker follow.",
+    "Brush a range on the plots; the map highlights that stretch.",
+    "Switch to Overview and pick a season; every chart follows.",
+    "Open the Calendar, then the Plan tab.",
+  ]}
+/>
+
+## What it does
+
+<CardGrid>
+  <Card title="Bring everything in" icon="download">
+    FIT, GPX, TCX, Liftosaur, openGym and whole GoldenCheetah libraries. Watch
+    folders for new files, or sync straight from Garmin Connect.
+    [Importing →](importing/files/)
+  </Card>
+  <Card title="One session, one activity" icon="approve-check">
+    Recorded a ride on your watch *and* your bike computer? Harrier spots it,
+    compares the recordings and stacks them into one.
+    [Deduplication →](library/deduplication/)
+  </Card>
+  <Card title="Charts you can rewrite" icon="pencil">
+    Every page is a grid of tiles. Write your own charts in d3 in your own
+    editor; each save redraws them in place.
+    [Custom charts →](charts/custom-charts/)
+  </Card>
+  <Card title="Plan, then adapt" icon="rocket">
+    Workouts, plan templates and a calendar you drag onto — plus an adaptive
+    planner that tracks your critical power with a Kalman filter.
+    [Planning →](planning/workouts-and-plans/)
+  </Card>
+</CardGrid>
+
+## Built for mixed training
+
+Harrier is a desktop replacement for GoldenCheetah for people who lift as
+well as ride, run, ski or row. Thresholds, zones and body weight are dated,
+so every activity is scored with the values that applied that day. PMC,
+mean-max curves, CP fitting, seasons and events, segments, strength
+progression and custom Rhai metrics are all built in.
+
+<CardGrid>
+  <LinkCard title="Tour the interface" href="interface/" description="Tabs, pages, tiles, linked plots and shortcuts." />
+  <LinkCard title="Find any activity" href="analysis/filtering/" description="Filters with AND, OR, XOR and NOT, expressions and regular expressions." />
+  <LinkCard title="Critical power" href="analysis/critical-power/" description="Season fits with three models, and a timeline of which CP is active when." />
+  <LinkCard title="AeT, AnT and zones" href="analysis/thresholds-and-zones/" description="Uphill Athlete's drift and 30-minute tests, and zones that follow your thresholds." />
+  <LinkCard title="Segments and routes" href="analysis/segments-and-routes/" description="Create segments, discover the routes you repeat, and replay efforts." />
+  <LinkCard title="The adaptive planner" href="planning/adaptive-planner/" description="Let a solver fill your week around what you have planned." />
+</CardGrid>

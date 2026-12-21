@@ -1,0 +1,202 @@
+---
+title: Thresholds and zones
+description: Dated thresholds, finding AeT and AnT with Uphill Athlete's drift and 30-minute tests, and zones that follow your thresholds over time.
+sidebar:
+  order: 4
+---
+
+import { Aside, Steps, Tabs, TabItem } from "@astrojs/starlight/components";
+import Video from "../../../components/Video.astro";
+
+Thresholds, zones and body weight in Harrier are **dated**. Every activity
+is scored with the values in effect on its own date, so raising your FTP in
+March doesn't rewrite January's TSS. The Athlete tab
+(<kbd>⌘6</kbd>) holds them all; the **Athlete** menu jumps straight to each.
+
+## Thresholds
+
+| Threshold | Used for |
+| --- | --- |
+| FTP, CP, W′ | Power load (TSS, IF), power zones, W′ balance. CP and W′ usually come from a [CP fit](../critical-power/). |
+| LTHR, max HR, resting HR | hrTSS and TRIMP, heart-rate zones, heart rate reserve. |
+| Threshold pace | rTSS and pace zones for runs (and swims) without power. |
+| AeT HR, AeT power, AeT pace | The aerobic threshold, for zones built on it (Uphill Athlete's system). |
+
+Each has a sport (or applies to all sports), an optional sub-sport, and a
+**valid from** date. Values saved together — say, an AeT test's heart rate
+and the power and pace that went with it — share a row and a source, so you
+can see where each came from.
+
+## The aerobic threshold (AeT)
+
+Harrier follows Uphill Athlete's **heart-rate drift test**. Ride or run for
+about an hour at a steady heart rate you think is near your aerobic
+threshold. If you're below it, your heart rate holds steady relative to
+your output; above it, heart rate drifts up as you tire.
+
+**Aerobic decoupling** measures that drift. Harrier splits the steady
+stretch into halves and compares the ratio of output to heart rate in each:
+
+*drift = (first-half ratio − second-half ratio) ÷ first-half ratio × 100 %*
+
+Output is **power** when the activity has it, else **grade-adjusted pace**,
+so hilly runs still work. Then:
+
+| Drift | Means |
+| --- | --- |
+| Under 3.5 % | Below your AeT — retest starting about 5 bpm higher. |
+| 3.5–5 % | **At your AeT**: the first half's heart rate is your AeT HR. |
+| Over 5 % | Above your AeT — retest starting lower. |
+
+<Video
+  name="aet-test"
+  title="Finding the aerobic threshold from a drift test"
+  shots={[
+    "Open a steady hour-long ride: the Summary tile shows an AeT test box with its drift.",
+    "The verdict reads 4.2 %: at the aerobic threshold; click Save as AeT….",
+    "The dialog saves AeT HR, power and pace together.",
+    "On another ride, brush a steady stretch: the selection strip shows its HR drift and offers the same.",
+  ]}
+/>
+
+You don't have to mark anything:
+
+- **Automatically.** On every activity Harrier looks for the longest steady
+  40–60 minutes after a 10-minute warm-up — at least 98 % moving, minute
+  averages within ±10 % for 90 % of the minutes, heart rate settled within
+  ±5 bpm — and measures its drift. The **Summary** tile shows it with the
+  verdict and **Save as AeT…**, which saves the AeT HR with the first half's
+  power and pace.
+- **From a selection.** Brush any stretch on the plots: the selection strip
+  shows its drift and offers the same save.
+- **Whole activity.** The `hr_drift` metric is every activity's drift
+  without its first and last 10 minutes, to chart over time.
+
+## The anaerobic threshold (AnT)
+
+Uphill Athlete's **DIY anaerobic threshold test** is 30 minutes as hard as
+you can hold evenly. Harrier takes the **hardest 30 minutes** of an
+activity and offers it on the Summary tile when the activity is marked as a
+test, or when that half hour's heart rate beats your current LTHR. **Save as
+AnT…** stores its means as **LTHR**, **FTP** (from power) and, off the bike,
+**threshold pace**. You can also brush your own 30 minutes on the plots and
+save the selection as the AnT from the selection strip.
+
+<Aside type="tip">
+  Together the two tests bracket your aerobic zone. Their gap is Uphill
+  Athlete's guide to how much aerobic base you have: a gap above about 10 %
+  means more easy volume will pay off.
+</Aside>
+
+## Zones
+
+A **zone set** is a list of zones for one kind — **heart rate**, **power**
+or **pace** — for one sport (or all sports), starting on a date. Zones are
+numbered from 1 at the bottom in every system, so Z3 is always the third
+zone up.
+
+### Rules, not fixed numbers
+
+Each zone's lower bound is a **rule** that moves with your thresholds, or a
+fixed value:
+
+- a percentage of a threshold — LTHR, AeT HR, max HR, resting HR, FTP, CP,
+  AeT power, threshold pace or AeT pace;
+- a percentage of **heart rate reserve** (Karvonen): resting HR + p × (max
+  HR − resting HR);
+- a percentage of **CP30** — CP + W′ / 1800 s, the model's power for 30
+  minutes, close to the anaerobic threshold;
+- a fixed number of bpm, watts or pace.
+
+Because bounds are rules, a power zone set at 55/75/90/105 % of CP stays
+correct as your active CP changes: each activity's zones are worked out with
+the thresholds in effect on its date. The editor shows each bound in bpm, W
+or pace using the thresholds on the set's date; typing a value keeps the
+rule and changes its percentage.
+
+### Starting from a system
+
+New zone sets start from a template, which you can then edit — change
+percentages, switch a zone to another rule, or replace rules with fixed
+values:
+
+<Tabs>
+  <TabItem label="Uphill Athlete">
+    Five zones from AeT and AnT. Harrier's Z3 is Uphill Athlete's "Zone 2".
+
+    | Harrier | Uphill Athlete | Starts at |
+    | --- | --- | --- |
+    | Z1 | Recovery | 0 |
+    | Z2 | Zone 1 | AeT − 20 % |
+    | Z3 | Zone 2 | AeT − 10 % |
+    | Z4 | Zone 3 | AeT |
+    | Z5 | Zone 4 | AnT |
+  </TabItem>
+  <TabItem label="Others">
+    - **Coggan** — power (% FTP) and heart rate (% LTHR), 7 levels or 5
+      against CP.
+    - **Friel** — run and bike heart rate (% LTHR) and run pace.
+    - **80/20** — heart rate, run and swim pace, bike and run power.
+    - **Stryd** — run power, % CP.
+    - **Karvonen** (heart rate reserve) and **% max HR**.
+  </TabItem>
+</Tabs>
+
+The full translation tables are in
+[`docs/zones.md`](https://github.com/arnold-c/Harrier/blob/main/docs/zones.md).
+A [CP fit](../critical-power/#the-result) can also **propose zones** from its
+CP and W′.
+
+## Zones over time
+
+Three things decide which zones an activity uses, and each can change from
+a given date:
+
+<Steps>
+
+1. **Which zone set.** A zone set applies from its *valid from* date until
+   the next set of the same kind for that sport. Add a new set from a date to
+   switch systems — Coggan for one season, Uphill Athlete for the next —
+   without touching earlier activities. A sport's own set wins over an
+   all-sports set, and a sub-sport's over its sport's.
+
+2. **Which thresholds.** Rules resolve against the thresholds in effect on
+   the activity's date — including the active CP from the
+   [CP timeline](../critical-power/#the-cp-timeline), where you can switch a
+   fit on or off for a span of dates.
+
+3. **Which kind of zones.** **Zone priorities** (Athlete settings) say, per
+   sport and sub-sport, which kinds to use and in what order — power, then
+   pace, then heart rate by default. An activity uses the first kind it has
+   data and zones for. Leave a kind out of a sport's row to switch it off
+   for that sport: heart rate only for trail runs, say.
+
+</Steps>
+
+The same order picks which load an activity gets (TSS, rTSS or hrTSS) and
+its "preferred zones" time in zones.
+
+<Video
+  name="zones-over-time"
+  title="Switching zone systems from a date"
+  shots={[
+    "Athlete tab: the power zone sets for Bike, one row per date, coloured by source.",
+    "Add a set from 1 March from the Uphill Athlete template; edit Z2's percentage.",
+    "Athlete settings → Zone priorities: put HR first for trail runs.",
+    "Overview: the Active zones & threshold over time chart steps at each change.",
+  ]}
+/>
+
+**Active zones & threshold over time** — an Overview tile — draws the zone
+bands across time, stepping wherever the zone set or the threshold changes,
+with the threshold as a line over them. It's the quickest way to check what
+each period used.
+
+Editing any threshold or zone set marks the affected activities' metrics as
+stale; a background job recomputes them, and the PMC, from that date onward.
+
+### Suggested workout zone
+
+An activity without a workout zone suggests one, named after the zone set
+in effect: the highest zone holding at least 20 % of the time in zones,
+counting the time above it.

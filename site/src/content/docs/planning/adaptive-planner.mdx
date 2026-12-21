@@ -1,0 +1,144 @@
+---
+title: The adaptive planner
+description: Let Harrier predict your capacities and fill your weeks around what you have planned.
+sidebar:
+  order: 2
+---
+
+import { Aside, Card, CardGrid, Steps } from "@astrojs/starlight/components";
+import Video from "../../../components/Video.astro";
+
+The adaptive planner predicts your best efforts, plans the next few weeks
+around your availability and goals, and recommends tomorrow's session. Every
+test and logged session then corrects its predictions. It runs entirely on
+your computer, and there is **no language model in the loop**: predictions
+come from a small probabilistic model and plans from a constraint solver, so
+the same data always gives the same plan, and every choice can be explained.
+
+<Aside type="caution">
+  Readiness rules are not medical advice. Symptoms always override the plan.
+</Aside>
+
+## Turning it on
+
+<Steps>
+
+1. **Settings → Planner → Plan tab**: tick **Use the adaptive planner**,
+   and choose which page the Plan tab opens on.
+2. In **Adaptive Training Planner** below it, set your weekly availability
+   (see [Settings](#settings)) and add a goal.
+3. Open the Plan tab's adaptive page and **Re-plan**.
+
+</Steps>
+
+## How it works
+
+Each morning the planner runs one loop:
+
+<CardGrid>
+  <Card title="1. Estimate" icon="magnifier">
+    A Kalman filter keeps a prediction, with an uncertainty range, of each
+    **capacity**: bike CP, W′ and Pmax, run CP, and e1RM per main lift. See
+    [Kalman CP](../../analysis/kalman-cp/).
+  </Card>
+  <Card title="2. Forecast" icon="random">
+    A load model predicts how candidate sessions would move fitness and
+    fatigue, and so each capacity, over the horizon.
+  </Card>
+  <Card title="3. Solve" icon="puzzle">
+    A mixed-integer program picks one session template per day to maximise
+    predicted goal performance, within your rules.
+  </Card>
+  <Card title="4. Learn" icon="approve-check">
+    What you actually did — tests, everyday sessions and their RPE — updates
+    the estimates for tomorrow.
+  </Card>
+</CardGrid>
+
+Only tomorrow is committed; the rest is a tentative plan, re-solved each
+day. When a goal falls within the horizon a taper emerges on its own,
+because fatigue fades faster than fitness.
+
+**Workouts already on your calendar stay fixed.** The planner fills the
+days around them, so manual plans and the adaptive planner work together.
+
+## The Today panel
+
+With the planner on, a strip at the top of the Calendar and Activities tabs
+shows **tomorrow's session**: its targets, predicted load, the constraint
+that decided it, and a readiness badge (*baseline building*, *normal*,
+*caution* or *strained*). **Swap** picks another session; **Skip** makes it
+a rest day.
+
+## The adaptive plan page
+
+<Video
+  name="adaptive-planner"
+  title="Re-planning, inspecting a day and putting it on the calendar"
+  shots={[
+    "Open Plan → Adaptive plan; the header shows model, readiness and adherence.",
+    "Re-plan; four weeks fill with suggested (dashed) and pinned days.",
+    "Click a day: its workout profile, targets and the 'Why this day' reasons.",
+    "Swap the day to another session, then Put on calendar.",
+    "Scroll to the capacity forecast and confirm a detected change.",
+  ]}
+/>
+
+| Control | Does |
+| --- | --- |
+| **Re-plan** | Solves a fresh plan for the next four weeks. |
+| **Put on calendar** | Turns suggestions into planned workouts with their own steps — for the whole horizon, or one day from its inspector. Rest days and days that already have workouts are skipped. |
+| **Refit model** | Refits how strongly and how fast you respond to load. Also runs after each test and at least every four weeks. |
+| **Run backtest** | Scores the candidate models on your own history (see below). |
+| **Planner settings…** | Opens the settings. |
+
+Click a day to see its sessions as workouts — profile chart and steps —
+with **Why this day**: the binding constraint and the rules that applied.
+Swap or skip it from there.
+
+Under the calendar:
+
+- **Capacity forecast under this plan** — the chosen capacity's predicted
+  mean and 80 % range through the horizon. Pick the capacity above it.
+- **Prediction vs actual** — past predictions against what you did,
+  coloured by RPE.
+- **Detected changes.** A long break or a big jump in fitness starts a new
+  *epoch*, so the old picture doesn't drag on the new. Proposed changes
+  appear as chips — **Confirm** or **Dismiss** them.
+
+The same charts are tiles — **Capacity forecast**, **Prediction vs actual**
+and **Planned vs actual load** — for your own Overview pages.
+
+## Readiness
+
+HRV and resting HR (from your body metrics) feed the fatigue estimate and
+trigger simple rules that override the solver on bad days:
+
+- HRV below its normal range for two days with resting HR above its range:
+  easy aerobic or rest only, and no test.
+- An illness day-note tag (`sick`, `illness`, `cold`, `flu`, `fever`): rest
+  until it clears, then two easy days.
+- An injury tag naming a body area (`injury:knee`, `sore:shoulder`):
+  sessions loading that area are blocked until it clears.
+- Tests only go ahead when readiness is normal; otherwise they move to the
+  next allowed day in their window.
+
+## Settings
+
+**Settings → Planner → Adaptive Training Planner**:
+
+| Group | Settings |
+| --- | --- |
+| Horizon & limits | Horizon (7–28 days), min and max sessions a week, max weekly ramp, the solver (MILP or beam search), and the RPE-to-%1RM table for strength. |
+| Weekly availability | For each weekday: available, max minutes, a pinned sport (Monday run, Tuesday weights), a preferred long day, and a second slot. Plus date overrides for holidays and travel. |
+| Test spacing | Per capacity: the minimum and maximum days between tests, a preferred weekday, and an uncertainty that triggers a test early. |
+| Goals | A capacity, a date and a target, with a weight when you have several. |
+| Session templates | Which sessions the planner may choose. |
+
+## Trusting it
+
+The model is only useful if it beats simple alternatives on **your**
+history. **Run backtest** replays your past walk-forward, scoring each model
+on log loss, mean absolute error, bias, 80 % coverage and agreement with
+bounded observations; the best is highlighted. Machine-learning models run
+alongside the CP-based one and earn influence only by beating it.

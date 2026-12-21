@@ -1,0 +1,161 @@
+---
+title: Workouts and plans
+description: Build workouts, lay out plan templates on the calendar, and track how you follow them.
+sidebar:
+  order: 1
+---
+
+import { Aside, Steps, Tabs, TabItem } from "@astrojs/starlight/components";
+import Video from "../../../components/Video.astro";
+
+Manual plans and the [adaptive planner](../adaptive-planner/) share one
+calendar of **planned workouts**. A *workout* is a definition in your
+library; a *planned workout* is one dated use of it.
+
+## Workouts
+
+Open the workout library with the **Workouts** button on the Calendar tab.
+Built-in workouts cover bike, run, swim and strength; duplicate one to make
+your own. The editor shows a step list and a text version side by side,
+with a profile chart and an estimate (duration, distance, TSS and other
+loads) on today's thresholds.
+
+The text format is close to intervals.icu's:
+
+```text title="Sweet spot 3×12"
+Warmup
+- 10m ramp 50-75%
+
+Main 3x
+- 12m 88-94%
+- Recover 4m Z1
+
+Cooldown
+- 10m Z1
+```
+
+Targets can be zones, a percentage of FTP, CP, CP30, LTHR, max HR, HRR, AeT
+or threshold pace, absolute power, heart rate or pace, RPE, reps in reserve
+(`RIR 2`), or a load for strength. They are resolved **on the planned date**
+with the thresholds in effect then, so a workout follows your CP as it
+changes.
+
+**Make variant…** saves an indoor, treadmill or pool version of a workout;
+a planned workout can switch between a family's variants.
+
+## Putting workouts on the calendar
+
+<Video
+  name="plan-drag-drop"
+  title="Dragging workouts onto the calendar"
+  shots={[
+    "Open the Calendar and click Workouts to show the library.",
+    "Drag a workout onto a day in the month view, then onto 07:00 in the week view.",
+    "Alt-drag a planned workout to copy it to another day.",
+    "Open a planned workout, shorten an interval and Save this day; the chip shows ✎.",
+  ]}
+/>
+
+- **Drag** a library workout onto a day (month view) or an hour (week view).
+- **Drag** a planned workout to move it; hold <kbd>⌥</kbd> on release to
+  copy it. <kbd>Esc</kbd> cancels.
+- Or click a day and add a library workout, or write a one-off workout.
+
+Planned workouts show as dashed chips with a week's planned totals. Editing
+one offers:
+
+| Action | Does |
+| --- | --- |
+| **Save this day** | Keeps the change on this day only (marked ✎). |
+| **Save to workout** | Changes the library workout; future planned uses follow it. |
+| **Save as new workout** | Adds a new library workout and links this day to it. |
+| **Revert to library** | Drops this day's own copy. |
+
+Past and completed workouts are frozen first, so editing a workout never
+rewrites your history.
+
+## Plan templates
+
+The Plan tab's **Training plans** page lists your plans in use and the
+template library. Five templates are built in: a bike base, a 12-week bike
+event build, a 10 km build, polarised running and strength maintenance.
+
+<Steps>
+
+1. Pick a template, then a start date — or a future race or target event
+   to end on.
+2. **Add to calendar** lays its workouts out from today on.
+3. Edit the plan; saving lays it out again, replacing only planned
+   workouts you haven't edited, done or skipped.
+
+</Steps>
+
+A template is phases of weeks. Each phase has a repeating **pattern** of
+volume factors (below 1 is a recovery week), weekly **slots**, and a
+**progression** per load week. Like workouts, plans read and print as text:
+
+```text title="Bike base, 8 weeks"
+Phase "Base" 8w kind=base pattern=1,1,1,0.6 volume=+6% intensity=+0%
+  Tue #builtin:bike-endurance-90
+  Wed #builtin:bike-tempo-2x20
+  Thu #builtin:bike-recovery fixed
+  Sat #builtin:bike-long-3h
+  Sun #builtin:bike-endurance-90
+```
+
+`fixed` slots get the week's pattern factor but no progression.
+
+## Following the plan
+
+- **Matching.** Each completed activity is matched to a planned workout of
+  its sport on its day, and scored on duration and load. **Done by** relinks
+  by hand.
+- **Forecast.** The PMC tile projects planned load forward as dashed lines,
+  so you can see your form on race day. Planned load is calibrated by how
+  your past sessions compared with their plans.
+- **Checks.** The calendar flags a CTL ramp over 8 a week, a weekly jump
+  over your ramp limit, hard days back to back, high monotony, weeks short
+  of easy time, days over your availability, and TSB outside −10 to +25 on
+  A and B race days.
+- **Missed sessions** are outlined, with **Next free day**, **Shift plan +1
+  day** and **Skip**.
+- **Tapers.** An event's **Taper** button shortens the planned workouts
+  before it — more for an A race than a C race. **Remove taper** undoes it.
+
+<Video
+  name="plan-template"
+  title="Laying out a plan template that ends on a race"
+  shots={[
+    "Plan tab → Training plans; choose Bike event build, 12 weeks.",
+    "End it on an A race; Add to calendar.",
+    "Open the Calendar: the weeks fill with dashed chips and weekly totals.",
+    "Click Taper on the race; the week before shortens.",
+    "Open an Overview PMC tile: projected CTL and TSB are dashed to race day.",
+  ]}
+/>
+
+## Taking it with you
+
+<Tabs>
+  <TabItem label="Garmin / FIT">
+    **Export FIT…** in any workout editor writes a FIT workout file, with
+    targets resolved on the planned date. The calendar's **Export FIT…**
+    writes every planned workout in view to a folder.
+  </TabItem>
+  <TabItem label="Calendar feed">
+    **Settings → Planner → Calendar feed** writes planned workouts and events
+    as an iCalendar file on every change — put it in a synced folder to
+    subscribe from your phone — or serves it on a local port.
+  </TabItem>
+  <TabItem label="Gym apps">
+    The **openGym…** and **Liftosaur…** buttons by each plan export its
+    strength sessions as a program for those apps, with recovery weeks as
+    deloads. **Import from openGym…** turns an openGym backup or plan into a
+    template.
+  </TabItem>
+</Tabs>
+
+<Aside type="note">
+  The gym-app exports were written from those apps' source code and haven't
+  been tried in the apps themselves yet.
+</Aside>

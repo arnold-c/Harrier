@@ -1,0 +1,121 @@
+---
+title: Deduplication
+description: How Harrier recognises the same session recorded twice, and what it does about it.
+sidebar:
+  order: 1
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+import Video from "../../../components/Video.astro";
+
+Record a ride on your watch and your bike computer, sync both through two
+apps, then import your GoldenCheetah history on top — and you would have
+three copies of one session. Harrier recognises them and keeps one.
+
+## Matching by time
+
+Every import — by hand, from a watched folder, Garmin Connect or
+GoldenCheetah — first looks for a library activity recorded at the same
+time:
+
+- **Same session.** Starts *or* ends within the time tolerance (60 s by
+  default). These are candidates to **stack**.
+- **Continuation.** One starts where the other ends. These are candidates
+  to **extend** — say, a ride you stopped and restarted.
+
+Sport doesn't have to agree: a watch that called it "Other" still matches
+your bike computer's "Ride".
+
+## Comparing the recordings
+
+Two recordings of one session are compared on the streams both have —
+heart rate, speed, power, cadence, altitude and position:
+
+1. Harrier slides one against the other within the clock tolerance to find
+   the offset where they line up best.
+2. Each shared stream's mean difference is measured **as a percentage of
+   the library stream's spread** (its 5th–95th percentile), so a 2 bpm
+   disagreement counts the same whether you were cruising or racing.
+3. Details both hold with different values — sport, name — are
+   **conflicts**.
+
+The result shows in the review as a **Stack** or **Extend** chip with the
+per-stream differences.
+
+## Auto-stacking
+
+With **Auto-stack close matches onto the library activity** on (the
+default), a new recording that
+
+- is the same session,
+- has at least one stream to compare, every one within its tolerance
+  (1 % by default),
+- has no conflicting details, and
+- adds no more than the time tolerance
+
+is not imported at all. Instead the library activity gains whatever it
+lacked — a power channel, the GC export's weight, an empty note — and
+**nothing on it is replaced**. The file goes on the ignore list as "stacked
+onto a library activity", with what was measured and what it added.
+
+Anything that doesn't qualify waits in the
+[review](../../importing/watched-folders/#reviewing-new-activities) (or, when
+importing by hand, asks whether to skip, replace or merge).
+
+<Video
+  name="dedupe-auto-stack"
+  title="A second recording of a ride stacks onto the first"
+  shots={[
+    "Import a bike computer's FIT file for a ride already imported from the watch.",
+    "The summary says it was stacked onto a library activity.",
+    "The activity now has a power channel it lacked.",
+    "Settings → Import lists the file with its measured differences; Review brings it back.",
+  ]}
+/>
+
+## Tuning it
+
+**Settings → Import → Matching imported files**:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| Auto-stack close matches | On | Off: every match waits in the review. |
+| Same time within | 60 s | How close starts, ends or end-to-start must be. |
+| Streams within | 1 % | The largest mean difference allowed per stream. |
+| Set tolerances per stream | Off | Loosen just GPS, say, for a phone recording. |
+
+## Cleaning up an existing library
+
+**File → Scan library for duplicates…** (also in **Settings → Import**)
+applies the same matching to activities already in the library — handy
+right after a [GoldenCheetah import](../../importing/goldencheetah/).
+
+<Steps>
+
+1. Harrier walks the library in start order, matching each activity to
+   later ones — repeatedly, so a session recorded three times is caught
+   whole.
+2. For each pair it picks the one to keep: the one you edited, else a
+   device file over a GC export or manual entry, else the one stored first.
+3. Pairs within the tolerances are stacked and the extra copy removed (its
+   original file stays, so it can be brought back from **Settings → Import**).
+4. Other pairs move to the review list tagged **Library duplicate**, where
+   you can merge, keep or skip them.
+
+</Steps>
+
+<Video
+  name="dedupe-library-scan"
+  title="Scanning a library for duplicates"
+  shots={[
+    "File → Scan library for duplicates…, read the confirmation, Scan library.",
+    "The job finishes: some pairs stacked, others staged.",
+    "In the review, filter Show: Library duplicates.",
+    "Compare & merge one pair.",
+  ]}
+/>
+
+<Aside type="tip">
+  Want to combine recordings yourself, or join the halves of a session?
+  That's [merging](../merging/).
+</Aside>

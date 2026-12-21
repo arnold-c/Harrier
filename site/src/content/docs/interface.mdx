@@ -1,0 +1,84 @@
+---
+title: The interface
+description: Tabs, pages and tiles, linked plots, settings, search and keyboard shortcuts.
+---
+
+import { Aside, Card, CardGrid } from "@astrojs/starlight/components";
+import Video from "../../components/Video.astro";
+
+Harrier's window has six tabs along the top. Each is a **page** — a grid of
+**tiles** — and the built-in pages are written in the same layout format you
+edit, so nothing about them is special.
+
+<Video
+  name="interface-tour"
+  title="Moving between tabs and linking plots and the map"
+  shots={[
+    "Step through the tabs with ⌘1 to ⌘6.",
+    "On an activity, hover the plots: the crosshair, the map marker and every chart move together.",
+    "Brush a range; the selection strip shows its numbers. Press Escape to clear it.",
+    "Open ⌘K search and jump to an activity by place name.",
+  ]}
+/>
+
+## Tabs
+
+| Tab | Shortcut | What it shows |
+| --- | --- | --- |
+| **Activities** | <kbd>⌘1</kbd> | The activity list on the left; the chosen activity's pages on the right: summary, plots, map, laps, curves. |
+| **Overview** | <kbd>⌘2</kbd> | Trends over a date range or season: PMC, mean-max curves, CP, zones, weight, strength progression. |
+| **Calendar** | <kbd>⌘3</kbd> | Month and week views of activities, planned workouts, events and day notes, with weekly totals. |
+| **Plan** | <kbd>⌘4</kbd> | Training plans and templates, and the [adaptive planner](../planning/adaptive-planner/). |
+| **Segments** | <kbd>⌘5</kbd> | Your segments, their efforts, progression and replays. |
+| **Athlete** | <kbd>⌘6</kbd> | Dated thresholds, zone sets and body metrics. |
+
+## Pages and tiles
+
+<CardGrid>
+  <Card title="Rearrange" icon="seti:layout">
+    Drag tiles by their bar and resize them from any edge or corner. Tiles
+    stay where you put them. Double-click a tile's bar to fill the free space
+    around it; double-click again to restore it.
+  </Card>
+  <Card title="Configure" icon="setting">
+    Every tile has settings: streams, colours, smoothing, units. On activity
+    pages, **Settings for** keeps a tile's settings per sport or sub-sport.
+  </Card>
+  <Card title="Add" icon="add-document">
+    **Add tile** offers the built-in charts, installed plugins and your own
+    [chart scripts](../charts/custom-charts/).
+  </Card>
+  <Card title="Share" icon="external">
+    Pages export as `.harrierpage` bundles with the custom metrics and
+    plugin ids they need.
+  </Card>
+</CardGrid>
+
+## Linked hover and selection
+
+Everything on an activity's pages shares one hover and one selection:
+
+- Hovering the plots moves a marker on the map; hovering the route marks
+  every pass of that spot on the plots, so out-and-backs show both.
+- Brushing a range on any plot zooms the plots and highlights that stretch
+  of road. The **selection strip** shows its numbers and offers
+  **Add as test interval** and **Create segment**.
+- Laps, test intervals and segment efforts chosen in any list (the laps
+  table, the map's panel) are one choice for every page of the activity.
+  <kbd>Shift</kbd> and <kbd>⌘</kbd> extend it; <kbd>Esc</kbd> clears it.
+
+## Settings, search and shortcuts
+
+- **Settings** (<kbd>⌘,</kbd>) opens over the app with a tab per area and a
+  search box that finds any setting by name.
+- **Search** (<kbd>⌘K</kbd>) finds activities by name, notes, workout code,
+  keywords or the places they passed through (looked up offline), and day
+  notes.
+- **Back and forward** (<kbd>⌘[</kbd>, <kbd>⌘]</kbd>) step through where
+  you have been, like a browser.
+- **Settings → Shortcuts** binds any number of key chords to every command.
+
+<Aside>
+  Harrier works out place names offline from GeoNames, so your routes never
+  leave your computer.
+</Aside>

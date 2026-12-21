@@ -1,0 +1,15 @@
+// Serves the built site (dist/) as static assets from a Cloudflare Worker,
+// with no Worker code. Build with `astro build` first; `just docs-deploy`
+// does both.
+{
+  "name": "harrier-docs",
+  "compatibility_date": "2026-12-21",
+  "assets": {
+    "directory": "./dist",
+    // Starlight's 404.html for unknown paths.
+    "not_found_handling": "404-page"
+  },
+  // Needs callumarnold.com to be a zone in the same Cloudflare account;
+  // Cloudflare creates the DNS record and certificate on deploy.
+  "routes": [{ "pattern": "harrier.callumarnold.com", "custom_domain": true }]
+}

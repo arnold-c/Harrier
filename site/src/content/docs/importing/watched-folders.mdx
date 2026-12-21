@@ -1,0 +1,79 @@
+---
+title: Watched folders
+description: Auto-import new files from folders, with a review step.
+sidebar:
+  order: 3
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+import Video from "../../../components/Video.astro";
+
+Point Harrier at the folders your devices and apps sync to — HealthFit's
+iCloud folder, a Dropbox export, a Wahoo folder — and new files arrive by
+themselves.
+
+## Setting it up
+
+<Steps>
+
+1. Open **Settings → Import → Auto-import** and tick **Watch folders for
+   new files**.
+2. **Add folder…** for each folder to watch. Subfolders are watched too.
+3. Choose the options:
+   - **Review new files before importing them** (on by default): new files
+     wait for you to accept them. Off, they are imported at once.
+   - **Look for files added while Harrier was closed**: scans the folders
+     at start-up. For very large folders, tick **Only files modified in the
+     last *N* days**.
+   - **Leave files in the watched folders instead of copying them into the
+     library**: Harrier remembers where they are, and follows them if you
+     move them within the watched folders.
+
+</Steps>
+
+<Aside type="caution">
+  A watched folder can't be the library folder, inside it, or contain it.
+</Aside>
+
+**File → Scan watched folders…** scans on demand over any timeframe,
+whether or not start-up scans are on.
+
+## Reviewing new activities
+
+With review on, new activities are **staged**: their metrics are computed
+and you can open them on every page, but they stay out of listings, the
+calendar, trends, the PMC and CP fits until you accept them.
+
+<Video
+  name="auto-import-review"
+  title="Reviewing auto-imported activities"
+  shots={[
+    "Save a FIT file into a watched folder; the review dialog pops up.",
+    "Filter by Show: to compare; one activity carries a Stack chip.",
+    "View and edit… opens it full screen on the activity pages.",
+    "Accept one, Skip once another, Skip for good a third.",
+  ]}
+/>
+
+The review dialog pops up when files arrive, and at start-up if anything
+is waiting (the **Review (n)** button brings it back). For each activity:
+
+| Button | Does |
+| --- | --- |
+| **Accept** | Moves it into the library. |
+| **Skip once** | Drops it; it is offered again next time the file is seen. |
+| **Skip for good** | Never offers that file again. |
+| **View and edit…** | Opens the chosen activities full screen on the activity pages. |
+| **Compare & merge** | Opens the [merge view](../../library/merging/) against the library activity it matches. |
+
+Filters narrow the list: **Show** (all, to compare, no match, library
+duplicates), **Merge** (stack or extend) and **Closeness** (within or not
+within a percentage).
+
+## The ignore list
+
+Files you skip for good, delete, merge away or that were
+[auto-stacked](../../library/deduplication/#auto-stacking) go on an ignore
+list, so a folder scan never brings them back. **Settings → Import** lists
+them with **Review** (stage it now) and **Offer again**. Importing a file by
+hand always ignores the list.

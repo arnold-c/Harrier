@@ -1,0 +1,69 @@
+---
+title: From GoldenCheetah
+description: Bring a whole GoldenCheetah athlete library into Harrier.
+sidebar:
+  order: 2
+---
+
+import { Aside, FileTree, Steps } from "@astrojs/starlight/components";
+import Video from "../../../components/Video.astro";
+
+Harrier can read an entire GoldenCheetah athlete folder, so you keep your
+history when you switch.
+
+<Steps>
+
+1. Find your athlete folder. GoldenCheetah keeps one per athlete, usually
+   under `~/Library/GoldenCheetah/`:
+
+   <FileTree>
+   - GoldenCheetah/
+     - Your Name/
+       - activities/ one `.json` file per activity
+       - config/
+       - …
+   </FileTree>
+
+2. In Harrier choose **File → Import GoldenCheetah athlete…** and pick the
+   athlete folder (the one holding `config/` and `activities/`).
+
+3. Harrier imports in the background. Activities that look like recordings
+   you already have wait for you in the
+   [review](../watched-folders/#reviewing-new-activities) rather than being
+   imported twice.
+
+</Steps>
+
+<Video
+  name="import-goldencheetah"
+  title="Importing a GoldenCheetah athlete folder"
+  shots={[
+    "File → Import GoldenCheetah athlete…, then choose the athlete folder.",
+    "The job runs; the summary counts imported, stacked and staged activities.",
+    "Open the review: a GC export sits beside its FIT recording with a Stack chip.",
+    "Open an imported activity: notes, RPE and workout code came across.",
+  ]}
+/>
+
+## What comes across
+
+- Every activity's streams, with GoldenCheetah's **intervals as laps**.
+- **Notes**, **RPE** and the **Workout Code** tag.
+- Weight recorded on the activity.
+
+<Aside type="note" title="Already imported the FIT files?">
+  If your library already holds the original device files, the GoldenCheetah
+  exports of the same sessions are matched to them and, when they agree,
+  [stacked](../../library/deduplication/#auto-stacking): they add only what
+  the FIT file lacks (often just the weight), and nothing is duplicated.
+  Harrier also recognises a GoldenCheetah start time saved in the wrong time
+  zone — a whole number of half hours off — as the same session.
+</Aside>
+
+## Not yet
+
+- GoldenCheetah's `PTEST` intervals are not turned into test intervals.
+- Extra series such as `RCON` and `RVERT` are not read.
+
+You can also drop single GoldenCheetah `.json` files, or the athlete
+folder itself, on the window like any other file.

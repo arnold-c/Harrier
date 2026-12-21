@@ -1,0 +1,101 @@
+---
+title: Kalman CP
+description: A rolling, uncertainty-aware estimate of critical power, W′ and Pmax.
+sidebar:
+  order: 3
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+import Video from "../../../components/Video.astro";
+
+A single [CP fit](../critical-power/) tells you where you were over one
+window. The **Rolling CP / W′ / Pmax (Kalman)** chart shows how your critical
+power has moved over time — with an honest range around it — straight from
+your power curves, without needing saved thresholds or formal tests.
+
+<Video
+  name="kalman-cp"
+  title="The rolling Kalman CP chart on the Overview tab"
+  shots={[
+    "On Overview, Edit page → Add tile → Rolling CP / W′ / Pmax (Kalman).",
+    "Pick an all-time range: the smoothed CP line with its 80% band and raw weekly points.",
+    "Turn on W′; switch CP fit lines to Active + exploratory.",
+    "Zoom into one season; hover a week to read CP, W′ and Pmax.",
+  ]}
+/>
+
+## Adding the chart
+
+On an Overview page choose **Edit page → Add tile → Rolling CP / W′ / Pmax
+(Kalman)**. It follows the page's date range or season.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| Sport | Bike | Bike, run, ski or row — any sport with power. |
+| Rolling window | 60 days | How far back each weekly estimate looks (14–365). |
+| CP fit lines | Active thresholds only | Overlay your saved CP thresholds, exploratory fits, both, or neither. |
+| Show W′ | On | W′ in kJ on the right axis. |
+| Show Pmax | Off | Peak power on the right axis. |
+| Show raw rolling eCP points | On | The unsmoothed weekly fits behind the line. |
+| Show events and notes | On | Races, tests and tagged day notes as markers. |
+
+## Reading it
+
+- **The line** is the smoothed CP estimate.
+- **The shaded band** is its 80 % range. It widens when you haven't done
+  anything hard for a while, and narrows after maximal efforts.
+- **Dots** are the raw weekly fits. Where they scatter and the line holds
+  steady, the filter is discounting noise.
+- **Horizontal segments** are CP fits and saved thresholds, coloured by
+  model, drawn over the dates they apply to — the same spans the
+  [CP timeline](../critical-power/#the-cp-timeline) manages. Solid lines are
+  active thresholds; dashed are exploratory fits.
+
+## How it's calculated
+
+<Steps>
+
+1. **Weekly rolling fits.** Every week, Harrier combines the mean-max power
+   curves of the activities in the trailing window and fits the extended CP
+   model to that envelope (falling back to the two-parameter model), giving
+   a raw CP, W′ and Pmax.
+
+2. **Filtering.** Three Kalman filters — one each for CP, W′ and Pmax —
+   carry the estimate forward week to week. Between efforts the estimate
+   drifts and its uncertainty grows, more so the longer you go without
+   training.
+
+3. **Updates that know what they've seen.** A window that includes long
+   efforts updates CP as an *exact* observation. A window with only short
+   efforts can't pin CP down, so it is treated as a **lower bound** (a
+   censored update): it can push the estimate up but never drags it down.
+   Pmax works the same way with sprints. Updates use a heavy-tailed
+   Student-t error, so one odd file doesn't yank the line.
+
+4. **Smoothing.** A Rauch–Tung–Striebel smoother then runs backwards over
+   the whole history, so each week's estimate uses what came after it too.
+
+</Steps>
+
+<Aside type="tip" title="Why lower bounds matter">
+  Most rides aren't all-out. Treating every week's best power as your true
+  CP would make CP seem to fall whenever you train easy. Censored updates
+  let ordinary training *raise* the estimate when it beats it, while only
+  genuine maximal efforts can lower it.
+</Aside>
+
+## In the adaptive planner
+
+The [adaptive planner](../../planning/adaptive-planner/) uses the same
+machinery, extended:
+
+- CP, W′ and Pmax are tracked as one coupled state, driven by a load model
+  of how training moves them.
+- **RPE** tells it how hard an effort was: an all-out effort is an exact
+  observation; an easier one is a lower bound.
+- **Planned workouts** feed back: hitting a planned power target sets a
+  floor on CP; missing it at RPE 8 or above sets a ceiling.
+- Strength works the same way, with e1RM from sets with RPE or reps in
+  reserve.
+- Change detection starts a fresh epoch after a long break or a big jump,
+  instead of smoothing across it.

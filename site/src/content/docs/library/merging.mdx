@@ -1,0 +1,119 @@
+---
+title: Merging
+description: Stack recordings of one session, or extend one activity with the next.
+sidebar:
+  order: 2
+---
+
+import { Aside, Card, CardGrid, Steps } from "@astrojs/starlight/components";
+import Video from "../../../components/Video.astro";
+
+Merging turns several activities into one. There are two ways to do it:
+
+<CardGrid>
+  <Card title="Stack streams" icon="list-format">
+    **Recordings of one session, side by side.** Your watch's heart rate and
+    your bike computer's power become one activity with both. Each stream
+    comes from one recording.
+  </Card>
+  <Card title="Extend one after another" icon="right-arrow">
+    **Parts of a session, in order.** A ride split by a dead battery, or a
+    run and the cool-down you recorded separately. Distance carries on and
+    totals add up.
+  </Card>
+</CardGrid>
+
+Press <kbd>Tab</kbd> in the merge view to switch between them.
+
+## Starting a merge
+
+- From an activity: **Merge…** in the activity header, then pick other
+  activities from the same day, week or month and **Set up merge…**.
+- From the review: **Compare & merge** on a staged activity that matches a
+  library one, or **Merge with it**.
+- From the review, in bulk: tick activities and **Label as a group**, or let
+  **Suggest groups** label activities of one sport that overlap or follow
+  within 15 minutes. Groups get labels like A1, A2, B1 — for stacking, 1 is
+  the base; for extending, the order.
+
+<Video
+  name="merge-stack"
+  title="Stacking a watch and a bike computer recording"
+  shots={[
+    "Open a ride and choose Merge…; tick the other recording; Set up merge….",
+    "The preview opens in Stack mode, aligned automatically.",
+    "Click a part in the side panel: the streams it supplies are drawn bold.",
+    "Pick power from the bike computer and heart rate from the watch.",
+    "Merge with ⌘↩.",
+  ]}
+/>
+
+## Stack: alignment and sources
+
+Clocks disagree, so Harrier lines the recordings up by **correlating** up to
+three shared channels (power, HR, cadence, speed, altitude) — first in 5 s
+steps over every lag, then to the second. A match close to the start
+times' offset wins over a marginally better one elsewhere, since repeated
+intervals look alike. If nothing correlates it falls back to start times.
+
+In the side panel you can then:
+
+- nudge each part's offset and watch the shared stream of the base and the
+  part move into place;
+- choose which part supplies each stream (by default, the first that has
+  it);
+- **Match again automatically** to start over.
+
+Moving time is the union of the parts. Name, sport, RPE and workout come
+from the first part; notes are joined.
+
+## Extend: order and gaps
+
+Parts follow one another in the order you choose. A real gap between them
+(you stopped for coffee) is kept as a pause; overlapping parts are placed
+straight after each other. Distance carries on and totals are summed.
+
+<Video
+  name="merge-extend"
+  title="Extending a ride with its second half"
+  shots={[
+    "Select two halves of a ride in the review; Label as a group.",
+    "Compare & merge opens in Extend mode.",
+    "Press Tab to show Stack, then Tab back.",
+    "Adjust the gap before the second part; Preview, then Merge.",
+  ]}
+/>
+
+## Laps
+
+Harrier notices **regular laps** — auto-laps every kilometre or mile, or
+every *n* minutes — and rebuilds them over the whole merged activity, so
+you don't end up with a stray half-lap at the join. Otherwise it keeps each
+part's laps. The merge view offers every regular rule it found, and, for
+stacking, each part's laps.
+
+Test intervals from every part are carried over and measured again on the
+merged streams (power may now come from another recording).
+
+## Preview, then commit
+
+<Steps>
+
+1. **Preview** builds the merged activity as a temporary activity, so every
+   page — plots, map, laps — shows what you'll get.
+2. Change the setup and **Update preview**; edits you made on the preview
+   are kept.
+3. **Merge** (<kbd>⌘↩</kbd>) commits. **Keep separate** accepts staged
+   parts as activities of their own; **Skip this merge** moves on to the
+   next queued one; **Stop merging** leaves the queue.
+
+</Steps>
+
+Staged parts disappear once merged (their files go on the ignore list).
+Library parts are **kept as copies** for you to delete, or deleted — choose
+in **Settings → Import → Merging → Library activities merged**.
+
+<Aside type="caution">
+  Kept copies count twice in the PMC and in test-effort CP fits until you
+  delete them. Harrier reminds you when you merge.
+</Aside>

@@ -1,0 +1,250 @@
+---
+title: Segments and routes
+description: Create segments from any activity, discover the routes you repeat, and compare every effort on them.
+sidebar:
+  order: 5
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+import Video from "../../../components/Video.astro";
+
+A **segment** is a stretch of road or trail — a climb, a sprint, a loop of
+the park. A **route** is a segment covering a whole activity: your usual
+Tuesday loop. Harrier finds every time you've done either, and the Segments
+tab (<kbd>⌘5</kbd>) compares the efforts.
+
+## Creating a segment
+
+<Steps>
+
+1. Open an activity and **brush** the stretch on any plot. The map
+   highlights it.
+2. Click **Create segment** in the selection strip.
+3. Give it a name and, optionally, a sub-sport (road, trail…). It takes the
+   activity's sport.
+
+</Steps>
+
+Harrier then matches the segment against your whole history in the
+background, and every new import is matched against all your segments.
+
+<Video
+  name="segment-create"
+  title="Creating a segment from a climb"
+  shots={[
+    "Brush the climb on the elevation plot; the map highlights it.",
+    "Create segment; name it and choose the sub-sport.",
+    "The toast says it's matching against your history.",
+    "Open the Segments tab: the new segment with its efforts, best first.",
+  ]}
+/>
+
+<Aside type="note">
+  There's no freehand drawing on the map: a segment always comes from a
+  track you've actually recorded, so its gates and elevation are real.
+</Aside>
+
+## How matching works
+
+A segment stores its simplified line, its length, elevation gain and
+average grade, and two **gates** — one at each end. A gate is a point, a
+25 m radius and a direction of travel.
+
+For each activity whose bounding box overlaps the segment's, Harrier:
+
+1. finds where the track passes the **start gate** — within 25 m, heading
+   within 60° of the segment's direction (so the reverse direction doesn't
+   count);
+2. finds the next pass of the **end gate**;
+3. checks the track **followed the segment** in between: at least 90 % of
+   the segment's points (checked every 10 m) lie within a 25 m corridor of
+   the track, and the distance covered is within 10 % of the segment's
+   length — which rules out shortcuts and parallel roads;
+4. **interpolates** the gate crossings between samples, for sub-second
+   timing;
+5. stores the effort: elapsed time, average speed, power and heart rate,
+   and VAM.
+
+An activity that passes a segment several times — laps of a circuit — gets
+one effort per pass.
+
+## Routes
+
+A route is a segment spanning an entire GPS track, so it matches activities
+that rode the same course from start to finish.
+
+### Discovering routes
+
+You don't have to create routes one by one. **Discover routes…** on the
+Segments tab (or **Discover routes** in the activity list's
+[filter drawer](../filtering/#the-filter-drawer)) scans every GPS activity
+that isn't on a route yet:
+
+1. Each unrouted activity of at least 200 m becomes a candidate route.
+2. Other unrouted activities of the same sport that overlap it are matched
+   against it with the segment rules above.
+3. Matching activities are grouped, so each route you repeat appears once,
+   with how many times you've done it.
+
+<Video
+  name="route-discovery"
+  title="Discovering repeated routes"
+  shots={[
+    "Segments tab → Discover routes…: candidates sorted by how often they're repeated.",
+    "Each shows a sketch of the track, the places it passes and its sub-sport.",
+    "Open one in the Activities tab to check it.",
+    "Create the route; skip another for now, and one for good.",
+  ]}
+/>
+
+Candidates are sorted by how often you've repeated them, then by date. Each
+shows a sketch of its track, the places it passes and its usual sub-sport.
+For each, **create** the route, **skip** it for now, or skip it for good. In
+the activity list, the discover filter shows only activities that could
+become a route.
+
+### Segments along a route
+
+Selecting a route on the Segments tab opens a second list of the segments
+along it. Choosing one drills down to its efforts — handy for seeing which
+climb on your usual loop you're getting faster on.
+
+### Imported routes
+
+A [GoldenCheetah import](../../importing/goldencheetah/) brings over GC's
+saved routes as segments. GoldenCheetah doesn't record their sport, so
+Harrier guesses it from the activities that match and marks them
+unconfirmed. **Review segments (n)** in the toolbar lets you correct the
+sport, confirm them, or delete the ones you don't want.
+
+## The Segments tab
+
+The list on the left filters by name or place, kind (segment or route),
+sport and sub-sport, length and mean duration. The selected segment's pages
+are tiles like any other:
+
+| Tile | Shows |
+| --- | --- |
+| Map | The segment, with replays of chosen efforts racing each other. |
+| Progression | Elapsed time by date, coloured by season, with personal bests marked. |
+| Efforts | Every effort, filterable by season or dates, average HR and power ranges, and fastest *N*; sortable by any column. |
+| Overlay | Ticked efforts' power, heart rate or speed by distance or time — or the time gap to an anchor effort along the segment. |
+
+The efforts table's filter and ticks drive the map, progression and
+overlay together.
+
+## Comparing efforts
+
+If you've used Strava's **Effort Comparison**, this will feel familiar: pick
+some efforts, choose one as the baseline, and see where time was won and
+lost along the segment — as a time-gap chart, as lines of power or heart
+rate, and as riders racing on the map.
+
+<Video
+  name="segment-compare"
+  title="Comparing and replaying efforts on a segment"
+  shots={[
+    "Segments tab: filter the efforts table to this season and the fastest 5; untick one.",
+    "Pick last week's effort as the anchor with its radio button.",
+    "The overlay shows the time gap to the anchor along the segment.",
+    "Press Play at 10×: riders race on the map while markers move along the overlay lines.",
+    "Switch the overlay to power by distance; drag the scrubber back to the steep part.",
+    "On an activity's map, choose the segment effort and Replay 5: the standings update live.",
+  ]}
+/>
+
+### Choosing what to compare
+
+In the **Efforts** table:
+
+- **Filter** to the efforts worth comparing — a season or dates, average
+  heart-rate and power ranges, the fastest *N*.
+- **Tick** the efforts to compare (**Tick all** / **Untick all**). Each gets
+  a colour, used in every tile.
+- Choose the **anchor** with its radio button — the baseline everything is
+  measured against. Without one, the fastest ticked effort is the anchor.
+  The table's gap column shows each effort's finishing time against it.
+
+The map, progression and overlay follow these choices at once.
+
+### The time-gap chart
+
+The **Segment effort overlay** tile, set to **Time gap to the anchor**, plots
+each ticked effort's gap to the anchor at every point along the segment.
+For each of 200 evenly spaced points, Harrier finds when each effort first
+reached that fraction of the segment, and subtracts the anchor's time. The x
+axis is distance along the anchor's effort.
+
+- A line **above zero is behind** the anchor; **below zero is ahead**.
+- A line that **rises** is losing time there; one that **falls** is gaining.
+- Where it ends is the difference in finishing time.
+
+<Aside type="caution" title="Opposite way up to Strava">
+  Strava draws efforts that are *ahead* above its baseline. Harrier's chart
+  is a gap in seconds, so *behind* (+) is up and *ahead* (−) is down. The
+  chart's title says so: “behind +, ahead −”.
+</Aside>
+
+### Power, heart rate and more
+
+Switch the overlay's channel to **power**, **heart rate**, **speed**,
+**cadence** or **altitude**, **by distance** or **by time**, to see *why* a
+gap opened: lines by distance line up the same corner or the steep ramp
+across efforts, while lines by time show how each effort was paced. The
+anchor's line is drawn thicker.
+
+### Replays
+
+Press **Play** in the controls in the corner of the segment map or the
+overlay. The ticked efforts start together and race:
+
+- On the **map**, each effort is a rider on the segment's line.
+- On the **overlay**, a marker moves along each effort's line, so you can
+  watch the gap open on the chart while the riders separate on the map.
+- Both read **one shared clock**: play, pause, speed (1×, 2×, 5×, 10×, 30× or
+  60×; 10× at first), and a scrubber to jump to any moment. The replay
+  lasts as long as the slowest ticked effort, in real seconds.
+
+Each rider is placed along the line by **how far through its own effort it
+is** — the fraction of the effort's distance covered at that second. Every
+effort therefore starts at the start gate together and reaches the end
+exactly at its elapsed time, even when GPS tracks differ slightly or one
+effort took a wider line. Riders never move backwards, even if a GPS
+distance trace wobbles.
+
+**Play or pause the replay** can be bound to a key in **Settings →
+Shortcuts**.
+
+### From an activity
+
+You don't need the Segments tab to race yourself. On an activity's route
+map, open the **Intervals and segments** panel (☰) and choose one of its
+segment efforts:
+
+1. **Efforts on *segment*** lists your other efforts there, with **From**,
+   **To** and **Fastest** filters. This one is marked *(this)*.
+2. Tick the ones to race and press **Replay *n***.
+3. The riders race along **this activity's own track** through the
+   segment, with live **standings**: each rider's place, how far through it
+   is, and how far behind the leader — then its finishing time once done.
+
+### Compared with Strava
+
+| | Strava Effort Comparison | Harrier |
+| --- | --- | --- |
+| **Whose efforts** | Yours and other athletes' — by default you against the CR/KOM/QOM — or two of yours. | Yours only: your library holds your own activities. |
+| **How many** | A small roster of efforts. | As many as you tick, narrowed by season, dates, HR and power ranges, or fastest *N*. |
+| **Baseline** | The first effort in the roster; the up arrow promotes another. | The anchor's radio button; the fastest ticked effort when none is chosen. |
+| **Time-gap chart** | Gap to the baseline by distance, over the elevation profile; ahead is up. | Gap to the anchor by distance; behind is up. Altitude is a separate overlay channel. |
+| **Other data** | Speed, heart rate and power at the point you're looking at. | Whole-segment lines of power, HR, speed, cadence or altitude, by distance or time. |
+| **Playback** | A scrubber and a short playback of the virtual race. | Real elapsed time at 1–60×, with a scrubber, shared by the map and the overlay. |
+| **On the map** | Each athlete's position. | Riders on the segment, or along any activity's own track, with live standings. |
+| **Over time** | Your segment results list. | The progression chart: every effort by date, coloured by season, PRs marked. |
+| **Which segments** | Strava's segments, matched on Strava. | Segments and routes you create or discover, matched on your computer — including GPS files never uploaded anywhere. |
+| **Where** | Strava's website, with a subscription. | The desktop app, offline. |
+
+The big difference is the first row: Strava's comparison is social, and
+Harrier's is about you — how this season's efforts compare with last year's,
+or which pacing worked on your local climb. In exchange you can compare as
+many of your own efforts as you like, see full power and heart-rate traces
+for each, and replay them at their real speed.

@@ -1,0 +1,90 @@
+---
+title: Importing files
+description: Formats Harrier reads, and importing by drag-and-drop or the File menu.
+sidebar:
+  order: 1
+---
+
+import { Aside, Tabs, TabItem } from "@astrojs/starlight/components";
+import Video from "../../../components/Video.astro";
+
+## Ways in
+
+| How | Where |
+| --- | --- |
+| Drag files or folders onto the window | Anywhere in Harrier |
+| **Import files…** | File menu, <kbd>⌘O</kbd> |
+| **Import folder…** | File menu, <kbd>⇧⌘O</kbd> |
+| **Import GoldenCheetah athlete…** | File menu — see [GoldenCheetah](../goldencheetah/) |
+| **Import body metrics…** | Athlete menu, for weight and other CSVs |
+| Watched folders | [Auto-import](../watched-folders/) |
+| Garmin Connect | [Sync](../garmin-connect/) |
+| Weigh-ins from MacroTracker | [Food tracker](../food-tracker/) |
+
+<Video
+  name="import-drag-drop"
+  title="Dragging a folder of FIT files onto Harrier"
+  shots={[
+    "Drag a folder of FIT and GPX files from Finder onto the window.",
+    "The Jobs indicator shows progress; a summary reports what was imported.",
+    "One file is a likely duplicate: the prompt offers Skip, Replace or Merge.",
+    "Open a freshly imported activity.",
+  ]}
+/>
+
+## Formats
+
+Harrier detects the format from a file's contents, not its name, and
+unwraps `.gz` first (Strava bulk exports gzip their files).
+
+<Tabs>
+  <TabItem label="Endurance">
+    - **FIT** — records, laps, sessions, device info and strength sets from
+      the watch. Extra fields such as Stryd's *Form Power* or running
+      dynamics are kept under their own names and can be plotted.
+    - **GPX** — track points with Garmin's heart rate, cadence and
+      temperature extensions, and the common power tags.
+    - **TCX** — laps and track points with speed and watts extensions.
+      Multi-activity files become one activity each.
+    - **GoldenCheetah** `RIDE` JSON — see
+      [GoldenCheetah](../goldencheetah/).
+  </TabItem>
+  <TabItem label="Strength">
+    - **Liftosaur** — the CSV export (one row per set) or the full JSON
+      export. Only completed sets are kept, with their RPE.
+    - **openGym** — the CSV export or the JSON backup, with RPE, RIR,
+      drop sets and unilateral sets.
+
+    When a lifting app's log and your watch both recorded a session, the
+    one that records more (rated sets, loads) wins and the other's ratings
+    fill any gaps.
+  </TabItem>
+  <TabItem label="Body metrics">
+    **Import body metrics…** previews the first rows of a CSV and lets you
+    map columns to a date, an optional time and one or more kinds — weight
+    (kg or lb), body fat, resting HR, HRV, sleep. The mapping is saved, so
+    the next export from the same scale imports in one step.
+  </TabItem>
+</Tabs>
+
+## What happens on import
+
+1. **Read and normalise.** Every file becomes one activity resampled to
+   1 Hz. Gaps up to 15 s are interpolated; longer pauses become gaps rather
+   than zeros. Heart-rate spikes and GPS jumps are dropped, and missing
+   channels are filled in (distance from GPS, speed from distance, grade
+   from altitude).
+2. **Match.** The new activity is compared with your library by time to
+   catch [duplicates and continuations](../../library/deduplication/).
+3. **Store.** The activity, its streams, laps and sets are saved, and the
+   original file is copied into `originals/`.
+4. **Compute.** Metrics, curves and segment matches are worked out in the
+   background.
+
+<Aside type="tip">
+  Identical files are always skipped. A file that is a *different
+  recording* of a session you already have is compared stream by stream —
+  and, if it is close enough, quietly
+  [stacked](../../library/deduplication/#auto-stacking) onto the existing
+  activity.
+</Aside>

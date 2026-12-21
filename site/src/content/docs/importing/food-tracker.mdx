@@ -1,0 +1,62 @@
+---
+title: MacroTracker (food tracker)
+description: Keep your weight in step with your food tracker's weigh-ins, including its trend weight.
+sidebar:
+  order: 5
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+
+Harrier can read your weigh-ins straight from [MacroTracker's](https://macrotracker.callumarnold.com) database, so
+the weight you log with your food keeps W/kg, per-kg curves and other
+normalised metrics up to date — with no CSV exports.
+
+## Setting it up
+
+<Steps>
+
+1. Open **Settings → Import → Food tracker** and tick **Read body
+   measurements from a food tracker**.
+2. **Choose…** the tracker's SQLite database file. It must be the tracker's
+   own file, not one inside Harrier's library.
+3. If the database has several people's weigh-ins, choose **whose weight**
+   to read.
+4. Click **Read now**, or just carry on: Harrier watches the database and
+   reads it again whenever it changes.
+
+</Steps>
+
+## What it reads
+
+- Each day's weigh-ins become **one weight entry per day** — the mean of
+  that day's weigh-ins — with the source *food tracker*.
+- The entries stay **in step** with the database: edit or delete a weigh-in
+  in the tracker and Harrier follows.
+- Days where you entered a weight another way (by hand, a scale CSV) keep
+  that weight.
+
+Harrier opens the database read-only, and never writes to it.
+
+## Trend weight
+
+Day-to-day weight swings by a kilo or more with water and food. With **Also
+bring in the trend weight**, Harrier works out a smoothed trend the way the
+tracker does — an exponentially weighted average updated on each weigh-in
+day and carried across days without one — and stores it as a *trend weight*
+entry for each day.
+
+- **Smoothing** is how far the trend moves towards each day's weight: 0.1
+  (the default) moves it a tenth of the way. Match your tracker's setting so
+  the numbers agree.
+- **Use the trend weight as activities' weight** makes W/kg and other
+  per-kg metrics use the trend rather than the day's scale weight. A newer
+  scale weight from elsewhere still wins, as does a weight set on the
+  activity itself.
+
+<Aside type="tip">
+  To draw the trend on a weight chart instead of a rolling average, edit the
+  chart's tile and set **Line** to **Trend weight**.
+</Aside>
+
+Changing a weight recomputes the per-kg metrics of the activities it
+affects, in the background.

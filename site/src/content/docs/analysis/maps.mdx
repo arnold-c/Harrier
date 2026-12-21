@@ -1,0 +1,111 @@
+---
+title: Maps
+description: Use Mapbox, MapTiler, Stadia or your own PMTiles for route maps, linked to the plots.
+sidebar:
+  order: 6
+---
+
+import { Aside, Steps, Tabs, TabItem } from "@astrojs/starlight/components";
+import Video from "../../../components/Video.astro";
+
+Route maps are tiles like any chart: they share the hover and selection
+with the plots on the same page. Harrier draws them with
+[MapLibre](https://maplibre.org), and the map tiles come from a provider you
+choose. Until you set one, maps draw the route over a plain background.
+
+## Choosing map tiles
+
+Open **Settings → Maps**. There are three fields:
+
+| Field | Holds |
+| --- | --- |
+| Light mode style URL | The style for light mode. |
+| Dark mode style URL | The style for dark mode. Leave it empty to use the light one. |
+| API key / token | Your provider's key, or a Mapbox `pk.` token. |
+
+Maps pick up changes the next time they open. Leave both URLs empty for a
+plain background.
+
+<Tabs>
+  <TabItem label="Mapbox">
+    <Steps>
+
+    1. Sign in at [mapbox.com](https://www.mapbox.com) and copy your
+       **default public token** (it starts with `pk.`) from the account
+       page.
+    2. Set the light style to a Mapbox style, such as
+       `mapbox://styles/mapbox/outdoors-v12`, and the dark style to, say,
+       `mapbox://styles/mapbox/dark-v11`. Styles you make in Mapbox Studio
+       work too: `mapbox://styles/<your-user>/<style-id>`.
+    3. Paste the token into **API key / token**.
+
+    </Steps>
+
+    Mapbox styles are shown as **raster tiles** from Mapbox's Static Tiles
+    API: MapLibre can't read Mapbox's vector styles, and Mapbox's terms tie
+    its vector tiles to its own SDKs. Tile requests count towards your
+    Mapbox usage, which has a free allowance.
+  </TabItem>
+  <TabItem label="MapTiler, Stadia…">
+    Paste the provider's **style.json URL** as the style. With a key in
+    **API key / token**, Harrier adds it to the URL as `?key=…`, which is
+    what MapTiler expects:
+
+    ```text
+    https://api.maptiler.com/maps/outdoor-v2/style.json
+    ```
+
+    Providers that name the key differently — Stadia uses `api_key` — take
+    it in the URL itself, with the key field left empty:
+
+    ```text
+    https://tiles.stadiamaps.com/styles/alidade_smooth_dark.json?api_key=YOUR-KEY
+    ```
+  </TabItem>
+  <TabItem label="Self-hosted / offline">
+    Serve your own tiles — for example a [Protomaps](https://protomaps.com)
+    basemap behind a tile server — and point the style URL at its
+    style.json, with the key left empty.
+
+    The style and its tiles must be served over **HTTPS**: the app's
+    security policy blocks plain `http://` addresses, including
+    `localhost`.
+  </TabItem>
+</Tabs>
+
+<Aside type="caution">
+  The public OpenStreetMap tile servers aren't meant for app traffic, so
+  Harrier doesn't use them. Use a provider's free tier or your own tiles.
+</Aside>
+
+<Video
+  name="maps-mapbox"
+  title="Setting up Mapbox tiles and using the route map"
+  shots={[
+    "Settings → Maps: paste mapbox://styles/mapbox/outdoors-v12 and a pk. token.",
+    "Open an activity: the route over Mapbox tiles, coloured by speed.",
+    "Switch the tile's Colour by to heart rate; switch to dark mode.",
+    "Hover the plots and watch the marker; brush a climb and see it highlighted.",
+    "Choose two laps in the map's panel: the map frames them and the plots zoom.",
+  ]}
+/>
+
+## Using the route map
+
+- **Colour by** (tile settings) colours the route by speed, heart rate,
+  power, grade or altitude — or not at all.
+- **Hover** the plots and a marker follows on the map. Hover the route and
+  every pass of that spot is marked on the plots, so out-and-backs show
+  both directions.
+- **Brush** a range on the plots and that stretch of road is highlighted —
+  ready to [create a segment](../segments-and-routes/#creating-a-segment).
+- The **Intervals and segments** panel (☰) lists the activity's laps, test
+  intervals and segment efforts. Choosing items highlights them, frames the
+  map on them and zooms the plots; <kbd>Shift</kbd>-click picks a run,
+  <kbd>⌘</kbd>-click adds one. **Clear** shows the whole activity again.
+- Choosing a segment lists its other efforts, filtered by date or fastest
+  *N*, to [replay](../segments-and-routes/#replays) against this one.
+- Below the lists are the numbers for whatever you're hovering, else the
+  chosen laps, else the selection, else the whole activity.
+
+Maps follow the app's light or dark mode, each with its own style.

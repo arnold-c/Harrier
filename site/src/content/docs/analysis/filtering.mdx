@@ -1,0 +1,150 @@
+---
+title: Finding activities
+description: Plain-text search, filter dropdowns that combine with AND, OR, XOR and NOT, and expression queries with regular expressions.
+sidebar:
+  order: 1
+---
+
+import { Aside, Tabs, TabItem } from "@astrojs/starlight/components";
+import Video from "../../../components/Video.astro";
+
+The search bar above the activity list does three jobs: plain-text search,
+a drawer of filter dropdowns, and a small query language for anything the
+dropdowns can't express. They narrow the list together.
+
+<Video
+  name="filter-expressions"
+  title="Filtering the activity list with dropdowns and an expression"
+  shots={[
+    "Type 'tempo' in the search bar: the list narrows by name, notes and workout code.",
+    "Open Filters: pick a season, Bike, and the Power and HR stream chips.",
+    "Set the RPE filter's operator to OR, then tick NOT on the route filter.",
+    "Copy as > query; the filters appear as an editable expression.",
+    "Add && segments.some(s => /hill/i.test(s)) and watch the list update.",
+  ]}
+/>
+
+## Plain-text search
+
+Type words to match an activity's **name, notes, workout code, sub-sport,
+keywords, places** (looked up offline along its route) and **group name**.
+Every word must appear somewhere, so `tempo hills` finds activities
+mentioning both. <kbd>⌘K</kbd> searches the same way from anywhere, and
+also searches day notes.
+
+## The filter drawer
+
+**Filters** opens a drawer of dropdowns:
+
+| Filter | Narrows to |
+| --- | --- |
+| Period | A year, season or date range. The date box beside it jumps to the nearest activity on or before a day without filtering. |
+| Sport | One sport (or one of your own sports). |
+| Data streams | Activities with Power, HR, Cadence, Speed, Alt or GPS. With several chips, choose **All** or **Any**. |
+| Segment / Route | Activities that pass a segment, or follow a saved route. **Discover routes** lists only activities that could become a new route — see [Segments and routes](../segments-and-routes/#discovering-routes). |
+| Workout code | Codes you've used, such as `5x10`. |
+| RPE / Zone | A session RPE or workout zone. |
+| Tests only | Activities marked as tests. |
+
+Each filter has an **operator** — AND (the default), OR or XOR — that says
+how it combines with the filters above it, and a **NOT** toggle that inverts
+it. So "Bike AND has power OR NOT on the commute route" is three clicks.
+
+**Copy as > query** turns the drawer's filters into an expression in the
+search bar, ready to edit further.
+
+## Expressions
+
+Start the search with `>` (or click the **>** button) to write an
+expression instead. The **?** button lists every field, stream and
+function, with examples you can click to insert; the expand button opens a
+larger editor. If plain text looks like an expression, Harrier offers to
+switch.
+
+```text
+> sport == "bike" && duration >= 2h && data(["power", "hr"]) && rpe >= 7
+```
+
+Expressions are parsed by Harrier itself — nothing is evaluated as code —
+so they're safe to paste from anywhere.
+
+<Tabs>
+  <TabItem label="Fields">
+    | Field | Type | Example |
+    | --- | --- | --- |
+    | `name` (`title`) | text | `name.includes("Tempo")` |
+    | `sport`, `sub_sport` | text | `sub_sport == "gravel"` |
+    | `notes` | text | `notes.includes("felt")` |
+    | `keywords` (`tags`) | list | `keywords.includes("Race")` |
+    | `workout_code` (`workout`) | text | `workout("5x10")` |
+    | `device` | text | `device.includes("Garmin")` |
+    | `rpe` | number | `rpe >= 7` |
+    | `zone` (`workout_zone`) | number | `zone == 4` |
+    | `weight` | number | `weight.exists` |
+    | `duration`, `moving` | time | `moving >= 45min` |
+    | `distance` | distance | `distance >= 40km` |
+    | `ascent` | metres | `ascent >= 500` |
+    | `is_test` (`test`) | true/false | `is_test` |
+    | `date`, `year` | text, number | `date >= "2025-01-01"`, `year == 2025` |
+
+    Numbers take units: `s`, `min`, `h`, `km`, `mi`.
+  </TabItem>
+  <TabItem label="Streams">
+    `data(...)` checks which streams an activity recorded: `power`, `hr`,
+    `cadence`, `speed`, `alt`, `gps`, `temp`, and any field from your
+    files (Stryd's *Form Power*, say).
+
+    ```text
+    > data("power")                 has power
+    > data(["power", "hr"])         has both
+    > !data("cadence")              no cadence
+    > data(/stance|vertical/)       any running-dynamics field
+    ```
+  </TabItem>
+  <TabItem label="Lists">
+    | List | Holds | Helper |
+    | --- | --- | --- |
+    | `segments` | Segments the activity passes | `segment("climb")` |
+    | `routes` | Saved routes it follows | `route("loop")` |
+    | `seasons` | Seasons, blocks and phases covering it, and its year | `season("Base")` |
+    | `places` | Places along its route | `place("London")` |
+
+    Lists support `.includes()`, `.some()`, `.every()`, `.map()`,
+    `.filter()` and `.length`, with arrow functions:
+    `segments.some(s => s.startsWith("Col"))`.
+  </TabItem>
+  <TabItem label="Operators">
+    | Operator | Means |
+    | --- | --- |
+    | `&&` / `and`, `\|\|` / `or`, `^` / `xor`, `!` / `not` | Combine and invert. |
+    | `==`, `!=`, `<`, `<=`, `>`, `>=` | Compare. |
+    | `in`, `not in` | Membership: `sport in ["run", "ski"]`. |
+    | `~=` | Matches a pattern: `name ~= "^Morning"`. |
+    | `exists("rpe")`, `rpe.exists` | The field is filled in. `exists(["rpe", "workout_code"])` needs both. |
+  </TabItem>
+</Tabs>
+
+## Regular expressions
+
+Anywhere a pattern is accepted you can use a regular expression:
+
+- **Literals** — `/pattern/flags`, case-insensitive unless you give other
+  flags: `segments.some(s => /hill|climb/.test(s))`.
+- **`~=`** — matches the left side against a pattern or regex:
+  `name ~= /^(am|pm) commute/`.
+- **Helpers** — `season`, `segment`, `route`, `place`, `workout` and
+  `keyword` treat text containing regex characters (`.*`, `^`, `$`, `|`) as
+  a regex, and anything else as a plain substring:
+  `season("phase.*")`, `workout("^5x")`.
+- **Streams** — `data(/stance|vertical/)` finds activities with any
+  matching stream or file field.
+
+```text
+> season("build.*") && workout("^(4|5)x") && !route(/commute/)
+```
+
+<Aside type="tip">
+  A malformed regex inside a helper falls back to a plain substring match, so
+  a stray `(` won't empty your list. Errors in the expression itself are
+  shown under the search bar.
+</Aside>

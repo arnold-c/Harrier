@@ -1,0 +1,282 @@
+---
+title: Custom charts with d3
+description: Write your own charts in JavaScript and d3, in your own editor, with live reload.
+sidebar:
+  order: 1
+---
+
+import { Aside, FileTree, Steps, Tabs, TabItem } from "@astrojs/starlight/components";
+import Video from "../../../components/Video.astro";
+
+Every chart in Harrier is d3 code running in a sandbox, and you can write
+your own. A **chart script** is a single `.js` file in your charts folder.
+Harrier watches the folder, so each time you save, the chart redraws in
+place — without reloading its data.
+
+<Video
+  name="chart-script-live"
+  title="Writing a chart script with live reload"
+  shots={[
+    "Edit page → Add tile → New chart script…; the file opens in the editor.",
+    "Change the dot size and save; the tile redraws at once.",
+    "In the tile's settings, swap the y stream from heart rate to power.",
+    "Introduce a typo; the tile shows file:line:col and keeps the last good drawing.",
+  ]}
+/>
+
+## Your first chart
+
+<Steps>
+
+1. On any activity page choose **Edit page → Add tile → New chart script…**
+   and give it a name.
+2. Harrier writes a starter script to your charts folder and opens it in
+   your editor. The starter is a scatter plot of two streams you pick in the
+   tile's settings.
+3. Edit and save. The tile redraws.
+
+</Steps>
+
+Set up your editor in **Settings → Pages & charts → Chart scripts**:
+
+- **Folder** — where scripts live; `charts/` in the library by default.
+- **Editor command** — run by your login shell, with `{file}` and `{line}`,
+  e.g. `code -g {file}:{line}` or `kitty nvim +{line} {file}`. Empty opens
+  `$VISUAL` or `$EDITOR` in a Terminal window.
+
+<Aside type="tip" title="Live as you type">
+  An editor that saves as you type shows changes live. In Neovim:
+  `autocmd TextChanged,TextChangedI */charts/*.js silent! write`.
+</Aside>
+
+## The charts folder
+
+<FileTree>
+
+- charts/
+  - heart-rate-histogram.js a chart: every top-level `.js` file is one
+  - weekly-totals.js
+  - lib/
+    - pace.js shared code, imported with `./lib/pace.js`
+  - vendor/
+    - arquero.js a bundled package
+  - imports.json maps package names to files
+  - harrier.d.ts types, rewritten by Harrier at start-up
+  - harrier-data.d.ts data requests and results
+  - harrier-streams.d.ts every stream in your library, with units
+  - jsconfig.json
+  - .harrier-errors errors, for your editor's quickfix list
+
+</FileTree>
+
+The `.d.ts` files and `jsconfig.json` give your editor's JavaScript language
+server completion for stream names, data requests and helpers. Errors land
+in `.harrier-errors` (`:cfile .harrier-errors` in Vim), and a failing
+chart keeps its last good drawing and shows a clickable `file:line:col`.
+
+## Anatomy of a chart
+
+A chart script's default export is an object:
+
+| Field | What it is |
+| --- | --- |
+| `name` | Shown in **Add tile**. |
+| `scope` | `"activity"`, `"overview"` or `"both"`. |
+| `streams` | Named groups of streams, e.g. `{ x: ["speed"], y: ["hr"] }`. Each gets a picker in the tile's settings. |
+| `settings` | Other settings and their defaults; each gets a field. |
+| `schema` | Titles and choices for settings: `title`, `enum`, `enumTitles`, `format: "colour"`. |
+| `data(ctx, s, h)` | Optional: the [data requests](#reading-other-data) to make. Without it, you get every stream of every group, one value per second. |
+| `draw(el, data, ctx, s, h)` | Draws into `el`. Runs after every save, settings change and resize. May return a clean-up function. |
+
+`draw` receives the results, a **context** (`ctx`: units, theme, the
+activity or date range, shared hover and selection), the **settings** `s`,
+and **helpers** `h`.
+
+## Example: a heart-rate histogram
+
+Minutes spent in each 5 bpm band — or any stream you pick.
+
+```js title="charts/heart-rate-histogram.js"
+/** @type {import("./harrier").Chart<{ value: string[], bin: number }>} */
+export default {
+  name: "Time histogram",
+  scope: "activity",
+  streams: { value: ["hr"] },
+  settings: { bin: 5 },
+  schema: { bin: { title: "Bin width" } },
+
+  draw(el, [result], ctx, s, h) {
+    const cols = h.columns(result); // one Float32Array per stream, NaN in gaps
+    const [key] = s.value;
+    if (!key) return h.message(el, "Choose a stream in the tile's settings.");
+    if (!cols[key]) return h.message(el, `This activity has no ${h.label(key)}.`);
+
+    // One value per second, so a bin's count is its seconds.
+    const values = Array.from(cols[key]).filter(Number.isFinite);
+    if (values.length === 0) return h.message(el, `No ${h.label(key)} recorded.`);
+    const [lo, hi] = d3.extent(values);
+    const start = Math.floor(lo / s.bin) * s.bin;
+    const end = Math.ceil(hi / s.bin) * s.bin + s.bin;
+    const bins = d3.bin().domain([start, end]).thresholds(d3.range(start, end, s.bin))(values);
+
+    const f = h.frame(el); // an <svg> with a <g> inside the margins
+    const x = d3.scaleLinear().domain([start, end]).range([0, f.width]);
+    const y = d3
+      .scaleLinear()
+      .domain([0, d3.max(bins, (b) => b.length / 60)])
+      .nice()
+      .range([f.height, 0]);
+    h.axes(f, x, y, { x: h.label(key), y: "Minutes" });
+
+    f.g.selectAll("rect")
+      .data(bins)
+      .join("rect")
+      .attr("x", (b) => x(b.x0) + 1)
+      .attr("width", (b) => Math.max(0, x(b.x1) - x(b.x0) - 2))
+      .attr("y", (b) => y(b.length / 60))
+      .attr("height", (b) => f.height - y(b.length / 60))
+      .style("fill", h.colour(key)); // the stream's colour in the activity plots
+  },
+};
+```
+
+## Reading other data
+
+Charts read data only through **data requests**. Declare them in `data()`
+and `draw` gets the results in the same order. Overview charts use
+`ctx.range` for the chosen dates or season.
+
+```js title="charts/weekly-totals.js"
+const METRICS = {
+  distance: { scale: 1 / 1000, unit: "km" },
+  moving_time: { scale: 1 / 3600, unit: "h" },
+  load: { scale: 1, unit: "" },
+};
+
+/** @type {import("./harrier").Chart<{ metric: string, sport: string }>} */
+export default {
+  name: "Weekly totals",
+  scope: "overview",
+  settings: { metric: "distance", sport: "run" },
+  schema: {
+    metric: { title: "Metric", enum: Object.keys(METRICS), enumTitles: ["Distance", "Moving time", "Load"] },
+    sport: { title: "Sport", enum: ["run", "bike", "swim", "ski", "row"] },
+  },
+
+  data(ctx, s) {
+    return [
+      {
+        kind: "metric-series",
+        metric: s.metric,
+        aggregation: "week",
+        stat: "sum",
+        sports: [s.sport],
+        from: ctx.range?.from ?? null,
+        to: ctx.range?.to ?? null,
+      },
+    ];
+  },
+
+  draw(el, [result], ctx, s, h) {
+    const points = result?.kind === "metric-series" ? result.points : [];
+    if (points.length === 0) return h.message(el, "Nothing in this range.");
+    const { scale, unit } = METRICS[s.metric];
+    const weeks = points.map((p) => ({ d: new Date(`${p.date}T00:00:00`), v: p.value * scale }));
+
+    const f = h.frame(el);
+    const x = d3
+      .scaleTime()
+      .domain([weeks[0].d, d3.timeWeek.offset(weeks.at(-1).d, 1)])
+      .range([0, f.width]);
+    const y = d3.scaleLinear().domain([0, d3.max(weeks, (w) => w.v)]).nice().range([f.height, 0]);
+    h.axes(f, x, y, { y: unit });
+
+    f.g.selectAll("rect")
+      .data(weeks)
+      .join("rect")
+      .attr("x", (w) => x(w.d) + 1)
+      .attr("width", (w) => Math.max(1, x(d3.timeWeek.offset(w.d, 1)) - x(w.d) - 2))
+      .attr("y", (w) => y(w.v))
+      .attr("height", (w) => f.height - y(w.v))
+      .style("fill", "var(--accent)");
+  },
+};
+```
+
+Request kinds include `streams`, `metric-series`, `activities`, `pmc`,
+`mean-max`, `cp-fit`, `kalman-cp`, `zones`, `laps`, `route`, `sets`,
+`strength-progress`, `body-metrics`, `annotations` and `segment-efforts`.
+`harrier-data.d.ts` lists every field.
+
+## Helpers and context
+
+<Tabs>
+  <TabItem label="Helpers (h)">
+    | Helper | Does |
+    | --- | --- |
+    | `h.columns(result)` | Aligns a streams result into equal-length `Float32Array`s, `NaN` in gaps. Arquero takes it as is: `aq.table(cols)`. |
+    | `h.frame(el, margin?)` | An `<svg>` filling `el` with a `<g>` inside the margins, and its `width` and `height`. |
+    | `h.axes(frame, x, y, labels?)` | Bottom and left axes, styled like the built-in charts. |
+    | `h.line(frame, series, x, y)` | A line broken at gaps. |
+    | `h.pair(result, x, y)` / `h.scatter(el, points)` | Paired samples, and a quick scatter plot. |
+    | `h.paint(setting, cols)` | Colours from a colour setting: automatic, one colour, or by a stream. |
+    | `h.label(key)` / `h.colour(key)` | A stream's human name and its plot colour. |
+    | `h.streams(ctx, keys, opts)` | Builds a streams request, e.g. for a zoomed window. |
+    | `h.message(el, text)` | A line of text in place of a chart. |
+    | `h.theme()` | The app's colours and font, resolved, for canvas drawing. |
+  </TabItem>
+  <TabItem label="Context (ctx)">
+    | Field | Is |
+    | --- | --- |
+    | `ctx.units` | `"metric"` or `"imperial"`. |
+    | `ctx.theme` | `"light"` or `"dark"`. |
+    | `ctx.activity` | `{ id, sport, date }` on activity pages. |
+    | `ctx.range` | `{ from, to }` on overview pages. |
+    | `ctx.hover`, `ctx.setHover(x)` | The shared hover, in x-axis units. Subscribe to follow the other charts; set it to lead them. |
+    | `ctx.selection`, `ctx.setSelection(range)` | The shared selection. |
+    | `ctx.fetch(requests)` | More requests, such as a zoomed window. |
+    | `ctx.openActivity(id)` | Opens an activity. |
+  </TabItem>
+</Tabs>
+
+Style with the app's CSS variables — `--fg`, `--muted`, `--border`,
+`--grid`, `--accent`, `--panel`, `--bg` — and charts follow light and dark
+mode. `examples/charts/speed-vs-hr.js` in the repository shows shared hover,
+smoothing, unit conversion and a colour setting.
+
+## Sharing code and packages
+
+- Put shared code in **subfolders** and import it by relative path:
+  `import { pace } from "./lib/pace.js"`. Saving it redraws every chart that
+  uses it.
+- Add packages in `imports.json`, e.g. `{ "arquero": "./vendor/arquero.js" }`,
+  then `import * as aq from "arquero"`. A package must be one self-contained
+  ES module:
+
+  ```sh
+  npm i arquero
+  echo 'export * from "arquero"' | npx esbuild --bundle --format=esm --outfile=vendor/arquero.js
+  ```
+
+- `d3` is built in. Nothing loads from the network.
+
+## Plugins
+
+To share a chart with others, package it as a **plugin**: a folder with a
+`manifest.json` and an ES module. Plugins run in a sandboxed frame and may
+make only the request kinds their manifest declares.
+
+```json title="manifest.json"
+{
+  "id": "me.hr-drift",
+  "name": "HR drift by week",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "scope": "overview",
+  "entry": "index.js",
+  "requests": ["metric-series"]
+}
+```
+
+Install plugins from **Settings → Pages & charts → Plugins**. See
+`examples/plugins/` in the repository.

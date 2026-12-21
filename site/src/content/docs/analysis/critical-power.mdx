@@ -1,0 +1,171 @@
+---
+title: Critical power
+description: Fit CP, W′ and Pmax by season with the 2-parameter, Morton 3-parameter or extended models, and choose which fit is active when on the CP timeline.
+sidebar:
+  order: 2
+---
+
+import { Aside, Steps, Tabs, TabItem } from "@astrojs/starlight/components";
+import Video from "../../../components/Video.astro";
+
+Critical power (CP) is the highest power you can sustain for a long time;
+W′ is the work you can do above it; Pmax is your peak power. Harrier uses
+the **active** CP and W′ on each date for training load (TSS, PMC), power
+zones and per-kg curves, so every activity is scored against the CP you had
+then.
+
+There are three ways to estimate it, and they complement each other:
+
+| Method | Gives | Best for |
+| --- | --- | --- |
+| [**Season fits**](#fitting-cp) | One CP, W′ and Pmax per season or date range, from a chosen model. | Thresholds for load and zones, compared season to season. |
+| [**Kalman CP**](../kalman-cp/) | A rolling weekly estimate with an uncertainty band. | Seeing the trend between fits, and when a fit is out of date. |
+| **Manual or imported** | A value you enter on the Athlete tab, or GoldenCheetah's. | Lab tests, or history brought over from GoldenCheetah. |
+
+The [CP timeline](#the-cp-timeline) brings all three together and decides
+which value is active on each date.
+
+## Seasons
+
+The Overview tab's season pane holds **seasons** — with nested blocks and
+phases — and **events**. A season has fixed dates, or is rolling (the last
+*n* days, ending today). Choosing one sets the date range for every chart
+and table on the Overview tab, and for CP fits.
+
+## Fitting CP
+
+<Video
+  name="cp-fit"
+  title="Fitting CP for a season and saving it as the active threshold"
+  shots={[
+    "On Overview choose a season, then Fit CP….",
+    "Pick Bike power, Best efforts from all activities, Extended CP; Find efforts.",
+    "Click an outlier on the plot to exclude it; Fit.",
+    "Read CP ± SE, W′, Pmax, R² and SEE.",
+    "Tick Set as active CP from the season's start; Save & activate CP; Propose zones….",
+  ]}
+/>
+
+<Steps>
+
+1. On the Overview tab choose a season or date range, then **Fit CP…** in
+   the season pane.
+2. Choose the **sport** (bike, run, ski or row power), an optional
+   sub-sport, and where the **efforts** come from:
+   - **Best efforts from all activities** — the best average power for each
+     duration across the range's mean-max curve.
+   - **Test intervals only** — intervals you marked on activities flagged as
+     tests.
+3. Choose a **model** and the **window** of durations it fits.
+4. **Find efforts**. Click a point on the plot, or untick its row, to leave
+   it out — a power-meter spike, say.
+5. **Fit**, then save it — as the active CP from a date, or as an
+   exploratory fit to compare later.
+
+</Steps>
+
+### The models
+
+<Tabs>
+  <TabItem label="Extended (eCP)">
+    The default. CP + W′ with an exponential anaerobic term, and a decay
+    term for efforts longer than 30 minutes:
+
+    *P(t) = CP + W′ (1 − e<sup>−t/τ</sup>) / t − A ln(max(1, t / 1800))*
+
+    It fits durations from a few seconds to an hour (default window 0.05–60
+    min) and gives CP, W′, Pmax and the aerobic decay. Its fit is robust:
+    it hugs the top of your efforts, but won't be dragged up by a single
+    impossible spike.
+  </TabItem>
+  <TabItem label="3-parameter (Morton)">
+    Adds Pmax, so short efforts don't overestimate W′:
+
+    *P(t) = CP + W′ / (t + τ)*, with *τ = W′ / (Pmax − CP)*
+
+    Default window 0.05–30 min.
+  </TabItem>
+  <TabItem label="2-parameter">
+    The classic hyperbola:
+
+    *P(t) = CP + W′ / t*
+
+    It only holds for efforts of roughly 2–20 minutes (the default window),
+    and gives no Pmax.
+  </TabItem>
+</Tabs>
+
+**Training data versus tests.** Every point on a mean-max curve is a *lower
+bound* on what you could have done: most rides aren't all-out. So for
+**best efforts from all activities** Harrier fits an **upper envelope** —
+the curve sits on top of your best efforts rather than through their
+middle, as GoldenCheetah's does. **Test intervals** are genuine maximal
+efforts with noise either way, so they're fitted by least squares.
+
+### The result
+
+The fit shows **CP ± its standard error**, **W′ ± SE**, **Pmax**, the
+aerobic **decay** (eCP), **R²** and the standard error of the estimate
+(**SEE**), with warnings when the efforts can't support the model — too few
+long efforts, for instance.
+
+- **Set as active CP (for load & zones)** from a date makes it the CP for
+  every activity from then on, until the next active CP. **Start** and
+  **End** set the date to the beginning or end of the fit's data.
+- **Save fit (exploratory)** keeps it to compare without changing anything.
+- **Propose zones…** turns the fit into a power zone set from a template,
+  to edit and save — see [Thresholds and zones](../thresholds-and-zones/).
+
+**Previous fits** lists every fit with its model, range and status, to
+reopen or delete.
+
+<Aside type="tip" title="A fit per season">
+  The traditional approach: fit each season (or block) from its own best
+  efforts and activate it from the season's start. Load and zones then
+  follow your fitness season by season, and the CP timeline shows how each
+  compares.
+</Aside>
+
+## The CP timeline
+
+**CP timeline…** (in the season pane or the fit dialog) is a Gantt chart of
+every CP you have for a sport: fits from each model, GoldenCheetah imports
+and manual thresholds. It answers one question — *which CP is active on
+each date?* — and lets you change the answer.
+
+<Video
+  name="cp-timeline"
+  title="Choosing the active CP on the CP timeline"
+  shots={[
+    "Open CP timeline…: bars for each fit, coloured by model, over the data they came from.",
+    "The Active CP schedule shows which value applies when.",
+    "In a group of overlapping fits, Set active on the Suggested eCP fit.",
+    "Use Apply from (G2) to split a long fit into a later group.",
+    "Drag across the axis to zoom; double-click to reset.",
+  ]}
+/>
+
+- **Bars** span the dates each fit's data came from, coloured by model:
+  eCP, 3P Morton, 2P, GC and manual.
+- **Active CP schedule** shows the value in force on every date.
+- **Groups.** Fits whose dates overlap are grouped for comparison. Within a
+  group, the preferred model is marked **Suggested** (eCP › 3P › 2P › GC ›
+  Manual).
+- For each entry:
+  - **Set active** makes it active from the date in its date box (**Start**
+    and **End** fill in the fit's own dates).
+  - **Update start** moves an active span's start.
+  - **Deactivate** turns it back into an exploratory fit.
+  - **Delete** removes an exploratory fit.
+  - **Open** shows its curve and efforts.
+- **Spans later: Apply from…** — a fit covering several groups can be
+  applied from a later group's start without changing the earlier ones.
+- Drag across the axis to zoom; double-click to reset. Older GC and manual
+  thresholds appear when you zoom out to everything.
+
+Changing the active CP recomputes load, zones and curves from that date
+onward, in the background.
+
+The [Kalman CP chart](../kalman-cp/) draws the same active and exploratory
+spans over its rolling estimate, so you can see at a glance when a saved CP
+has gone stale.

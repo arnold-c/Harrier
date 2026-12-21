@@ -53,6 +53,28 @@ opengym-catalogue:
     git -C target/opengym sparse-checkout set catalogue/exercises
     cargo run --quiet -p harrier-import --example opengym_catalogue -- target/opengym/catalogue/exercises crates/harrier-import/src/opengym/catalogue.tsv "commit $(git -C target/opengym rev-parse --short HEAD)"
 
+# Install the docs site's dependencies (site/ is its own yarn project).
+docs-install:
+    cd site && yarn install
+
+# Run the docs site locally at http://localhost:4321/.
+docs-dev:
+    cd site && yarn dev
+
+# Build the docs site into site/dist/.
+docs-build:
+    cd site && yarn build
+
+# Build the docs site and deploy it to Cloudflare Workers (site/wrangler.jsonc).
+docs-deploy: docs-build
+    cd site && npx wrangler@latest deploy
+
+# Turn a screen recording into a docs video and poster (needs ffmpeg),
+# e.g. `just docs-video merge-stack ~/Desktop/recording.mov`.
+docs-video name input:
+    ffmpeg -y -i "{{input}}" -vf "scale='min(1600,iw)':-2,fps=30" -c:v libx264 -crf 26 -preset slow -pix_fmt yuv420p -an -movflags +faststart "site/public/videos/{{name}}.mp4"
+    ffmpeg -y -ss 1 -i "site/public/videos/{{name}}.mp4" -frames:v 1 -q:v 3 "site/public/videos/{{name}}.jpg"
+
 # Performance budgets (slow).
 perf:
     cargo test --release -p harrier-query --test perf -- --ignored --nocapture

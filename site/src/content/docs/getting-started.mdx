@@ -1,0 +1,79 @@
+---
+title: Getting started
+description: Build Harrier, choose a library folder and import your first activities.
+---
+
+import { Aside, FileTree, Steps } from "@astrojs/starlight/components";
+
+Harrier is a macOS app built with Rust and [Tauri](https://tauri.app). There
+are no signed downloads yet, so for now you build it from source.
+
+## Build and install
+
+<Steps>
+
+1. Install the tools: [Rust](https://rustup.rs), Node.js 24 with
+   `corepack enable`, and [`just`](https://just.systems).
+
+2. Clone the repository and install the frontend's dependencies:
+
+   ```sh
+   git clone https://github.com/arnold-c/Harrier.git
+   cd Harrier
+   yarn install
+   just icons   # once: generate the app icons
+   ```
+
+3. Run it in development, or build and install it in `/Applications`:
+
+   ```sh
+   just dev       # run the app
+   just install   # build Harrier.app and copy it to /Applications
+   ```
+
+</Steps>
+
+<Aside type="tip" title="Try it on a scratch library">
+  `just dev /tmp/harrier-test` runs the app on another library folder, so
+  you can experiment without touching your real one. For the installed app,
+  `open -a Harrier --args --library /tmp/harrier-test` does the same.
+</Aside>
+
+## Where your data lives
+
+Everything Harrier keeps is in one library folder, by default
+`~/Library/Application Support/Harrier/`. You can move it from
+**Settings → Library**.
+
+<FileTree>
+
+- ~/Library/Application Support/Harrier/
+  - harrier.db the database: activities, streams, metrics, settings
+  - originals/ every imported file, kept so it can be re-read
+  - charts/ your chart scripts
+  - plugins/
+  - location.json where the library is, if you moved it
+  - garmin_tokens.json Garmin Connect sign-in, shared by every library
+
+</FileTree>
+
+Original files are kept, so when a reader improves Harrier re-reads older
+activities and adds what it missed, without losing your edits. Backups
+(**Settings → Library**) are a plain folder: the database, the originals,
+plugins and chart scripts.
+
+## The command line
+
+The `harrier` CLI works on any platform and is handy for bulk work:
+
+```sh
+cargo run -p harrier-cli -- --library /tmp/lib import activities/
+cargo run -p harrier-cli -- --library /tmp/lib list
+cargo run -p harrier-cli -- --library /tmp/lib show 1
+```
+
+## Next steps
+
+- [Take a tour of the interface](../interface/)
+- [Import your files](../importing/files/), or
+  [bring over a GoldenCheetah library](../importing/goldencheetah/)

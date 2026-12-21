@@ -1,0 +1,59 @@
+---
+// A screen recording of Harrier, or a placeholder until one exists. Put
+// `<name>.mp4` (and, optionally, `<name>.webm` and a `<name>.jpg` poster)
+// in site/public/videos/ and rebuild: the placeholder becomes the video.
+// The placeholder lists the shots to record; site/VIDEOS.md gathers them.
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
+interface Props {
+  /** File name in public/videos/, without an extension. */
+  name: string;
+  title: string;
+  /** What the recording should show, in order. */
+  shots?: string[];
+}
+
+const { name, title, shots = [] } = Astro.props;
+const dir = join(process.cwd(), "public", "videos");
+const has = (ext: string) => existsSync(join(dir, `${name}.${ext}`));
+const base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+const url = (ext: string) => `${base}videos/${name}.${ext}`;
+const sources = [
+  { ext: "webm", type: "video/webm" },
+  { ext: "mp4", type: "video/mp4" },
+].filter((s) => has(s.ext));
+const poster = has("jpg") ? url("jpg") : undefined;
+---
+
+<figure class="harrier-video not-content">
+  {
+    sources.length > 0 ? (
+      <video controls muted loop playsinline preload="metadata" poster={poster} aria-label={title}>
+        {sources.map((s) => (
+          <source src={url(s.ext)} type={s.type} />
+        ))}
+      </video>
+    ) : (
+      <div class="placeholder">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="11" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path d="M10 8l6 4-6 4z" fill="currentColor" />
+        </svg>
+        <span class="label">Video coming soon</span>
+        <code>public/videos/{name}.mp4</code>
+        {shots.length > 0 && (
+          <details>
+            <summary>What it will show</summary>
+            <ol>
+              {shots.map((shot) => (
+                <li>{shot}</li>
+              ))}
+            </ol>
+          </details>
+        )}
+      </div>
+    )
+  }
+  <figcaption>{title}</figcaption>
+</figure>

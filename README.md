@@ -9,8 +9,9 @@ and CP fitting, seasons and events, a calendar, body metrics, strength
 progression, segments, custom Rhai metrics, and user-editable pages with
 sandboxed chart plugins.
 
-See `plan.md` for the design and `NOTES.md` for implementation decisions
-and what still needs doing on a Mac.
+See the [documentation](https://harrier.callumarnold.com) (source in
+`site/`) for how to use it, `plan.md` for the design and `NOTES.md` for
+implementation decisions and what still needs doing on a Mac.
 
 ## Layout
 
@@ -29,6 +30,7 @@ app/src-tauri       Tauri 2 shell (macOS)
 ui/                 Svelte 5 + TypeScript + d3 frontend
 schemas/            JSON schemas for pages, plugin manifests and data requests
 examples/plugins/   example chart plugins (stream-scatter reads an activity's fields)
+site/               documentation site (Astro + Starlight); `just docs-dev`
 activities/         real activity files used as test fixtures
 ```
 

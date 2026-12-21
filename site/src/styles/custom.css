@@ -1,0 +1,97 @@
+/* Harrier's colours: the icon's navy, gold wings and mint load line.
+ *
+ * Starlight defines its palette inside a cascade layer, and unlayered
+ * rules like these beat layered ones whatever their selectors, so each
+ * override must name the theme it is for: a plain :root rule would also
+ * apply in light mode. */
+
+/* Dark mode: gold accent on navy-tinted greys. */
+:root[data-theme="dark"],
+[data-theme="dark"] ::backdrop {
+  --sl-color-accent-low: #3a2f12;
+  --sl-color-accent: #d4a73b;
+  --sl-color-accent-high: #f7e3ad;
+  --sl-color-black: #0c1620;
+  --sl-color-gray-6: #15212e;
+  --sl-color-gray-5: #283a4c;
+}
+
+/* Light mode: navy accent on Starlight's own light greys. */
+:root[data-theme="light"],
+[data-theme="light"] ::backdrop {
+  --sl-color-accent-low: #d6e4f2;
+  --sl-color-accent: #1f4e79;
+  --sl-color-accent-high: #0d2238;
+}
+
+/* Videos and their placeholders. */
+.harrier-video {
+  margin: 1.5rem 0;
+}
+.harrier-video video {
+  display: block;
+  width: 100%;
+  border-radius: 0.5rem;
+  border: 1px solid var(--sl-color-gray-5);
+}
+.harrier-video figcaption {
+  margin-top: 0.4rem;
+  font-size: var(--sl-text-sm);
+  color: var(--sl-color-gray-3);
+  text-align: center;
+}
+.harrier-video .placeholder {
+  aspect-ratio: 16 / 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 1rem;
+  border: 2px dashed var(--sl-color-gray-5);
+  border-radius: 0.5rem;
+  background: repeating-linear-gradient(
+    135deg,
+    var(--sl-color-gray-6),
+    var(--sl-color-gray-6) 12px,
+    transparent 12px,
+    transparent 24px
+  );
+  color: var(--sl-color-gray-3);
+  text-align: center;
+}
+.harrier-video .placeholder svg {
+  width: 3rem;
+  height: 3rem;
+  color: var(--sl-color-accent);
+}
+.harrier-video .placeholder .label {
+  font-weight: 600;
+  color: var(--sl-color-white);
+}
+.harrier-video .placeholder code {
+  font-size: var(--sl-text-xs);
+}
+.harrier-video .placeholder details {
+  max-width: 36rem;
+  font-size: var(--sl-text-sm);
+  text-align: left;
+}
+.harrier-video .placeholder summary {
+  cursor: pointer;
+  text-align: center;
+}
+.harrier-video .placeholder ol {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+
+/* Keyboard shortcuts written as <kbd>. */
+kbd {
+  padding: 0.05rem 0.35rem;
+  border: 1px solid var(--sl-color-gray-5);
+  border-bottom-width: 2px;
+  border-radius: 0.25rem;
+  font-family: var(--sl-font-system-mono);
+  font-size: 0.85em;
+}

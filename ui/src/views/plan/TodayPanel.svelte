@@ -4,18 +4,22 @@
   // tab; off by default): the workouts on the calendar still to do today,
   // or tomorrow's when today has none left (lib/next-workout.ts). It stays
   // mounted across tabs, and a refresh keeps what is shown until the
-  // answer differs, so the tabs below don't jump.
+  // answer differs, so the tabs below don't jump. Clicking a workout
+  // opens it in the planned-workout editor, on whichever tab is shown.
   import { api, inTauri } from "../../api/client";
+  import type { PlannedView } from "../../api/bindings";
   import { SPORT_COLOURS } from "../../lib/format";
   import { nextWorkout, sameNext, todayAndTomorrow, type NextWorkout } from "../../lib/next-workout";
   import { plannedChipText } from "../../lib/workouts";
   import { dataVersion, tab, type Tab } from "../../state/context";
   import { nextWorkoutBanner } from "../../state/planner";
+  import PlannedEditor from "../workouts/PlannedEditor.svelte";
 
   /** The tabs it shows on. */
   const TABS: Tab[] = ["activities", "overview", "calendar", "plan"];
 
   let next = $state<NextWorkout | null>(null);
+  let open = $state<PlannedView | null>(null);
 
   $effect(() => {
     void $dataVersion;
@@ -41,14 +45,22 @@
     <ul>
       {#each next.workouts as v (v.planned.id)}
         <li>
-          <span class="badge sport" style:background={SPORT_COLOURS[v.workout.sport] ?? "#7f8c8d"}>{v.workout.sport}</span>
-          {#if v.planned.time}<span class="muted">{v.planned.time.slice(0, 5)}</span>{/if}
-          <span>{plannedChipText(v)}</span>
+          <button class="workout" title="Open this workout" onclick={() => (open = v)}>
+            <span class="badge sport" style:background={SPORT_COLOURS[v.workout.sport] ?? "#7f8c8d"}>{v.workout.sport}</span>
+            {#if v.planned.time}<span class="muted">{v.planned.time.slice(0, 5)}</span>{/if}
+            <span>{plannedChipText(v)}</span>
+          </button>
         </li>
       {/each}
     </ul>
     {#if $tab !== "calendar"}<button onclick={() => tab.set("calendar")}>Calendar</button>{/if}
   </section>
+{/if}
+
+{#if open}
+  {#key open.planned.id}
+    <PlannedEditor view={open} onclose={() => (open = null)} />
+  {/key}
 {/if}
 
 <style>
@@ -74,10 +86,21 @@
     padding: 0;
     list-style: none;
   }
-  li {
+  .workout {
     display: flex;
     align-items: center;
     gap: 6px;
+    padding: 2px 4px;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .workout:hover {
+    background: var(--border);
   }
   .badge.sport {
     color: #fff;

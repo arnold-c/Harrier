@@ -345,6 +345,28 @@ seasonsReversed.subscribe((v) => {
   }
 });
 
+const WORKOUT_STEPS_KEY = "harrier.workoutStepsShown.v1";
+
+function loadWorkoutStepsShown(): boolean {
+  if (typeof localStorage === "undefined") return true;
+  try {
+    return localStorage.getItem(WORKOUT_STEPS_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+/** Whether the workout editor shows the step editor beside the text, or folds it away. */
+export const workoutStepsShown: Writable<boolean> = writable(loadWorkoutStepsShown());
+workoutStepsShown.subscribe((v) => {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(WORKOUT_STEPS_KEY, v ? "true" : "false");
+  } catch {
+    // Ignore storage errors.
+  }
+});
+
 export function bumpData(): void {
   dataVersion.update((v) => v + 1);
 }

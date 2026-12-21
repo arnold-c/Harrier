@@ -76,10 +76,11 @@
   const actions = $derived.by((): EditorAction[] => {
     const out: EditorAction[] = [
       {
-        label: "Delete",
+        label: "Remove from calendar",
+        title: "Take this workout off the day; the library workout stays",
         danger: true,
         run: async () => {
-          if (!(await askConfirm("Remove this workout from the day?", { action: "Remove", danger: true }))) return;
+          if (!(await askConfirm("Remove this workout from the calendar? The library workout stays.", { action: "Remove", danger: true }))) return;
           await api.plannedDelete(id);
           bumpData();
           onclose();

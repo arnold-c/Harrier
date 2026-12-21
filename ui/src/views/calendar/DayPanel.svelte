@@ -166,7 +166,7 @@
         <option value="">Add a library workout…</option>
         {#each library as w (w.id)}<option value={w.id}>{SPORT_LABELS[w.workout.sport]} · {w.workout.name}</option>{/each}
       </select>
-      <button disabled={!pick} onclick={placePicked}>Add</button>
+      <button disabled={!pick} onclick={placePicked}>Add to calendar</button>
     </div>
     <div class="row">
       <span class="muted grow">Or write one for this day:</span>
@@ -218,7 +218,7 @@
     date={day.date}
     actions={[
       {
-        label: "Add to this day",
+        label: "Add to calendar",
         primary: true,
         run: async (w) => {
           await api.plannedPlaceOwn(day.date, null, w.workout);

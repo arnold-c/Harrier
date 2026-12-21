@@ -137,6 +137,7 @@ mod tests {
 
     #[test]
     fn originals_left_in_place_are_read_and_relinked_where_they_move() {
+        harrier_fixtures::require!("activities");
         let (_l, inbox, lib, file) = setup();
         let ImportOutcome::Imported { id } = lib.auto_import_file(&file, LEAVE)[0].outcome else {
             panic!()
@@ -172,6 +173,7 @@ mod tests {
 
     #[test]
     fn copies_of_files_still_in_a_watched_folder_can_be_removed() {
+        harrier_fixtures::require!("activities");
         let (_l, _inbox, lib, file) = setup();
         // Imported earlier with a copy.
         let ImportOutcome::Imported { id } =
@@ -206,6 +208,7 @@ mod tests {
 
     #[test]
     fn staged_files_are_left_in_place_too() {
+        harrier_fixtures::require!("activities");
         let (_l, _inbox, lib, file) = setup();
         let mode = ReadMode {
             review: true,
@@ -220,6 +223,7 @@ mod tests {
 
     #[test]
     fn copies_whose_file_changed_or_left_are_kept() {
+        harrier_fixtures::require!("activities");
         let (_l, _inbox, lib, file) = setup();
         lib.auto_import_file(&file, ReadMode::IMPORT);
         std::fs::write(&file, b"edited").unwrap();

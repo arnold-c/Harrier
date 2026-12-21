@@ -40,6 +40,7 @@ mod tests {
 
     #[test]
     fn imports_record_places_and_old_activities_get_them() {
+        harrier_fixtures::require!("activities");
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
         let fixtures = harrier_fixtures::path("activities");

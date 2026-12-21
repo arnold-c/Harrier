@@ -311,6 +311,7 @@ pub(crate) mod tests {
 
     #[test]
     fn import_job_reports_progress_and_outcomes() {
+        harrier_fixtures::require!("activities");
         let dir = tempfile::tempdir().unwrap();
         let lib = Arc::new(Library::open(dir.path()).unwrap());
         let sink = Arc::new(Collect::default());

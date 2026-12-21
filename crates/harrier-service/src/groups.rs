@@ -502,17 +502,12 @@ mod tests {
         );
     }
 
-    fn triathlon() -> Option<Vec<u8>> {
-        let path = harrier_fixtures::path("1822724979_ACTIVITY.fit");
-        std::fs::read(path).ok()
-    }
+    const TRIATHLON: &str = "1822724979_ACTIVITY.fit";
 
     #[test]
     fn imports_a_multisport_file_as_a_group() {
-        let Some(bytes) = triathlon() else {
-            eprintln!("skipped: the triathlon file is missing");
-            return;
-        };
+        harrier_fixtures::require!(TRIATHLON);
+        let bytes = std::fs::read(harrier_fixtures::path(TRIATHLON)).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
         let reports = lib

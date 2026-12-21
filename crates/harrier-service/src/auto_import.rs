@@ -696,6 +696,7 @@ mod tests {
 
     #[test]
     fn staged_files_wait_outside_the_library_until_accepted() {
+        harrier_fixtures::require!("activities");
         let (dir, lib) = library();
         let reports = lib.auto_import_file(&fixture(RIDE), ReadMode::REVIEW);
         let id = staged_id(&reports);
@@ -723,6 +724,7 @@ mod tests {
 
     #[test]
     fn skipping_once_offers_the_file_again_and_skipping_for_good_does_not() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib) = library();
         let once = staged_id(&lib.auto_import_file(&fixture(RIDE), ReadMode::REVIEW));
         lib.skip_staged(&[once], false).unwrap();
@@ -768,6 +770,7 @@ mod tests {
 
     #[test]
     fn without_review_files_are_imported_at_once() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib) = library();
         let r = lib.auto_import_file(&fixture(SKI), ReadMode::IMPORT);
         assert!(
@@ -779,6 +782,7 @@ mod tests {
 
     #[test]
     fn staging_flags_a_likely_duplicate_of_a_library_activity() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib) = library();
         // The same ride from another device, already in the library.
         let bytes = std::fs::read(fixture(RIDE)).unwrap();
@@ -823,6 +827,7 @@ mod tests {
 
     #[test]
     fn a_file_matching_a_library_activity_is_folded_in_and_can_be_reviewed_again() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib) = library();
         let (stored, dropped) = ride_from_another_device(&lib);
         let r = lib.auto_import_file(&fixture(RIDE), ReadMode::REVIEW);
@@ -862,6 +867,7 @@ mod tests {
 
     #[test]
     fn without_auto_matching_a_close_match_waits_for_review() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib) = library();
         let (stored, _) = ride_from_another_device(&lib);
         lib.set_match_options(&crate::matching::MatchOptions {
@@ -878,6 +884,7 @@ mod tests {
 
     #[test]
     fn fetched_files_are_read_like_watched_ones_and_always_kept() {
+        harrier_fixtures::require!("activities");
         let (dir, lib) = library();
         let bytes = std::fs::read(fixture(RIDE)).unwrap();
         let id = staged_id(&lib.auto_import_bytes(&bytes, "Garmin Connect 1", true));
@@ -898,6 +905,7 @@ mod tests {
 
     #[test]
     fn likely_duplicates_of_fetched_files_wait_for_review() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib) = library();
         let (stored, _) = ride_from_another_device(&lib);
         lib.set_match_options(&crate::matching::MatchOptions {
@@ -916,6 +924,7 @@ mod tests {
 
     #[test]
     fn deleting_an_imported_activity_keeps_the_auto_import_away() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib) = library();
         let id = staged_id(&lib.auto_import_file(&fixture(SKI), ReadMode::REVIEW));
         lib.accept_staged(&[id]).unwrap();

@@ -733,6 +733,7 @@ mod tests {
 
     #[test]
     fn segment_from_a_ride_matches_that_ride() {
+        harrier_fixtures::require!("activities");
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
         let ride = harrier_fixtures::path("activities/20260201-110758-activity_21769983496.fit");

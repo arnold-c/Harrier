@@ -21,6 +21,7 @@ impl ProgressSink for Collect {
 
 #[test]
 fn end_to_end_planner_with_real_fit_fixtures_and_data_requests() {
+    harrier_fixtures::require!("activities");
     let dir = tempfile::tempdir().unwrap();
     let lib = Arc::new(Library::open(dir.path()).unwrap());
 

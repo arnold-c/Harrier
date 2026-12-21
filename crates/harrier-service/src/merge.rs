@@ -1519,6 +1519,7 @@ mod tests {
 
     #[test]
     fn previews_and_commits_a_merge_of_library_and_staged_activities() {
+        harrier_fixtures::require!("activities");
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
         let ImportOutcome::Imported { id: ride } =
@@ -1629,6 +1630,7 @@ mod tests {
 
     #[test]
     fn combines_a_real_ride_with_a_strap_that_started_late() {
+        harrier_fixtures::require!("activities");
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
         let bytes = std::fs::read(fixture(RIDE)).unwrap();
@@ -1676,6 +1678,7 @@ mod tests {
 
     #[test]
     fn deleting_sources_and_discarding_previews() {
+        harrier_fixtures::require!("activities");
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
         let ids: Vec<ActivityId> = [RIDE, SKI]

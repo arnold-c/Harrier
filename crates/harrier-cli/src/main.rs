@@ -229,6 +229,7 @@ mod tests {
 
     #[test]
     fn imports_lists_and_dumps() {
+        harrier_fixtures::require!("activities");
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
         let fixtures = harrier_fixtures::path("activities");

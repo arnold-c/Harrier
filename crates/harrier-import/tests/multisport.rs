@@ -4,11 +4,9 @@ use harrier_core::{RawPart, Sport};
 
 #[test]
 fn reads_each_leg_and_transition_of_a_triathlon() {
-    let path = harrier_fixtures::path("1822724979_ACTIVITY.fit");
-    let Ok(bytes) = std::fs::read(&path) else {
-        eprintln!("skipped: {} is missing", path.display());
-        return;
-    };
+    const TRIATHLON: &str = "1822724979_ACTIVITY.fit";
+    harrier_fixtures::require!(TRIATHLON);
+    let bytes = std::fs::read(harrier_fixtures::path(TRIATHLON)).unwrap();
     let (_, parts) = harrier_import::parse(&bytes).unwrap();
     let sports: Vec<_> = parts.iter().map(|p| p.sport).collect();
     assert_eq!(

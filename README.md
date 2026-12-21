@@ -43,7 +43,7 @@ ui/                 Svelte 5 + TypeScript + d3 frontend
 schemas/            JSON schemas for pages, plugin manifests and data requests
 examples/plugins/   example chart plugins (stream-scatter reads an activity's fields)
 site/               documentation site (Astro + Starlight); `just docs-dev`
-activities/         real activity files used as test fixtures
+test-files/         real activity files and exports used as test fixtures (not committed)
 ```
 
 ## Development
@@ -60,6 +60,10 @@ just install               # build and install in /Applications (macOS)
 just serve /tmp/lib        # serve a library and ui/dist on http://127.0.0.1:3100
 just serve-dev /tmp/lib    # the same on port 3101, beside a running server
 ```
+
+Tests that read fixtures from `test-files/` skip themselves, saying so,
+where the folder is missing, as on CI. To run the tests as CI does:
+`cargo test --config 'env.HARRIER_TEST_FILES="/nonexistent"'`.
 
 The CLI works on any platform:
 

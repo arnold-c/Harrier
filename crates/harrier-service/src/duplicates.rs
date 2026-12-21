@@ -160,6 +160,7 @@ mod tests {
 
     #[test]
     fn a_close_pair_is_stacked_onto_the_activity_edited() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib, first, second) = twice(|n| {
             n.streams
                 .insert_field("stance_time", "ms", vec![250.0; n.streams.len()]);
@@ -203,6 +204,7 @@ mod tests {
 
     #[test]
     fn the_kept_activity_gains_what_the_other_has() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib, first, second) = twice(|n| {
             n.streams
                 .insert_field("stance_time", "ms", vec![250.0; n.streams.len()]);
@@ -230,6 +232,7 @@ mod tests {
 
     #[test]
     fn a_pair_not_close_enough_waits_for_review_marked_as_a_duplicate() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib, first, second) = twice(|n| n.activity.rpe = Some(8.0));
         lib.update_activity(
             first,
@@ -272,6 +275,7 @@ mod tests {
 
     #[test]
     fn skipping_a_library_duplicate_deletes_it_recoverably() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib, first, second) = twice(|n| n.activity.rpe = Some(8.0));
         lib.update_activity(
             first,
@@ -290,6 +294,7 @@ mod tests {
 
     #[test]
     fn without_auto_stacking_every_pair_waits_for_review() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib, _, second) = twice(|_| {});
         lib.set_match_options(&MatchOptions {
             auto: false,

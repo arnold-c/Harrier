@@ -117,6 +117,7 @@ mod tests {
 
     #[test]
     fn rereads_outdated_activities_from_their_originals() {
+        harrier_fixtures::require!("activities");
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
         // A ski with power.

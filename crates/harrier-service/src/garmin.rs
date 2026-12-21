@@ -853,6 +853,7 @@ mod tests {
 
     #[test]
     fn fetches_new_activities_once_for_review() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib, connect, account) = setup();
         connect_account(&account);
         let today = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
@@ -894,6 +895,7 @@ mod tests {
 
     #[test]
     fn without_review_activities_are_imported() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib, connect, account) = setup();
         connect_account(&account);
         lib.set_garmin_options(&GarminSync {
@@ -951,6 +953,7 @@ mod tests {
 
     #[test]
     fn rate_limiting_stops_the_sync_keeping_what_was_read() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib, connect, account) = setup();
         connect_account(&account);
         connect.add(1, "2026-01-01 08:00:00", ok(fixture(SKI)));

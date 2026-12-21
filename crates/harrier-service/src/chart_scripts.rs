@@ -605,6 +605,7 @@ mod tests {
 
     #[test]
     fn imported_streams_reach_the_catalog() {
+        harrier_fixtures::require!("activities");
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(&dir.path().join("lib")).unwrap();
         let folder = lib.prepare_charts_folder().unwrap();

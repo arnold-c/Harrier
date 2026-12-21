@@ -536,6 +536,7 @@ mod tests {
 
     #[test]
     fn imports_a_fit_file_and_keeps_the_original() {
+        harrier_fixtures::require!("activities");
         let (dir, lib) = library();
         let reports = lib.import_file(&fixture(RIDE), DuplicatePolicy::Ask);
         let ImportOutcome::Imported { id } = reports[0].outcome else {
@@ -552,6 +553,7 @@ mod tests {
 
     #[test]
     fn same_file_twice_is_a_duplicate() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib) = library();
         let first = lib.import_file(&fixture(RIDE), DuplicatePolicy::Ask);
         let ImportOutcome::Imported { id } = first[0].outcome else {
@@ -569,6 +571,7 @@ mod tests {
 
     #[test]
     fn similar_activity_follows_the_policy() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib) = library();
         let bytes = std::fs::read(fixture(RIDE)).unwrap();
         let ImportOutcome::Imported { id } = lib
@@ -634,6 +637,7 @@ mod tests {
 
     #[test]
     fn a_close_match_is_folded_into_the_library_activity_whatever_the_policy() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib) = library();
         let bytes = std::fs::read(fixture(RIDE)).unwrap();
         let ImportOutcome::Imported { id } = lib
@@ -687,6 +691,7 @@ mod tests {
 
     #[test]
     fn collects_files_recursively() {
+        harrier_fixtures::require!("activities");
         let files = collect_files(&[fixture("")]).unwrap();
         assert!(files.len() >= 3);
     }

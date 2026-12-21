@@ -104,6 +104,7 @@ mod tests {
 
     #[test]
     fn imported_activities_get_metrics_and_follow_threshold_changes() {
+        harrier_fixtures::require!("activities");
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
         let fixtures = harrier_fixtures::path("activities");

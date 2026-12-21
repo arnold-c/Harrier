@@ -108,6 +108,7 @@ mod tests {
 
     #[test]
     fn backup_and_restore() {
+        harrier_fixtures::require!("activities");
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(&dir.path().join("lib")).unwrap();
         let ride = harrier_fixtures::path("activities/20240920-091232-activity_17083981009.fit");
@@ -138,6 +139,7 @@ mod tests {
 
     #[test]
     fn reset_leaves_an_empty_library_and_other_files() {
+        harrier_fixtures::require!("activities");
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("lib");
         let lib = Library::open(&root).unwrap();

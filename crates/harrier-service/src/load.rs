@@ -915,6 +915,7 @@ mod tests {
 
     #[test]
     fn pmc_from_cached_loads() {
+        harrier_fixtures::require!("activities");
         let (_d, lib) = library_with_fixtures();
         let d = NaiveDate::from_ymd_opt(2025, 1, 2).unwrap();
         lib.upsert_threshold(&Threshold {
@@ -949,6 +950,7 @@ mod tests {
 
     #[test]
     fn curve_and_cp_from_all_activities_and_tests() {
+        harrier_fixtures::require!("activities");
         let (_d, lib) = library_with_fixtures();
         lib.recompute_stale(&mut |_, _| {}).unwrap();
         let curve = lib
@@ -1019,6 +1021,7 @@ mod tests {
 
     #[test]
     fn kalman_cp_history_tracks_power_curves() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib) = library_with_fixtures();
         lib.recompute_stale(&mut |_, _| {}).unwrap();
         let pts = lib

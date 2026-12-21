@@ -47,6 +47,7 @@ fn one(lib: &Library, json: serde_json::Value) -> DataResult {
 
 #[test]
 fn resolves_the_request_vocabulary() {
+    harrier_fixtures::require!("activities");
     let (_dir, lib, ride) = library();
 
     // Streams: downsampled with gap markers, on a distance axis.
@@ -238,6 +239,7 @@ fn scale_and_trend_weights_come_together() {
 
 #[test]
 fn watts_per_kg_and_range_stats() {
+    harrier_fixtures::require!("activities");
     let (_dir, lib, ride) = library();
     let req = DataRequest::Streams {
         activity: ride,

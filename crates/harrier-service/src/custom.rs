@@ -168,6 +168,7 @@ mod tests {
 
     #[test]
     fn custom_metric_lifecycle() {
+        harrier_fixtures::require!("activities");
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
         let ride = harrier_fixtures::path("activities/20260201-110758-activity_21769983496.fit");

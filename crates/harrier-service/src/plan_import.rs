@@ -312,10 +312,9 @@ mod tests {
 
     #[test]
     fn the_real_backup_imports_when_present() {
-        let path = harrier_fixtures::path("opengym-backup-2026-12-18.json");
-        let Ok(bytes) = std::fs::read(&path) else {
-            return;
-        };
+        const BACKUP: &str = "opengym-backup-2026-12-18.json";
+        harrier_fixtures::require!(BACKUP);
+        let bytes = std::fs::read(harrier_fixtures::path(BACKUP)).unwrap();
         let (_dir, lib) = lib();
         let got = lib.import_opengym_plan(&bytes, None).unwrap();
         assert_eq!(got.workouts, 3);

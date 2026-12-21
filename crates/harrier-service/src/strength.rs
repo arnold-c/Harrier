@@ -240,12 +240,11 @@ mod tests {
     /// in lb with RIR, where 4 is openGym's "4 or more".
     #[test]
     fn real_opengym_exports_carry_rir_into_strength_and_capacity() {
-        let files = harrier_fixtures::root();
-        let csv = files.join("opengym-workouts-2026-12-18.csv");
-        let backup = files.join("opengym-backup-2026-12-18.json");
-        if !csv.is_file() || !backup.is_file() {
-            return;
-        }
+        const CSV: &str = "opengym-workouts-2026-12-18.csv";
+        const BACKUP: &str = "opengym-backup-2026-12-18.json";
+        harrier_fixtures::require!(CSV, BACKUP);
+        let csv = harrier_fixtures::path(CSV);
+        let backup = harrier_fixtures::path(BACKUP);
         let lb = 0.453_592_37;
         for path in [csv, backup] {
             let dir = tempfile::tempdir().unwrap();

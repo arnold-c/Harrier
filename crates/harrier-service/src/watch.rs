@@ -208,6 +208,7 @@ mod tests {
 
     #[test]
     fn imports_files_dropped_into_the_folder() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib) = drop_file(false);
         assert_eq!(lib.list_activities(&Default::default()).unwrap().len(), 1);
     }
@@ -234,6 +235,7 @@ mod tests {
 
     #[test]
     fn stages_files_dropped_into_the_folder_for_review() {
+        harrier_fixtures::require!("activities");
         let (_dir, lib) = drop_file(true);
         assert!(lib.list_activities(&Default::default()).unwrap().is_empty());
         assert_eq!(lib.staged().unwrap().len(), 1);

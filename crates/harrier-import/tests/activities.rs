@@ -106,6 +106,7 @@ fn activity_files() -> Vec<PathBuf> {
 
 #[test]
 fn real_activity_files() {
+    harrier_fixtures::require!("activities");
     for path in activity_files() {
         let name = path.file_name().unwrap().to_string_lossy().to_string();
         insta::assert_yaml_snapshot!(name.clone(), summarise(&path));

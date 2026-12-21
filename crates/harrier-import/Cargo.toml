@@ -21,5 +21,6 @@ specta.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+harrier-fixtures.workspace = true
 insta.workspace = true
 proptest.workspace = true

@@ -1875,6 +1875,7 @@ dependencies = [
  "chrono",
  "clap",
  "harrier-core",
+ "harrier-fixtures",
  "harrier-garmin",
  "harrier-service",
  "harrier-store",
@@ -1892,6 +1893,10 @@ dependencies = [
  "specta",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "harrier-fixtures"
+version = "0.2.0"
 
 [[package]]
 name = "harrier-garmin"
@@ -1931,6 +1936,7 @@ dependencies = [
  "fitparser",
  "flate2",
  "harrier-core",
+ "harrier-fixtures",
  "insta",
  "proptest",
  "quick-xml",
@@ -1980,6 +1986,7 @@ version = "0.2.0"
 dependencies = [
  "chrono",
  "harrier-core",
+ "harrier-fixtures",
  "harrier-geo",
  "harrier-import",
  "harrier-metrics",
@@ -2019,6 +2026,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "harrier-core",
+ "harrier-fixtures",
  "harrier-garmin",
  "harrier-geo",
  "harrier-import",

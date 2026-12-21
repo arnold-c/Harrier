@@ -119,13 +119,7 @@ mod tests {
         let inbox = tempfile::tempdir().unwrap();
         let lib = Library::open(lib_dir.path()).unwrap();
         let file = inbox.path().join(SKI);
-        std::fs::copy(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../test-files/activities")
-                .join(SKI),
-            &file,
-        )
-        .unwrap();
+        std::fs::copy(harrier_fixtures::path("activities").join(SKI), &file).unwrap();
         lib.set_auto_import(&AutoImport {
             enabled: true,
             folders: vec![inbox.path().to_path_buf()],

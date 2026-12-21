@@ -1511,9 +1511,7 @@ mod tests {
     }
 
     fn fixture(name: &str) -> std::path::PathBuf {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../test-files/activities")
-            .join(name)
+        harrier_fixtures::path("activities").join(name)
     }
 
     const RIDE: &str = "20260201-110758-activity_21769983496.fit";

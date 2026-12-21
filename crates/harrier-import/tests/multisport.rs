@@ -1,13 +1,10 @@
 //! A Garmin triathlon recorded in multisport mode: one file, five sessions.
 
-use std::path::Path;
-
 use harrier_core::{RawPart, Sport};
 
 #[test]
 fn reads_each_leg_and_transition_of_a_triathlon() {
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/1822724979_ACTIVITY.fit");
+    let path = harrier_fixtures::path("1822724979_ACTIVITY.fit");
     let Ok(bytes) = std::fs::read(&path) else {
         eprintln!("skipped: {} is missing", path.display());
         return;

@@ -503,8 +503,7 @@ mod tests {
     }
 
     fn triathlon() -> Option<Vec<u8>> {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../test-files/1822724979_ACTIVITY.fit");
+        let path = harrier_fixtures::path("1822724979_ACTIVITY.fit");
         std::fs::read(path).ok()
     }
 

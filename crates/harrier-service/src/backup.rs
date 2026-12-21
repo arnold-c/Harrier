@@ -110,8 +110,7 @@ mod tests {
     fn backup_and_restore() {
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(&dir.path().join("lib")).unwrap();
-        let ride = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../test-files/activities/20240920-091232-activity_17083981009.fit");
+        let ride = harrier_fixtures::path("activities/20240920-091232-activity_17083981009.fit");
         lib.import_file(&ride, DuplicatePolicy::Ask);
         lib.set_charts_folder(Some(&dir.path().join("my-charts")))
             .unwrap();
@@ -142,8 +141,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("lib");
         let lib = Library::open(&root).unwrap();
-        let ride = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../test-files/activities/20240920-091232-activity_17083981009.fit");
+        let ride = harrier_fixtures::path("activities/20240920-091232-activity_17083981009.fit");
         lib.import_file(&ride, DuplicatePolicy::Ask);
         lib.create_chart_script("GCT").unwrap();
         let elsewhere = dir.path().join("my-charts");

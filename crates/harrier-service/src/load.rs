@@ -897,8 +897,7 @@ mod tests {
     fn library_with_fixtures() -> (tempfile::TempDir, Library) {
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
-        let fixtures =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
+        let fixtures = harrier_fixtures::path("activities");
         for f in crate::import::collect_files(&[fixtures]).unwrap() {
             lib.import_file(&f, DuplicatePolicy::Ask);
         }

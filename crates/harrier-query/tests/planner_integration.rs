@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::sync::Arc;
 
 use chrono::{Duration, NaiveDate, Weekday};
@@ -26,7 +25,7 @@ fn end_to_end_planner_with_real_fit_fixtures_and_data_requests() {
     let lib = Arc::new(Library::open(dir.path()).unwrap());
 
     // 1. Import the 3 real FIT fixtures in `activities/`.
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
+    let fixtures = harrier_fixtures::path("activities");
     for entry in std::fs::read_dir(&fixtures).unwrap() {
         let p = entry.unwrap().path();
         if p.extension().and_then(|e| e.to_str()) == Some("fit") {

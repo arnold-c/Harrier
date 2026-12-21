@@ -37,6 +37,7 @@ crates/
   harrier-api       the commands the app answers, by name, and the host they run in
   harrier-server    `harrier-server`: one library and the UI over HTTP, for other computers
   harrier-cli       `harrier` command-line tool
+  harrier-fixtures  tests only: paths to the fixture files in test-files/
 app/src-tauri       Tauri 2 shell (macOS)
 ui/                 Svelte 5 + TypeScript + d3 frontend
 schemas/            JSON schemas for pages, plugin manifests and data requests

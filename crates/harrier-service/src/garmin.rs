@@ -542,12 +542,7 @@ mod tests {
     const SKI: &str = "20250102-112940-activity_17896212725.fit";
 
     fn fixture(name: &str) -> Vec<u8> {
-        std::fs::read(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../test-files/activities")
-                .join(name),
-        )
-        .unwrap()
+        std::fs::read(harrier_fixtures::path("activities").join(name)).unwrap()
     }
 
     fn zipped(name: &str, data: &[u8]) -> Vec<u8> {

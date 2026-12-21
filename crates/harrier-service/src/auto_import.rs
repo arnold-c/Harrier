@@ -576,9 +576,7 @@ mod tests {
     const SKI: &str = "20250102-112940-activity_17896212725.fit";
 
     fn fixture(name: &str) -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../test-files/activities")
-            .join(name)
+        harrier_fixtures::path("activities").join(name)
     }
 
     fn library() -> (tempfile::TempDir, Library) {

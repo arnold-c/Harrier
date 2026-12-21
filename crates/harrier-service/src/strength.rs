@@ -240,7 +240,7 @@ mod tests {
     /// in lb with RIR, where 4 is openGym's "4 or more".
     #[test]
     fn real_opengym_exports_carry_rir_into_strength_and_capacity() {
-        let files = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files");
+        let files = harrier_fixtures::root();
         let csv = files.join("opengym-workouts-2026-12-18.csv");
         let backup = files.join("opengym-backup-2026-12-18.json");
         if !csv.is_file() || !backup.is_file() {

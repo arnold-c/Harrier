@@ -26,5 +26,6 @@ specta.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+harrier-fixtures.workspace = true
 tempfile.workspace = true
 zip.workspace = true

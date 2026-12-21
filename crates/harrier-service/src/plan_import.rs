@@ -312,8 +312,7 @@ mod tests {
 
     #[test]
     fn the_real_backup_imports_when_present() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../test-files/opengym-backup-2026-12-18.json");
+        let path = harrier_fixtures::path("opengym-backup-2026-12-18.json");
         let Ok(bytes) = std::fs::read(&path) else {
             return;
         };

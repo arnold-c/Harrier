@@ -14,6 +14,7 @@ members = [
   "crates/harrier-api",
   "crates/harrier-server",
   "crates/harrier-cli",
+  "crates/harrier-fixtures",
   "app/src-tauri",
 ]
 # The Tauri crate needs WebKit and is built on macOS with `cargo tauri`.
@@ -32,6 +33,7 @@ default-members = [
   "crates/harrier-api",
   "crates/harrier-server",
   "crates/harrier-cli",
+  "crates/harrier-fixtures",
 ]
 
 [workspace.package]
@@ -52,6 +54,7 @@ harrier-garmin = { path = "crates/harrier-garmin" }
 harrier-query = { path = "crates/harrier-query" }
 harrier-service = { path = "crates/harrier-service" }
 harrier-api = { path = "crates/harrier-api" }
+harrier-fixtures = { path = "crates/harrier-fixtures" }
 
 anyhow = "1"
 thiserror = "2"

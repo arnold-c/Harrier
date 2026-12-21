@@ -120,8 +120,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
         // A ski with power.
-        let ski = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../test-files/activities/20250102-112940-activity_17896212725.fit");
+        let ski = harrier_fixtures::path("activities/20250102-112940-activity_17896212725.fit");
         let ImportOutcome::Imported { id } = lib.import_file(&ski, DuplicatePolicy::Ask)[0].outcome
         else {
             panic!()

@@ -1,0 +1,10 @@
+[package]
+name = "harrier-fixtures"
+description = "Paths to the fixture files Harrier's tests read from test-files/."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]

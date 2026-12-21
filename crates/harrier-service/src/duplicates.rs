@@ -126,14 +126,12 @@ mod tests {
     use crate::matching::MatchOptions;
     use harrier_store::activities::ActivityPatch;
     use harrier_store::imports::IgnoreReason;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     const RIDE: &str = "20260201-110758-activity_21769983496.fit";
 
     fn fixture(name: &str) -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../test-files/activities")
-            .join(name)
+        harrier_fixtures::path("activities").join(name)
     }
 
     /// A library with the ride imported, and the same ride from another

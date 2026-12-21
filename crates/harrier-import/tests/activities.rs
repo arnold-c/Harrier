@@ -92,7 +92,7 @@ fn summarise(path: &Path) -> Vec<Summary> {
 }
 
 fn activity_files() -> Vec<PathBuf> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
+    let dir = harrier_fixtures::path("activities");
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .map(|d| {
             d.filter_map(|e| e.ok().map(|e| e.path()))

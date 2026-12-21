@@ -170,8 +170,7 @@ mod tests {
     fn custom_metric_lifecycle() {
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
-        let ride = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../test-files/activities/20260201-110758-activity_21769983496.fit");
+        let ride = harrier_fixtures::path("activities/20260201-110758-activity_21769983496.fit");
         lib.import_file(&ride, DuplicatePolicy::Ask);
         lib.recompute_stale(&mut |_, _| {}).unwrap();
         let id = lib.list_activities(&Default::default()).unwrap()[0].id;

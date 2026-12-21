@@ -423,7 +423,7 @@ mod tests {
 
     #[test]
     fn imports_real_athlete_gc_folder_when_present() {
-        let gc_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/GC/Athlete");
+        let gc_dir = harrier_fixtures::path("GC/Athlete");
         if !gc_dir.is_dir() {
             return;
         }
@@ -614,8 +614,8 @@ mod tests {
 
     #[test]
     fn real_athlete_gc_files_fold_into_their_fit_recordings() {
-        let fit_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
-        let gc_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/GC/Athlete");
+        let fit_dir = harrier_fixtures::path("activities");
+        let gc_dir = harrier_fixtures::path("GC/Athlete");
         if !fit_dir.is_dir() || !gc_dir.is_dir() {
             return;
         }
@@ -651,8 +651,8 @@ mod tests {
         use crate::merge::{MergeField, MergeFieldChoice, MergeMode};
         use harrier_store::activities::ActivityPatch;
 
-        let fit_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
-        let gc_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/GC/Athlete");
+        let fit_dir = harrier_fixtures::path("activities");
+        let gc_dir = harrier_fixtures::path("GC/Athlete");
         if !fit_dir.is_dir() || !gc_dir.is_dir() {
             return;
         }

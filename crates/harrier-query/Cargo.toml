@@ -20,6 +20,7 @@ serde_json.workspace = true
 specta.workspace = true
 
 [dev-dependencies]
+harrier-fixtures.workspace = true
 harrier-import.workspace = true
 specta-serde.workspace = true
 specta-typescript.workspace = true

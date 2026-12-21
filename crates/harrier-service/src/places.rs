@@ -42,8 +42,7 @@ mod tests {
     fn imports_record_places_and_old_activities_get_them() {
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
-        let fixtures =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
+        let fixtures = harrier_fixtures::path("activities");
         let ids: Vec<i64> = crate::import::collect_files(&[fixtures])
             .unwrap()
             .iter()

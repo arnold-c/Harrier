@@ -106,8 +106,7 @@ mod tests {
     fn imported_activities_get_metrics_and_follow_threshold_changes() {
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
-        let fixtures =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-files/activities");
+        let fixtures = harrier_fixtures::path("activities");
         for f in crate::import::collect_files(&[fixtures]).unwrap() {
             lib.import_file(&f, DuplicatePolicy::Ask);
         }

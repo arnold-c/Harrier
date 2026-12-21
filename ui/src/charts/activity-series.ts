@@ -19,6 +19,8 @@ import { applyChoice, chooseByClick } from "./choice";
 import type { DecodedSeries } from "../api/raw";
 import { mergeFieldHighlights } from "../app/review";
 import type { MergeEmphasis } from "../lib/merge";
+import { PACE_CHOICES, PACE_UNITS, paceRange, paceUnit, toPace } from "../lib/pace";
+import type { PaceChoice } from "../lib/pace";
 import type { ChartContext, ChartType, ChosenRange, DataResult, SecondsRange } from "./types";
 import {
   ZONE_COLOURS,
@@ -28,8 +30,11 @@ import {
   isChannel,
   message,
   nearestIndex,
+  paceDisplay,
+  paceSpeed,
   pick,
   smooth,
+  sourceStream,
   streamColour,
   streamDisplay,
   streamLabel,
@@ -49,6 +54,8 @@ export type SeriesConfig = {
   lap_table: boolean;
   /** This tile's colours of streams, by key, over the colours set in Settings. */
   colours?: Record<string, string>;
+  /** The distance pace streams are given per; "auto" (or unset) follows the sport and units. */
+  pace_unit?: PaceChoice;
 };
 
 const BASE_MARGIN = { left: 48, right: 48, top: 6, bottom: 22 };
@@ -66,11 +73,21 @@ function channels(c: SeriesConfig): StreamKey[] {
   return [...new Set(c.panels.flat())];
 }
 
+/** The streams to fetch: the shown ones, with pace fetched as its speed. */
+function fetched(c: SeriesConfig): StreamKey[] {
+  return [...new Set(channels(c).map(sourceStream))];
+}
+
+/** Whether any panel of a tile's settings shows pace. */
+function showsPace(config: Record<string, unknown>): boolean {
+  return Array.isArray(config.panels) && config.panels.flat().some((k) => paceSpeed(k) !== null);
+}
+
 function streamsRequest(c: SeriesConfig, ctx: ChartContext, window?: [number, number]): DataRequest {
   return {
     kind: "streams",
     activity: ctx.activity!.id,
-    channels: channels(c),
+    channels: fetched(c),
     x_axis: ctx.xAxis,
     window: window ?? null,
     // Smoothing needs every sample; otherwise a few thousand points per
@@ -92,6 +109,13 @@ export const activitySeries: ChartType<SeriesConfig> = {
       smoothing: { type: "integer", title: "Smoothing (s)", enum: [0, 5, 30] },
       shade_zones: { type: "boolean", title: "Shade zones" },
       units: { type: "string", title: "Power", enum: ["watts", "watts_per_kg"], enumTitles: ["W", "W/kg"] },
+      pace_unit: {
+        type: "string",
+        title: "Pace",
+        enum: [...PACE_CHOICES],
+        enumTitles: PACE_CHOICES.map((p) => (p === "auto" ? "For the sport" : PACE_UNITS[p].label)),
+        visible: showsPace,
+      },
       lap_table: { type: "boolean", title: "Laps table" },
       colours: { type: "object", title: "Colours", format: "stream-colours" },
     },
@@ -102,6 +126,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
     smoothing: 0,
     shade_zones: true,
     units: "watts",
+    pace_unit: "auto",
     lap_table: true,
     colours: {},
   },
@@ -115,8 +140,9 @@ export const activitySeries: ChartType<SeriesConfig> = {
       { kind: "streams", activity: ctx.activity.id, channels: ["distance"], max_points: 1_000_000 },
     ];
     if (config.shade_zones) {
-      for (const c of channels(config)) {
-        const kind = zoneKindOf(c);
+      // Speed and pace share pace zones, so each kind is asked for once.
+      const kinds = new Set(channels(config).map(zoneKindOf));
+      for (const kind of kinds) {
         if (kind) {
           reqs.push({ kind: "zones", sport: ctx.activity.sport, zone_kind: kind, from: ctx.activity.date, to: ctx.activity.date });
         }
@@ -351,8 +377,35 @@ export const activitySeries: ChartType<SeriesConfig> = {
     /** A stream's colour: this tile's, else the one set in Settings. */
     const colourOf = (ch: StreamKey) => cfg.colours?.[ch] ?? streamColour(ch);
 
+    /** The distance pace is given per, chosen on the tile or following the sport. */
+    const pace = () => paceUnit(cfg.pace_unit, ctx.activity?.sport, ctx.units);
+
     /** A stream's display units; a field's come with its samples. */
-    const display = (ch: StreamKey) => streamDisplay(ch, ctx.units, cfg.units === "watts_per_kg", series.get(ch)?.unit);
+    const display = (ch: StreamKey) =>
+      paceSpeed(ch) ? paceDisplay(pace()) : streamDisplay(ch, ctx.units, cfg.units === "watts_per_kg", series.get(ch)?.unit);
+
+    /** A stream's value as text, with its unit. */
+    const valueText = (ch: StreamKey, v: number) => {
+      const disp = display(ch);
+      return `${disp.format ? disp.format(v) : d3.format(",.1~f")(disp.scale(v))} ${disp.unit}`;
+    };
+
+    /** A y axis domain: pace from the slowest (bottom) to the fastest, ignoring the odd stop or GPS spike. */
+    function yDomain(ch: StreamKey, ys: Float32Array): [number, number] {
+      const finite = ys.filter(Number.isFinite);
+      if (paceSpeed(ch)) {
+        const fast = d3.quantile(finite, 0.01) ?? 0;
+        const slow = d3.quantile(finite, 0.99) ?? 1;
+        const pad = (slow - fast) * 0.05 || 1;
+        return [slow + pad, Math.max(0, fast - pad)];
+      }
+      const [lo, hi] = d3.extent(finite) as [number, number];
+      const pad = (hi - lo) * 0.05 || 1;
+      // Fields (stance time, oscillation, ...) sit far from zero, so
+      // their axes start near their lowest value, like altitude's.
+      const fromZero = isChannel(ch) && !["alt", "temp", "grade"].includes(ch);
+      return [fromZero ? Math.min(0, lo) : lo - pad, hi + pad];
+    }
 
     function prepare(): boolean {
       const streams = pick(results, "streams");
@@ -365,6 +418,12 @@ export const activitySeries: ChartType<SeriesConfig> = {
       series = new Map(
         source.map((s) => [s.channel, { x: s.x, y: smooth(s.x, s.y, cfg.smoothing), unit: s.unit }] as const),
       );
+      // Pace from the smoothed speed, so smoothing averages speed, not pace.
+      for (const ch of channels(cfg)) {
+        const from = paceSpeed(ch);
+        const speed = from && series.get(from);
+        if (speed) series.set(ch, { x: speed.x, y: toPace(speed.y, pace()) });
+      }
       const groups = (cfg.layout === "combined" ? [channels(cfg)] : cfg.panels)
         .map((g) => g.filter((c) => series.has(c)))
         .filter((g) => g.length > 0);
@@ -379,18 +438,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
       const each = Math.max(30, plotHeight / groups.length);
       panels = groups.map((g, i) => {
         const top = MARGIN.top + i * (each + PANEL_GAP);
-        const y = new Map(
-          g.map((c) => {
-            const s = series.get(c)!;
-            const [lo, hi] = d3.extent(s.y.filter(Number.isFinite)) as [number, number];
-            const pad = (hi - lo) * 0.05 || 1;
-            // Fields (stance time, oscillation, ...) sit far from zero, so
-            // their axes start near their lowest value, like altitude's.
-            const fromZero = isChannel(c) && !["alt", "temp", "grade"].includes(c);
-            const domain: [number, number] = [fromZero ? Math.min(0, lo) : lo - pad, hi + pad];
-            return [c, d3.scaleLinear().domain(domain).range([top + each, top])] as const;
-          }),
-        );
+        const y = new Map(g.map((c) => [c, d3.scaleLinear().domain(yDomain(c, series.get(c)!.y)).range([top + each, top])] as const));
         return { channels: g, top, height: each, y };
       });
       return true;
@@ -431,10 +479,14 @@ export const activitySeries: ChartType<SeriesConfig> = {
             const set = zr.sets[zr.sets.length - 1];
             const bounds = zr.bound_values[zr.sets.length - 1];
             const y = p.y.get(zc)!;
+            const [d0, d1] = d3.extent(y.domain()) as [number, number];
+            const clamp = (v: number) => y(Math.max(d0, Math.min(v, d1)));
             if (bounds) {
-              zoneBands(set, bounds).forEach((band, i) => {
-                const top = y(Math.min(band.to, y.domain()[1]));
-                const bottom = y(Math.max(band.from, y.domain()[0]));
+              zoneBands(set, bounds).forEach((speedBand, i) => {
+                // Pace zones are bounded by speeds; a pace axis needs them as paces.
+                const band = paceSpeed(zc) ? paceRange(speedBand, pace()) : speedBand;
+                const top = Math.min(clamp(band.from), clamp(band.to));
+                const bottom = Math.max(clamp(band.from), clamp(band.to));
                 if (bottom <= top) return;
                 c2.globalAlpha = 0.18;
                 c2.fillStyle = ZONE_COLOURS[i % ZONE_COLOURS.length];
@@ -499,7 +551,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
           const disp = display(ch);
           const axis = (i === 0 ? d3.axisLeft(y) : d3.axisRight(y))
             .ticks(Math.max(2, Math.floor(p.height / 28)))
-            .tickFormat((v) => d3.format("~r")(Number(disp.scale(Number(v)).toPrecision(3))));
+            .tickFormat((v) => (disp.format ? disp.format(Number(v)) : d3.format("~r")(Number(disp.scale(Number(v)).toPrecision(3)))));
           svg
             .append("g")
             .attr("transform", `translate(${i === 0 ? MARGIN.left : width - MARGIN.right},0)`)
@@ -715,10 +767,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
         p.channels.map((ch) => {
           const s = series.get(ch)!;
           const v = s.y[nearestIndex(s.x, h)];
-          const disp = display(ch);
-          return `<span style="color:${colourOf(ch)}">${esc(streamLabel(ch))}</span> ${
-            Number.isFinite(v) ? `${d3.format(",.1~f")(disp.scale(v))} ${esc(disp.unit)}` : "–"
-          }`;
+          return `<span style="color:${colourOf(ch)}">${esc(streamLabel(ch))}</span> ${Number.isFinite(v) ? esc(valueText(ch, v)) : "–"}`;
         }),
       );
       tooltip.innerHTML = `<b>${formatX(h, ctx.xAxis, ctx.units)}</b><br>${rows.join("<br>")}`;

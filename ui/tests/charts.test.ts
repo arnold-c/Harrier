@@ -88,6 +88,13 @@ describe("chart requests", () => {
     expect(reqs[0]).toMatchObject({ kind: "streams", activity: 7, channels: ["hr", "power", "speed"], max_points: 3000 });
   });
 
+  it("activity series fetches pace as speed, with pace zones once", () => {
+    const c = chartType("activity-series")!;
+    const reqs = c.requests({ ...c.defaultConfig, panels: [["pace", "gap_pace"], ["speed"]] }, ctx());
+    expect(reqs[0]).toMatchObject({ kind: "streams", channels: ["speed", "gap_speed"] });
+    expect(reqs.flatMap((r) => (r.kind === "zones" ? [r.zone_kind] : []))).toEqual(["pace"]);
+  });
+
   it("smoothing requests every sample", () => {
     const c = chartType("activity-series")!;
     const [streams] = c.requests({ ...c.defaultConfig, smoothing: 30 }, ctx());

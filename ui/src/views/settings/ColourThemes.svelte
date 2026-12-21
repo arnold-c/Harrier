@@ -8,7 +8,7 @@
   // read from files (such as Stryd's) can be added by name. Themes are
   // shared as JSON.
   import type { StreamKey } from "../../api/bindings";
-  import { PLOT_CHANNELS, defaultStreamColour } from "../../charts/util";
+  import { PACE_KEYS, PLOT_CHANNELS, defaultStreamColour } from "../../charts/util";
   import StreamColours from "../../layout/StreamColours.svelte";
   import { withStreamColour } from "../../lib/stream-colours";
   import { appearance, deleteTheme, previewTheme, saveTheme, setAppearance, userThemes } from "../../lib/appearance";
@@ -36,9 +36,10 @@
   const SWATCHES: ColourKey[] = ["bg", "panel", "fg", "accent", "ctl", "atl", "tsb"];
   /** A file field to give a colour in the edited theme. */
   let field = $state("");
-  /** The plottable channels, then any field the edited theme colours. */
+  /** The plottable channels and paces, then any field the edited theme colours. */
+  const BUILT_IN_STREAMS: readonly StreamKey[] = [...PLOT_CHANNELS, ...PACE_KEYS];
   const streamKeys = $derived<StreamKey[]>(
-    editing ? [...PLOT_CHANNELS, ...Object.keys(themeStreams(editing)).filter((k) => !(PLOT_CHANNELS as readonly string[]).includes(k))] : [],
+    editing ? [...BUILT_IN_STREAMS, ...Object.keys(themeStreams(editing)).filter((k) => !BUILT_IN_STREAMS.includes(k))] : [],
   );
   const UNDO = "Cmd+Z";
   const REDO = "Shift+Cmd+Z";

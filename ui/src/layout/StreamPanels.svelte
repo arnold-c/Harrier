@@ -7,20 +7,30 @@
   import type { ChartContext } from "../charts/types";
   import { streamLabel } from "../charts/util";
   import StreamSelect from "./StreamSelect.svelte";
-  import { DEFAULT_OPTIONS, addToPanel, loadStreamOptions, movePanel, removeFromPanel, removePanel, showAll, unshown } from "./stream-panels";
+  import {
+    DEFAULT_OPTIONS,
+    addToPanel,
+    loadStreamOptions,
+    movePanel,
+    removeFromPanel,
+    removePanel,
+    showAll,
+    unshown,
+    withPaceOptions,
+  } from "./stream-panels";
   import type { StreamOption } from "./stream-panels";
 
   let { value, onchange, ctx }: { value: unknown; onchange: (v: StreamKey[][]) => void; ctx?: ChartContext } = $props();
 
   const panels = $derived(Array.isArray(value) ? (value.filter(Array.isArray) as StreamKey[][]) : []);
-  let options = $state<StreamOption[]>(DEFAULT_OPTIONS);
+  let options = $state<StreamOption[]>(withPaceOptions(DEFAULT_OPTIONS));
   let fromActivity = $state(false);
   const hidden = $derived(unshown(panels, options));
 
   onMount(async () => {
     const loaded = await loadStreamOptions(ctx);
     if (!loaded) return;
-    options = loaded;
+    options = withPaceOptions(loaded);
     fromActivity = true;
   });
 </script>

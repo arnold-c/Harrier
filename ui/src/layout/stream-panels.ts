@@ -5,7 +5,7 @@
 
 import type { FieldInfo, StreamChannel as Channel, StreamKey } from "../api/bindings";
 import type { ChartContext } from "../charts/types";
-import { CHANNELS, PLOT_CHANNELS, streamDisplay, streamLabel } from "../charts/util";
+import { CHANNELS, PACE_KEYS, PLOT_CHANNELS, paceSpeed, streamDisplay, streamLabel } from "../charts/util";
 
 /** A stream a setting can name; `unit` is a field's unit from the file. */
 export type StreamOption = { key: StreamKey; field: boolean; unit: string | null };
@@ -21,6 +21,14 @@ export function streamOptions(channels: readonly Channel[], fields: readonly Fie
     ...order.filter((c) => channels.includes(c)).map((key) => ({ key, field: false, unit: null })),
     ...fields.map((f) => ({ key: f.key, field: true, unit: f.unit })),
   ];
+}
+
+/** Options with each speed channel followed by its pace, which activity plots work out themselves. */
+export function withPaceOptions(options: readonly StreamOption[]): StreamOption[] {
+  return options.flatMap((o) => [
+    o,
+    ...(o.field ? [] : PACE_KEYS.filter((k) => paceSpeed(k) === o.key).map((key) => ({ key, field: false, unit: null }))),
+  ]);
 }
 
 /** The streams of the context's activity, or null without one. */

@@ -545,6 +545,12 @@ cannot be finished from the sandbox.
   whole activity's, without the first and last 10 min.
 - **Derived channels**: `gap_speed`, `np_power` (30 s rolling) and
   `xpower` (25 s EWMA) are worked out on load, never stored.
+- **Pace in activity plots**: the panels' `pace` and `gap_pace` keys are
+  fetched as `speed` and `gap_speed` and turned into pace in the UI
+  (`lib/pace.ts`), after smoothing, on a reversed axis with pace zones.
+  The tile's `pace_unit` picks per km, mi, 500 m, 100 m or 100 yd; `auto`
+  follows the sport (rowing /500 m, swimming /100 m or yd, else km or
+  mi by the sport's units). Other stream pickers do not offer pace.
 - **Suggested workout zone**: the highest zone with ≥ 20 % of the time in
   zones at or above it; workout zones now run to 7.
 - **Activity weight** (Review): `activity.weight_kg` overrides the

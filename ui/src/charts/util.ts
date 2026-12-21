@@ -5,6 +5,8 @@ import type { StreamChannel as Channel, Sport, StreamKey, XAxis, ZoneKind, ZoneS
 import type { ChartContext, DataResult } from "./types";
 import { duration } from "../lib/format";
 import type { Units } from "../lib/format";
+import { PACE_UNITS } from "../lib/pace";
+import type { PaceUnit } from "../lib/pace";
 import { currentFontScale } from "../lib/display";
 import { fieldColour, fieldLabel } from "../scripts/runtime.js";
 
@@ -84,19 +86,39 @@ export function isChannel(key: StreamKey): key is Channel {
   return (CHANNELS as readonly string[]).includes(key);
 }
 
+/** Pace streams, worked out in the plots from the speed channel each names. */
+export const PACE_STREAMS: Readonly<Record<string, { speed: Channel; label: string; colour: string }>> = {
+  pace: { speed: "speed", label: "Pace", colour: "#1f4e8c" },
+  gap_pace: { speed: "gap_speed", label: "Grade-adjusted pace", colour: "#7aa6e0" },
+};
+
+export const PACE_KEYS: readonly StreamKey[] = Object.keys(PACE_STREAMS);
+
+/** The speed channel a pace stream comes from, or null for any other stream. */
+export function paceSpeed(key: StreamKey): Channel | null {
+  return Object.hasOwn(PACE_STREAMS, key) ? PACE_STREAMS[key].speed : null;
+}
+
+/** The stream a key is fetched as: a pace stream's speed channel, else the key. */
+export function sourceStream(key: StreamKey): StreamKey {
+  return paceSpeed(key) ?? key;
+}
+
 /** A stream's colour unless the colour theme changes it. */
 export function defaultStreamColour(key: StreamKey): string {
-  return isChannel(key) ? (DEFAULT_CHANNEL_COLOURS[key] ?? "#888") : fieldColour(key);
+  if (isChannel(key)) return DEFAULT_CHANNEL_COLOURS[key] ?? "#888";
+  return paceSpeed(key) ? PACE_STREAMS[key].colour : fieldColour(key);
 }
 
 /** A channel's colour, or a field's: the colour theme's, else a stable one. */
 export function streamColour(key: StreamKey): string {
-  return isChannel(key) ? (CHANNEL_COLOURS[key] ?? "#888") : (FIELD_COLOURS[key] ?? fieldColour(key));
+  return isChannel(key) ? (CHANNEL_COLOURS[key] ?? "#888") : (FIELD_COLOURS[key] ?? defaultStreamColour(key));
 }
 
 /** A channel's label, or a field's key made readable: "stance_time" → "Stance time". */
 export function streamLabel(key: StreamKey): string {
-  return isChannel(key) ? (CHANNEL_LABELS[key] ?? key) : fieldLabel(key);
+  if (isChannel(key)) return CHANNEL_LABELS[key] ?? key;
+  return paceSpeed(key) ? PACE_STREAMS[key].label : fieldLabel(key);
 }
 
 /** Short forms of units files spell out. */
@@ -111,15 +133,21 @@ const FIELD_UNITS: Record<string, string> = {
 };
 
 /**
+ * How a stream's values show: converted by `scale` and labelled with
+ * `unit`, or written by `format` when plain numbers do not suit (pace).
+ */
+export type StreamDisplay = { scale: (v: number) => number; unit: string; format?: (v: number) => string };
+
+/** Pace in seconds per `unit` distance, written as minutes and seconds. */
+export function paceDisplay(unit: PaceUnit): StreamDisplay {
+  return { scale: (v) => v, unit: PACE_UNITS[unit].label, format: duration };
+}
+
+/**
  * Converts a stream value for display: channels into the user's units,
  * fields as stored with the file's unit (`fieldUnit`).
  */
-export function streamDisplay(
-  key: StreamKey,
-  units: Units,
-  perKg = false,
-  fieldUnit?: string | null,
-): { scale: (v: number) => number; unit: string } {
+export function streamDisplay(key: StreamKey, units: Units, perKg = false, fieldUnit?: string | null): StreamDisplay {
   if (isChannel(key)) return channelDisplay(key, units, perKg);
   const unit = fieldUnit ?? "";
   return { scale: (v) => v, unit: FIELD_UNITS[unit.toLowerCase()] ?? unit };
@@ -203,9 +231,10 @@ export function nearestIndex(xs: ArrayLike<number>, x: number): number {
   return lo;
 }
 
-/** The kind of zones that divide a stream: pace zones divide speed. */
+/** The kind of zones that divide a stream: pace zones divide speed and pace. */
 export function zoneKindOf(c: StreamKey): ZoneKind | null {
-  return c === "hr" ? "hr" : c === "power" ? "power" : c === "speed" || c === "gap_speed" ? "pace" : null;
+  const s = sourceStream(c);
+  return s === "hr" ? "hr" : s === "power" ? "power" : s === "speed" || s === "gap_speed" ? "pace" : null;
 }
 
 /** A zone band's range for a label: "150–170", or "6:24–5:41 /km" for pace. */

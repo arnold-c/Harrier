@@ -20,6 +20,8 @@ jobs:
       - run: corepack enable
       - run: yarn install --immutable
       - run: yarn test
+      # With the UI yarn test just built into ui/dist.
+      - run: cargo test -p harrier-server --features embed-ui
 
   app:
     # The Tauri shell builds on macOS only; this also regenerates the

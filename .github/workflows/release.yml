@@ -1,9 +1,10 @@
 name: Release
 
-# Builds the universal macOS .dmg for a v<version> tag, attaches it to the
-# GitHub release (creating the release if needed) and updates the
-# Homebrew cask in the tap (Casks/harrier.rb in arnold-c/homebrew-tap).
-# Pushing the tag starts it; run it by hand to rebuild an existing tag.
+# Builds the universal macOS .dmg and harrier-server for a v<version> tag,
+# attaches them to the GitHub release (creating the release if needed) and
+# updates the Homebrew cask and formula in the tap (Casks/harrier.rb and
+# Formula/harrier-server.rb in arnold-c/homebrew-tap). Pushing the tag
+# starts it; run it by hand to rebuild an existing tag.
 #
 # Repository secrets:
 #   HOMEBREW_TAP_TOKEN    fine-grained token with Contents: read and write
@@ -37,7 +38,7 @@ concurrency:
 
 jobs:
   build-macos:
-    name: Build universal .dmg
+    name: Build universal .dmg and harrier-server
     runs-on: macos-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -101,14 +102,32 @@ jobs:
           cp target/universal-apple-darwin/release/bundle/dmg/*.dmg \
             "release-assets/Harrier-${VERSION}-universal.dmg"
 
+      # After the .dmg, whose build left the UI in ui/dist for the server
+      # to embed.
+      - name: Build harrier-server
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          test -f ui/dist/index.html
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked -p harrier-server --features embed-ui --target "$target"
+          done
+          mkdir -p server
+          lipo -create -output server/harrier-server \
+            target/aarch64-apple-darwin/release/harrier-server \
+            target/x86_64-apple-darwin/release/harrier-server
+          server/harrier-server --version
+          tar -czf "release-assets/harrier-server-${VERSION}-macos-universal.tar.gz" -C server harrier-server
+
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-dmg
-          path: release-assets/*.dmg
+          name: release-assets
+          path: release-assets/*
           if-no-files-found: error
 
   publish:
-    name: Publish release and cask
+    name: Publish release, cask and formula
     needs: build-macos
     runs-on: ubuntu-latest
     env:
@@ -120,10 +139,10 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: macos-dmg
+          name: release-assets
           path: release-assets
 
-      - name: Attach the .dmg to the release
+      - name: Attach the .dmg and harrier-server to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -134,29 +153,42 @@ jobs:
             gh release create "$RELEASE_TAG" --verify-tag "${PRERELEASE[@]}" \
               --title "Harrier ${VERSION}" --generate-notes
           fi
-          gh release upload "$RELEASE_TAG" release-assets/*.dmg --clobber
+          gh release upload "$RELEASE_TAG" release-assets/* --clobber
           if [ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = "true" ]; then
             echo "::warning::Release ${RELEASE_TAG} is a draft, so Homebrew cannot download the .dmg until it is published."
           fi
 
-      - name: Render the Homebrew cask
+      - name: Render the Homebrew cask and formula
         run: |
           set -euo pipefail
-          SHA256="$(sha256sum "release-assets/Harrier-${VERSION}-universal.dmg" | cut -d ' ' -f 1)"
-          sed -e "s/@VERSION@/${VERSION}/g" \
-              -e "s/@SHA256@/${SHA256}/g" \
-              -e "s|@REPO@|${GITHUB_REPOSITORY}|g" \
-              app/src-tauri/homebrew/harrier.rb.in > harrier.rb
-          ruby -c harrier.rb
-          cat harrier.rb
+          render() {
+            local template="$1" asset="$2" out="$3"
+            local sha256
+            sha256="$(sha256sum "release-assets/${asset}" | cut -d ' ' -f 1)"
+            sed -e "s/@VERSION@/${VERSION}/g" \
+                -e "s/@SHA256@/${sha256}/g" \
+                -e "s|@REPO@|${GITHUB_REPOSITORY}|g" \
+                "$template" > "$out"
+            if grep -q '@[A-Z0-9_]*@' "$out"; then
+              echo "::error::Unfilled placeholder in $out."
+              exit 1
+            fi
+            ruby -c "$out"
+            cat "$out"
+          }
+          render app/src-tauri/homebrew/harrier.rb.in "Harrier-${VERSION}-universal.dmg" harrier.rb
+          render crates/harrier-server/homebrew/harrier-server.rb.in \
+            "harrier-server-${VERSION}-macos-universal.tar.gz" harrier-server.rb
 
       - uses: actions/upload-artifact@v4
         with:
-          name: homebrew-cask
-          path: harrier.rb
+          name: homebrew
+          path: |
+            harrier.rb
+            harrier-server.rb
           if-no-files-found: error
 
-      - name: Update Casks/harrier.rb in the tap
+      - name: Update the cask and formula in the tap
         env:
           TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || 'arnold-c/homebrew-tap' }}
           TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
@@ -164,7 +196,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$TAP_TOKEN" ]; then
-            echo "::warning::HOMEBREW_TAP_TOKEN is not set; skipping the tap. Download harrier.rb from this run's artifacts instead."
+            echo "::warning::HOMEBREW_TAP_TOKEN is not set; skipping the tap. Download harrier.rb and harrier-server.rb from this run's artifacts instead."
             exit 0
           fi
           case "$RELEASE_TAG" in
@@ -180,15 +212,16 @@ jobs:
           echo "::add-mask::${AUTH_B64}"
           GIT_AUTH=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}")
           git "${GIT_AUTH[@]}" clone --no-tags --depth=1 "https://github.com/${TAP_REPO}.git" homebrew-tap
-          mkdir -p homebrew-tap/Casks
+          mkdir -p homebrew-tap/Casks homebrew-tap/Formula
           cp harrier.rb homebrew-tap/Casks/harrier.rb
+          cp harrier-server.rb homebrew-tap/Formula/harrier-server.rb
           cd homebrew-tap
-          if [ -z "$(git status --porcelain Casks/harrier.rb)" ]; then
-            echo "Casks/harrier.rb is already up to date for ${VERSION}."
+          if [ -z "$(git status --porcelain Casks/harrier.rb Formula/harrier-server.rb)" ]; then
+            echo "The cask and formula are already up to date for ${VERSION}."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/harrier.rb
+          git add Casks/harrier.rb Formula/harrier-server.rb
           git commit -m "harrier ${VERSION}"
           git "${GIT_AUTH[@]}" push origin HEAD

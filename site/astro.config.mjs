@@ -31,6 +31,7 @@ export default defineConfig({
         { label: "Analysis", items: [{ autogenerate: { directory: "analysis" } }] },
         { label: "Charts", items: [{ autogenerate: { directory: "charts" } }] },
         { label: "Planning", items: [{ autogenerate: { directory: "planning" } }] },
+        { label: "Several computers", items: [{ autogenerate: { directory: "server" } }] },
       ],
     }),
   ],

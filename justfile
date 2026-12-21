@@ -40,6 +40,17 @@ install dest="/Applications":
     rm -rf "{{dest}}/Harrier.app"
     cp -R target/release/bundle/macos/Harrier.app "{{dest}}/"
 
+# Serves the UI built in ui/dist (`yarn build` first); open
+# http://127.0.0.1:3100 here.
+# Serve a library to other computers, e.g. `just serve /tmp/lib https://mini.tailnet.ts.net`.
+serve library origin="":
+    cargo run -p harrier-server -- --library {{library}} --ui ui/dist {{ if origin != "" { "--origin " + origin } else { "" } }}
+
+# Build harrier-server with the UI built in, into target/release.
+server-build:
+    yarn build
+    cargo build --release -p harrier-server --features embed-ui
+
 # Import a folder into a library with the CLI, e.g. `just seed ./activities /tmp/lib`.
 seed folder library:
     cargo run -p harrier-cli -- --library {{library}} import {{folder}}

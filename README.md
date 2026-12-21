@@ -12,6 +12,12 @@ sandboxed chart plugins.
 Install it with `brew install --cask arnold-c/tap/harrier`, or download
 the .dmg from the [latest release](https://github.com/arnold-c/Harrier/releases/latest).
 
+To use one library from several computers, run `harrier-server` on an
+always-on Mac (`brew install arnold-c/tap/harrier-server`) and connect
+each app to it; see
+[Running a server](https://harrier.callumarnold.com/server/running-a-server/)
+and `docs/adr/0001-optional-library-server.md`.
+
 See the [documentation](https://harrier.callumarnold.com) (source in
 `site/`) for how to use it, `plan.md` for the design and `NOTES.md` for
 implementation decisions and what still needs doing on a Mac.
@@ -49,6 +55,7 @@ just dev                   # run the app (macOS)
 just dev /tmp/harrier-test # run it on another library folder
 just bundle                # universal .app and .dmg (macOS)
 just install               # build and install in /Applications (macOS)
+just serve /tmp/lib        # serve a library and ui/dist on http://127.0.0.1:3100
 ```
 
 The CLI works on any platform:

@@ -1,0 +1,113 @@
+---
+title: Running a server
+description: Keep your library on an always-on Mac and use it from your other computers.
+sidebar:
+  order: 1
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+
+The Harrier app keeps its library on the Mac it runs on. If you also train
+with a laptop, you can keep the library on an always-on Mac, such as a Mac
+mini, and use it from every computer: **harrier-server** serves the
+library, and the app on each computer (or any browser) shows it. Edits on
+the laptop go straight into the Mac mini's library.
+
+This is optional. Without a server the app works as it always has.
+
+## How it fits together
+
+- **harrier-server** runs on the always-on Mac. It opens the library and
+  does the background work there: watched folders, the food tracker,
+  Garmin Connect sync and the calendar feed.
+- It listens only on that Mac. **HTTPS** comes from `tailscale serve` or
+  Caddy in front of it, on your private network (Tailscale), so only your
+  own devices can reach it.
+- The **app on each computer** connects to the server's address and shows
+  its pages. A browser works too, without the app's menus.
+
+<Aside type="caution">
+  The server has no passwords of its own: anyone who can reach its address
+  can use the library. Keep it on a private network such as Tailscale, not
+  the open internet.
+</Aside>
+
+## Setting it up
+
+<Steps>
+
+1. On the always-on Mac, install the server:
+
+   ```sh
+   brew install arnold-c/tap/harrier-server
+   ```
+
+2. Put HTTPS in front of it. With Tailscale:
+
+   ```sh
+   tailscale serve --bg 3100
+   ```
+
+   It prints an address such as `https://mac-mini.your-tailnet.ts.net`. Or,
+   with Caddy, add a site that forwards to the server:
+
+   ```caddyfile
+   harrier.example.com {
+   	reverse_proxy 127.0.0.1:3100
+   }
+   ```
+
+3. Tell the server that address: edit
+   `$(brew --prefix)/etc/harrier/server.env` and set
+
+   ```sh
+   HARRIER_ORIGIN=https://mac-mini.your-tailnet.ts.net
+   ```
+
+   It must match what the browser shows exactly. The server serves the
+   desktop app's library, `~/Library/Application Support/Harrier`, unless
+   you set `HARRIER_LIBRARY`.
+
+4. **Quit the Harrier app on that Mac** (a library is open in one place at
+   a time), then start the server:
+
+   ```sh
+   brew services start harrier-server
+   ```
+
+5. On each computer, open Harrier's **Settings → Library → Server**, enter
+   the address and click **Connect…**. Harrier restarts showing the
+   server's library. On the server's own Mac, connect to
+   `http://127.0.0.1:3100`.
+
+</Steps>
+
+To go back to a computer's own library, choose **Settings → Library →
+Server → Use this Mac's library…**. If the server can't be reached when
+Harrier opens, it offers to try again or to use the computer's own
+library.
+
+## What works differently
+
+- **Files you pick** — activity files, folders to import, CSVs, page and
+  plugin bundles — are uploaded to the server first. Files Harrier writes,
+  such as backups and FIT workouts, download to your computer.
+- **Settings that name folders** — watched folders, the chart scripts
+  folder, the food tracker database, the calendar feed file — are paths on
+  the server's Mac, typed in rather than picked.
+- **On the server's Mac only:** moving, restoring or resetting the library
+  (stop the server and use the app there), and signing in to Garmin
+  Connect, with `harrier garmin sign-in` in a terminal.
+- **Two computers at once** both see the library, but a page shows the
+  other computer's changes when it reloads its data. Job progress reaches
+  every open page.
+
+## Troubleshooting
+
+- **"This server does not accept requests from that page's origin"**:
+  the address you opened differs from `HARRIER_ORIGIN`. Add it (several
+  are separated by commas) and `brew services restart harrier-server`.
+- **"…is open in another Harrier app or harrier-server"**: the app on the
+  server's Mac still has the library open. Quit it, or connect it to the
+  server.
+- The server's log is in `$(brew --prefix)/var/log/harrier-server.log`.

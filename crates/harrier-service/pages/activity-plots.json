@@ -11,26 +11,33 @@
       "h": 10,
       "chart": "activity-series",
       "config": {
+        "colours": {},
         "layout": "stacked",
         "x_axis": "time",
+        "pace_unit": "auto",
         "smoothing": 0,
         "shade_zones": true,
         "units": "watts",
+        "lap_table": true,
         "panels": [
           [
             "hr"
           ],
           [
-            "power"
+            "power",
+            "xpower"
           ],
           [
-            "speed"
+            "pace"
+          ],
+          [
+            "cadence"
           ],
           [
             "alt"
           ],
           [
-            "cadence"
+            "speed"
           ]
         ]
       }

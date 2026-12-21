@@ -11,9 +11,17 @@
       "h": 5,
       "chart": "pmc",
       "config": {
+        "atl_days": 7,
+        "ctl_days": 42,
+        "days_ahead": 42,
         "lenses": [
           "combined"
         ],
+        "lift_scale": 1,
+        "load_models": [
+          "skiba"
+        ],
+        "project_planned": true,
         "show_annotations": true
       }
     },

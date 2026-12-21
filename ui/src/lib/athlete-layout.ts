@@ -25,14 +25,14 @@ export const ATHLETE_TILE_LABELS: Record<AthleteTileId, string> = {
 
 /**
  * Default 12-column layout: Body metrics and Weight trend side by side on top,
- * with Thresholds and Zones stacked full-width below so multi-column tables
- * have room while remaining freely resizable and rearrangeable.
+ * with tall Thresholds and Zones tiles side by side below, all freely
+ * resizable and rearrangeable.
  */
 export const DEFAULT_ATHLETE_LAYOUT: AthleteTileRect[] = [
-  { id: "body_metrics", x: 0, y: 0, w: 6, h: 5 },
-  { id: "weight_trend", x: 6, y: 0, w: 6, h: 5 },
-  { id: "thresholds", x: 0, y: 5, w: 12, h: 6 },
-  { id: "zones", x: 0, y: 11, w: 12, h: 7 },
+  { id: "body_metrics", x: 0, y: 0, w: 6, h: 7 },
+  { id: "weight_trend", x: 6, y: 0, w: 6, h: 7 },
+  { id: "thresholds", x: 0, y: 7, w: 6, h: 13 },
+  { id: "zones", x: 6, y: 7, w: 6, h: 13 },
 ];
 
 export function cloneAthleteLayout(layout: AthleteTileRect[] = DEFAULT_ATHLETE_LAYOUT): AthleteTileRect[] {

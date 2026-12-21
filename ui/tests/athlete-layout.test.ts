@@ -29,7 +29,7 @@ describe("athlete tile layout", () => {
     const bm = normalized.find((t) => t.id === "body_metrics")!;
     const wt = normalized.find((t) => t.id === "weight_trend")!;
     expect(bm.y).toBe(10);
-    expect(wt.y).toBe(15);
+    expect(wt.y).toBe(10 + bm.h);
     expect(isDefaultAthleteLayout(normalized)).toBe(false);
   });
 

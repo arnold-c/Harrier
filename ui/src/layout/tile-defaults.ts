@@ -17,7 +17,50 @@ export type ConfigScope = "page" | "sport" | "sub_sport";
 
 const SETTING = "tile_defaults";
 
-export const tileDefaults = writable<TileDefaults>({});
+const SUMMARY_SERIES = "builtin:activity-summary#tmxmmhw6ni";
+const PLOTS_SERIES = "builtin:activity-plots#series";
+
+/** Series settings of a built-in page's tile, without the lap table. */
+function series(panels: string[][], extra: TileConfig = {}): TileConfig {
+  return {
+    colours: {},
+    lap_table: false,
+    layout: "stacked",
+    pace_unit: "auto",
+    panels,
+    shade_zones: true,
+    smoothing: 0,
+    units: "watts",
+    ...extra,
+  };
+}
+
+/** Tile settings until the user saves their own: pace and power streams for runs and rows. */
+export const DEFAULT_TILE_DEFAULTS: Readonly<TileDefaults> = {
+  row: {
+    [SUMMARY_SERIES]: series([["hr"], ["power", "xpower"], ["pace"], ["alt"], ["speed"]]),
+  },
+  run: {
+    [PLOTS_SERIES]: series(
+      [
+        ["hr"],
+        ["power", "xpower"],
+        ["pace", "gap_pace"],
+        ["alt"],
+        ["cadence"],
+        ["speed", "gap_speed"],
+        ["grade"],
+        ["stance_time"],
+        ["stance_time_percent"],
+        ["vertical_oscillation"],
+      ],
+      { lap_table: true, x_axis: "time" },
+    ),
+    [SUMMARY_SERIES]: series([["hr"], ["power", "xpower"], ["pace", "gap_pace"], ["alt"]]),
+  },
+};
+
+export const tileDefaults = writable<TileDefaults>(plain(DEFAULT_TILE_DEFAULTS));
 
 export async function loadTileDefaults(): Promise<void> {
   if (!inTauri()) return;

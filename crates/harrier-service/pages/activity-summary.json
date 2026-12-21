@@ -7,20 +7,20 @@
       "id": "summary",
       "x": 0,
       "y": 0,
-      "w": 8,
+      "w": 6,
       "h": 6,
       "chart": "activity-summary",
       "config": {}
     },
     {
       "id": "map",
-      "x": 8,
+      "x": 6,
       "y": 0,
-      "w": 4,
+      "w": 6,
       "h": 6,
       "chart": "route-map",
       "config": {
-        "colour_by": "speed"
+        "colour_by": "none"
       }
     },
     {
@@ -48,6 +48,64 @@
         "scope": "activity",
         "units": "watts",
         "show_cp": false
+      }
+    },
+    {
+      "id": "tmxmmhw6ni",
+      "x": 0,
+      "y": 10,
+      "w": 12,
+      "h": 4,
+      "chart": "activity-series",
+      "config": {
+        "layout": "stacked",
+        "smoothing": 0,
+        "shade_zones": true,
+        "units": "watts",
+        "lap_table": false,
+        "panels": [
+          [
+            "hr"
+          ],
+          [
+            "power"
+          ],
+          [
+            "speed"
+          ],
+          [
+            "alt"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "tmxtkgn5z0",
+      "x": 0,
+      "y": 14,
+      "w": 6,
+      "h": 4,
+      "chart": "activity-series",
+      "config": {
+        "layout": "stacked",
+        "smoothing": 0,
+        "shade_zones": true,
+        "units": "watts",
+        "lap_table": true,
+        "panels": [
+          [
+            "hr"
+          ],
+          [
+            "power"
+          ],
+          [
+            "speed"
+          ],
+          [
+            "alt"
+          ]
+        ]
       }
     }
   ]

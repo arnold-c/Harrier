@@ -41,8 +41,9 @@ describe("colour themes", () => {
   });
 
   it("chooses the theme for the system's scheme, or the fixed one", () => {
-    expect(activeTheme(DEFAULT_APPEARANCE, [], false).id).toBe("sepia");
-    expect(activeTheme(DEFAULT_APPEARANCE, [], true).id).toBe("dark");
+    const system = { ...DEFAULT_APPEARANCE, mode: "system" } as const;
+    expect(activeTheme(system, [], false).id).toBe("sepia");
+    expect(activeTheme(system, [], true).id).toBe("dark");
     expect(activeTheme({ ...DEFAULT_APPEARANCE, mode: "light" }, [], true).id).toBe("sepia");
     expect(activeTheme({ ...DEFAULT_APPEARANCE, light: "mine" }, [mine], false).id).toBe("mine");
     // A deleted theme falls back to the built-in one.

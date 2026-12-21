@@ -11,7 +11,7 @@
       "h": 7,
       "chart": "route-map",
       "config": {
-        "colour_by": "speed"
+        "colour_by": "none"
       }
     },
     {

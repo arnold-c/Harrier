@@ -55,9 +55,9 @@ const LOAD = { ctl: "#2f6fb0", atl: "#d1495b", tsb: "#edae49" };
 
 /** Warm paper: cream surfaces, sepia text and borders, the usual accents. */
 const SEPIA: Colours = {
-  bg: "#f4efe6",
-  panel: "#faf6ee",
-  "panel-2": "#ece5d8",
+  bg: "#ede2d9",
+  panel: "#f0e8e0",
+  "panel-2": "#fbecdc",
   fg: "#2b2620",
   muted: "#6b6156",
   border: "#d8cfbf",
@@ -84,7 +84,7 @@ const DARK: Colours = {
   ok: "#2e8b57",
   grid: "rgba(255, 255, 255, 0.08)",
   "hover-line": "rgba(255, 255, 255, 0.6)",
-  selection: "rgba(90, 160, 230, 0.2)",
+  selection: "rgba(164, 194, 238, 0.2)",
   ...LOAD,
 };
 
@@ -94,7 +94,7 @@ export const BUILTIN_THEMES: readonly ColourTheme[] = [
   { id: "dark", name: "Dark", scheme: "dark", colours: DARK, streams: {} },
 ];
 
-export const DEFAULT_APPEARANCE: Appearance = { mode: "system", light: "sepia", dark: "dark" };
+export const DEFAULT_APPEARANCE: Appearance = { mode: "light", light: "sepia", dark: "dark" };
 
 const BASE: Record<Scheme, Colours> = { light: SEPIA, dark: DARK };
 

@@ -15,7 +15,7 @@ pub fn answer(name: &str) -> Option<Result<(), &'static str>> {
             "Restore or reset the library on the server's computer: stop \
              harrier-server and use the desktop app there.",
         ),
-        "connect_server" => {
+        "connect_server" | "disconnect_server" => {
             Err("Connect to a server from the Harrier app's settings on this computer.")
         }
         "garmin_sign_in" => Err("Sign in to Garmin Connect on the server's computer with \

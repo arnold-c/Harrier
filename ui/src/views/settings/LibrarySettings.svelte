@@ -4,15 +4,12 @@
   // its own. A page served by a server can't move, restore or reset the
   // library: that is done on the server's computer.
   import { onMount } from "svelte";
-  import { api, inAppShell, inTauri, servedByServer, serverVersion } from "../../api/client";
+  import { api, disconnectApp, inAppShell, inTauri, servedByServer, serverVersion } from "../../api/client";
   import { exportLibraryDialog } from "../../app/library";
   import { askConfirm } from "../../lib/ask";
   import { chooseLocation } from "../../lib/dialog";
   import { Feedback } from "./feedback.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
-
-  /** The app intercepts this address and goes back to this computer's library. */
-  const DISCONNECT = "https://harrier-disconnect.invalid/";
 
   const feedback = new Feedback();
   const served = servedByServer();
@@ -49,7 +46,7 @@
   }
 
   async function disconnect() {
-    if (await askConfirm("Go back to this Mac's own library? Harrier will restart.", { action: "Disconnect" })) window.location.href = DISCONNECT;
+    if (await askConfirm("Go back to this Mac's own library? Harrier will restart.", { action: "Disconnect" })) disconnectApp();
   }
 </script>
 

@@ -1,8 +1,11 @@
 //! The main window: this computer's library, or a Harrier server's own
 //! pages, which send their commands to the server over HTTP
-//! (docs/adr/0001-optional-library-server.md).
+//! (docs/adr/0001-optional-library-server.md). The server's pages go in a
+//! frame of a page of the app's (`ui/public/server-frame.html`): Tauri
+//! puts its IPC scripts into every main frame, where they would take the
+//! place of the pages' HTTP transport, but not into frames.
 
-use tauri::{AppHandle, Url, WebviewUrl, WebviewWindowBuilder, Wry};
+use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder, Wry};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use crate::error::AppResult;
@@ -11,14 +14,8 @@ use crate::state::set_server;
 /// The main window's label, which the capabilities name.
 const MAIN_WINDOW: &str = "main";
 
-/// A server page navigates here to go back to this computer's library
-/// (`LibrarySettings.svelte`). `.invalid` never resolves, so nothing is
-/// requested if the app does not intercept it.
-const DISCONNECT_HOST: &str = "harrier-disconnect.invalid";
-
-/// Tells a server's pages that they are in the app, so they offer to
-/// disconnect (`ui/src/api/server.ts`).
-const SHELL_FLAG: &str = "window.__HARRIER_SHELL__ = true;";
+/// The page that frames a server's pages.
+const SERVER_FRAME: &str = "server-frame.html";
 
 fn main_window(app: &AppHandle, url: WebviewUrl) -> WebviewWindowBuilder<'_, Wry, AppHandle> {
     WebviewWindowBuilder::new(app, MAIN_WINDOW, url)
@@ -42,7 +39,7 @@ pub fn open_server(app: &AppHandle, origin: String) {
             let error = match harrier_api::check_server(&origin) {
                 Ok(_) => match server_window(&app, &origin) {
                     Ok(()) => return,
-                    Err(e) => e,
+                    Err(e) => e.to_string(),
                 },
                 Err(e) => e,
             };
@@ -60,33 +57,29 @@ pub fn open_server(app: &AppHandle, origin: String) {
                 ))
                 .blocking_show();
             if !retry {
-                disconnect(&app);
+                forget_server(&app);
             }
         }
     });
 }
 
-fn server_window(app: &AppHandle, origin: &str) -> Result<(), String> {
-    let url: Url = origin.parse().map_err(|e| format!("{origin}: {e}"))?;
-    let handle = app.clone();
-    main_window(app, WebviewUrl::External(url))
-        .initialization_script(SHELL_FLAG)
-        .on_navigation(move |url| {
-            if url.host_str() != Some(DISCONNECT_HOST) {
-                return true;
-            }
-            let app = handle.clone();
-            // Not from inside the navigation handler.
-            std::thread::spawn(move || disconnect(&app));
-            false
-        })
-        .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+fn server_window(app: &AppHandle, origin: &str) -> tauri::Result<()> {
+    // `origin` passed harrier_api::parse_origin, so as JSON it is a plain
+    // string literal.
+    let script = format!(
+        "window.__HARRIER_SERVER_ORIGIN__ = {};",
+        serde_json::Value::from(origin)
+    );
+    main_window(app, WebviewUrl::App(SERVER_FRAME.into()))
+        .initialization_script(script)
+        // The server's pages take drops themselves, as files to upload.
+        .disable_drag_drop_handler()
+        .build()?;
+    Ok(())
 }
 
 /// Forgets the server and restarts on this computer's library.
-fn disconnect(app: &AppHandle) -> ! {
+fn forget_server(app: &AppHandle) -> ! {
     let _ = set_server(app, None);
     app.restart();
 }
@@ -101,4 +94,12 @@ pub fn connect_server(app: AppHandle, address: String) -> AppResult<()> {
     harrier_api::check_server(&origin)?;
     set_server(&app, Some(&origin))?;
     app.restart();
+}
+
+/// Stops showing the server's library and restarts on this computer's.
+/// Sent by the page framing a server's pages.
+#[tauri::command(async)]
+#[specta::specta]
+pub fn disconnect_server(app: AppHandle) -> AppResult<()> {
+    forget_server(&app);
 }

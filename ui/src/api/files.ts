@@ -43,10 +43,18 @@ export interface Uploaded {
   root: string | null;
 }
 
+/**
+ * A random batch id. Not `crypto.randomUUID`, which a page framed by the
+ * app may not have (it needs a secure context all the way up).
+ */
+function newBatch(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /** Uploads files to the server; null when there are none. */
 export async function upload(files: File[], send: Fetch = fetch): Promise<Uploaded | null> {
   if (files.length === 0) return null;
-  const batch = crypto.randomUUID();
+  const batch = newBatch();
   const paths: string[] = [];
   let folder = "";
   for (const file of files) {

@@ -24,9 +24,17 @@ export function servedByServer(doc: Document = document): boolean {
   return serverVersion(doc) !== null;
 }
 
-/** True inside the Harrier app connected to a server (it sets the flag). */
+/**
+ * True when the Harrier app shows this page, in a frame of its own page
+ * (ui/public/server-frame.html), rather than a browser tab.
+ */
 export function inAppShell(win: Window = window): boolean {
-  return (win as unknown as { __HARRIER_SHELL__?: boolean }).__HARRIER_SHELL__ === true;
+  return win.self !== win.top;
+}
+
+/** Asks the Harrier app framing this page to go back to its own library. */
+export function disconnectApp(win: Window = window): void {
+  win.parent.postMessage({ type: "harrier-disconnect" }, "*");
 }
 
 /** A failed request as commands' errors are: `{ message }`. */

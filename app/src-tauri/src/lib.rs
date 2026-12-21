@@ -34,6 +34,7 @@ fn app_handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         commands::garmin::garmin_sign_in,
         menu::set_menu_shortcuts,
         server::connect_server,
+        server::disconnect_server,
     ]
 }
 
@@ -60,6 +61,7 @@ fn commands() -> Commands<Wry> {
                     commands::garmin::garmin_sign_in,
                     menu::set_menu_shortcuts,
                     server::connect_server,
+                    server::disconnect_server,
                 ](types),
             ]
             .concat(),

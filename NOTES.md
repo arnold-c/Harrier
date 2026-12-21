@@ -88,13 +88,51 @@ cannot be finished from the sandbox.
    rules, AeT thresholds, derived channels, drift and activity-zones
    types since. `cargo test -p harrier-app` should leave `bindings.ts`
    unchanged.
+11. **Check the library server on macOS** (`docs/adr/0001-optional-library-server.md`).
+   The commands moved to `harrier-api`, the app answers them through one
+   generic IPC handler, and the app can connect to `harrier-server`; none
+   of the Tauri crate or the UI could be compiled or tested in the
+   sandbox (no WebKit; `node_modules` hold macOS binaries).
+   - Delete the command files the app no longer compiles:
+     `rm app/src-tauri/src/commands/{activity,calendar,groups,layout,merge,metrics,planner,profile,review,scripts,segments,training}.rs`.
+   - `cargo test -p harrier-app` (compiles it and regenerates
+     `bindings.ts`; expect the commands' order to change and
+     `libraryLocation` to gain a doc comment, then commit it; CI's
+     `git diff --exit-code` needs that), then `yarn test`
+     (`tests/server.test.ts` and `tests/files.test.ts` are new).
+   - `just dev`: everything should work as before, including streams
+     (`get_streams`, `resolve_requests_raw` now go through the generic
+     handler as raw bytes), job progress, chart script reloads, Garmin
+     sign-in and the menu.
+   - Serve a copy of a library: `yarn build`, then
+     `just serve /tmp/lib-copy`, and open http://127.0.0.1:3100 in
+     Safari: browse, edit, import files (picker and drag-and-drop),
+     export a backup (downloads a zip), and watch job progress. Then in
+     the app, Settings → Library → Server → `http://127.0.0.1:3100`:
+     it restarts on the server's pages, framed by
+     `ui/public/server-frame.html` (Tauri's read-only IPC scripts go
+     into main frames only). Check there that the file picker, folder
+     picks (`webkitdirectory`), drops and downloads (Export library…)
+     work in WKWebView, and keyboard shortcuts once the frame has focus;
+     Use this Mac's library… goes back; stopping the server and
+     relaunching shows the Try Again dialog.
+   - jj: `yqllzvsy` and `ztxuqtky` are empty revisions left by `jj new`
+     racing a describe: `jj abandon yqllzvsy ztxuqtky`.
 
 ## Layout and naming
 
 - The repo root is the Cargo workspace and a yarn workspace (`ui/`).
   Crates are `harrier-*`: `core`, `import`, `store`, `metrics`, `geo`,
-  `query`, `service`, `cli` (binary `harrier`), and `app/src-tauri`
+  `query`, `service`, `api` (the commands, by name), `server` (binary
+  `harrier-server`), `cli` (binary `harrier`), and `app/src-tauri`
   (`harrier-app`, not a default member).
+- **Commands are defined once, in `harrier-api`** (Review): each module's
+  `commands!` block gives the functions, a by-name dispatch taking the
+  camelCase JSON Tauri sends, and their specta types. The app's IPC and
+  `harrier-server`'s `POST /api/invoke/<command>` both call the
+  dispatch; `tests/bindings.rs` checks `bindings.ts` calls each command
+  with the arguments it reads. A page served by the server swaps
+  `window.__TAURI_INTERNALS__` for HTTP (`ui/src/api/server.ts`).
 - **Added `harrier-service`** (Review): orchestration the CLI and the app
   share (import pipeline, library, metrics cache, calendar, CP fitting,
   jobs, watcher, pages, plugins, backups), testable without Tauri.

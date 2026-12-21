@@ -1,0 +1,45 @@
+<!doctype html>
+<!--
+  The app's window while it is connected to a Harrier server: the server's
+  pages in a frame filling the window. In a frame they get none of Tauri's
+  IPC scripts (those go into the main frame only), so they talk to the
+  server over HTTP as in a browser (src/api/server.ts). The app sets
+  window.__HARRIER_SERVER_ORIGIN__; a server page asks to disconnect with
+  a "harrier-disconnect" message.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Harrier</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: Canvas;
+      }
+      iframe {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <iframe id="server" title="Harrier" allow="clipboard-read; clipboard-write; fullscreen"></iframe>
+    <script>
+      const origin = window.__HARRIER_SERVER_ORIGIN__;
+      const frame = document.getElementById("server");
+      frame.addEventListener("load", () => frame.focus());
+      frame.src = `${origin}/`;
+      window.addEventListener("message", (e) => {
+        if (e.origin === origin && e.data && e.data.type === "harrier-disconnect") {
+          window.__TAURI_INTERNALS__.invoke("disconnect_server", {});
+        }
+      });
+    </script>
+  </body>
+</html>

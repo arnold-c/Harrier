@@ -434,6 +434,11 @@ export const commands = {
 	 *  this computer's.
 	 */
 	connectServer: (address: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("connect_server", { address }, options),
+	/**
+	 *  Stops showing the server's library and restarts on this computer's.
+	 *  Sent by the page framing a server's pages.
+	 */
+	disconnectServer: (options?: InvokeOptions) => __TAURI_INVOKE<null>("disconnect_server", undefined, options),
 };
 
 /** Events */

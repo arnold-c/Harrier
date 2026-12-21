@@ -19,7 +19,13 @@ export type { DecodedResult, DecodedSeries, Streams } from "./raw";
 
 export const api = commands;
 
-/** True when running inside the Tauri shell rather than a plain browser. */
+export { inAppShell, servedByServer, serverVersion } from "./server";
+
+/**
+ * True when a backend answers commands: the Tauri shell, or the
+ * harrier-server that served the page (server.ts) rather than a plain
+ * browser with no backend.
+ */
 export function inTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }

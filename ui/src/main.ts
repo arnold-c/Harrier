@@ -1,3 +1,4 @@
+import "./api/server-install";
 import { mount } from "svelte";
 import App from "./app/App.svelte";
 import { startAppearance } from "./lib/appearance";

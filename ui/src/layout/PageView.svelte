@@ -65,13 +65,16 @@
   });
 
   /**
-   * Row height. Activity and segment pages always fit the space below the
-   * page bar, so tiles keep their proportions whatever the window or header
-   * size. Overview pages grow to fill short pages but keep this minimum and
-   * scroll.
+   * Row height. Activity and segment pages fit the space below the page
+   * bar, so tiles keep their proportions whatever the window or header
+   * size, down to a minimum row height; overview pages grow to fill short
+   * pages but keep a larger minimum. Pages taller than the space scroll, so
+   * a tile grown or moved far down is never out of reach. While editing,
+   * rows stay tall enough to grab any tile by its bar.
    */
   const BASE_CELL = 56;
   const MIN_CELL = 12;
+  const MIN_EDIT_CELL = 36;
   const fitsWindow = $derived(tab !== "overview");
   let cell = BASE_CELL;
 
@@ -80,7 +83,8 @@
     const rows = pageRows(spec.tiles);
     if (rows === 0) return;
     const fitted = Math.floor((wrapEl.clientHeight - 2) / rows);
-    const next = fitsWindow ? Math.max(MIN_CELL, fitted) : Math.max(BASE_CELL, fitted);
+    const least = fitsWindow ? (editing ? MIN_EDIT_CELL : MIN_CELL) : BASE_CELL;
+    const next = Math.max(least, fitted);
     if (next !== cell) {
       cell = next;
       grid.cellHeight(next);
@@ -442,7 +446,7 @@
   {#if error}<p class="error">{error}</p>{/if}
 
   {#if spec}
-    <div class="grid-wrap" class:scrolls={!fitsWindow} bind:this={wrapEl}>
+    <div class="grid-wrap" bind:this={wrapEl}>
     {#key $chartVersion}
       <div class="grid-stack" class:editing bind:this={gridEl}>
         {#each spec.tiles as t (keyOf(t))}
@@ -552,10 +556,8 @@
   .grid-wrap {
     flex: 1;
     min-height: 0;
-    overflow: hidden;
-  }
-  .grid-wrap.scrolls {
-    overflow: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
   }
   .bar button {
     border-color: transparent;

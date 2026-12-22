@@ -856,6 +856,10 @@ cannot be finished from the sandbox.
   Gaps left by moving a tile are no longer closed automatically.
   Double-clicking a tile's bar fills the largest free rectangle around
   it (`fillSpace`), and again restores it.
+- Page grids scroll vertically. Activity and segment pages still fit
+  their rows to the space, but rows never shrink below 12 px (36 px while
+  editing, so every tile's bar can be grabbed); a page with more rows
+  than that fits scrolls instead of hiding the tiles below.
 - **Keyboard shortcuts** (Review): every command is an action in
   `app/actions.ts`; the component that can run it registers a handler
   while mounted (`onActions`), so page actions act on the shown tab's

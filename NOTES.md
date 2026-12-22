@@ -874,6 +874,14 @@ cannot be finished from the sandbox.
   than in a second File menu. `src/menu.rs` was written without compiling here
   (needs WebKit); `bindings.ts` was edited by hand to match, so
   regenerate it on the Mac.
+- **Search palette runs actions too** (Review): ⌘K lists up to five
+  actions above the activity and day-note hits; these are the actions
+  something on screen has a handler for (`canRun`), which includes
+  every menu bar item, since menu item ids are action ids. Each query
+  word must appear in the action's label or group (`matchActions`).
+  A leading `>` searches only actions, with fuzzy letter skipping, and
+  lists all of them for a blank query. It is one palette rather than a
+  separate ⇧⌘P, so there is only one shortcut to learn.
 - The auto-import, review and merge commands (`commands/review.rs`,
   `commands/merge.rs`, `auto_import_get/set` replacing
   `set_watch_folder`) were written without compiling the Tauri crate;

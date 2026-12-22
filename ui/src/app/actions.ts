@@ -10,6 +10,7 @@
 import { get, writable } from "svelte/store";
 import { api, hasMenuBar, inTauri } from "../api/client";
 import { popupOpen } from "../lib/escape";
+import { fuzzyScore } from "../lib/fuzzy";
 import { SYSTEM_CHORDS, actsInFields, chordOf, formatChord, isTextEntry } from "../lib/keys";
 
 export const GROUPS = ["Go", "File", "View", "Athlete", "Pages", "Activities", "Merge", "Calendar", "Overview", "Segments"] as const;
@@ -298,6 +299,31 @@ export function runAction(id: string): boolean {
   const h = handlers.get(id)?.at(-1);
   if (!h) return false;
   return h() !== false;
+}
+
+/** Whether something on screen can run an action now. */
+export function canRun(id: string): boolean {
+  return (handlers.get(id)?.length ?? 0) > 0;
+}
+
+/**
+ * The actions the search palette offers for a query, best first: those
+ * something on screen can run, bar the palette's own. Each word of the
+ * query must appear in the label or group (so "file" finds the File
+ * menu's items); `loose` lets letters be skipped too, and lists every
+ * action for a blank query.
+ */
+export function matchActions(query: string, loose: boolean, runnable: (id: string) => boolean = canRun): ActionDef[] {
+  const offered = ACTIONS.filter((a) => a.id !== "search" && runnable(a.id));
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return loose ? offered : [];
+  return offered
+    .map((a, i) => ({ a, i, text: `${a.label} ${a.group}` }))
+    .filter(({ text }) => loose || words.every((w) => text.toLowerCase().includes(w)))
+    .map((m) => ({ ...m, score: fuzzyScore(query, m.text) }))
+    .filter((m): m is typeof m & { score: number } => m.score !== null)
+    .sort((x, y) => y.score - x.score || x.i - y.i)
+    .map((m) => m.a);
 }
 
 let recording = false;

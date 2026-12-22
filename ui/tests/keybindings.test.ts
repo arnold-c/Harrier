@@ -10,7 +10,9 @@ import {
   clashesFor,
   findConflicts,
   handleKey,
+  canRun,
   isDefault,
+  matchActions,
   onActions,
   overlap,
   overrides,
@@ -177,6 +179,33 @@ describe("bindings", () => {
     expect(findConflicts(b)).toEqual([{ chord: "Ctrl+J", actionIds: ["page-next", "activity-next"] }]);
     b = assign(b, "page-next", "Ctrl+J");
     expect(actionsFor(b, "Ctrl+J")).toEqual(["page-next", "calendar-next"]);
+  });
+});
+
+describe("palette actions", () => {
+  const all = (_id: string) => true;
+  const ids = (query: string, loose: boolean, runnable = all) => matchActions(query, loose, runnable).map((a) => a.id);
+
+  it("finds actions, including menu items, by words of their label or group", () => {
+    expect(ids("import folder", false)[0]).toBe("import-folder");
+    expect(ids("bike zones", false)).toEqual(["zones-bike-power"]);
+    expect(ids("file", false)).toContain("export-library");
+  });
+
+  it("skips letters only when loose, and lists everything for a blank loose query", () => {
+    expect(ids("imfol", false)).toEqual([]);
+    expect(ids("imfol", true)[0]).toBe("import-folder");
+    expect(ids("", false)).toEqual([]);
+    expect(ids(" ", true)).toHaveLength(ACTIONS.length - 1);
+  });
+
+  it("offers only actions something on screen can run, never the palette itself", () => {
+    expect(ids("search", true)).not.toContain("search");
+    expect(canRun("season-new")).toBe(false);
+    expect(ids("new season", false, canRun)).toEqual([]);
+    const off = onActions({ "season-new": () => {} });
+    expect(ids("new season", false, canRun)).toEqual(["season-new"]);
+    off();
   });
 });
 

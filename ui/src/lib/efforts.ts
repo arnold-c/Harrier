@@ -60,7 +60,12 @@ export function filterEfforts(efforts: SegmentEffort[], f: EffortFilter): Segmen
   return f.top && f.top > 0 ? fastest.slice(0, f.top) : fastest;
 }
 
-export type EffortSort = "time" | "date" | "activity" | "speed" | "power" | "hr" | "vam";
+export type EffortSort = "time" | "date" | "activity" | "speed" | "power" | "hr" | "vam" | "start" | "power_hr";
+
+/** Average power per beat of average heart rate, or null without both. */
+export function powerPerBeat(e: SegmentEffort): number | null {
+  return e.avg_power && e.avg_hr ? e.avg_power / e.avg_hr : null;
+}
 
 const SORT_VALUE: Record<EffortSort, (e: SegmentEffort) => number | string | null> = {
   time: (e) => e.elapsed_s,
@@ -70,6 +75,8 @@ const SORT_VALUE: Record<EffortSort, (e: SegmentEffort) => number | string | nul
   power: (e) => e.avg_power,
   hr: (e) => e.avg_hr,
   vam: (e) => e.vam,
+  start: (e) => e.start_s,
+  power_hr: powerPerBeat,
 };
 
 /** Efforts sorted by a column; missing values go last either way. */
@@ -83,9 +90,67 @@ export function sortEfforts(efforts: SegmentEffort[], key: EffortSort, descendin
   });
 }
 
+/** Columns the efforts table can show beside its ticks and anchors, in table order. */
+export const EFFORT_COLUMNS = ["rank", "date", "activity", "time", "gap", "speed", "power", "hr", "power_hr", "vam", "start"] as const;
+export type EffortColumn = (typeof EFFORT_COLUMNS)[number];
+
+/** What each column is called in the table's settings and menu. */
+export const EFFORT_COLUMN_TITLES: Record<EffortColumn, string> = {
+  rank: "Rank",
+  date: "Date",
+  activity: "Activity",
+  time: "Time",
+  gap: "Gap to the anchor",
+  speed: "Speed or pace",
+  power: "Power",
+  hr: "Heart rate",
+  power_hr: "Power per heartbeat",
+  vam: "VAM",
+  start: "Starts into the activity",
+};
+
+export const DEFAULT_EFFORT_COLUMNS: EffortColumn[] = ["rank", "date", "activity", "time", "gap", "speed", "power", "hr", "vam"];
+
+/** The columns a setting names, in table order; the defaults when it is not a list. */
+export function effortColumns(setting: unknown): EffortColumn[] {
+  if (!Array.isArray(setting)) return [...DEFAULT_EFFORT_COLUMNS];
+  return EFFORT_COLUMNS.filter((c) => setting.includes(c));
+}
+
+/** The columns with `column` shown or hidden. */
+export function withColumn(columns: EffortColumn[], column: EffortColumn, shown: boolean): EffortColumn[] {
+  return effortColumns(shown ? [...columns, column] : columns.filter((c) => c !== column));
+}
+
 /** A colour per effort, stable for its position in a list. */
 export function effortColour(i: number): string {
   return d3.schemeTableau10[i % d3.schemeTableau10.length];
+}
+
+/** An effort's line on the overlay: points `[x, y]` with x ascending, and the time into the effort at each. */
+export type EffortLine = { colour: string; title: string; pts: [number, number][]; ts: number[]; anchor: boolean };
+
+/** A line's point nearest an x. */
+export type LinePoint = { line: EffortLine; x: number; y: number; t: number };
+
+/**
+ * Each line's point nearest `x`, for the overlay's tooltip; lines that do
+ * not reach `x` (an effort already over, by time) are left out.
+ */
+export function linesAt(lines: EffortLine[], x: number): LinePoint[] {
+  return lines.flatMap((line) => {
+    const { pts } = line;
+    if (pts.length === 0 || x < pts[0][0] || x > pts[pts.length - 1][0]) return [];
+    let lo = 0;
+    let hi = pts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (pts[mid][0] < x) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo > 0 && x - pts[lo - 1][0] <= pts[lo][0] - x) lo--;
+    return [{ line, x: pts[lo][0], y: pts[lo][1], t: line.ts[lo] }];
+  });
 }
 
 export function effortLabel(e: SegmentEffort): string {

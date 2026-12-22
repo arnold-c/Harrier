@@ -808,6 +808,13 @@ cannot be finished from the sandbox.
   distance. The table filters by season or dates, average HR and power
   ranges and fastest N, and sorts by any column. The Laps page lists
   segment efforts under the laps with the same summary columns.
+- **Charts keeping their own settings** (Review): `ctx.saveConfig`
+  (built-in charts on pages) stores new settings for the chart's tile
+  where its settings form would (the sport's settings when the tile has
+  them, else the page), saving the page at once unless it is being
+  edited. The efforts table uses it for its columns (setting `columns`,
+  also toggled from its right-click menu). Hovering the overlay shows
+  every ticked effort's value at that point (`linesAt`).
 - Replays run on a clock per page context (`lib/clock.ts`,
   `ctx.replay`): the activity map's panel, and on the Segments tab the
   map (riders) and the overlay (a marker on each effort's line) share it,

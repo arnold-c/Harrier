@@ -392,8 +392,27 @@
   function updateTileConfig(id: string, config: Record<string, unknown>) {
     if (!spec) return;
     spec = { ...spec, tiles: spec.tiles.map((t) => (t.id === id ? { ...t, config } : t)) };
-    configuring = spec.tiles.find((t) => t.id === id) ?? null;
+    if (configuring?.id === id) configuring = spec.tiles.find((t) => t.id === id) ?? null;
     dirty = true;
+  }
+
+  /**
+   * Keeps settings a chart chose for its own tile (`ctx.saveConfig`), where
+   * its settings form would: for the activity's sport when the tile has
+   * settings for it, else on the page, saved at once unless the page is
+   * being edited.
+   */
+  async function keepTileConfig(t: TileModel, config: Record<string, unknown>) {
+    const kind = ctx.activity ? kindKey(activeScope($tileDefaults, keyOf(t), ctx.activity), ctx.activity) : null;
+    if (kind) return setTileDefault(kind, keyOf(t), config).catch((e) => (error = errorMessage(e)));
+    updateTileConfig(t.id, config);
+    if (editing || !spec || !page) return;
+    try {
+      const saved = await api.pagesSave(page.id, page.ord, spec as unknown as Value);
+      await loadPages(saved.id);
+    } catch (e) {
+      error = errorMessage(e);
+    }
   }
 </script>
 
@@ -448,7 +467,7 @@
                 </div>
               {/if}
               <div class="tile-inner" class:with-bar={editing}>
-                <Tile tile={t} {ctx} {version} settingsKey={keyOf(t)} />
+                <Tile tile={t} {ctx} {version} settingsKey={keyOf(t)} onconfig={(c) => keepTileConfig(t, c)} />
               </div>
             </div>
           </div>

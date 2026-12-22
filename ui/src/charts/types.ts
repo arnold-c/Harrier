@@ -138,6 +138,12 @@ export interface ChartContext {
   fetch(requests: DataRequest[]): Promise<DecodedResult[]>;
   /** Present for built-in charts only. */
   actions?: HostActions;
+  /**
+   * Keeps new settings for the chart's own tile, as its settings form
+   * would, such as columns chosen from a table's right-click menu. Set
+   * for built-in charts on pages; the tile then updates with them.
+   */
+  saveConfig?(config: Record<string, unknown>): void;
 }
 
 export interface ChartInstance<C> {

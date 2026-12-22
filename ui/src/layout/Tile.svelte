@@ -1,6 +1,7 @@
 <script lang="ts">
   // Hosts one chart: asks it for requests, resolves them in one batch, then
-  // mounts or updates it, and keeps it sized to the tile.
+  // mounts or updates it, and keeps it sized to the tile. With `onconfig`,
+  // built-in charts can keep new settings for the tile (`ctx.saveConfig`).
   import { onDestroy } from "svelte";
   import { chartType, chartVersion } from "../charts/registry";
   import { currentTheme } from "../lib/appearance";
@@ -11,9 +12,21 @@
   import { withDefaults } from "./page";
   import type { Tile } from "./page";
   import { effectiveConfig, tileDefaults } from "./tile-defaults";
+  import { withSaveConfig } from "./context";
 
   // `settingsKey` finds the tile's settings for the activity's sport or sub-sport.
-  let { tile, ctx, version, settingsKey = tile.id }: { tile: Tile; ctx: ChartContext; version: number; settingsKey?: string } = $props();
+  let {
+    tile,
+    ctx: pageCtx,
+    version,
+    settingsKey = tile.id,
+    onconfig,
+  }: { tile: Tile; ctx: ChartContext; version: number; settingsKey?: string; onconfig?: (config: Record<string, unknown>) => void } = $props();
+
+  // A new context remounts the chart, so this one changes only with the
+  // page's, not with each new `onconfig` function.
+  const saves = $derived(onconfig !== undefined);
+  const ctx = $derived(saves ? withSaveConfig(pageCtx, (c) => onconfig?.(c)) : pageCtx);
 
   let el: HTMLDivElement | undefined = $state();
   let error = $state<string | null>(null);

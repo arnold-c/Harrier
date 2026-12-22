@@ -1,53 +1,72 @@
 <script lang="ts">
-  // Every effort on a segment, best first, with its activity, gap to the
-  // anchor effort, speed, power, HR and VAM. Headers sort the table. The
-  // filter (season or dates, HR and power ranges, fastest N), the ticks and
-  // the anchor are shared with the other segment tiles through `choice`.
+  // Every effort on a segment, best first, with the columns chosen in the
+  // tile's settings or by right-clicking the table: its rank, activity,
+  // gap to the anchor effort, speed, power, HR, VAM and more. Headers sort
+  // the table. The filter (season or dates, HR and power ranges, fastest
+  // N), the ticks and the anchor are shared with the other segment tiles
+  // through `choice`.
   import type { Readable, Writable } from "svelte/store";
   import type { Season, SegmentEffort } from "../api/bindings";
-  import { chooseEfforts, effortColour, sortEfforts } from "../lib/efforts";
-  import type { EffortChoice, EffortFilter, EffortSort } from "../lib/efforts";
+  import ContextMenu from "../app/ContextMenu.svelte";
+  import { DEFAULT_EFFORT_COLUMNS, EFFORT_COLUMNS, EFFORT_COLUMN_TITLES, chooseEfforts, effortColour, powerPerBeat, sortEfforts, withColumn } from "../lib/efforts";
+  import type { EffortChoice, EffortColumn, EffortFilter, EffortSort } from "../lib/efforts";
   import { duration, signedDuration, speed } from "../lib/format";
   import type { ChartContext } from "./types";
 
   let {
     efforts,
     seasons,
+    columns,
+    onColumns,
     choice,
     ctx,
-  }: { efforts: Readable<SegmentEffort[]>; seasons: Readable<Season[]>; choice: Writable<EffortChoice>; ctx: ChartContext } = $props();
+  }: {
+    efforts: Readable<SegmentEffort[]>;
+    seasons: Readable<Season[]>;
+    columns: Readable<EffortColumn[]>;
+    onColumns: (columns: EffortColumn[]) => void;
+    choice: Writable<EffortChoice>;
+    ctx: ChartContext;
+  } = $props();
 
-  const COLUMNS: { key: EffortSort | null; label: string; num?: boolean; title?: string }[] = [
-    { key: null, label: "" },
-    { key: null, label: "⚓", title: "The anchor effort that time gaps are measured from" },
-    { key: "time", label: "#", title: "Rank by time" },
-    { key: "date", label: "Date" },
-    { key: "activity", label: "Activity" },
-    { key: "time", label: "Time", num: true },
-    { key: "time", label: "Gap", num: true, title: "Time behind (+) or ahead of (−) the anchor" },
-    { key: "speed", label: "Speed", num: true },
-    { key: "power", label: "Power", num: true },
-    { key: "hr", label: "HR", num: true },
-    { key: "vam", label: "VAM", num: true },
-  ];
+  /** Each column's header, what it sorts by, and whether it holds numbers. */
+  const COLUMN: Record<EffortColumn, { sort: EffortSort; label: string; num?: boolean; title?: string }> = {
+    rank: { sort: "time", label: "#", title: "Rank by time" },
+    date: { sort: "date", label: "Date" },
+    activity: { sort: "activity", label: "Activity" },
+    time: { sort: "time", label: "Time", num: true },
+    gap: { sort: "time", label: "Gap", num: true, title: "Time behind (+) or ahead of (−) the anchor" },
+    speed: { sort: "speed", label: "Speed", num: true },
+    power: { sort: "power", label: "Power", num: true },
+    hr: { sort: "hr", label: "HR", num: true },
+    power_hr: { sort: "power_hr", label: "W/bpm", num: true, title: "Average power per beat of average heart rate" },
+    vam: { sort: "vam", label: "VAM", num: true, title: "Vertical ascent rate, m/h" },
+    start: { sort: "start", label: "Starts", num: true, title: "How far into the activity the effort starts" },
+  };
 
-  /** The column sorted by; several columns sort by time. */
-  let sortColumn = $state(5);
+  /** The column sorted by; it stays sorted by even when hidden. */
+  let sortColumn = $state<EffortColumn>("time");
   let descending = $state(false);
+  let menu = $state<{ x: number; y: number } | null>(null);
 
   const picked = $derived(chooseEfforts($efforts, $choice));
-  const rows = $derived(sortEfforts(picked.shown, COLUMNS[sortColumn].key ?? "time", descending));
+  const rows = $derived(sortEfforts(picked.shown, COLUMN[sortColumn].sort, descending));
   const rankOf = $derived(new Map($efforts.map((e, i) => [e.id, i + 1])));
   const colourOf = (e: SegmentEffort) => effortColour(picked.shown.indexOf(e));
   const f = $derived($choice.filter);
 
-  function sortBy(i: number) {
-    const key = COLUMNS[i].key;
-    if (!key) return;
-    // A new column starts with what is usually wanted: fastest times and
-    // names A–Z first, newest dates and highest values first otherwise.
-    descending = i === sortColumn ? !descending : !["time", "activity"].includes(key);
-    sortColumn = i;
+  function sortBy(c: EffortColumn) {
+    const key = COLUMN[c].sort;
+    // A new column starts with what is usually wanted: fastest times,
+    // names A–Z and earliest starts first, newest dates and highest values
+    // first otherwise.
+    descending = c === sortColumn ? !descending : !["time", "activity", "start"].includes(key);
+    sortColumn = c;
+  }
+
+  function openMenu(e: MouseEvent) {
+    e.preventDefault();
+    menu = { x: e.clientX, y: e.clientY };
   }
 
   function setFilter(patch: Partial<EffortFilter>) {
@@ -122,13 +141,16 @@
       <button onclick={() => tickAll(false)}>Untick all</button>
     </div>
   </div>
-  <div class="scroll">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="scroll" oncontextmenu={openMenu}>
     <table>
       <thead>
-        <tr>
-          {#each COLUMNS as c, i (i)}
-            <th class:num={c.num} class:sortable={!!c.key} title={c.title} onclick={() => sortBy(i)}>
-              {c.label}{#if i === sortColumn}<span class="arrow">{descending ? " ▼" : " ▲"}</span>{/if}
+        <tr title="Right-click to choose the columns">
+          <th></th>
+          <th title="The anchor effort that time gaps are measured from">⚓</th>
+          {#each $columns as c (c)}
+            <th class:num={COLUMN[c].num} class="sortable" title={COLUMN[c].title} onclick={() => sortBy(c)}>
+              {COLUMN[c].label}{#if c === sortColumn}<span class="arrow">{descending ? " ▼" : " ▲"}</span>{/if}
             </th>
           {/each}
         </tr>
@@ -141,21 +163,11 @@
               <span class="swatch" style:background={colourOf(e)}></span>
             </td>
             <td><input type="radio" checked={picked.anchor === e} onchange={() => setAnchor(e)} title="Measure time gaps from this effort" /></td>
-            <td>{rankOf.get(e.id)}{rankOf.get(e.id) === 1 ? " 🏆" : ""}</td>
-            <td>{e.date}</td>
-            <td>
-              <a href="#top" onclick={(ev) => { ev.preventDefault(); ctx.openActivity(e.activity_id); }}>{e.activity_name ?? "Activity"}</a>
-            </td>
-            <td class="num">{duration(e.elapsed_s)}</td>
-            <td class="num muted">{picked.anchor && picked.anchor !== e ? signedDuration(e.elapsed_s - picked.anchor.elapsed_s) : "–"}</td>
-            <td class="num">{speed(e.avg_speed, ctx.units, ctx.segment?.sport)}</td>
-            <td class="num">{e.avg_power ? `${Math.round(e.avg_power)} W` : "–"}</td>
-            <td class="num">{e.avg_hr ? Math.round(e.avg_hr) : "–"}</td>
-            <td class="num">{e.vam ? Math.round(e.vam) : "–"}</td>
+            {#each $columns as c (c)}{@render cell(c, e)}{/each}
           </tr>
         {:else}
           <tr>
-            <td colspan={COLUMNS.length} class="muted">
+            <td colspan={$columns.length + 2} class="muted">
               {$efforts.length ? "No efforts match the filter." : "No efforts yet; matching runs in the background."}
             </td>
           </tr>
@@ -164,6 +176,47 @@
     </table>
   </div>
 </div>
+
+{#snippet cell(c: EffortColumn, e: SegmentEffort)}
+  {#if c === "rank"}
+    <td>{rankOf.get(e.id)}{rankOf.get(e.id) === 1 ? " 🏆" : ""}</td>
+  {:else if c === "date"}
+    <td>{e.date}</td>
+  {:else if c === "activity"}
+    <td>
+      <a href="#top" onclick={(ev) => { ev.preventDefault(); ctx.openActivity(e.activity_id); }}>{e.activity_name ?? "Activity"}</a>
+    </td>
+  {:else if c === "time"}
+    <td class="num">{duration(e.elapsed_s)}</td>
+  {:else if c === "gap"}
+    <td class="num muted">{picked.anchor && picked.anchor !== e ? signedDuration(e.elapsed_s - picked.anchor.elapsed_s) : "–"}</td>
+  {:else if c === "speed"}
+    <td class="num">{speed(e.avg_speed, ctx.units, ctx.segment?.sport)}</td>
+  {:else if c === "power"}
+    <td class="num">{e.avg_power ? `${Math.round(e.avg_power)} W` : "–"}</td>
+  {:else if c === "hr"}
+    <td class="num">{e.avg_hr ? Math.round(e.avg_hr) : "–"}</td>
+  {:else if c === "power_hr"}
+    <td class="num">{powerPerBeat(e)?.toFixed(2) ?? "–"}</td>
+  {:else if c === "vam"}
+    <td class="num">{e.vam ? Math.round(e.vam) : "–"}</td>
+  {:else}
+    <td class="num">{duration(e.start_s)}</td>
+  {/if}
+{/snippet}
+
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} onclose={() => (menu = null)} label="Columns">
+    {#each EFFORT_COLUMNS as c (c)}
+      <label role="menuitem">
+        <input type="checkbox" checked={$columns.includes(c)} onchange={(e) => onColumns(withColumn($columns, c, e.currentTarget.checked))} />
+        {EFFORT_COLUMN_TITLES[c]}
+      </label>
+    {/each}
+    <hr />
+    <button type="button" role="menuitem" onclick={() => { menu = null; onColumns([...DEFAULT_EFFORT_COLUMNS]); }}>Default columns</button>
+  </ContextMenu>
+{/if}
 
 <style>
   .efforts-tile {

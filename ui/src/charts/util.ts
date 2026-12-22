@@ -334,6 +334,32 @@ export function zoomAfterUpdate<C>(zoom: [Date, Date] | null, before: C, after: 
   return JSON.stringify(before) === JSON.stringify(after) ? zoom : null;
 }
 
+/** A floating tooltip box in `el` (which must be positioned), hidden until placed. */
+export function tooltipBox(el: HTMLElement): HTMLDivElement {
+  const tip = document.createElement("div");
+  tip.className = "chart-tooltip";
+  tip.style.cssText =
+    "position:absolute;pointer-events:none;display:none;z-index:20;" +
+    "background:var(--bg, #181a1f);color:var(--fg, #e6e8ec);border:1px solid var(--border, #3a3f4b);" +
+    "border-radius:6px;padding:6px 8px;font-size:12px;line-height:1.35;" +
+    "box-shadow:0 4px 12px rgba(0,0,0,0.28);white-space:nowrap";
+  el.appendChild(tip);
+  return tip;
+}
+
+/**
+ * Shows a tooltip with `html` beside `leftPx` (right of it unless it would
+ * leave `el`), `topPx` from the top.
+ */
+export function placeTooltip(tip: HTMLElement, el: HTMLElement, html: string, leftPx: number, topPx: number): void {
+  tip.innerHTML = html;
+  tip.style.display = "block";
+  const tipW = tip.offsetWidth || 160;
+  const placeLeft = leftPx + 12 + tipW > el.clientWidth - 4;
+  tip.style.left = `${Math.max(4, placeLeft ? leftPx - tipW - 10 : leftPx + 12)}px`;
+  tip.style.top = `${Math.max(4, topPx)}px`;
+}
+
 /**
  * Adds drag-to-zoom on the X axis (with double-click + "Reset zoom" button) and
  * an optional vertical crosshair + floating HTML tooltip on hover.
@@ -369,25 +395,7 @@ export function attachTimeInteraction(opts: TimeInteractionOptions): void {
 
   const markerGroup = uiLayer.append("g").style("pointer-events", "none");
 
-  let tipEl: HTMLDivElement | null = null;
-  if (tooltip) {
-    tipEl = document.createElement("div");
-    tipEl.className = "chart-tooltip";
-    tipEl.style.position = "absolute";
-    tipEl.style.pointerEvents = "none";
-    tipEl.style.display = "none";
-    tipEl.style.zIndex = "20";
-    tipEl.style.background = "var(--bg, #181a1f)";
-    tipEl.style.color = "var(--fg, #e6e8ec)";
-    tipEl.style.border = "1px solid var(--border, #3a3f4b)";
-    tipEl.style.borderRadius = "6px";
-    tipEl.style.padding = "6px 8px";
-    tipEl.style.fontSize = "12px";
-    tipEl.style.lineHeight = "1.35";
-    tipEl.style.boxShadow = "0 4px 12px rgba(0,0,0,0.28)";
-    tipEl.style.whiteSpace = "nowrap";
-    el.appendChild(tipEl);
-  }
+  const tipEl = tooltip ? tooltipBox(el) : null;
 
   if (zoomed) {
     const btn = document.createElement("button");
@@ -467,13 +475,7 @@ export function attachTimeInteraction(opts: TimeInteractionOptions): void {
         .attr("fill", (m) => m.colour)
         .attr("stroke", "var(--bg, #181a1f)")
         .attr("stroke-width", 1.2);
-      tipEl.innerHTML = info.html;
-      tipEl.style.display = "block";
-      const tipW = tipEl.offsetWidth || 160;
-      const leftPx = margin.left + info.xPx;
-      const placeLeft = leftPx + 12 + tipW > el.clientWidth - 4;
-      tipEl.style.left = `${Math.max(4, placeLeft ? leftPx - tipW - 10 : leftPx + 12)}px`;
-      tipEl.style.top = `${Math.max(4, margin.top + 8)}px`;
+      placeTooltip(tipEl, el, info.html, margin.left + info.xPx, margin.top + 8);
     })
     .on("pointerup", (ev: PointerEvent) => {
       if (dragStartPx === null) return;

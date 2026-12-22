@@ -83,6 +83,17 @@ export function activityActions(id: number): HostActions {
   };
 }
 
+/**
+ * A tile's context: the page's, with `saveConfig` keeping the tile's own
+ * settings. Copies property descriptors, so getters such as `theme` are
+ * still read when used.
+ */
+export function withSaveConfig(ctx: ChartContext, save: (config: Record<string, unknown>) => void): ChartContext {
+  const out = Object.defineProperties({}, Object.getOwnPropertyDescriptors(ctx)) as ChartContext;
+  out.saveConfig = save;
+  return out;
+}
+
 export function makeContext(scope: ContextScope, opts: { builtin: boolean } = { builtin: true }): ChartContext {
   const prefs = get(unitPrefs);
   const page = scope.activity ?? scope.segment;

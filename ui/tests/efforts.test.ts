@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { SegmentEffort } from "../src/api/bindings";
-import { NO_FILTER, chooseEfforts, effortLabel, filterEfforts, sortEfforts } from "../src/lib/efforts";
+import {
+  DEFAULT_EFFORT_COLUMNS,
+  NO_FILTER,
+  chooseEfforts,
+  effortColumns,
+  effortLabel,
+  filterEfforts,
+  linesAt,
+  powerPerBeat,
+  sortEfforts,
+  withColumn,
+} from "../src/lib/efforts";
+import type { EffortLine } from "../src/lib/efforts";
 
 function effort(id: number, date: string, elapsed_s: number, avg_hr: number | null = null, avg_power: number | null = null): SegmentEffort {
   return {
@@ -58,5 +70,52 @@ describe("effort filters", () => {
 
   it("labels an effort by date and activity", () => {
     expect(effortLabel(efforts[0])).toBe("2025-01-05 · Ride 1");
+  });
+
+  it("sorts by power per heartbeat", () => {
+    expect(powerPerBeat(efforts[0])).toBeCloseTo(250 / 150);
+    expect(powerPerBeat(efforts[2])).toBeNull();
+    expect(sortEfforts(efforts, "power_hr", true).map((e) => e.id)).toEqual([2, 1, 3, 4]);
+  });
+});
+
+describe("effort table columns", () => {
+  it("reads a setting in table order, ignoring unknown names", () => {
+    expect(effortColumns(undefined)).toEqual(DEFAULT_EFFORT_COLUMNS);
+    expect(effortColumns(["vam", "date", "bogus"])).toEqual(["date", "vam"]);
+    expect(effortColumns([])).toEqual([]);
+  });
+
+  it("shows or hides one column, keeping the order", () => {
+    expect(withColumn(["date", "vam"], "vam", false)).toEqual(["date"]);
+    expect(withColumn(["date", "vam"], "time", true)).toEqual(["date", "time", "vam"]);
+    expect(withColumn(["date"], "date", true)).toEqual(["date"]);
+  });
+});
+
+describe("overlay points under the pointer", () => {
+  const line = (title: string, pts: [number, number][]): EffortLine => ({ colour: "#000", title, pts, ts: pts.map((_, i) => i * 10), anchor: false });
+  const a = line("a", [
+    [0, 0],
+    [100, 2],
+    [200, 5],
+  ]);
+  const b = line("b", [
+    [0, 0],
+    [100, -1],
+  ]);
+
+  it("takes each line's nearest point", () => {
+    const at = linesAt([a, b], 60);
+    expect(at.map((p) => [p.line.title, p.x, p.y, p.t])).toEqual([
+      ["a", 100, 2, 10],
+      ["b", 100, -1, 10],
+    ]);
+    expect(linesAt([a], 50).map((p) => p.x)).toEqual([0]);
+  });
+
+  it("leaves out lines that do not reach the pointer", () => {
+    expect(linesAt([a, b], 150).map((p) => p.line.title)).toEqual(["a"]);
+    expect(linesAt([a, b], -1)).toEqual([]);
   });
 });

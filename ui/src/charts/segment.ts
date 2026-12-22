@@ -10,8 +10,8 @@ import type { Map as MapLibre } from "maplibre-gl";
 import type { StreamChannel as Channel, Season, SegmentEffort } from "../api/bindings";
 import { createClock } from "../lib/clock";
 import type { ReplayClock } from "../lib/clock";
-import { NO_CHOICE, chooseEfforts, effortColour } from "../lib/efforts";
-import type { EffortChoice } from "../lib/efforts";
+import { DEFAULT_EFFORT_COLUMNS, EFFORT_COLUMNS, EFFORT_COLUMN_TITLES, NO_CHOICE, chooseEfforts, effortColour, effortColumns, linesAt } from "../lib/efforts";
+import type { EffortChoice, EffortColumn, EffortLine, LinePoint } from "../lib/efforts";
 import { distance, duration, parseDate, signedDuration } from "../lib/format";
 import { RouteLayer, createMap, mapStyle } from "../map/maplibre";
 import ReplayControls from "../map/ReplayControls.svelte";
@@ -19,7 +19,7 @@ import { cumulative, effortRequest, fractionAt, pointAlong, progressFrom, timeAt
 import type { LngLat, Progress } from "../map/replay";
 import SegmentEfforts from "./SegmentEfforts.svelte";
 import type { ChartContext, ChartType, DataResult } from "./types";
-import { CHANNEL_LABELS, channelDisplay, errors, frame, message, nearestIndex, pick } from "./util";
+import { CHANNEL_LABELS, channelDisplay, errors, esc, frame, message, nearestIndex, pick, placeTooltip, tooltipBox } from "./util";
 
 type NoConfig = Record<string, never>;
 
@@ -138,23 +138,45 @@ export const segmentMap: ChartType<NoConfig> = {
   },
 };
 
-export const segmentEfforts: ChartType<NoConfig> = {
+type EffortsConfig = { columns: EffortColumn[] };
+
+export const segmentEfforts: ChartType<EffortsConfig> = {
   id: "segment-efforts",
   name: "Segment efforts",
   scope: "segment",
-  configSchema: { type: "object", properties: {} },
-  defaultConfig: {},
+  configSchema: {
+    type: "object",
+    properties: {
+      columns: {
+        type: "array",
+        title: "Columns",
+        description: "Also chosen by right-clicking the table",
+        items: { type: "string", enum: [...EFFORT_COLUMNS], enumTitles: EFFORT_COLUMNS.map((c) => EFFORT_COLUMN_TITLES[c]) },
+      },
+    },
+  },
+  defaultConfig: { columns: DEFAULT_EFFORT_COLUMNS },
   requests: (_c, ctx) => (ctx.segment ? [{ kind: "segment-efforts", segment: ctx.segment.id }, { kind: "annotations" }] : []),
-  mount(el, data, _config, ctx) {
+  mount(el, data, config, ctx) {
     const seasonsOf = (d: DataResult[]): Season[] => pick(d, "annotations")?.seasons ?? [];
     const efforts = writable(effortsOf(data));
     const seasons = writable(seasonsOf(data));
+    const columns = writable(effortColumns(config.columns));
+    let cfg = config;
+    // Shown at once; the tile keeps them when it can.
+    const onColumns = (next: EffortColumn[]) => {
+      columns.set(next);
+      cfg = { ...cfg, columns: next };
+      ctx.saveConfig?.(cfg);
+    };
     el.innerHTML = "";
-    const view = mount(SegmentEfforts, { target: el, props: { efforts, seasons, choice: choiceOf(ctx), ctx } });
+    const view = mount(SegmentEfforts, { target: el, props: { efforts, seasons, columns, onColumns, choice: choiceOf(ctx), ctx } });
     return {
-      update(d) {
+      update(d, c) {
         efforts.set(effortsOf(d));
         seasons.set(seasonsOf(d));
+        cfg = c;
+        columns.set(effortColumns(c.columns));
       },
       resize() {},
       destroy() {
@@ -242,8 +264,6 @@ const OVERLAY_CHANNELS: Channel[] = ["power", "hr", "speed", "cadence", "alt"];
 /** A channel, or "gap": time behind (+) or ahead of (−) the anchor effort at each point along the segment. */
 type OverlayChannel = Channel | "gap";
 type OverlayConfig = { channel: OverlayChannel; along: "distance" | "time" };
-/** One effort's line; `ts[i]` is the time into the effort of `pts[i]`, for replay markers. */
-type Line = { colour: string; title: string; pts: [number, number][]; ts: number[]; anchor: boolean };
 
 const GAP_STEPS = 200;
 
@@ -309,7 +329,7 @@ export const segmentOverlay: ChartType<OverlayConfig> = {
     let along = config.along;
     let width = el.clientWidth || 500;
     let height = el.clientHeight || 260;
-    let lines: Line[] = [];
+    let lines: EffortLine[] = [];
     let anchorLabel = "";
     let loading = false;
     let seq = 0;
@@ -393,12 +413,62 @@ export const segmentOverlay: ChartType<OverlayConfig> = {
           .attr("stroke", l.colour)
           .attr("stroke-width", l.anchor ? 2.5 : 1.4)
           .attr("stroke-opacity", 0.85)
-          .attr("d", d3.line().x((p) => x(p[0])).y((p) => y(p[1])))
-          .append("title")
-          .text(l.title);
+          .attr("d", d3.line().x((p) => x(p[0])).y((p) => y(p[1])));
       }
+      scrubbing(g, x, y, w, h, (px) => margin.left + px, margin.top + 8, fx, unit);
       scales = { x, y, g: g.append("g").style("pointer-events", "none") };
       drawMarkers();
+    }
+
+    /**
+     * A crosshair, each effort's point and a tooltip of their values where
+     * the pointer is over the plot: the gap (and time into the effort) or
+     * the channel's value. Gaps list most ahead first.
+     */
+    function scrubbing(
+      g: d3.Selection<SVGGElement, unknown, null, undefined>,
+      x: d3.ScaleLinear<number, number>,
+      y: d3.ScaleLinear<number, number>,
+      w: number,
+      h: number,
+      left: (px: number) => number,
+      top: number,
+      fx: (v: number) => string,
+      unit: string,
+    ) {
+      const gap = channel === "gap";
+      const layer = g.append("g").style("pointer-events", "none");
+      const tip = tooltipBox(plot);
+      const value = (p: LinePoint) =>
+        gap ? `${signedDuration(p.y)} <span class="muted">at ${duration(p.t)}</span>` : `${Math.abs(p.y) >= 100 ? Math.round(p.y) : p.y.toFixed(1)} ${unit}`;
+      const hide = () => {
+        layer.selectAll("*").remove();
+        tip.style.display = "none";
+      };
+      g.append("rect")
+        .attr("width", w)
+        .attr("height", h)
+        .attr("fill", "transparent")
+        .style("cursor", "crosshair")
+        .on("pointermove", (ev: PointerEvent) => {
+          const px = Math.max(0, Math.min(w, d3.pointer(ev)[0]));
+          const at = linesAt(lines, x.invert(px));
+          if (at.length === 0) return hide();
+          if (gap) at.sort((a, b) => a.y - b.y);
+          layer.selectAll("*").remove();
+          layer.append("line").attr("x1", px).attr("x2", px).attr("y1", 0).attr("y2", h).attr("stroke", "var(--muted)").attr("stroke-dasharray", "3 3");
+          for (const p of at) layer.append("circle").attr("cx", x(p.x)).attr("cy", y(p.y)).attr("r", 3.5).attr("fill", p.line.colour).attr("stroke", "var(--panel)");
+          const rows = at
+            .map(
+              (p) =>
+                `<div style="display:flex;gap:8px;align-items:center${p.line.anchor ? ";font-weight:600" : ""}">` +
+                `<span style="width:9px;height:9px;border-radius:50%;background:${p.line.colour}"></span>` +
+                `<span style="flex:1">${esc(p.line.title)}</span><span>${value(p)}</span></div>`,
+            )
+            .join("");
+          placeTooltip(tip, plot, `<div class="muted">${esc(fx(x.invert(px)))}</div>${rows}`, left(px), top);
+        })
+        .on("pointerleave", hide);
     }
 
     /** Each effort's position at the replay clock's time. */

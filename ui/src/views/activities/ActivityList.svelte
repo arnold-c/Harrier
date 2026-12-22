@@ -47,7 +47,9 @@
     sessionSkippedRouteActivities,
     visibleCandidates,
   } from "../../lib/segments";
-  import { activityListLimit, dataVersion, pickedActivities, selectedActivity, sportUnits } from "../../state/context";
+  import { activityListLimit, bumpData, dataVersion, pickedActivities, selectedActivity, sportUnits } from "../../state/context";
+  import { askConfirm, notify } from "../../lib/ask";
+  import { deleteEach, deleteQuestion, nextAfterRemoving } from "../../lib/deleting";
   import { foldGroups, groupOf, kindTitle, memberName, pickAfterClick, planGrouping, visibleIds } from "../../lib/groups";
   import type { GroupView } from "../../api/client";
   import { groups } from "../../state/groups";
@@ -1116,6 +1118,30 @@
     if (editable.length > 0) bulkEditing = editable;
   }
 
+  /** Deletes the chosen activities (not a group's own row) after asking. */
+  async function deleteChosen() {
+    menu = null;
+    const doomed = editable;
+    if (doomed.length === 0) return;
+    const question = deleteQuestion(
+      doomed.map((a) => a.name),
+      { one: "activity", many: "activities" },
+      { one: "Its original file is kept, so it can be imported again.", many: "Their original files are kept, so they can be imported again." },
+    );
+    if (!(await askConfirm(question, { action: "Delete", danger: true }))) return;
+    const rows = visibleIds(listRows, openGroup);
+    const out = await deleteEach(doomed.map((a) => a.id), (id) => api.deleteActivity(id), errorMessage);
+    const next = nextAfterRemoving(rows, out.deleted, $selectedActivity);
+    pickedActivities.set([]);
+    if (next !== $selectedActivity) {
+      if (next === null) selectedActivity.set(null);
+      else select(next);
+    }
+    if (out.error) error = out.failed === doomed.length ? out.error : `${out.failed} of ${doomed.length} not deleted: ${out.error}`;
+    else if (out.deleted.length > 1) notify(`Deleted ${out.deleted.length} activities.`);
+    bumpData();
+  }
+
   function keydown(e: KeyboardEvent) {
     if ((e.key === "ArrowDown" && step(1)) || (e.key === "ArrowUp" && step(-1))) e.preventDefault();
   }
@@ -1667,6 +1693,15 @@
     {#if $pickedActivities.length > 0}
       <button type="button" role="menuitem" onclick={() => { pickedActivities.set([]); menu = null; }}>Clear selection</button>
     {/if}
+    <hr />
+    <button
+      type="button"
+      role="menuitem"
+      class="danger"
+      disabled={editable.length === 0}
+      title={editable.length === 0 ? "A group's own row is not an activity; delete its parts" : "Original files are kept, so they can be imported again"}
+      onclick={deleteChosen}
+    >{editable.length > 1 ? `Delete ${editable.length} activities…` : "Delete activity…"}</button>
   </ContextMenu>
 {/if}
 

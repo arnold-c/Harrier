@@ -3,12 +3,17 @@
   // (name or place, kind, (sub)sport, place, length, mean duration), route
   // discovery dialog, and the selected segment's header (with editable
   // sub-sport) and pages on the right. A selected route opens a nested sidebar
-  // of the segments ridden along it, to drill down into each.
+  // of the segments ridden along it, to drill down into each. Shift- and
+  // Cmd-clicks pick several in the list; right-clicking offers to delete
+  // them.
   import { onMount, untrack } from "svelte";
   import { api, errorMessage } from "../../api/client";
   import { onActions, runAction } from "../../app/actions";
   import type { RouteSegmentLink, SegmentInfo, Sport } from "../../api/client";
-  import { askConfirm, askText } from "../../lib/ask";
+  import { askConfirm, askText, notify } from "../../lib/ask";
+  import { deleteEach, deleteQuestion, nextAfterRemoving } from "../../lib/deleting";
+  import { pickAfterClick } from "../../lib/groups";
+  import ContextMenu from "../../app/ContextMenu.svelte";
   import { NO_CHOICE } from "../../lib/efforts";
   import {
     SPORT_LABELS,
@@ -252,12 +257,69 @@
     }
   }
 
-  async function remove() {
-    if (!selected || !(await askConfirm(`Delete the ${selected.is_route ? "route" : "segment"} “${selected.name}” and its efforts?`, { action: "Delete", danger: true }))) return;
-    await api.segmentsDelete(selected.id).catch((e) => (error = errorMessage(e)));
-    selectedSegment.set(null);
+  /** Segments picked with Shift- or Cmd-click; one pick is just the selection. */
+  let picked = $state<number[]>([]);
+  /** Where a Shift-click's run of rows starts. */
+  let anchor: number | null = null;
+  let menu = $state<{ x: number; y: number } | null>(null);
+  /** The segments a list action applies to: those picked, else the selected one. */
+  const chosen = $derived(segments.filter((s) => (picked.length > 0 ? picked.includes(s.id) : s.id === $selectedSegment)));
+
+  /** Selects a row; with Cmd/Ctrl picks it too, with Shift the rows from the last click. */
+  function clickRow(e: MouseEvent, id: number) {
+    const range = e.shiftKey;
+    const next = pickAfterClick(picked, visibleSegments.map((s) => s.id), id, {
+      toggle: e.metaKey || e.ctrlKey,
+      range,
+      anchor,
+      selected: $selectedSegment,
+    });
+    picked = next.length > 1 ? next : [];
+    if (!range) anchor = id;
+    const shown = next.includes(id) || next.length === 0 ? id : next[next.length - 1];
+    if (shown !== $selectedSegment) selectedSegment.set(shown);
+  }
+
+  /** Keeps a Shift- or Cmd-click from selecting the rows' text. */
+  function pressRow(e: MouseEvent) {
+    if (e.shiftKey || e.metaKey || e.ctrlKey) e.preventDefault();
+  }
+
+  /** Opens the row's menu, choosing the row unless it is among those picked. */
+  function openMenu(e: MouseEvent, id: number) {
+    e.preventDefault();
+    if (!chosen.some((s) => s.id === id)) {
+      picked = [];
+      anchor = id;
+      selectedSegment.set(id);
+    }
+    menu = { x: e.clientX, y: e.clientY };
+  }
+
+  /** “segment”, “route”, or both, for what is deleted. */
+  function nounFor(list: SegmentInfo[]) {
+    const routes = list.filter((s) => s.is_route).length;
+    if (routes === 0) return { one: "segment", many: "segments" };
+    if (routes === list.length) return { one: "route", many: "routes" };
+    return { one: "segment", many: "segments and routes" };
+  }
+
+  /** Deletes segments and their efforts after asking, then selects the next one left. */
+  async function deleteSegments(list: SegmentInfo[]) {
+    menu = null;
+    if (list.length === 0) return;
+    const question = deleteQuestion(list.map((s) => s.name), nounFor(list), { one: "Its efforts go too.", many: "Their efforts go too." });
+    if (!(await askConfirm(question, { action: "Delete", danger: true }))) return;
+    const rows = visibleSegments.map((s) => s.id);
+    const out = await deleteEach(list.map((s) => s.id), (id) => api.segmentsDelete(id), errorMessage);
+    picked = [];
+    selectedSegment.set(nextAfterRemoving(rows, out.deleted, $selectedSegment));
+    if (out.error) error = out.failed === list.length ? out.error : `${out.failed} of ${list.length} not deleted: ${out.error}`;
+    else if (out.deleted.length > 1) notify(`Deleted ${out.deleted.length} ${nounFor(list).many}.`);
     bumpData();
   }
+
+  const remove = () => deleteSegments(chosen);
 
   function rematch() {
     if (selected) api.segmentsRematch(selected.id).catch((e) => (error = errorMessage(e)));
@@ -391,9 +453,12 @@
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
           <li
             class:selected={$selectedSegment === s.id}
+            class:picked={picked.includes(s.id)}
             class:drill-parent={routeContextId === s.id && $selectedSegment !== s.id}
             class:unconfirmed={s.confirmed === false}
-            onclick={() => selectedSegment.set(s.id)}
+            onmousedown={pressRow}
+            onclick={(e) => clickRow(e, s.id)}
+            oncontextmenu={(e) => openMenu(e, s.id)}
           >
             <div class="row item-top">
               <b class="grow">{s.name}</b>
@@ -442,6 +507,7 @@
               class:selected={$selectedSegment === segment.id}
               class:unconfirmed={segment.confirmed === false}
               onclick={() => selectedSegment.set(segment.id)}
+              oncontextmenu={(e) => openMenu(e, segment.id)}
             >
               <div class="row item-top">
                 <b class="grow">{segment.name}</b>
@@ -505,7 +571,7 @@
         </span>
         <button onclick={rename}>Rename</button>
         <button onclick={rematch}>Rematch</button>
-        <button class="danger" onclick={remove}>Delete</button>
+        <button class="danger" onclick={() => deleteSegments(selected ? [selected] : [])}>Delete</button>
       </header>
       {#if selected.confirmed === false}
         <div class="confirm-banner row">
@@ -538,6 +604,21 @@
 
 {#if discoverOpen}
   <RouteDiscoveryDialog onclose={() => (discoverOpen = false)} />
+{/if}
+
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} onclose={() => (menu = null)} label="Segment actions">
+    {#if chosen.length === 1}
+      <button type="button" role="menuitem" onclick={() => { menu = null; rename(); }}>Rename…</button>
+      <button type="button" role="menuitem" onclick={() => { menu = null; rematch(); }}>Rematch</button>
+    {:else}
+      <button type="button" role="menuitem" onclick={() => { menu = null; picked = []; }}>Clear selection</button>
+    {/if}
+    <hr />
+    <button type="button" role="menuitem" class="danger" disabled={chosen.length === 0} onclick={() => deleteSegments(chosen)}>
+      {chosen.length > 1 ? `Delete ${chosen.length} ${nounFor(chosen).many}…` : `Delete ${nounFor(chosen).one}…`}
+    </button>
+  </ContextMenu>
 {/if}
 
 <style>
@@ -626,6 +707,13 @@
     background: rgba(245, 158, 11, 0.08);
   }
   li.selected {
+    background: var(--selection);
+  }
+  li.picked {
+    background: color-mix(in srgb, var(--selection) 70%, transparent);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  li.picked.selected {
     background: var(--selection);
   }
   .item-top {

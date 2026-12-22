@@ -5,6 +5,8 @@
   // events, note markers, planned workouts and weekly totals. Workouts
   // drag from the library sidebar onto a day (or, in the week view, an
   // hour); planned workouts drag between days, and Alt-drag copies them.
+  // Shift- or Cmd-clicking planned workouts picks several; right-clicking
+  // one offers to delete it, or every one picked.
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import { onActions } from "../../app/actions";
@@ -19,7 +21,10 @@
   import { bumpData, dataVersion, sportUnits, units } from "../../state/context";
   import { draggable, dropzone, type DragPayload } from "../../lib/drag";
   import { pickExportFolder } from "../../lib/dialog";
-  import { notify } from "../../lib/ask";
+  import { askConfirm, notify } from "../../lib/ask";
+  import { deleteEach, deleteQuestion } from "../../lib/deleting";
+  import { isTextEntry } from "../../lib/keys";
+  import ContextMenu from "../../app/ContextMenu.svelte";
   import DayPanel from "./DayPanel.svelte";
   import WorkoutLibrary from "../workouts/WorkoutLibrary.svelte";
   import PlannedEditor from "../workouts/PlannedEditor.svelte";
@@ -134,6 +139,58 @@
     }
   }
 
+  /** Planned workouts picked with Shift- or Cmd-click, by id. */
+  let picked = $state<number[]>([]);
+  let menu = $state<{ x: number; y: number } | null>(null);
+  const shownPlanned = $derived(view?.days.flatMap((d) => d.planned) ?? []);
+  // Picks of workouts no longer shown (another range, deleted) lapse.
+  const pickedPlanned = $derived(shownPlanned.filter((p) => p.planned.id != null && picked.includes(p.planned.id)));
+
+  function clickPlanned(e: MouseEvent, p: PlannedView) {
+    e.stopPropagation();
+    const id = p.planned.id!;
+    if (e.shiftKey || e.metaKey || e.ctrlKey) {
+      picked = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id];
+      return;
+    }
+    picked = [];
+    openPlanned = p;
+  }
+
+  /** Opens the menu for the picked workouts, or for this one alone when it is not among them. */
+  function plannedMenu(e: MouseEvent, p: PlannedView) {
+    e.preventDefault();
+    e.stopPropagation();
+    const id = p.planned.id!;
+    if (!picked.includes(id)) picked = [id];
+    menu = { x: e.clientX, y: e.clientY };
+  }
+
+  async function deletePicked() {
+    menu = null;
+    const doomed = pickedPlanned;
+    if (doomed.length === 0) return;
+    const question = deleteQuestion(
+      doomed.map((p) => `${p.workout.name}, ${p.planned.date}`),
+      { one: "planned workout", many: "planned workouts" },
+    );
+    if (!(await askConfirm(question, { action: "Delete", danger: true }))) return;
+    const out = await deleteEach(doomed.map((p) => p.planned.id!), (id) => api.plannedDelete(id), errorMessage);
+    picked = [];
+    if (out.error) error = out.failed === doomed.length ? out.error : `${out.failed} of ${doomed.length} not deleted: ${out.error}`;
+    else if (out.deleted.length > 1) notify(`Deleted ${out.deleted.length} planned workouts.`);
+    bumpData();
+  }
+
+  /** Escape lets go of the picked workouts; Delete or Backspace deletes them. */
+  function onKey(e: KeyboardEvent) {
+    if (pickedPlanned.length === 0 || menu || e.defaultPrevented || isTextEntry(e.target)) return;
+    if (e.key === "Escape") picked = [];
+    else if (e.key === "Delete" || e.key === "Backspace") deletePicked();
+    else return;
+    e.preventDefault();
+  }
+
   /** A sport's totals, or all sports' with a null sport; tonnage is always in strength's units. */
   function totalLine(t: SportTotal): string {
     const parts = [duration(t.duration_s)];
@@ -153,12 +210,11 @@
     class:missed={p.planned.date < today && p.planned.activity_id == null && p.planned.status !== "skipped"}
     style:border-color={SPORT_COLOURS[p.workout.sport]}
     style:color={SPORT_COLOURS[p.workout.sport]}
-    title={`Planned: ${p.workout.name}${p.linked ? "" : " (edited for this day)"}${p.planned.notes ? ` — ${p.planned.notes}` : ""}. Drag to move, Alt-drag to copy.`}
+    class:picked={picked.includes(p.planned.id!)}
+    title={`Planned: ${p.workout.name}${p.linked ? "" : " (edited for this day)"}${p.planned.notes ? ` — ${p.planned.notes}` : ""}. Drag to move, Alt-drag to copy; Shift-click to pick several, right-click to delete.`}
     use:draggable={{ kind: "planned", id: p.planned.id!, label: p.workout.name }}
-    onclick={(e) => {
-      e.stopPropagation();
-      openPlanned = p;
-    }}
+    onclick={(e) => clickPlanned(e, p)}
+    oncontextmenu={(e) => plannedMenu(e, p)}
   >
     {#if p.planned.time}{p.planned.time.slice(0, 5)} {/if}{plannedChipText(p)}{#if !p.linked && p.library} ✎{/if}
   </button>
@@ -254,6 +310,22 @@
 
 {#if showLibrary}<WorkoutLibrary onclose={toggleLibrary} />{/if}
 </div>
+
+<svelte:window onkeydown={onKey} />
+
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} onclose={() => (menu = null)} label="Planned workout actions">
+    {#if pickedPlanned.length === 1}
+      <button type="button" role="menuitem" onclick={() => { menu = null; openPlanned = pickedPlanned[0]; picked = []; }}>Open…</button>
+    {:else}
+      <button type="button" role="menuitem" onclick={() => { menu = null; picked = []; }}>Clear selection</button>
+    {/if}
+    <hr />
+    <button type="button" role="menuitem" class="danger" disabled={pickedPlanned.length === 0} onclick={deletePicked}>
+      {pickedPlanned.length > 1 ? `Delete ${pickedPlanned.length} planned workouts…` : "Delete planned workout…"}
+    </button>
+  </ContextMenu>
+{/if}
 
 {#if openDay}
   <DayPanel day={openDay} onclose={() => (openDay = null)} onopenplanned={(p) => { openDay = null; openPlanned = p; }} />
@@ -373,6 +445,12 @@
   .planned.skipped {
     text-decoration: line-through;
     opacity: 0.5;
+  }
+  /* After `missed`, so a picked workout shows as picked. */
+  .planned.picked {
+    background: color-mix(in srgb, currentColor 16%, transparent);
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
   }
   .planned-total {
     color: var(--muted);

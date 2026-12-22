@@ -105,7 +105,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="scrim" onclick={(e) => e.target === e.currentTarget && onclose()}></div>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="dialog" role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1" use:escapeClose={handleEscape} onkeydown={keydown}>
+<div class="dialog modal-centred" role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1" use:escapeClose={handleEscape} onkeydown={keydown}>
   <header>
     <h2>Settings</h2>
     <input bind:this={search} use:focus type="search" placeholder="Search settings" aria-label="Search settings" bind:value={query} />
@@ -147,12 +147,8 @@
     backdrop-filter: grayscale(1) blur(2px);
     -webkit-backdrop-filter: grayscale(1) blur(2px);
   }
-  /* Centred without a transform, which would trap the fixed dialogs that
-     sections open. */
+  /* Centred by `modal-centred` (styles.css). */
   .dialog {
-    position: fixed;
-    inset: 0;
-    margin: auto;
     z-index: 91;
     width: min(1120px, 94vw);
     height: min(880px, 90vh);

@@ -176,6 +176,16 @@ th.num {
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
 }
 
+/* Centres a large dialog in the window, whatever the backdrop's padding;
+   a width and height capped in vw and vh then keep it inside the window
+   on any screen. Centred without a transform, which would trap the fixed
+   dialogs it opens. */
+.modal-centred {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+}
+
 /* Numbers of the lap, segment or selection under the lap lists of the
    plots and the map; see charts/range-stats.ts. */
 .range-stats {

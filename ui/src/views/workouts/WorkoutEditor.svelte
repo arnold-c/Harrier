@@ -134,7 +134,7 @@
 </script>
 
 <div class="modal-backdrop" use:escapeClose={onclose}>
-  <div class="modal editor">
+  <div class="modal modal-centred editor">
     <div class="row">
       <h3 class="grow">{title}</h3>
       <button onclick={onclose}>Close</button>
@@ -248,12 +248,13 @@
 </div>
 
 <style>
-  /* A fixed size under the backdrop's 10vh top padding, so the header and
-     actions stay in view. */
+  /* A fixed size, centred and capped to the window like the settings
+     dialog (`modal-centred`), so the header and actions stay in view on
+     any screen. */
   .editor {
-    width: min(1100px, 96vw);
-    max-width: 96vw;
-    height: 85vh;
+    width: min(1100px, 94vw);
+    max-width: none;
+    height: 90vh;
     max-height: none;
     box-sizing: border-box;
     display: flex;

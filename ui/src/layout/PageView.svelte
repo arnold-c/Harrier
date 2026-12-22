@@ -3,7 +3,8 @@
   // resize, configure and remove tiles; rename, save, reset, delete, export).
   // While editing, a tile resizes from any edge or corner with the opposite
   // edges pinned, and double-clicking its bar fills the free space around it
-  // (again to restore it).
+  // (again to restore it). Every change to the shown page can be undone and
+  // redone (⌘Z, ⇧⌘Z), also after saving, until another page is shown.
   import { onDestroy, onMount } from "svelte";
   import type { Snippet } from "svelte";
   import { GridStack } from "gridstack";
@@ -13,13 +14,17 @@
   import { chartType, chartVersion, chartsFor } from "../charts/registry";
   import type { ChartContext } from "../charts/types";
   import { onActions } from "../app/actions";
+  import { actionsFor, bindings } from "../app/actions";
   import { askConfirm, askText } from "../lib/ask";
   import { escapeClose } from "../lib/escape";
+  import { chordOf, formatChord, isTextEntry } from "../lib/keys";
+  import { canRedo, canUndo, record, redo, startHistory, undo } from "../lib/undo";
+  import type { History } from "../lib/undo";
   import { createChartScript, openChartScript, renameChartScript, scriptName } from "../scripts/host";
   import { saveFile } from "../lib/dialog";
   import ConfigForm from "./ConfigForm.svelte";
   import Tile from "./Tile.svelte";
-  import { COLUMNS, addTile, fillSpace, migratePage, moveTiles, pageRows, removeTile, withDefaults } from "./page";
+  import { COLUMNS, addTile, fillSpace, migratePage, moveTiles, pageRows, plain, removeTile, withDefaults } from "./page";
   import type { PageSpec, Rect, Tile as TileModel } from "./page";
   import { get } from "svelte/store";
   import { selectedPages } from "../state/context";
@@ -38,7 +43,14 @@
   let selectedId = $state<string | null>(null);
   let spec = $state<PageSpec | null>(null);
   let editing = $state(false);
-  let dirty = $state(false);
+  /** The shown page's changes, to undo and redo; each value a plain copy. */
+  let history = $state.raw<History<PageSpec> | null>(null);
+  /** The shown page as last saved, as JSON. */
+  let savedJson = $state("null");
+  const dirty = $derived(JSON.stringify(spec) !== savedJson);
+  /** Bumped when undo or redo moves tiles, so the grid reads their new places. */
+  let layoutRev = $state(0);
+  let rootEl: HTMLDivElement | undefined = $state();
   let configuring = $state<TileModel | null>(null);
   /** Whose settings the tile settings form edits; see tile-defaults.ts. */
   let configScope = $state<ConfigScope>("page");
@@ -99,31 +111,73 @@
     return () => observer.disconnect();
   });
 
-  async function loadPages(select?: string) {
+  /** Lists the tab's pages and shows `select`; `keepHistory` after saving the shown page. */
+  async function loadPages(select?: string, keepHistory = false) {
     try {
       pages = await api.pagesList(tab);
       const keep = select ?? selectedId ?? get(selectedPages)[tab];
       selectedId = pages.some((p) => p.id === keep) ? keep : (pages[0]?.id ?? null);
       syncSelectedPage(selectedId);
-      open();
+      open(keepHistory);
     } catch (e) {
       error = errorMessage(e);
     }
   }
 
-  function open() {
+  /** Shows the selected page as saved; its undo history starts afresh unless kept. */
+  function open(keepHistory = false) {
     const p = pages.find((x) => x.id === selectedId);
-    dirty = false;
-    // Fill rectangles and the settings form belong to the page shown before.
-    beforeFill.clear();
-    configuring = null;
+    if (!keepHistory) {
+      // Fill rectangles and the settings form belong to the page shown before.
+      beforeFill.clear();
+      configuring = null;
+    }
+    let shown: PageSpec | null = null;
     try {
-      spec = p ? migratePage(p.spec) : null;
+      shown = p ? migratePage(p.spec) : null;
       error = null;
     } catch (e) {
-      spec = null;
       error = `This page cannot be shown: ${errorMessage(e)}`;
     }
+    spec = shown;
+    savedJson = JSON.stringify(shown);
+    const now = shown ? plain(shown) : null;
+    history = !now ? null : keepHistory && history ? { ...history, present: now } : startHistory(now);
+  }
+
+  /** Shows a change to the page, which can be undone. */
+  function commit(next: PageSpec) {
+    spec = next;
+    const copy = plain(next);
+    history = history ? record(history, copy) : startHistory(copy);
+  }
+
+  /** Undoes or redoes a change, editing the page to show it; false when there is none. */
+  function step(move: typeof undo): boolean {
+    if (!history) return false;
+    const next = move(history);
+    if (next === history) return false;
+    history = next;
+    spec = plain(next.present);
+    const id = configuring?.id;
+    if (id) configuring = spec.tiles.find((t) => t.id === id) ?? null;
+    editing = true;
+    layoutRev++;
+    return true;
+  }
+
+  const UNDO = "Cmd+Z";
+  const REDO = "Shift+Cmd+Z";
+
+  /**
+   * ⌘Z and ⇧⌘Z undo and redo page changes, except in text fields (which
+   * undo their own typing), behind a dialog, or when bound to an action.
+   */
+  function onKey(e: KeyboardEvent) {
+    if (e.defaultPrevented || isTextEntry(e.target) || rootEl?.closest("[inert]")) return;
+    const chord = chordOf(e);
+    if ((chord !== UNDO && chord !== REDO) || actionsFor(get(bindings), chord).length > 0) return;
+    if (step(chord === UNDO ? undo : redo)) e.preventDefault();
   }
 
   $effect(() => {
@@ -151,6 +205,7 @@
   $effect(() => {
     const key = spec?.tiles.map(keyOf).join(",");
     const edit = editing;
+    void layoutRev;
     if (!gridEl || key === undefined) return;
     queueMicrotask(() => {
       grid?.destroy(false);
@@ -172,11 +227,12 @@
       fitHeight();
       grid?.on("change", (_e, items) => {
         if (!spec) return;
-        spec = moveTiles(
-          spec,
-          items.map((i) => ({ id: String(i.id), x: i.x ?? 0, y: i.y ?? 0, w: i.w ?? 1, h: i.h ?? 1 })),
+        commit(
+          moveTiles(
+            spec,
+            items.map((i) => ({ id: String(i.id), x: i.x ?? 0, y: i.y ?? 0, w: i.w ?? 1, h: i.h ?? 1 })),
+          ),
         );
-        dirty = true;
         // Moving a tile below the others adds rows; keep the page fitted.
         requestAnimationFrame(fitHeight);
       });
@@ -214,7 +270,7 @@
     try {
       const saved = await api.pagesSave(page.id, page.ord, spec as unknown as Value);
       editing = false;
-      await loadPages(saved.id);
+      await loadPages(saved.id, true);
     } catch (e) {
       error = errorMessage(e);
     }
@@ -313,16 +369,15 @@
       "page-rename": () => edit(rename),
       "page-export": exportPage,
       "page-reset": () => page && (page.base_id || !page.builtin) && resetOrDelete(),
+      "page-undo": () => step(undo),
+      "page-redo": () => step(redo),
     }),
   );
 
   async function rename() {
     if (!spec) return;
     const name = await askText("Page name", spec.name);
-    if (name) {
-      spec = { ...spec, name };
-      dirty = true;
-    }
+    if (name) commit({ ...spec, name });
   }
 
   /** A tile's identity across pages: its page and id. Also its settings key. */
@@ -362,10 +417,7 @@
     if (!title || !spec) return;
     try {
       const chart = chartType(await createChartScript(title));
-      if (chart) {
-        spec = addTile(spec, chart);
-        dirty = true;
-      }
+      if (chart) commit(addTile(spec, chart));
       picking = false;
     } catch (e) {
       error = errorMessage(e);
@@ -383,11 +435,10 @@
     if (!title) return;
     try {
       const r = await renameChartScript(name, title);
-      spec = {
+      commit({
         ...spec,
         tiles: spec.tiles.map((x) => (x.id === t.id || (r.moved && x.chart === r.from) ? { ...x, chart: r.to } : x)),
-      };
-      dirty = true;
+      });
     } catch (e) {
       error = errorMessage(e);
     }
@@ -395,9 +446,8 @@
 
   function updateTileConfig(id: string, config: Record<string, unknown>) {
     if (!spec) return;
-    spec = { ...spec, tiles: spec.tiles.map((t) => (t.id === id ? { ...t, config } : t)) };
-    if (configuring?.id === id) configuring = spec.tiles.find((t) => t.id === id) ?? null;
-    dirty = true;
+    commit({ ...spec, tiles: spec.tiles.map((t) => (t.id === id ? { ...t, config } : t)) });
+    if (configuring?.id === id) configuring = spec!.tiles.find((t) => t.id === id) ?? null;
   }
 
   /**
@@ -413,14 +463,16 @@
     if (editing || !spec || !page) return;
     try {
       const saved = await api.pagesSave(page.id, page.ord, spec as unknown as Value);
-      await loadPages(saved.id);
+      await loadPages(saved.id, true);
     } catch (e) {
       error = errorMessage(e);
     }
   }
 </script>
 
-<div class="pages">
+<svelte:window onkeydown={onKey} />
+
+<div class="pages" bind:this={rootEl}>
   <div class="bar row">
     {#each pages as p (p.id)}
       <button class:active={p.id === selectedId} onclick={() => choosePage(p.id)}>{p.name}</button>
@@ -428,6 +480,8 @@
     <button onclick={newPage} title="New page">＋</button>
     <span class="grow"></span>
     {#if editing}
+      <button onclick={() => step(undo)} disabled={!history || !canUndo(history)} title={`Undo the last change to the page (${formatChord(UNDO)})`}>Undo</button>
+      <button onclick={() => step(redo)} disabled={!history || !canRedo(history)} title={`Redo (${formatChord(REDO)})`}>Redo</button>
       <button onclick={() => (picking = true)}>Add tile</button>
       <button onclick={rename}>Rename</button>
       {#if page && (page.base_id || !page.builtin)}
@@ -462,10 +516,7 @@
                   {/if}
                   <button onclick={() => configure(t)} title="Settings">⚙</button>
                   <button
-                    onclick={() => {
-                      spec = removeTile(spec!, t.id);
-                      dirty = true;
-                    }}
+                    onclick={() => commit(removeTile(spec!, t.id))}
                     title="Remove">✕</button
                   >
                 </div>
@@ -497,8 +548,7 @@
           <span class="grow">{c.name} <span class="muted">{c.id}</span></span>
           <button
             onclick={() => {
-              spec = addTile(spec!, c);
-              dirty = true;
+              commit(addTile(spec!, c));
               picking = false;
             }}>Add</button
           >

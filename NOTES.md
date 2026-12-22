@@ -860,6 +860,16 @@ cannot be finished from the sandbox.
   their rows to the space, but rows never shrink below 12 px (36 px while
   editing, so every tile's bar can be grabbed); a page with more rows
   than that fits scrolls instead of hiding the tiles below.
+- **Page undo** (Review): every change to the shown page (moves,
+  resizes, fills, added and removed tiles, settings, renames, columns a
+  chart keeps) is recorded with `lib/undo.ts`, also across saving it, and
+  starts afresh when another page is shown or changes are discarded.
+  ⌘Z and ⇧⌘Z undo and redo it outside text fields (whose typing they
+  undo instead), entering edit mode, so an undone change after a save is
+  saved again with Save. The actions `page-undo` and `page-redo` have no
+  default chords, since the menu's Undo and Redo own those; PageView
+  handles them directly, unless the user binds them to an action.
+  Undo re-creates the grid so gridstack reads the tiles' places again.
 - **Keyboard shortcuts** (Review): every command is an action in
   `app/actions.ts`; the component that can run it registers a handler
   while mounted (`onActions`), so page actions act on the shown tab's

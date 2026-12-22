@@ -208,7 +208,7 @@
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} onclose={() => (menu = null)} label="Columns">
     {#each EFFORT_COLUMNS as c (c)}
-      <label role="menuitem">
+      <label>
         <input type="checkbox" checked={$columns.includes(c)} onchange={(e) => onColumns(withColumn($columns, c, e.currentTarget.checked))} />
         {EFFORT_COLUMN_TITLES[c]}
       </label>

@@ -69,6 +69,9 @@ export const ACTIONS = [
   action("page-new-chart-script", "New chart script…", "Pages"),
   action("page-save", "Save page", "Pages"),
   action("page-cancel", "Discard page changes", "Pages"),
+  // ⌘Z and ⇧⌘Z also run these on a page (PageView), as they are the menu's.
+  action("page-undo", "Undo the last change to the page", "Pages"),
+  action("page-redo", "Redo a page change", "Pages"),
   action("page-new", "New page…", "Pages"),
   action("page-rename", "Rename page…", "Pages"),
   action("page-export", "Export page…", "Pages"),

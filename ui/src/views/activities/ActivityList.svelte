@@ -53,6 +53,7 @@
   import { groups } from "../../state/groups";
   import PeriodPicker from "./PeriodPicker.svelte";
   import BulkEditDialog from "./BulkEditDialog.svelte";
+  import ContextMenu from "../../app/ContextMenu.svelte";
 
   const STREAM_OPTIONS: { key: string; label: string }[] = [
     { key: "power", label: "Power" },
@@ -1647,16 +1648,7 @@
 {/snippet}
 
 {#if menu}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div
-    class="menu-catcher"
-    onclick={() => (menu = null)}
-    oncontextmenu={(e) => {
-      e.preventDefault();
-      menu = null;
-    }}
-  ></div>
-  <div class="row-menu panel" role="menu" style:left="{menu.x}px" style:top="{menu.y}px" use:escapeClose={() => (menu = null)}>
+  <ContextMenu x={menu.x} y={menu.y} onclose={() => (menu = null)} label="Activity actions">
     <button
       type="button"
       role="menuitem"
@@ -1675,7 +1667,7 @@
     {#if $pickedActivities.length > 0}
       <button type="button" role="menuitem" onclick={() => { pickedActivities.set([]); menu = null; }}>Clear selection</button>
     {/if}
-  </div>
+  </ContextMenu>
 {/if}
 
 {#if bulkEditing}
@@ -2163,29 +2155,6 @@
   }
   li.group-row.open {
     border-left: 3px solid var(--accent);
-  }
-  .menu-catcher {
-    position: fixed;
-    inset: 0;
-    z-index: 60;
-  }
-  .row-menu {
-    position: fixed;
-    z-index: 61;
-    display: flex;
-    flex-direction: column;
-    min-width: 180px;
-    padding: 4px;
-    box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
-  }
-  .row-menu button {
-    text-align: left;
-    border: none;
-    background: none;
-    padding: 4px 8px;
-  }
-  .row-menu button:not(:disabled):hover {
-    background: var(--selection);
   }
   li.member {
     margin-left: 12px;

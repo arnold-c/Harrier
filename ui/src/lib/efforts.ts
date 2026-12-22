@@ -141,16 +141,32 @@ export function linesAt(lines: EffortLine[], x: number): LinePoint[] {
   return lines.flatMap((line) => {
     const { pts } = line;
     if (pts.length === 0 || x < pts[0][0] || x > pts[pts.length - 1][0]) return [];
-    let lo = 0;
-    let hi = pts.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (pts[mid][0] < x) lo = mid + 1;
-      else hi = mid;
-    }
-    if (lo > 0 && x - pts[lo - 1][0] <= pts[lo][0] - x) lo--;
-    return [{ line, x: pts[lo][0], y: pts[lo][1], t: line.ts[lo] }];
+    return [pointOf(line, nearest(pts.length, (i) => pts[i][0], x))];
   });
+}
+
+/**
+ * Each line's point `t` seconds into its effort, as a replay places it;
+ * an effort already over stays at its end.
+ */
+export function linesAtTime(lines: EffortLine[], t: number): LinePoint[] {
+  return lines.flatMap((line) => (line.ts.length === 0 ? [] : [pointOf(line, nearest(line.ts.length, (i) => line.ts[i], t))]));
+}
+
+function pointOf(line: EffortLine, i: number): LinePoint {
+  return { line, x: line.pts[i][0], y: line.pts[i][1], t: line.ts[i] };
+}
+
+/** The index of `n` ascending values (`at(i)`) nearest `v`, the earlier on a tie. */
+function nearest(n: number, at: (i: number) => number, v: number): number {
+  let lo = 0;
+  let hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (at(mid) < v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo > 0 && v - at(lo - 1) <= at(lo) - v ? lo - 1 : lo;
 }
 
 export function effortLabel(e: SegmentEffort): string {

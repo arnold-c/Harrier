@@ -814,7 +814,12 @@ cannot be finished from the sandbox.
   them, else the page), saving the page at once unless it is being
   edited. The efforts table uses it for its columns (setting `columns`,
   also toggled from its right-click menu). Hovering the overlay shows
-  every ticked effort's value at that point (`linesAt`).
+  every ticked effort's value at that point (`linesAt`); resting on a
+  replay marker shows each effort where the replay has it instead
+  (`linesAtTime`), pinned and following the clock (so it can be
+  scrubbed from the replay controls) until the pointer moves over the
+  plot away from the markers. The overlay's selects are kept as its settings too, and the
+  time gap can be drawn by the anchor's time as well as its distance.
 - Replays run on a clock per page context (`lib/clock.ts`,
   `ctx.replay`): the activity map's panel, and on the Segments tab the
   map (riders) and the overlay (a marker on each effort's line) share it,

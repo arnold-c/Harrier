@@ -8,6 +8,7 @@ import {
   effortLabel,
   filterEfforts,
   linesAt,
+  linesAtTime,
   powerPerBeat,
   sortEfforts,
   withColumn,
@@ -117,5 +118,16 @@ describe("overlay points under the pointer", () => {
   it("leaves out lines that do not reach the pointer", () => {
     expect(linesAt([a, b], 150).map((p) => p.line.title)).toEqual(["a"]);
     expect(linesAt([a, b], -1)).toEqual([]);
+  });
+
+  it("places each line at a replay's time, keeping finished efforts at their end", () => {
+    expect(linesAtTime([a, b], 14).map((p) => [p.line.title, p.x, p.y])).toEqual([
+      ["a", 100, 2],
+      ["b", 100, -1],
+    ]);
+    expect(linesAtTime([a, b], 30).map((p) => [p.line.title, p.x])).toEqual([
+      ["a", 200],
+      ["b", 100],
+    ]);
   });
 });

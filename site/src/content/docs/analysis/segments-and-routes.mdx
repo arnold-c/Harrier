@@ -177,7 +177,8 @@ The **Segment effort overlay** tile, set to **Time gap to the anchor**, plots
 each ticked effort's gap to the anchor at every point along the segment.
 For each of 200 evenly spaced points, Harrier finds when each effort first
 reached that fraction of the segment, and subtracts the anchor's time. The x
-axis is distance along the anchor's effort.
+axis is distance along the anchor's effort, or, **by time**, how long the
+anchor took to get there.
 
 - A line **above zero is behind** the anchor; **below zero is ahead**.
 - A line that **rises** is losing time there; one that **falls** is gaining.
@@ -208,6 +209,10 @@ overlay. The ticked efforts start together and race:
 - On the **map**, each effort is a rider on the segment's line.
 - On the **overlay**, a marker moves along each effort's line, so you can
   watch the gap open on the chart while the riders separate on the map.
+  Rest the pointer on a marker to list every effort's gap (or value) where
+  the replay has it. The list stays up and follows the replay as it plays
+  or as you drag the scrubber, until you move the pointer over the chart
+  away from the markers.
 - Both read **one shared clock**: play, pause, speed (1×, 2×, 5×, 10×, 30× or
   60×; 10× at first), and a scrubber to jump to any moment. The replay
   lasts as long as the slowest ticked effort, in real seconds.

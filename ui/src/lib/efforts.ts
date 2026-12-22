@@ -153,6 +153,25 @@ export function linesAtTime(lines: EffortLine[], t: number): LinePoint[] {
   return lines.flatMap((line) => (line.ts.length === 0 ? [] : [pointOf(line, nearest(line.ts.length, (i) => line.ts[i], t))]));
 }
 
+/**
+ * Which of `items` to label on a chart, at most `max`, none closer than
+ * `spacing` to another (by `at`, such as their height in pixels): the two
+ * ends first, so the range shows, then `first` (such as the anchor), then
+ * items spread evenly between, then any others that fit. In order of `at`.
+ */
+export function spreadLabels<T>(items: T[], at: (item: T) => number, max: number, spacing: number, first: T[] = []): T[] {
+  const sorted = [...items].sort((a, b) => at(a) - at(b));
+  const n = sorted.length;
+  if (n === 0 || max <= 0) return [];
+  const spread = Array.from({ length: Math.max(0, max - 2) }, (_, k) => sorted[Math.round(((k + 1) * (n - 1)) / (max - 1))]);
+  const chosen: T[] = [];
+  for (const c of [sorted[0], sorted[n - 1], ...first.filter((f) => items.includes(f)), ...spread, ...sorted]) {
+    if (chosen.length >= max) break;
+    if (!chosen.includes(c) && chosen.every((o) => Math.abs(at(o) - at(c)) >= spacing)) chosen.push(c);
+  }
+  return chosen.sort((a, b) => at(a) - at(b));
+}
+
 function pointOf(line: EffortLine, i: number): LinePoint {
   return { line, x: line.pts[i][0], y: line.pts[i][1], t: line.ts[i] };
 }

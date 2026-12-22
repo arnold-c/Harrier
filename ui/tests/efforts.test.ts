@@ -11,6 +11,7 @@ import {
   linesAtTime,
   powerPerBeat,
   sortEfforts,
+  spreadLabels,
   withColumn,
 } from "../src/lib/efforts";
 import type { EffortLine } from "../src/lib/efforts";
@@ -91,6 +92,31 @@ describe("effort table columns", () => {
     expect(withColumn(["date", "vam"], "vam", false)).toEqual(["date"]);
     expect(withColumn(["date", "vam"], "time", true)).toEqual(["date", "time", "vam"]);
     expect(withColumn(["date"], "date", true)).toEqual(["date"]);
+  });
+});
+
+describe("spreadLabels", () => {
+  const id = (v: number) => v;
+
+  it("labels the ends, then points spread between", () => {
+    expect(spreadLabels([5, 0, 100, 50, 49, 75, 26], id, 3, 10)).toEqual([0, 49, 100]);
+    expect(spreadLabels([0, 10, 20, 30, 40, 50, 60, 70, 80], id, 5, 5)).toEqual([0, 20, 40, 60, 80]);
+  });
+
+  it("never puts two labels closer than the spacing", () => {
+    expect(spreadLabels([0, 1, 2, 3, 30], id, 5, 10)).toEqual([0, 30]);
+    expect(spreadLabels([0, 3, 14, 20, 40], id, 5, 10)).toEqual([0, 14, 40]);
+  });
+
+  it("puts the given points ahead of the spread", () => {
+    expect(spreadLabels([0, 40, 45, 50, 100], id, 3, 10, [45])).toEqual([0, 45, 100]);
+    expect(spreadLabels([0, 40, 100], id, 3, 10, [7])).toEqual([0, 40, 100]);
+  });
+
+  it("labels nothing without room or points", () => {
+    expect(spreadLabels([], id, 3, 10)).toEqual([]);
+    expect(spreadLabels([1, 2], id, 0, 10)).toEqual([]);
+    expect(spreadLabels([4], id, 3, 10)).toEqual([4]);
   });
 });
 

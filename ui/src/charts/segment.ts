@@ -10,7 +10,7 @@ import type { Map as MapLibre } from "maplibre-gl";
 import type { StreamChannel as Channel, Season, SegmentEffort } from "../api/bindings";
 import { createClock } from "../lib/clock";
 import type { ReplayClock } from "../lib/clock";
-import { DEFAULT_EFFORT_COLUMNS, EFFORT_COLUMNS, EFFORT_COLUMN_TITLES, NO_CHOICE, chooseEfforts, effortColour, effortColumns, linesAt, linesAtTime } from "../lib/efforts";
+import { DEFAULT_EFFORT_COLUMNS, EFFORT_COLUMNS, EFFORT_COLUMN_TITLES, NO_CHOICE, chooseEfforts, effortColour, effortColumns, linesAt, linesAtTime, spreadLabels } from "../lib/efforts";
 import type { EffortChoice, EffortColumn, EffortLine, LinePoint } from "../lib/efforts";
 import { distance, duration, parseDate, signedDuration } from "../lib/format";
 import { RouteLayer, createMap, mapStyle } from "../map/maplibre";
@@ -19,7 +19,8 @@ import { cumulative, effortRequest, fractionAt, pointAlong, progressFrom, timeAt
 import type { LngLat, Progress } from "../map/replay";
 import SegmentEfforts from "./SegmentEfforts.svelte";
 import type { ChartContext, ChartType, DataResult } from "./types";
-import { CHANNEL_LABELS, channelDisplay, errors, esc, frame, message, pick, placeTooltip, tooltipBox } from "./util";
+import { CHANNEL_LABELS, channelDisplay, errors, frame, message, pick } from "./util";
+import { currentFontScale } from "../lib/display";
 
 type NoConfig = Record<string, never>;
 
@@ -429,17 +430,18 @@ export const segmentOverlay: ChartType<OverlayConfig> = {
           .attr("stroke-opacity", 0.85)
           .attr("d", d3.line().x((p) => x(p[0])).y((p) => y(p[1])));
       }
-      scrubbing(g, x, y, w, h, (px) => margin.left + px, margin.top + 8, fx, unit);
+      scrubbing(g, x, y, w, h, fx, unit);
       scales = { x, y, g: g.append("g").style("pointer-events", "none") };
       drawMarkers();
     }
 
     /**
-     * A tooltip of the efforts' values. From a replay marker it shows each
-     * effort where the replay has it, pinned and following the replay as it
-     * plays or is scrubbed; elsewhere, a crosshair and each effort's value
-     * at the pointer. Values are the gap (most ahead first) or the
-     * channel's.
+     * The efforts' values, written beside a handful of their points so the
+     * range shows without covering them: the two ends, the anchor, a few
+     * spread between, and the effort under the pointer with its date. From
+     * a replay marker it shows each effort where the replay has it, pinned
+     * and following the replay as it plays or is scrubbed; elsewhere, at a
+     * crosshair under the pointer. Values are the gap or the channel's.
      */
     function scrubbing(
       g: d3.Selection<SVGGElement, unknown, null, undefined>,
@@ -447,23 +449,46 @@ export const segmentOverlay: ChartType<OverlayConfig> = {
       y: d3.ScaleLinear<number, number>,
       w: number,
       h: number,
-      left: (px: number) => number,
-      top: number,
       fx: (v: number) => string,
       unit: string,
     ) {
       const gap = channel === "gap";
       const layer = g.append("g").style("pointer-events", "none");
-      const tip = tooltipBox(plot);
+      const k = currentFontScale();
+      /** Room for a line of label text; labels are never closer. */
+      const spacing = 14 * k;
+      const maxLabels = Math.max(2, Math.min(6, Math.floor(h / (spacing * 1.6))));
       const where = (v: number) => (gap && along === "time" ? `anchor at ${fx(v)}` : `at ${fx(v)}`);
       const value = (p: LinePoint) => (gap ? signedDuration(p.y) : `${Math.abs(p.y) >= 100 ? Math.round(p.y) : p.y.toFixed(1)} ${unit}`);
-      const ordered = (at: LinePoint[]) => (gap ? [...at].sort((a, b) => a.y - b.y) : at);
-      const row = (p: LinePoint, note: string) =>
-        `<div style="display:flex;gap:8px;align-items:center${p.line.anchor ? ";font-weight:600" : ""}">` +
-        `<span style="width:9px;height:9px;border-radius:50%;background:${p.line.colour}"></span>` +
-        `<span style="flex:1">${esc(p.line.title)}</span><span>${value(p)}</span>` +
-        (note ? `<span class="muted">${esc(note)}</span>` : "") +
-        "</div>";
+      const short = (p: LinePoint) => (gap && p.line.anchor ? "anchor" : value(p));
+      const long = (p: LinePoint) => `${p.line.title}: ${value(p)}${gap ? `, ${duration(p.t)} in` : ""}`;
+      // To the right of the point unless the text (at roughly 6 px a
+      // character) would run off the plot.
+      const text = (sx: number, sy: number, s: string, fill: string, bold = false) => {
+        const right = sx + 8 + s.length * 6 * k < w || sx < w / 2;
+        layer
+          .append("text")
+          .attr("x", sx + (right ? 8 : -8))
+          .attr("y", sy)
+          .attr("dy", "0.35em")
+          .attr("text-anchor", right ? "start" : "end")
+          .attr("fill", fill)
+          .attr("font-weight", bold ? 600 : null)
+          .style("font-size", `${11 * k}px`)
+          .attr("paint-order", "stroke")
+          .attr("stroke", "var(--panel)")
+          .attr("stroke-width", 3)
+          .attr("stroke-linejoin", "round")
+          .text(s);
+      };
+      /** Labels some of `at` (`hovered` with its date), and writes `heading` at the top beside `hx`. */
+      const labelPoints = (at: LinePoint[], hovered: LinePoint | null, heading: string, hx: number) => {
+        const py = (p: LinePoint) => y(p.y);
+        let chosen = spreadLabels(at, py, maxLabels, spacing, at.filter((p) => p.line.anchor));
+        if (hovered && !chosen.includes(hovered)) chosen = [...chosen.filter((p) => Math.abs(py(p) - py(hovered)) >= spacing), hovered];
+        for (const p of chosen) text(x(p.x), py(p), p === hovered ? long(p) : short(p), p.line.colour, p.line.anchor || p === hovered);
+        text(hx, 6 * k, heading, "var(--muted)");
+      };
       /** Where the pointer last was over the plot, in plot coordinates. */
       let pointer: [number, number] | null = null;
       let inside = false;
@@ -477,21 +502,22 @@ export const segmentOverlay: ChartType<OverlayConfig> = {
       function show() {
         layer.selectAll("*").remove();
         if (onReplay && !replaying(clock)) onReplay = false;
-        if (!pointer || (!inside && !onReplay)) return void (tip.style.display = "none");
-        const px = pointer[0];
+        if (!pointer || (!inside && !onReplay)) return;
+        const [px, my] = pointer;
         if (onReplay) {
           const t = get(clock).t;
-          const at = ordered(linesAtTime(lines, t));
+          const at = linesAtTime(lines, t);
           for (const p of at) layer.append("circle").attr("cx", x(p.x)).attr("cy", y(p.y)).attr("r", 8).attr("fill", "none").attr("stroke", p.line.colour).attr("stroke-width", 1.5);
-          const rows = at.map((p) => row(p, where(p.x))).join("");
-          return placeTooltip(tip, plot, `<div class="muted">Replay at ${duration(t)}</div>${rows}`, left(px), top);
+          return labelPoints(at, null, `Replay at ${duration(t)}`, px);
         }
-        const at = ordered(linesAt(lines, x.invert(px)));
-        if (at.length === 0) return void (tip.style.display = "none");
+        const at = linesAt(lines, x.invert(px));
+        if (at.length === 0) return;
         layer.append("line").attr("x1", px).attr("x2", px).attr("y1", 0).attr("y2", h).attr("stroke", "var(--muted)").attr("stroke-dasharray", "3 3");
         for (const p of at) layer.append("circle").attr("cx", x(p.x)).attr("cy", y(p.y)).attr("r", 3.5).attr("fill", p.line.colour).attr("stroke", "var(--panel)");
-        const rows = at.map((p) => row(p, gap ? `${duration(p.t)} in` : "")).join("");
-        placeTooltip(tip, plot, `<div class="muted">${esc(where(x.invert(px)))}</div>${rows}`, left(px), top);
+        // The effort whose point is nearest the pointer, when it is close.
+        const near = at.reduce<LinePoint | null>((best, p) => (!best || Math.abs(y(p.y) - my) < Math.abs(y(best.y) - my) ? p : best), null);
+        const hovered = near && Math.abs(y(near.y) - my) <= spacing / 2 + 4 ? near : null;
+        labelPoints(at, hovered, where(x.invert(px)), px);
       }
 
       g.append("rect")

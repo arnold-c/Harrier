@@ -813,9 +813,13 @@ cannot be finished from the sandbox.
   where its settings form would (the sport's settings when the tile has
   them, else the page), saving the page at once unless it is being
   edited. The efforts table uses it for its columns (setting `columns`,
-  also toggled from its right-click menu). Hovering the overlay shows
-  every ticked effort's value at that point (`linesAt`); resting on a
-  replay marker shows each effort where the replay has it instead
+  also toggled from its right-click menu). Hovering the overlay marks
+  every ticked effort's point there (`linesAt`) and writes the values of
+  a few beside their points rather than in a tooltip, which covered them
+  (`spreadLabels`: the two ends, the anchor, some spread between, none
+  closer than a line of text, at most six; plus the effort pointed at,
+  with its date). Resting on a replay marker labels each effort where
+  the replay has it instead
   (`linesAtTime`), pinned and following the clock (so it can be
   scrubbed from the replay controls) until the pointer moves over the
   plot away from the markers. The overlay's selects are kept as its settings too, and the

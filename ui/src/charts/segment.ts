@@ -455,31 +455,33 @@ export const segmentOverlay: ChartType<OverlayConfig> = {
       const gap = channel === "gap";
       const layer = g.append("g").style("pointer-events", "none");
       const k = currentFontScale();
-      /** Room for a line of label text; labels are never closer. */
-      const spacing = 14 * k;
+      /** Room for a boxed line of label text; labels are never closer. */
+      const spacing = 17 * k;
       const maxLabels = Math.max(2, Math.min(6, Math.floor(h / (spacing * 1.6))));
       const where = (v: number) => (gap && along === "time" ? `anchor at ${fx(v)}` : `at ${fx(v)}`);
       const value = (p: LinePoint) => (gap ? signedDuration(p.y) : `${Math.abs(p.y) >= 100 ? Math.round(p.y) : p.y.toFixed(1)} ${unit}`);
       const short = (p: LinePoint) => (gap && p.line.anchor ? "anchor" : value(p));
       const long = (p: LinePoint) => `${p.line.title}: ${value(p)}${gap ? `, ${duration(p.t)} in` : ""}`;
-      // To the right of the point unless the text (at roughly 6 px a
-      // character) would run off the plot.
+      // On a slightly see-through box, to the right of the point unless the
+      // text (at roughly 6 px a character) would run off the plot.
       const text = (sx: number, sy: number, s: string, fill: string, bold = false) => {
         const right = sx + 8 + s.length * 6 * k < w || sx < w / 2;
-        layer
+        const label = layer.append("g");
+        const box = label.append("rect").attr("rx", 3).attr("fill", "var(--panel)").attr("fill-opacity", 0.85).attr("stroke", "var(--border)");
+        const t = label
           .append("text")
-          .attr("x", sx + (right ? 8 : -8))
+          .attr("x", sx + (right ? 10 : -10))
           .attr("y", sy)
           .attr("dy", "0.35em")
           .attr("text-anchor", right ? "start" : "end")
           .attr("fill", fill)
           .attr("font-weight", bold ? 600 : null)
           .style("font-size", `${11 * k}px`)
-          .attr("paint-order", "stroke")
-          .attr("stroke", "var(--panel)")
-          .attr("stroke-width", 3)
-          .attr("stroke-linejoin", "round")
           .text(s);
+        // Sized to the text once drawn; not measurable outside a browser.
+        const b = (t.node() as SVGTextElement | null)?.getBBox?.();
+        if (b) box.attr("x", b.x - 4).attr("y", b.y - 1).attr("width", b.width + 8).attr("height", b.height + 2);
+        else box.remove();
       };
       /** Labels some of `at` (`hovered` with its date), and writes `heading` at the top beside `hx`. */
       const labelPoints = (at: LinePoint[], hovered: LinePoint | null, heading: string, hx: number) => {

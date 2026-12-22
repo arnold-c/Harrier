@@ -815,7 +815,8 @@ cannot be finished from the sandbox.
   edited. The efforts table uses it for its columns (setting `columns`,
   also toggled from its right-click menu). Hovering the overlay marks
   every ticked effort's point there (`linesAt`) and writes the values of
-  a few beside their points rather than in a tooltip, which covered them
+  a few beside their points, on slightly see-through boxes, rather than
+  in a tooltip, which covered them
   (`spreadLabels`: the two ends, the anchor, some spread between, none
   closer than a line of text, at most six; plus the effort pointed at,
   with its date). Resting on a replay marker labels each effort where

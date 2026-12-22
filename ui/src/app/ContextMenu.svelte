@@ -13,6 +13,12 @@
   let width = $state(0);
   let height = $state(0);
   const MARGIN = 4;
+
+  /** Measures the menu once it is shown; its items do not change size while it is open. */
+  function measure(node: HTMLElement) {
+    width = node.offsetWidth;
+    height = node.offsetHeight;
+  }
   const left = $derived(Math.max(MARGIN, Math.min(x, window.innerWidth - width - MARGIN)));
   const top = $derived(Math.max(MARGIN, Math.min(y, window.innerHeight - height - MARGIN)));
 
@@ -37,8 +43,7 @@
     tabindex="-1"
     style:left="{left}px"
     style:top="{top}px"
-    bind:clientWidth={width}
-    bind:clientHeight={height}
+    use:measure
     use:escapeClose={onclose}
     oncontextmenu={(e) => e.preventDefault()}
   >

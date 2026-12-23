@@ -325,13 +325,16 @@
 {/if}
 
 <style>
+  /* The same gap above and below the dialog when the list fills it. */
   .review-backdrop {
-    padding-top: 6vh;
+    --review-gap: 8vh;
+    padding-top: var(--review-gap);
   }
   .review {
+    box-sizing: border-box;
     width: min(1100px, 92vw);
     max-width: 92vw;
-    max-height: 86vh;
+    max-height: calc(100vh - 2 * var(--review-gap));
     padding: 0;
     overflow: hidden;
     display: flex;

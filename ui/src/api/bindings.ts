@@ -10,6 +10,13 @@ export const commands = {
 	getActivity: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<ActivityDetail>("get_activity", { id }, options),
 	updateActivity: (id: number, patch: ActivityPatch, options?: InvokeOptions) => __TAURI_INVOKE<Activity>("update_activity", { id, patch }, options),
 	deleteActivity: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_activity", { id }, options),
+	/**
+	 *  Reads activities again from their original files, replacing what was
+	 *  read before but keeping the details the user gave them; a merged
+	 *  activity that keeps its parts reads them again and is built again.
+	 *  Returns the job id.
+	 */
+	activitiesReread: (ids: number[], options?: InvokeOptions) => __TAURI_INVOKE<number>("activities_reread", { ids }, options),
 	createManualActivity: (activity: ManualActivity, options?: InvokeOptions) => __TAURI_INVOKE<number>("create_manual_activity", { activity }, options),
 	rangeStats: (id: number, startS: number, endS: number, options?: InvokeOptions) => __TAURI_INVOKE<RangeStats>("range_stats", { id, startS, endS }, options),
 	testIntervalAddRange: (id: number, startS: number, endS: number, options?: InvokeOptions) => __TAURI_INVOKE<TestInterval>("test_interval_add_range", { id, startS, endS }, options),

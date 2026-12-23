@@ -1118,6 +1118,28 @@
     if (editable.length > 0) bulkEditing = editable;
   }
 
+  /**
+   * Reads the chosen activities again from their original files after
+   * asking, replacing their streams, laps and totals; what the user gave
+   * them stays. A merged activity keeping its parts is built again.
+   */
+  async function rereadChosen() {
+    menu = null;
+    const chosenNow = editable;
+    if (chosenNow.length === 0) return;
+    const what = chosenNow.length === 1 ? `“${chosenNow[0].name}”` : `${chosenNow.length} activities`;
+    const question =
+      `Read ${what} again from the original files? Streams, laps and totals are replaced with what Harrier reads now; ` +
+      "titles, sports, RPE, notes and other details you set stay.";
+    if (!(await askConfirm(question, { action: "Re-read" }))) return;
+    try {
+      await api.activitiesReread(chosenNow.map((a) => a.id));
+      notify(`Re-reading ${what}…`);
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
   /** Deletes the chosen activities (not a group's own row) after asking. */
   async function deleteChosen() {
     menu = null;
@@ -1690,6 +1712,13 @@
       onclick={editChosen}
     >{editable.length > 1 ? `Edit ${editable.length} activities…` : "Edit details…"}</button>
     <button type="button" role="menuitem" disabled={chosen.length !== 1} onclick={() => menuAction("activity-merge")}>Merge with…</button>
+    <button
+      type="button"
+      role="menuitem"
+      disabled={editable.length === 0}
+      title="Read again from the original files, replacing streams, laps and totals but keeping the details you set"
+      onclick={rereadChosen}
+    >{editable.length > 1 ? `Re-read ${editable.length} from files…` : "Re-read from file…"}</button>
     {#if $pickedActivities.length > 0}
       <button type="button" role="menuitem" onclick={() => { pickedActivities.set([]); menu = null; }}>Clear selection</button>
     {/if}

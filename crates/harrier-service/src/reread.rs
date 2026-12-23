@@ -1,16 +1,26 @@
-//! Re-reads stored activities from their original files after the readers
-//! learn to keep more (see [`harrier_import::READER_VERSION`]), adding the
-//! channels and fields the store lacks, and the RPE and RIR of sets that
-//! have none. Nothing stored is changed. Files left in watched folders are
-//! read where they are, if still there.
+//! Re-reads stored activities from their original files. After the readers
+//! learn to keep more (see [`harrier_import::READER_VERSION`]), every
+//! activity an older reader read gains the channels and fields the store
+//! lacks, and the RPE and RIR of sets that have none; nothing stored is
+//! changed. Chosen activities can also be read again replacing what was
+//! read before, as when a reader got a recording wrong. Files left in
+//! watched folders are read where they are, if still there.
 
 use harrier_core::{Activity, ActivityId};
 use harrier_import::{Normalised, READER_VERSION, normalise};
-use harrier_store::activities;
+use harrier_store::{activities, merges, streams};
 
 use crate::import::merge_streams;
 use crate::sets::fill_efforts;
-use crate::{Library, Result};
+use crate::{Library, Result, ServiceError};
+
+/// An activity that could not be read again, and why.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RereadFailure {
+    pub id: ActivityId,
+    pub name: String,
+    pub reason: String,
+}
 
 impl Library {
     /// Re-reads every activity an older reader read, reporting progress as
@@ -39,6 +49,74 @@ impl Library {
             }
         }
         activities::set_reader_version(&conn, id, READER_VERSION)?;
+        Ok(())
+    }
+
+    /// Reads activities again from their original files, replacing what was
+    /// read from them: streams, laps, start, totals, device and places.
+    /// What the user gave them (title, sport, RPE, notes and the rest), their
+    /// sets and their test efforts stay. A merged activity that keeps the
+    /// activities it was merged from reads those again and is built again
+    /// from the plan it was built with. Reports progress as (done, total)
+    /// and returns those that could not be read again.
+    pub fn reread_activities(
+        &self,
+        ids: &[ActivityId],
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<Vec<RereadFailure>> {
+        let mut failed = Vec::new();
+        for (i, id) in ids.iter().enumerate() {
+            if let Err(e) = self.reread_replacing(*id) {
+                let name = self
+                    .activity(*id)
+                    .map(|a| a.fields.name)
+                    .unwrap_or_default();
+                failed.push(RereadFailure {
+                    id: *id,
+                    name,
+                    reason: e.to_string(),
+                });
+            }
+            progress(i + 1, ids.len());
+        }
+        Ok(failed)
+    }
+
+    fn reread_replacing(&self, id: ActivityId) -> Result<()> {
+        let a = self.activity(id)?;
+        let kept = merges::parts(&self.conn(), id)?;
+        let fresh = if kept.is_empty() {
+            self.original(&a).ok_or_else(|| {
+                ServiceError::Invalid(match a.fields.file_hash {
+                    Some(_) => "its original file is neither in the library nor where it was read".into(),
+                    None => "it has no original file: it was entered by hand, or merged from activities that were not kept".into(),
+                })
+            })?
+        } else {
+            for p in &kept {
+                self.reread_replacing(p.part)?;
+            }
+            self.rebuild_merge(id)?.ok_or_else(|| {
+                ServiceError::Invalid("the plan it was merged with was not kept".into())
+            })?
+        };
+        self.replace_recorded(id, &fresh)
+    }
+
+    /// Stores `n` as what was read of activity `id`, which has its metrics
+    /// computed again.
+    fn replace_recorded(&self, id: ActivityId, n: &Normalised) -> Result<()> {
+        let mut recorded = n.activity.clone();
+        recorded.places = crate::places::route_places(&n.streams);
+        let conn = self.conn();
+        let tx = conn.unchecked_transaction()?;
+        streams::save(&tx, id, &n.streams)?;
+        activities::insert_laps(&tx, id, &n.laps)?;
+        activities::set_recorded(&tx, id, &recorded)?;
+        activities::set_reader_version(&tx, id, READER_VERSION)?;
+        fill_efforts(&tx, id, &n.sets)?;
+        harrier_store::metrics::mark_activity_stale(&tx, id)?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -153,5 +231,109 @@ mod tests {
         // Power came back, so the metrics are computed again.
         assert_eq!(lib.stale_count().unwrap(), 1);
         assert_eq!(lib.reread_outdated(&mut |_, _| ()).unwrap(), 0);
+    }
+
+    const RIDE: &str = "activities/20260201-110758-activity_21769983496.fit";
+    const SKI: &str = "activities/20250102-112940-activity_17896212725.fit";
+
+    fn imported(lib: &Library, fixture: &str) -> ActivityId {
+        let path = harrier_fixtures::path(fixture);
+        match lib.import_file(&path, DuplicatePolicy::Ask)[0].outcome {
+            ImportOutcome::Imported { id } => id,
+            ref o => panic!("{o:?}"),
+        }
+    }
+
+    /// Stores half of the activity's streams, as a reader that got it wrong.
+    fn spoil(lib: &Library, id: ActivityId) {
+        let full = lib.streams(id, &[]).unwrap();
+        let mut half = Streams::new(full.len() / 2);
+        for (c, v) in full.channels() {
+            half.insert(c, v[..full.len() / 2].to_vec());
+        }
+        harrier_store::streams::save(&lib.conn(), id, &half).unwrap();
+    }
+
+    #[test]
+    fn chosen_activities_are_read_again_keeping_the_users_details() {
+        harrier_fixtures::require!("activities");
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let id = imported(&lib, RIDE);
+        let full = lib.streams(id, &[]).unwrap();
+        lib.update_activity(
+            id,
+            &harrier_store::activities::ActivityPatch {
+                name: Some("Hill reps".into()),
+                rpe: Some(Some(7.0)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        spoil(&lib, id);
+        lib.recompute_stale(&mut |_, _| ()).unwrap();
+
+        assert!(
+            lib.reread_activities(&[id], &mut |_, _| ())
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(lib.streams(id, &[]).unwrap().len(), full.len());
+        let a = lib.activity(id).unwrap().fields;
+        assert_eq!((a.name.as_str(), a.rpe), ("Hill reps", Some(7.0)));
+        assert_eq!(lib.stale_count().unwrap(), 1, "metrics computed again");
+    }
+
+    #[test]
+    fn a_merge_keeping_its_parts_is_read_again_and_built_again() {
+        use crate::merge::{MergeMode, MergeSources};
+        harrier_fixtures::require!("activities");
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let (ski, ride) = (imported(&lib, SKI), imported(&lib, RIDE));
+        let ids = [ski, ride];
+        let setup = lib.suggest_merge(MergeMode::Join, &ids).unwrap();
+        let merged = lib.preview_merge(&setup.plan, None).unwrap();
+        lib.commit_merge(merged, &ids, MergeSources::Hide).unwrap();
+        lib.update_activity(
+            merged,
+            &harrier_store::activities::ActivityPatch {
+                name: Some("Ski then ride".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let len = lib.streams(merged, &[]).unwrap().len();
+        let ride_len = lib.streams(ride, &[]).unwrap().len();
+        spoil(&lib, ride);
+
+        assert!(
+            lib.reread_activities(&[merged], &mut |_, _| ())
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(lib.streams(ride, &[]).unwrap().len(), ride_len);
+        assert_eq!(lib.streams(merged, &[]).unwrap().len(), len);
+        assert_eq!(lib.activity(merged).unwrap().fields.name, "Ski then ride");
+    }
+
+    #[test]
+    fn activities_without_a_readable_file_are_reported() {
+        use crate::merge::{MergeMode, MergeSources};
+        harrier_fixtures::require!("activities");
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let ids = [imported(&lib, SKI), imported(&lib, RIDE)];
+        let setup = lib.suggest_merge(MergeMode::Join, &ids).unwrap();
+        let merged = lib.preview_merge(&setup.plan, None).unwrap();
+        lib.commit_merge(merged, &ids, MergeSources::Delete)
+            .unwrap();
+        let failed = lib.reread_activities(&[merged], &mut |_, _| ()).unwrap();
+        assert_eq!(failed.len(), 1);
+        assert!(
+            failed[0].reason.contains("no original file"),
+            "{}",
+            failed[0].reason
+        );
     }
 }

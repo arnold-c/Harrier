@@ -41,7 +41,10 @@ unwraps `.gz` first (Strava bulk exports gzip their files).
   <TabItem label="Endurance">
     - **FIT** — records, laps, sessions, device info and strength sets from
       the watch. Extra fields such as Stryd's *Form Power* or running
-      dynamics are kept under their own names and can be plotted.
+      dynamics are kept under their own names and can be plotted. A pool
+      swim's speed and distance come from its lengths, each at a steady
+      pace with rests at the wall, with each length's stroke rate as cadence
+      and its stroke count as *strokes_per_length*.
     - **GPX** — track points with Garmin's heart rate, cadence and
       temperature extensions, and the common power tags.
     - **TCX** — laps and track points with speed and watts extensions.
@@ -80,6 +83,17 @@ unwraps `.gz` first (Strava bulk exports gzip their files).
    original file is copied into `originals/`.
 4. **Compute.** Metrics, curves and segment matches are worked out in the
    background.
+
+## Reading activities again
+
+When Harrier learns to read more from a format, activities read before
+gain the new streams in the background. To replace what was read instead
+— say a pool swim imported before lengths were read — right-click
+activities in the list and choose **Re-read from file…**. Streams, laps
+and totals are read again from the original files; titles, sports, RPE,
+notes and the other details you set stay. A merged activity that keeps
+the activities it was merged from reads those again and is built again
+the same way.
 
 <Aside type="tip">
   Identical files are always skipped. A file that is a *different

@@ -61,6 +61,10 @@ pub enum Job {
     /// compute metrics for every stale activity, and look up the places of
     /// activities stored before places were recorded.
     Recompute,
+    /// Read activities again from their original files, replacing what was
+    /// read before (see [`Library::reread_activities`]), then compute their
+    /// metrics and match their segments again.
+    Reread { activities: Vec<ActivityId> },
     /// Match one segment against the whole history.
     RematchSegment { segment: i64 },
     /// Solve the adaptive training plan over the requested horizon.
@@ -235,6 +239,31 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             lib.write_stream_catalog()?;
             Ok(vec![])
         }
+        Job::Reread { activities } => {
+            let failed =
+                lib.reread_activities(activities, &mut |d, t| emit("Re-reading files", d, t))?;
+            lib.recompute_stale(&mut |d, t| emit("Computing metrics", d, t))?;
+            let read: Vec<ActivityId> = activities
+                .iter()
+                .copied()
+                .filter(|a| !failed.iter().any(|f| f.id == *a))
+                .collect();
+            match_segments(lib, &read, &emit)?;
+            lib.write_stream_catalog()?;
+            if failed.is_empty() {
+                return Ok(vec![]);
+            }
+            let why: Vec<String> = failed
+                .iter()
+                .map(|f| format!("{} ({})", f.name, f.reason))
+                .collect();
+            Err(crate::ServiceError::Invalid(format!(
+                "{} of {} not read again: {}",
+                failed.len(),
+                activities.len(),
+                why.join("; ")
+            )))
+        }
         Job::RematchSegment { segment } => {
             lib.rematch_segment(*segment, &mut |d, t| emit("Matching segment", d, t))?;
             Ok(vec![])
@@ -266,6 +295,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
         Job::MatchSegments { .. } => "Segments",
         Job::ScanDuplicates => "Duplicate scan",
         Job::Recompute => "Metrics",
+        Job::Reread { .. } => "Re-read",
         Job::RematchSegment { .. } => "Segment",
         Job::PlanSolve { .. } => "Plan",
         Job::ModelRefit { .. } => "Model refit",

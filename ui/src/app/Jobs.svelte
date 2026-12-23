@@ -29,6 +29,7 @@
       running = rest;
       bumpData();
       if (p.error) note(`${p.label} failed: ${p.error}`, true);
+      else if (p.label === "Re-read") note("Read again from the original files.");
       else if (p.label === "Folder scan" && !autoImportNews(p.reports)) {
         tell("No new files to import", nothingNewDetail(p.reports));
       } else if (p.label === "Duplicate scan" && p.reports.length === 0) {

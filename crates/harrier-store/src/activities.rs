@@ -271,6 +271,30 @@ pub fn insert(conn: &Connection, a: &NewActivity) -> Result<ActivityId> {
     Ok(conn.last_insert_rowid())
 }
 
+/// Replaces what was read from an activity's recording (its start, totals,
+/// device and places) with `a`'s, keeping what the user gives it (title,
+/// sport, RPE, notes and the rest).
+pub fn set_recorded(conn: &Connection, id: ActivityId, a: &NewActivity) -> Result<()> {
+    conn.execute(
+        "UPDATE activity SET start_utc = ?2, tz_offset_s = ?3, local_date = ?4, duration_s = ?5,
+           moving_s = ?6, distance_m = ?7, ascent_m = ?8, device = ?9, places_json = ?10
+         WHERE id = ?1",
+        params![
+            id,
+            a.start_utc.timestamp(),
+            a.tz_offset_s,
+            local_date(a.start_utc, a.tz_offset_s).to_string(),
+            a.duration_s,
+            a.moving_s,
+            a.distance_m,
+            a.ascent_m,
+            a.device,
+            serde_json::to_string(&a.places)?,
+        ],
+    )?;
+    Ok(())
+}
+
 pub fn get(conn: &Connection, id: ActivityId) -> Result<Activity> {
     let row = conn
         .query_row(

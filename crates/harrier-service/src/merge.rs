@@ -355,6 +355,35 @@ impl Library {
         Ok(id)
     }
 
+    /// The merged activity `id` built again, from the activities it keeps
+    /// hidden as they are now and the plan it was built with; `None` when
+    /// it keeps no activities or no plan.
+    pub(crate) fn rebuild_merge(&self, id: ActivityId) -> Result<Option<Normalised>> {
+        let kept = merges::parts(&self.conn(), id)?;
+        let saved = merges::plan(&self.conn(), id)?;
+        let (false, Some(json)) = (kept.is_empty(), saved) else {
+            return Ok(None);
+        };
+        let plan: MergePlan =
+            serde_json::from_str(&json).map_err(harrier_store::StoreError::from)?;
+        let parts = plan
+            .parts
+            .iter()
+            .map(|p| self.load_part(p.activity))
+            .collect::<Result<Vec<_>>>()?;
+        let offsets = normalised_offsets(&plan)?;
+        let placed: Vec<(&Part, usize)> = parts.iter().zip(offsets).collect();
+        let mut merged = assemble(
+            plan.mode,
+            &placed,
+            &plan.sources,
+            &plan.laps,
+            &plan.field_choices,
+        );
+        merged.activity.places = crate::places::route_places(&merged.streams);
+        Ok(Some(merged))
+    }
+
     fn expect_merge_preview(&self, id: ActivityId) -> Result<()> {
         if activities::stage(&self.conn(), id)? == Stage::MergePreview {
             Ok(())

@@ -86,6 +86,16 @@ commands! {
         Ok(state.lib.delete_activity(id)?)
     }
 
+    /// Reads activities again from their original files, replacing what was
+    /// read before but keeping the details the user gave them; a merged
+    /// activity that keeps its parts reads them again and is built again.
+    /// Returns the job id.
+    fn activities_reread(state: &Host, ids: Vec<ActivityId>) -> AppResult<u32> {
+        Ok(state
+            .jobs
+            .submit(harrier_service::jobs::Job::Reread { activities: ids }) as u32)
+    }
+
     fn create_manual_activity(
         state: &Host,
         activity: ManualActivity,

@@ -85,6 +85,7 @@ impl Library {
                 let outcome = if options.auto && options.accepts(&m) {
                     let sets = self.sets(other.id)?;
                     let outcome = self.fold_in(&other.fields, &from, &sets, m, &options)?;
+                    harrier_store::bikes::carry_bike(&self.conn(), other.id, keep.id)?;
                     activities::delete(&self.conn(), other.id)?;
                     outcome
                 } else {

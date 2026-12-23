@@ -313,6 +313,10 @@ impl Library {
         merged.activity.athlete_id = self.athlete();
         merged.activity.places = crate::places::route_places(&merged.streams);
         let id = insert(&mut self.conn(), &merged, Stage::MergePreview)?;
+        // The bike of the previous preview, else of the first part with one.
+        for from in previous.iter().chain(&ids) {
+            harrier_store::bikes::carry_bike(&self.conn(), *from, id)?;
+        }
         if let Some(prev) = previous {
             let edited = self.activity(prev)?.fields;
             activities::update(&self.conn(), id, &edits_of(&edited))?;
@@ -362,6 +366,7 @@ impl Library {
                 activities::delete(&self.conn(), id)?;
             }
         }
+        self.apply_bike_rules(Some(&[preview]))?;
         Ok(())
     }
 

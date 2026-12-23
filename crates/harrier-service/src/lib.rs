@@ -5,6 +5,7 @@
 
 pub mod auto_import;
 pub mod backup;
+pub mod bikes;
 pub mod body_csv;
 pub mod calendar;
 pub mod chart_scripts;

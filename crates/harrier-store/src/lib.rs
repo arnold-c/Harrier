@@ -4,6 +4,8 @@
 //! transaction (`Transaction` derefs to `Connection`) and outside one.
 
 pub mod activities;
+pub mod bike_link;
+pub mod bikes;
 pub mod calendar;
 pub mod codec;
 pub mod cp;

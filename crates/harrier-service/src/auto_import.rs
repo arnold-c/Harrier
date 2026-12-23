@@ -494,6 +494,8 @@ impl Library {
             imports::unmark_duplicate(&tx, *id)?;
         }
         tx.commit()?;
+        drop(conn);
+        self.apply_bike_rules(Some(ids))?;
         Ok(())
     }
 

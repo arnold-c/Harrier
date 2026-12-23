@@ -1,10 +1,11 @@
 <script lang="ts">
   // The library: where it is, recomputing metrics, backups, and starting
   // over; and the Harrier server whose library the app shows instead of
-  // its own. A page served by a server can't move, restore or reset the
-  // library: that is done on the server's computer.
+  // its own, which can be switched for another without going back to the
+  // Mac's first. A page served by a server can't move, restore or reset
+  // the library: that is done on the server's computer.
   import { onMount } from "svelte";
-  import { api, disconnectApp, inAppShell, inTauri, servedByServer, serverVersion } from "../../api/client";
+  import { api, connectApp, disconnectApp, inAppShell, inTauri, servedByServer, serverVersion } from "../../api/client";
   import { exportLibraryDialog } from "../../app/library";
   import { askConfirm } from "../../lib/ask";
   import { chooseLocation } from "../../lib/dialog";
@@ -38,10 +39,12 @@
     if (sure) await feedback.run(() => api.resetLibrary());
   }
 
+  /** Shows another server's library: from a server's page, the app framing it connects. */
   async function connect() {
     const address = serverAddress.trim();
-    if (address && (await askConfirm(`Show the library of the Harrier server at ${address} instead of this Mac's? Harrier will restart.`, { action: "Connect" }))) {
-      await feedback.run(() => api.connectServer(address));
+    const current = served ? "this server's" : "this Mac's";
+    if (address && (await askConfirm(`Show the library of the Harrier server at ${address} instead of ${current}? Harrier will restart.`, { action: "Connect" }))) {
+      await feedback.run(() => (served ? connectApp(address) : api.connectServer(address)));
     }
   }
 
@@ -82,6 +85,7 @@
   {#if inAppShell()}
     <div class="fields">
       <label>Connection <span class="row"><span class="grow">Connected</span><button onclick={disconnect}>Use this Mac's library…</button></span></label>
+      {@render address("Other server")}
     </div>
   {/if}
 {:else if inTauri()}
@@ -89,11 +93,15 @@
     Show the library of a Harrier server, such as one on an always-on Mac reached over Tailscale, instead of this Mac's. Edits go straight to the server's library.
   </p>
   <div class="fields">
-    <label>Address
-      <span class="row">
-        <input class="grow" bind:value={serverAddress} placeholder="harrier.example.com or http://127.0.0.1:3100" onkeydown={(e) => e.key === "Enter" && connect()} />
-        <button onclick={connect} disabled={!serverAddress.trim()}>Connect…</button>
-      </span>
-    </label>
+    {@render address("Address")}
   </div>
 {/if}
+
+{#snippet address(label: string)}
+  <label>{label}
+    <span class="row">
+      <input class="grow" bind:value={serverAddress} placeholder="harrier.example.com or http://127.0.0.1:3100" onkeydown={(e) => e.key === "Enter" && connect()} />
+      <button onclick={connect} disabled={!serverAddress.trim()}>Connect…</button>
+    </span>
+  </label>
+{/snippet}

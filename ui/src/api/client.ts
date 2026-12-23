@@ -19,7 +19,7 @@ export type { DecodedResult, DecodedSeries, Streams } from "./raw";
 
 export const api = commands;
 
-export { disconnectApp, inAppShell, servedByServer, serverVersion } from "./server";
+export { connectApp, disconnectApp, inAppShell, servedByServer, serverVersion } from "./server";
 
 /**
  * True when a backend answers commands: the Tauri shell, or the

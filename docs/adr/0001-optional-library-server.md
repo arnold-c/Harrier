@@ -44,8 +44,9 @@ and ADR 0013 (`arnold-c/macrotracker`).
   its IPC scripts, read-only, into every main frame, local or remote,
   where they would stand in for the pages' HTTP transport; frames get
   none. The framing page links the two by messages: it passes the menu
-  bar's chosen items in, and the pages' menu shortcuts and requests to
-  disconnect out. If the server cannot be reached at launch, the app
+  bar's chosen items in, and the pages' menu shortcuts, zoom and
+  requests to disconnect or switch server out (a failed switch's reason
+  comes back in). If the server cannot be reached at launch, the app
   offers Retry or this Mac's library.
 - **One host per library.** The app and the server hold an exclusive
   lock on `harrier.lock` in the library folder while they have it open,

@@ -38,8 +38,26 @@ export function disconnectApp(win: Window = window): void {
 }
 
 /**
+ * Asks the Harrier app framing this page to show the server at `address`
+ * instead. The app checks that it answers, then restarts showing it, so
+ * this only settles when it does not: it rejects with the app's message.
+ */
+export function connectApp(address: string, win: Window = window): Promise<never> {
+  return new Promise((_, reject) => {
+    const answer = (e: MessageEvent) => {
+      const data = e.data as { type?: unknown; message?: unknown } | null;
+      if (e.source !== win.parent || !APP_ORIGINS.includes(e.origin) || data?.type !== "harrier-connect-failed") return;
+      win.removeEventListener("message", answer);
+      reject({ message: String(data.message) });
+    };
+    win.addEventListener("message", answer);
+    win.parent.postMessage({ type: "harrier-connect", address }, "*");
+  });
+}
+
+/**
  * Where the app's own pages come from (Tauri's local origin, or the Vite
- * dev server in development): only they may pass menu items in.
+ * dev server in development): only they may pass menu items and answers in.
  */
 export const APP_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", "http://localhost:5173"];
 

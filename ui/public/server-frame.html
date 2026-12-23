@@ -5,7 +5,7 @@
   IPC scripts (those go into the main frame only), so they talk to the
   server over HTTP as in a browser (src/api/server.ts). This page links
   them to the app: it passes the menu bar's items in, and the pages'
-  menu shortcuts, zoom and requests to disconnect out. The app sets
+  menu shortcuts, zoom and requests to disconnect or switch server out. The app sets
   window.__HARRIER_SERVER_ORIGIN__.
 -->
 <html lang="en">
@@ -50,6 +50,13 @@
       window.addEventListener("message", (e) => {
         if (e.origin !== origin || e.source !== frame.contentWindow || !e.data) return;
         if (e.data.type === "harrier-disconnect") tauri.invoke("disconnect_server", {});
+        // Another server: the app restarts showing it, or says why it can't.
+        if (e.data.type === "harrier-connect" && typeof e.data.address === "string") {
+          tauri.invoke("connect_server", { address: e.data.address }).catch((err) => {
+            const message = typeof err === "string" ? err : (err?.message ?? String(err));
+            frame.contentWindow?.postMessage({ type: "harrier-connect-failed", message }, origin);
+          });
+        }
         if (e.data.type === "harrier-menu-shortcuts") tauri.invoke("set_menu_shortcuts", { shortcuts: e.data.shortcuts });
         // Zooms the whole webview, frame included, as the app does for its own library.
         if (e.data.type === "harrier-zoom" && typeof e.data.value === "number") {

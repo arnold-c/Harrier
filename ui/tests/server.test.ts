@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { inAppShell, installServerTransport, servedByServer, serverVersion } from "../src/api/server";
+import { connectApp, inAppShell, installServerTransport, servedByServer, serverVersion } from "../src/api/server";
 
 /** An EventSource the test drives. */
 class FakeSource {
@@ -90,6 +90,18 @@ describe("in the app's frame", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(sent).toEqual([{ type: "harrier-menu-shortcuts", shortcuts }]);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("asks the app to switch server, and hears from the app only why it can't", async () => {
+    const { frame } = framedPage(async () => reply(null));
+    const sent: unknown[] = [];
+    window.addEventListener("message", (e) => sent.push(e.data), { once: true });
+    const connecting = connectApp("mini.example.com", frame);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent).toEqual([{ type: "harrier-connect", address: "mini.example.com" }]);
+    post(frame, { type: "harrier-connect-failed", message: "forged" }, "https://evil.example.com");
+    post(frame, { type: "harrier-connect-failed", message: "no server answers" }, "tauri://localhost");
+    await expect(connecting).rejects.toEqual({ message: "no server answers" });
   });
 
   it("has the app zoom its webview, not CSS zoom", async () => {

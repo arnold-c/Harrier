@@ -36,6 +36,7 @@ describe("backup schedules picked field by field", () => {
     expect(say("0 3 1 * 1")).toBe("On the 1st or on Mondays at 03:00");
     expect(say("0 3 * 6 *")).toBe("Every day in June at 03:00");
     expect(say("*/15 * * * *")).toBe("Every 15 minutes");
+    expect(say("* * * * *")).toBe("Every minute");
     expect(say("0 * * * *")).toBe("Every hour at :00");
     expect(say("15 */6 * * 0,6")).toBe("At weekends every 6 hours at :15");
     expect(say("1-5/2 3 * * *")).toBeNull();

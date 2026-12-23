@@ -1,4 +1,6 @@
-//! The host's events, sent to every open page's event stream.
+//! The host's events, sent to every open page's event stream. Finished
+//! backups are also logged, so one that ran on its own with nobody
+//! watching, or failed, shows in the server's log.
 
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -45,6 +47,9 @@ impl Broadcaster {
 
 impl Events for Broadcaster {
     fn job_progress(&self, progress: JobProgress) {
+        if let Some(line) = backup_log_line(&progress) {
+            eprintln!("harrier-server: {line}");
+        }
         self.send(JOBS_PROGRESS, progress);
     }
 
@@ -53,9 +58,50 @@ impl Events for Broadcaster {
     }
 }
 
+/// What the log says of a finished backup; `None` for other progress.
+fn backup_log_line(p: &JobProgress) -> Option<String> {
+    if !p.finished || p.label != "Backup" {
+        return None;
+    }
+    Some(match (&p.error, &p.detail) {
+        (Some(e), _) => format!("backup failed: {e}"),
+        (None, Some(detail)) => format!("backed up to {detail}"),
+        (None, None) => "backed up".into(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finished_backups_are_logged() {
+        let mut p = JobProgress {
+            job_id: 1,
+            label: "Backup".into(),
+            done: 0,
+            total: 0,
+            finished: true,
+            error: Some("/x is not in a folder this server allows: /a".into()),
+            reports: vec![],
+            detail: None,
+        };
+        assert_eq!(
+            backup_log_line(&p).unwrap(),
+            "backup failed: /x is not in a folder this server allows: /a"
+        );
+        p.error = None;
+        p.detail = Some("/a/harrier-backup-1".into());
+        assert_eq!(
+            backup_log_line(&p).unwrap(),
+            "backed up to /a/harrier-backup-1"
+        );
+        p.finished = false;
+        assert_eq!(backup_log_line(&p), None);
+        p.label = "Import".into();
+        p.finished = true;
+        assert_eq!(backup_log_line(&p), None);
+    }
 
     #[test]
     fn every_subscriber_gets_each_event_until_it_goes() {

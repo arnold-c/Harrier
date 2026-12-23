@@ -1,6 +1,7 @@
 //! The app's menu bar. Each item's id is a UI action id; choosing an item
 //! emits `MenuAction` with it. The UI owns the key bindings, so items start
-//! without accelerators and the UI sets them with `set_menu_shortcuts`.
+//! without accelerators and the UI sets them with `set_menu_shortcuts`;
+//! only Quit Harrier, which the app answers itself, keeps ⌘Q.
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -20,6 +21,13 @@ use crate::error::AppResult;
 /// "zones-…").
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct MenuAction(pub String);
+
+/// The id of Harrier's own Quit item, which takes the place of the
+/// predefined one on macOS. That one's `terminate:` ends the app without
+/// `RunEvent::ExitRequested`, so without the chance to back up first and
+/// say when that fails (see `lib.rs`); this one asks to exit, as closing
+/// the last window does.
+const QUIT: &str = "quit";
 
 /// The accelerator for one menu item, such as "Cmd+Shift+O", or none.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -90,16 +98,38 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .and_then(|i| i.as_submenu().cloned())
         .filter(|_| cfg!(target_os = "macos"));
     match app_menu {
-        Some(m) => m.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?,
+        Some(m) => {
+            m.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?;
+            replace_quit(app, &m)?;
+        }
         None => file.insert(&settings, 0)?,
     }
     add_activity_menu(app, &menu)?;
     add_athlete_menu(app, &menu)?;
     app.set_menu(menu)?;
     app.on_menu_event(|app, event| {
-        let _ = MenuAction(event.id().0.clone()).emit(app);
+        if event.id().0 == QUIT {
+            app.exit(0);
+        } else {
+            let _ = MenuAction(event.id().0.clone()).emit(app);
+        }
     });
     Ok(())
+}
+
+/// Puts Harrier's own Quit item (⌘Q) in place of the predefined one.
+fn replace_quit(app: &AppHandle, app_menu: &Submenu<Wry>) -> tauri::Result<()> {
+    let predefined = app_menu.items()?.iter().position(|i| {
+        matches!(i, MenuItemKind::Predefined(p) if p.text().is_ok_and(|t| t.starts_with("Quit")))
+    });
+    let Some(at) = predefined else {
+        return Ok(());
+    };
+    app_menu.remove_at(at)?;
+    let quit = MenuItemBuilder::with_id(QUIT, "Quit Harrier")
+        .accelerator("CmdOrCtrl+Q")
+        .build(app)?;
+    app_menu.insert(&quit, at)
 }
 
 /// The Activity menu: grouping the activities picked in the list (or the

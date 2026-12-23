@@ -67,6 +67,40 @@ pub struct Config {
 }
 
 impl Config {
+    /// The backup settings this server fixes in place of the library's,
+    /// in words, one line each: said at start-up so it is plain which
+    /// side wins. The library keeps its own settings, which apply again
+    /// once the server stops fixing them.
+    pub fn backup_overrides(&self) -> Vec<String> {
+        let instead = "in place of Settings → Library, whose own choice is kept but not used";
+        let mut lines = Vec::new();
+        if let Some(s) = self
+            .backup_schedule
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            lines.push(format!(
+                "backup schedule {s:?} (HARRIER_BACKUP_SCHEDULE), {instead}"
+            ));
+        }
+        if let Some(on) = self.backup_on_close {
+            let on = if on { "on" } else { "off" };
+            lines.push(format!(
+                "backups on close {on} (HARRIER_BACKUP_ON_CLOSE), {instead}"
+            ));
+        }
+        if let Some(keep) = self.backup_keep {
+            let kept = match keep {
+                0 => "all backups kept".to_string(),
+                1 => "only the most recent backup kept".to_string(),
+                n => format!("the {n} most recent backups kept"),
+            };
+            lines.push(format!("{kept} (HARRIER_BACKUP_KEEP), {instead}"));
+        }
+        lines
+    }
+
     /// What the server fixes about backups.
     fn backup(&self) -> Result<BackupConfig, String> {
         let roots =

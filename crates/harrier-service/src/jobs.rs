@@ -84,6 +84,10 @@ pub enum Job {
         dated: bool,
         keep: Option<u32>,
     },
+    /// A backup that ran on its own (on a schedule, on close) but could
+    /// not start, such as for want of a backup folder: recorded and
+    /// reported as a failed backup, like one that failed part way.
+    BackupRefused { why: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -328,6 +332,10 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             });
             Ok(vec![])
         }
+        Job::BackupRefused { why } => {
+            lib.record_backup(Err(why))?;
+            Err(crate::ServiceError::Invalid(why.clone()))
+        }
     })();
     let label = match job {
         Job::Import { .. } => "Import",
@@ -343,7 +351,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
         Job::RematchSegment { .. } => "Segment",
         Job::PlanSolve { .. } => "Plan",
         Job::ModelRefit { .. } => "Model refit",
-        Job::Backup { .. } => "Backup",
+        Job::Backup { .. } | Job::BackupRefused { .. } => "Backup",
     };
     let (error, reports) = match result {
         Ok(r) => (None, r),
@@ -480,7 +488,11 @@ pub(crate) mod tests {
         assert_eq!(note, "deleted 1 older backup)");
         assert!(!path.exists(), "the first backup was deleted");
         assert!(chosen.exists(), "a folder not named as a backup stays");
-        let last = lib.backup_status(&Default::default()).unwrap().last.unwrap();
+        let last = lib
+            .backup_status(&Default::default())
+            .unwrap()
+            .last
+            .unwrap();
         assert_eq!(last.path.as_deref(), Some(kept_path), "recorded");
         assert_eq!(last.removed, 1);
     }

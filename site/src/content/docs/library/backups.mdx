@@ -28,12 +28,35 @@ it failed, show at the bottom right of the window, over Settings too.
 **Last** shows how the last backup into the backup folder went, whether
 you asked for it or it ran on its own.
 
+## When backups can't run
+
+Harrier says so rather than failing quietly:
+
+- **In the settings**: a warning heads **Backups** while backups into
+  the backup folder can't run, such as when none is set but backups run
+  on a schedule or on close, or (on a
+  [server](../../server/running-a-server/#limiting-the-folders)) the
+  folder is outside the folders the server allows.
+- **As it happens**: a scheduled or on-close backup that can't start is
+  reported like one that fails part way, at the bottom right of every
+  open window, and recorded under **Last**.
+- **When Harrier opens**: the same warning, or else that the last backup
+  failed, such as the one when the library was last closed.
+- **When Harrier quits**: if the backup on close fails, Harrier says why
+  before it goes, with **Quit Anyway** or **Don't Quit** (to fix the
+  backup folder first). Once the last window has closed, it just says
+  why, then quits.
+
 ## Backing up on its own
 
 With a backup folder set, Harrier can also back up:
 
 - **On close**: tick **Back up each time Harrier quits**. Harrier waits
-  for the backup before it goes, which for a large library takes a while.
+  for the backup before it goes, which for a large library takes a
+  while, whether you quit with **Quit Harrier** (⌘Q) or close its last
+  window. Quitting from the Dock, or logging out, backs up too, but a
+  failure then can't be shown until Harrier next opens. A restart, such
+  as connecting to a server, doesn't back up.
 - **On a schedule**: tick **Back up on a schedule**, then pick each part
   from its list:
 
@@ -98,5 +121,8 @@ there, chosen by looking through the server's folders. A backup is never
 downloaded to the computer you are using, and without a backup folder
 the server's library isn't backed up. The server can limit which folders
 may be chosen, and fix the schedule, on-close choice and number kept in
-its settings file; restoring is done on the server's Mac. See
+its settings file. What it fixes there is used in place of the choices
+here, which are kept and apply again if it stops: see
+[when the two differ](../../server/running-a-server/#when-serverenv-and-the-settings-differ).
+Restoring is done on the server's Mac. See
 [Backups on the server](../../server/running-a-server/#backups-on-the-server).

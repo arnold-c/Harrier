@@ -99,6 +99,7 @@ const label = (key: FieldKey, value: string) => CHOICES[key].find((c) => c.value
 function times(f: Fields): string | null {
   const minute = Number(f.minute);
   const plainMinute = /^\d+$/.test(f.minute);
+  if (f.minute === "*" && f.hour === "*") return "every minute";
   if (f.minute.startsWith("*/") && f.hour === "*") return `every ${f.minute.slice(2)} minutes`;
   if (!plainMinute) return null;
   if (/^\d+$/.test(f.hour)) return `at ${pad(Number(f.hour))}:${pad(minute)}`;

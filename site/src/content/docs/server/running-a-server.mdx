@@ -206,14 +206,23 @@ at the first backup), then click **Choose this folder**.
 - **The schedule** keeps the server Mac's time, and runs whether or not
   anyone has the library open.
 
-Backup progress and results show at the bottom right of every open page.
+Backup progress and results show at the bottom right of every open page,
+and the server's log has a line for each backup made or failed, such as
+`harrier-server: backup failed: … is not in a folder this server allows`.
+
+If a backup on close can't start, the Harrier app says why as it quits
+and offers to stay. A browser tab can't show anything once it has
+closed, so the failure is shown the next time the library is opened,
+in the tab or the app, and under **Last**. See
+[When backups can't run](../../library/backups/#when-backups-cant-run).
 
 ### Setting them in `server.env`
 
 The schedule, on-close choice and number of backups kept can be set on
 the server instead: add them to `server.env` (or, with launchd, to the
-plist's `EnvironmentVariables`) and restart the server. They then take
-the place of the settings, which show them but can't change them.
+plist's `EnvironmentVariables`) and restart the server. See
+[when the two differ](#when-serverenv-and-the-settings-differ) for
+which is used.
 
 ```sh
 HARRIER_BACKUP_SCHEDULE="0 3 * * *"   # every day at 03:00
@@ -248,6 +257,35 @@ step (`*/15`, every 15), or a list of them separated by commas
 too. For example, `30 2 * * 1-5` is 02:30 on weekdays and `0 */6 * * *`
 every six hours. A schedule that doesn't read stops the server from
 starting, and says why in its log.
+
+### When `server.env` and the settings differ
+
+Each of the three is decided on its own, and **`server.env` always
+wins** over **Settings → Library → Backups**. Nothing is overwritten:
+the library keeps its own choice, and the server just doesn't use it.
+
+| `server.env` | Settings | What is used |
+| --- | --- | --- |
+| Not set | Anything | The settings |
+| Set | Anything | `server.env`. The settings show its value and can't change it; beneath, they show the library's own choice, kept but not used. |
+| Removed again, server restarted | Anything | The settings: the library's own choice applies again, as it was |
+
+For example, with `HARRIER_BACKUP_KEEP=14` and **Keep** set to 5 in the
+settings, the 14 most recent backups are kept, and the settings say so,
+with “the 5 most recent backups” noted as kept but not used. Remove
+`HARRIER_BACKUP_KEEP` and restart, and 5 are kept from the next backup
+on. `HARRIER_BACKUP_KEEP=0` wins too: every backup is kept, whatever
+the settings say.
+
+The server's log says, as it starts, which backup settings come from
+`server.env`, such as:
+
+```text
+harrier-server: the 14 most recent backups kept (HARRIER_BACKUP_KEEP), in place of Settings → Library, whose own choice is kept but not used
+```
+
+The values are read when the server starts: after editing `server.env`,
+restart it (`brew services restart harrier-server`).
 
 ### Limiting the folders
 
@@ -330,9 +368,11 @@ settings.
 - **"Backup failed: no backup folder is set"**, or **Last** in the
   settings saying so after a scheduled or on-close backup: choose a
   [backup folder](#choosing-the-backup-folder) on the server.
-- **"…is not in a folder this server allows"**: the backup folder is
+- **"…is not in a folder this server allows"**, also as the warning
+  heading **Settings → Library → Backups**: the backup folder is
   outside `HARRIER_BACKUP_ROOTS`, perhaps chosen before they were set.
-  Choose one inside them, or add its folder to them.
+  Every backup into it fails until you choose one inside them, or add
+  its folder to them. Nothing is written outside them meanwhile.
 - **The server stops at once with "backup schedule …"** in its log:
   `HARRIER_BACKUP_SCHEDULE` doesn't read as cron (see
   [above](#setting-them-in-serverenv)); check that it is quoted.

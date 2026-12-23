@@ -66,6 +66,9 @@ and ADR 0013 (`arnold-c/macrotracker`).
   server's folders, which `--backup-root` (`HARRIER_BACKUP_ROOTS`) can
   limit; `HARRIER_BACKUP_SCHEDULE`, `HARRIER_BACKUP_ON_CLOSE` and
   `HARRIER_BACKUP_KEEP` fix the rest in place of the library's settings.
+  They win without overwriting: the library keeps its own choices, which
+  the settings show as not used and which apply again once the server
+  stops fixing them.
 - **Some things stay in the desktop app.** Changing the library folder,
   restoring and resetting the library, and the menu bar. The server
   answers those commands with a message. (Garmin Connect's sign-in

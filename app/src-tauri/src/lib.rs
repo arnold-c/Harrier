@@ -11,12 +11,15 @@ mod state;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU8;
+use std::sync::atomic::Ordering::SeqCst;
 
+use harrier_api::Closing;
 use harrier_api::rpc::Reply;
 use serde_json::Value;
 use tauri::ipc::{Invoke, InvokeBody, InvokeError, InvokeResponseBody};
 use tauri::{AppHandle, Manager, Wry};
-use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_specta::{Builder, CollectedCommands, Commands, collect_events};
 
 use error::AppError;
@@ -176,28 +179,101 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building Harrier")
-        .run(|app, event| {
-            if let tauri::RunEvent::Exit = event {
-                back_up_on_close(app);
+        .run(|app, event| match event {
+            // A restart (connecting to a server, moving the library) is
+            // not a close: it goes ahead without a backup.
+            tauri::RunEvent::ExitRequested { code, .. } if code == Some(tauri::RESTART_EXIT_CODE) => {
+                QUITTING.store(DONE, SeqCst);
             }
+            tauri::RunEvent::ExitRequested { api, .. } => {
+                match QUITTING.compare_exchange(NOT_YET, BACKING_UP, SeqCst, SeqCst) {
+                    Ok(_) => {
+                        api.prevent_exit();
+                        quit_after_backing_up(app.clone());
+                    }
+                    // Asked again while the backup runs: it quits after.
+                    Err(BACKING_UP) => api.prevent_exit(),
+                    Err(_) => {}
+                }
+            }
+            // Ended without asking (the Dock's Quit, logging out): back up
+            // now, as it can't be put off. A failure can only be logged.
+            tauri::RunEvent::Exit if QUITTING.load(SeqCst) == NOT_YET => {
+                if let Err(why) = back_up_on_close(app) {
+                    eprintln!("Harrier: {why}");
+                }
+            }
+            _ => {}
         });
 }
 
-/// Backs up as the app quits, if the library's settings say to: this
-/// computer's library at once, before the app goes, or a server's by
-/// telling the server, which backs up itself.
-fn back_up_on_close(app: &AppHandle) {
-    let result = match (app.try_state::<AppState>(), state::saved_server(app)) {
+/// Where quitting is: the backup on close not yet run, running, or done
+/// (or given up on), when the app may go.
+static QUITTING: AtomicU8 = AtomicU8::new(NOT_YET);
+const NOT_YET: u8 = 0;
+const BACKING_UP: u8 = 1;
+const DONE: u8 = 2;
+
+/// Backs up as the app quits, if the library's settings say to, off the
+/// main thread, then quits. A backup that fails is said first: while a
+/// window is open, with the choice to stay (to change the backup folder,
+/// say); once none is, before quitting.
+fn quit_after_backing_up(app: AppHandle) {
+    std::thread::spawn(move || {
+        if let Err(why) = back_up_on_close(&app) {
+            let dialog = app
+                .dialog()
+                .message(format!(
+                    "{why}\n\nCheck the backup folder in Settings → Library → Backups."
+                ))
+                .title("Backup on close failed")
+                .kind(MessageDialogKind::Warning);
+            let quit = if app.webview_windows().is_empty() {
+                dialog
+                    .buttons(MessageDialogButtons::OkCustom("Quit".into()))
+                    .blocking_show();
+                true
+            } else {
+                dialog
+                    .buttons(MessageDialogButtons::OkCancelCustom(
+                        "Quit Anyway".into(),
+                        "Don't Quit".into(),
+                    ))
+                    .blocking_show()
+            };
+            if !quit {
+                QUITTING.store(NOT_YET, SeqCst);
+                return;
+            }
+        }
+        QUITTING.store(DONE, SeqCst);
+        app.exit(0);
+    });
+}
+
+/// Backs the library up as the app quits, if its settings say to: this
+/// computer's at once, or a server's by telling the server, which backs
+/// up itself. `Err` with why when a backup was wanted and could not be
+/// made. A server that can't be reached is only logged: whether it backs
+/// up on close is not known.
+fn back_up_on_close(app: &AppHandle) -> Result<(), String> {
+    match (app.try_state::<AppState>(), state::saved_server(app)) {
         (Some(state), _) => state
             .host
             .back_up_now_on_close()
             .map(|_| ())
-            .map_err(|e| e.to_string()),
-        (None, Some(origin)) => harrier_api::tell_server_closing(&origin),
+            .map_err(|e| format!("Harrier could not back up the library before quitting: {e}.")),
+        (None, Some(origin)) => match harrier_api::tell_server_closing(&origin) {
+            Closing::Done => Ok(()),
+            Closing::Refused(why) => {
+                Err(format!("The server could not back up its library: {why}."))
+            }
+            Closing::Unreachable(why) => {
+                eprintln!("Harrier: backing up on close: {why}");
+                Ok(())
+            }
+        },
         (None, None) => Ok(()),
-    };
-    if let Err(e) = result {
-        eprintln!("Harrier: backing up on close: {e}");
     }
 }
 

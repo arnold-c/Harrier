@@ -886,6 +886,12 @@ export type BackupStatus = {
 	/**  When the next scheduled backup is, as an RFC 3339 local time. */
 	next: string | null,
 	last: LastBackup | null,
+	/**
+	 *  Why backups into the backup folder would not run now, such as a
+	 *  folder outside the ones the host allows, or none set while backups
+	 *  run on their own.
+	 */
+	problem: string | null,
 };
 
 /**  A bike the rider keeps. */

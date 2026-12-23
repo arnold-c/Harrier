@@ -67,14 +67,15 @@ class HarrierServer < Formula
 
       # When to back up into the backup folder, as a cron schedule in this
       # Mac's time (minute hour day month weekday), and whether to back up
-      # each time a client closes. Each takes the place of its setting in
-      # Settings -> Library. Keep the quotes: the file is read by sh.
+      # each time a client closes. Each one set here wins over its setting
+      # in Settings -> Library, which is kept but not used, and applies
+      # again once removed here. Keep the quotes: the file is read by sh.
       # HARRIER_BACKUP_SCHEDULE="0 3 * * *"
       # HARRIER_BACKUP_ON_CLOSE=true
 
       # How many backups to keep: after each backup, the oldest beyond this
-      # many (of those Harrier made) are deleted. 0 keeps them all. Takes
-      # the place of the setting.
+      # many (of those Harrier made) are deleted. 0 keeps them all. Wins
+      # over the setting, as above.
       # HARRIER_BACKUP_KEEP=14
     EOS
   end

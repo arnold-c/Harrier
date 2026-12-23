@@ -1,9 +1,11 @@
 <script lang="ts">
   // Background job progress, import summaries and the duplicate prompt.
   // The toasts sit above every view and dialog, Settings included, so
-  // progress and messages show wherever they were started from.
+  // progress and messages show wherever they were started from. On
+  // opening, they also say when backups can't run, or the last one (such
+  // as the one when this library was last closed) failed.
   import { onMount } from "svelte";
-  import { onJobProgress, servedByServer } from "../api/client";
+  import { api, inTauri, onJobProgress, servedByServer } from "../api/client";
   import type { ImportReport, JobProgress } from "../api/client";
   import { notices, tell } from "../lib/ask";
   import { escapeClose } from "../lib/escape";
@@ -52,6 +54,7 @@
         if (p.reports.some((r) => r.outcome.status === "staged")) openReview().catch(() => {});
       }
     });
+    void warnOfBackups();
     const unsub = importError.subscribe((e) => e && note(e, true));
     const unNotices = notices.subscribe((n) => {
       if (n.length === 0) return;
@@ -64,6 +67,21 @@
       unNotices();
     };
   });
+
+  /** Says, once on opening, why backups can't run, or else that the last one failed. */
+  async function warnOfBackups() {
+    if (!inTauri()) return;
+    try {
+      const { problem, last } = await api.backupStatus();
+      if (problem) note(`Backups: ${problem}`, true);
+      else if (last?.error) {
+        const when = new Date(last.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+        note(`The last backup, ${when}, failed: ${last.error}`, true);
+      }
+    } catch {
+      // No library open: nothing to warn of.
+    }
+  }
 
   async function decide(report: ImportReport, policy: "skip" | "replace" | "merge" | "keep") {
     pending = pending.filter((r) => r !== report);

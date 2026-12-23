@@ -49,21 +49,23 @@ struct Args {
     backup_roots: Vec<PathBuf>,
 
     /// When to back up into the backup folder, as a cron schedule in this
-    /// computer's time, such as "0 3 * * *" for every day at 3:00. Takes
-    /// the place of the schedule set in Settings -> Library.
+    /// computer's time, such as "0 3 * * *" for every day at 3:00. Wins
+    /// over the schedule in Settings -> Library, which is kept but not
+    /// used while this is given.
     #[arg(long, env = "HARRIER_BACKUP_SCHEDULE")]
     backup_schedule: Option<String>,
 
     /// Whether to back up into the backup folder each time a client (the
-    /// app, or a browser tab) closes: true or false. Takes the place of
-    /// the choice in Settings -> Library.
+    /// app, or a browser tab) closes: true or false. Wins over the choice
+    /// in Settings -> Library, which is kept but not used while this is
+    /// given.
     #[arg(long, env = "HARRIER_BACKUP_ON_CLOSE")]
     backup_on_close: Option<bool>,
 
     /// How many backups to keep in the backup folder: after each backup,
     /// the oldest beyond this many are deleted (only those Harrier made).
-    /// 0 keeps them all. Takes the place of the choice in Settings ->
-    /// Library.
+    /// 0 keeps them all. Wins over the choice in Settings -> Library,
+    /// which is kept but not used while this is given.
     #[arg(long, env = "HARRIER_BACKUP_KEEP")]
     backup_keep: Option<u32>,
 }
@@ -98,7 +100,7 @@ fn run(args: Args) -> Result<(), String> {
         ));
     }
     let ui = args.ui.map(Ui::Folder).or_else(Ui::built_in);
-    let server = Server::start(Config {
+    let config = Config {
         library: library.clone(),
         listen: args.listen,
         origins: origins.clone(),
@@ -112,7 +114,9 @@ fn run(args: Args) -> Result<(), String> {
         backup_schedule: args.backup_schedule,
         backup_on_close: args.backup_on_close,
         backup_keep: args.backup_keep,
-    })?;
+    };
+    let overrides = config.backup_overrides();
+    let server = Server::start(config)?;
     eprintln!(
         "harrier-server {}: serving {} on http://{} for {}",
         env!("CARGO_PKG_VERSION"),
@@ -120,6 +124,9 @@ fn run(args: Args) -> Result<(), String> {
         server.addr(),
         origins.join(", ")
     );
+    for line in overrides {
+        eprintln!("harrier-server: {line}");
+    }
     server.wait();
     Ok(())
 }

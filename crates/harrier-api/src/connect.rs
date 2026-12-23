@@ -45,20 +45,44 @@ pub fn check_server(origin: &str) -> Result<String, String> {
     Ok(version["version"].as_str().unwrap_or_default().to_string())
 }
 
+/// What became of telling a server the app is closing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Closing {
+    /// It backed up, or doesn't back up on close.
+    Done,
+    /// It backs up on close but could not, and says why, such as a backup
+    /// folder outside the folders it allows.
+    Refused(String),
+    /// It could not be reached, so whether it backs up on close is not
+    /// known.
+    Unreachable(String),
+}
+
 /// Tells the server at `origin` that the app showing its pages is
 /// closing, so it backs up if its settings say to. Sent as the pages
 /// would send it, from `origin`, which the server expects.
-pub fn tell_server_closing(origin: &str) -> Result<(), String> {
-    let response = agent()
+pub fn tell_server_closing(origin: &str) -> Closing {
+    let sent = agent()
         .post(&format!("{origin}/api/invoke/back_up_on_close"))
         .header("Origin", origin)
         .header("Content-Type", "application/json")
-        .send("{}")
-        .map_err(|e| format!("Could not reach {origin}: {e}"))?;
-    match response.status().as_u16() {
-        200 => Ok(()),
-        status => Err(format!("{origin} answered {status}")),
+        .send("{}");
+    let mut response = match sent {
+        Ok(response) => response,
+        Err(e) => return Closing::Unreachable(format!("Could not reach {origin}: {e}")),
+    };
+    if response.status() == 200 {
+        return Closing::Done;
     }
+    let status = response.status().as_u16();
+    let message = response
+        .body_mut()
+        .read_to_string()
+        .ok()
+        .and_then(|body| serde_json::from_str::<serde_json::Value>(&body).ok())
+        .and_then(|v| v["message"].as_str().map(str::to_string))
+        .unwrap_or_else(|| format!("{origin} answered {status}"));
+    Closing::Refused(message)
 }
 
 fn agent() -> ureq::Agent {

@@ -384,14 +384,19 @@ fn a_page_sets_the_server_backup_folder_and_backs_up_into_it() {
 
 /// The last backup the server records, once there is one.
 fn last_backup(addr: SocketAddr) -> Value {
+    last_backup_where(addr, |last| !last.is_null())
+}
+
+/// The last backup the server records, once it is one `wanted` takes.
+fn last_backup_where(addr: SocketAddr, wanted: impl Fn(&Value) -> bool) -> Value {
     for _ in 0..200 {
         let last = invoke(addr, "backup_status", json!({})).json()["last"].clone();
-        if !last.is_null() {
+        if wanted(&last) {
             return last;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    panic!("no backup was made");
+    panic!("no such backup was recorded");
 }
 
 #[test]
@@ -451,6 +456,133 @@ fn the_server_can_fix_the_backup_options() {
 }
 
 #[test]
+fn the_servers_settings_win_and_the_librarys_are_kept_for_later() {
+    let library = tempfile::tempdir().unwrap();
+    let backups = tempfile::tempdir().unwrap();
+    let count = || {
+        std::fs::read_dir(backups.path())
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("harrier-backup-")
+            })
+            .count()
+    };
+    let back_up = |addr| {
+        let before = invoke(addr, "backup_status", json!({})).json()["last"].clone();
+        assert_eq!(invoke(addr, "back_up_library", json!({})).status, 200);
+        for _ in 0..200 {
+            if invoke(addr, "backup_status", json!({})).json()["last"] != before {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        panic!("no backup was made");
+    };
+
+    {
+        let fixed = Config {
+            backup_schedule: Some("0 3 * * *".into()),
+            backup_keep: Some(2),
+            ..config(library.path())
+        };
+        assert_eq!(
+            fixed.backup_overrides(),
+            [
+                "backup schedule \"0 3 * * *\" (HARRIER_BACKUP_SCHEDULE), in place of \
+                 Settings → Library, whose own choice is kept but not used",
+                "the 2 most recent backups kept (HARRIER_BACKUP_KEEP), in place of \
+                 Settings → Library, whose own choice is kept but not used",
+            ]
+        );
+        let server = Server::start(fixed).unwrap();
+        let addr = server.addr();
+        invoke(
+            addr,
+            "set_backup_folder",
+            json!({ "folder": backups.path() }),
+        );
+        // The library's own choices differ: saved, shown, not used.
+        let set = invoke(
+            addr,
+            "set_backup_options",
+            json!({ "backupOptions": { "schedule": "@weekly", "keep": 3 } }),
+        );
+        assert_eq!(set.status, 200);
+        let status = set.json();
+        assert_eq!(status["options"]["keep"], 3);
+        assert_eq!(status["options"]["schedule"], "@weekly");
+        assert_eq!(status["fixed_keep"], 2);
+        assert_eq!(status["fixed_schedule"], "0 3 * * *");
+        for _ in 0..4 {
+            back_up(addr);
+        }
+        assert_eq!(count(), 2, "the server's number is used");
+    }
+
+    // Without them, the library's own choices apply again.
+    let server = Server::start(config(library.path())).unwrap();
+    let addr = server.addr();
+    let status = invoke(addr, "backup_status", json!({})).json();
+    assert_eq!(status["fixed_keep"], Value::Null);
+    assert_eq!(status["options"]["keep"], 3);
+    assert!(config(library.path()).backup_overrides().is_empty());
+    for _ in 0..3 {
+        back_up(addr);
+    }
+    assert_eq!(count(), 3, "the library's number is used again");
+}
+
+#[test]
+fn a_backup_folder_outside_the_roots_is_warned_of_and_its_backups_fail() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("allowed")).unwrap();
+    let allowed = dir.path().join("allowed").canonicalize().unwrap();
+    let outside = dir.path().join("outside");
+    let library = tempfile::tempdir().unwrap();
+
+    // Chosen while the server allowed any folder.
+    {
+        let server = Server::start(config(library.path())).unwrap();
+        let set = invoke(
+            server.addr(),
+            "set_backup_folder",
+            json!({ "folder": outside }),
+        );
+        assert_eq!(set.status, 200);
+    }
+
+    let server = Server::start(Config {
+        backup_roots: vec![allowed],
+        backup_on_close: Some(true),
+        ..config(library.path())
+    })
+    .unwrap();
+    let addr = server.addr();
+    let problem = invoke(addr, "backup_status", json!({})).json()["problem"].clone();
+    let problem = problem.as_str().expect("a warning");
+    assert!(
+        problem.contains("not in a folder this server allows"),
+        "{problem}"
+    );
+
+    let closed = invoke(addr, "back_up_on_close", json!({}));
+    assert_eq!(closed.status, 400, "the closing app hears why");
+    let last = last_backup(addr);
+    assert!(
+        last["error"]
+            .as_str()
+            .unwrap()
+            .contains("not in a folder this server allows"),
+        "recorded: {last}"
+    );
+    assert!(!outside.exists(), "nothing written outside");
+}
+
+#[test]
 fn the_app_tells_the_server_it_is_closing() {
     // A known port, so the server expects its own address as the origin,
     // as harrier-server's loopback origins are.
@@ -466,15 +598,29 @@ fn the_app_tells_the_server_it_is_closing() {
         c.backup_on_close = Some(true);
     });
     let addr = s.server.addr();
+    let refused = harrier_api::tell_server_closing(&origin);
+    let harrier_api::Closing::Refused(why) = refused else {
+        panic!("no backup folder, so refused: {refused:?}");
+    };
+    assert!(why.starts_with("no backup folder is set"), "{why}");
+
     let backups = tempfile::tempdir().unwrap();
     invoke(
         addr,
         "set_backup_folder",
         json!({ "folder": backups.path() }),
     );
+    assert_eq!(
+        harrier_api::tell_server_closing(&origin),
+        harrier_api::Closing::Done
+    );
+    last_backup_where(addr, |last| last["path"].is_string());
 
-    harrier_api::tell_server_closing(&origin).unwrap();
-    assert!(last_backup(addr)["path"].is_string());
+    drop(s);
+    assert!(matches!(
+        harrier_api::tell_server_closing(&origin),
+        harrier_api::Closing::Unreachable(_)
+    ));
 }
 
 #[test]

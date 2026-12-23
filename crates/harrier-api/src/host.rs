@@ -133,10 +133,7 @@ impl Host {
         if let Some(schedule) = self.backup_options()?.cron()? {
             let (lib, jobs, config) = (self.lib.clone(), self.jobs.clone(), self.backup.clone());
             *timer = Some(Cron::start(schedule, move || {
-                // Without a folder to back up into, the try is recorded.
-                if let Err(e) = submit_backup(&lib, &jobs, &config) {
-                    let _ = lib.record_backup(Err(&e.to_string()));
-                }
+                let _ = back_up_unattended(&lib, &jobs, &config);
             }));
         }
         Ok(())
@@ -148,12 +145,14 @@ impl Host {
     }
 
     /// Queues a backup into the backup folder if backups are made when a
-    /// client closes. Returns the job id.
+    /// client closes. Returns the job id. One that can't start (no folder,
+    /// one outside the allowed folders) fails here, and is reported to
+    /// every client as a failed backup and recorded as the last.
     pub fn back_up_on_close(&self) -> harrier_service::Result<Option<u64>> {
         if !self.backup_options()?.on_close {
             return Ok(None);
         }
-        self.back_up().map(Some)
+        back_up_unattended(&self.lib, &self.jobs, &self.backup).map(Some)
     }
 
     /// Backs up into the backup folder at once, before the app quits, if
@@ -352,6 +351,20 @@ fn submit_backup(
         dated: true,
         keep,
     }))
+}
+
+/// Queues a backup that runs on its own (on a schedule, when a client
+/// closes). One that can't start is queued as refused, so it is recorded
+/// and every client hears it failed, as for one that fails part way;
+/// the error is returned too.
+fn back_up_unattended(
+    lib: &Library,
+    jobs: &Jobs,
+    config: &BackupConfig,
+) -> harrier_service::Result<u64> {
+    submit_backup(lib, jobs, config).inspect_err(|e| {
+        jobs.submit(Job::BackupRefused { why: e.to_string() });
+    })
 }
 
 /// Queues a Garmin Connect sync if there is a key to sync with.

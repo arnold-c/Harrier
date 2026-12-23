@@ -174,6 +174,10 @@ pub struct BackupStatus {
     /// When the next scheduled backup is, as an RFC 3339 local time.
     pub next: Option<String>,
     pub last: Option<LastBackup>,
+    /// Why backups into the backup folder would not run now, such as a
+    /// folder outside the ones the host allows, or none set while backups
+    /// run on their own.
+    pub problem: Option<String>,
 }
 
 /// The start of the name of each backup folder Harrier makes.
@@ -348,11 +352,22 @@ impl Library {
     /// fixes.
     pub fn backup_status(&self, config: &BackupConfig) -> Result<BackupStatus> {
         let options = self.backup_options()?;
-        let next = config
-            .apply(options.clone())
-            .cron()?
+        let effective = config.apply(options.clone());
+        let schedule = effective.cron()?;
+        let next = schedule
+            .as_ref()
             .and_then(|c| c.next_after(Local::now()))
             .map(|t| t.to_rfc3339());
+        let problem = match self.backup_folder()? {
+            Some(folder) => config.roots.check(&folder).err().map(|e| {
+                format!("Every backup will fail: {e}. Choose a backup folder inside them.")
+            }),
+            None if effective.on_close || schedule.is_some() => Some(
+                "No backup folder is set, so scheduled and on-close backups fail. Choose one."
+                    .into(),
+            ),
+            None => None,
+        };
         Ok(BackupStatus {
             options,
             fixed_schedule: config.schedule.as_ref().map(ToString::to_string),
@@ -362,6 +377,7 @@ impl Library {
             last: self
                 .setting(LAST_SETTING)?
                 .and_then(|v| serde_json::from_value(v).ok()),
+            problem,
         })
     }
 }
@@ -641,6 +657,41 @@ mod tests {
         ] {
             assert_eq!(backup_order(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn the_status_says_why_backups_would_not_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(&dir.path().join("lib")).unwrap();
+        let anywhere = BackupConfig::default();
+        assert_eq!(
+            lib.backup_status(&anywhere).unwrap().problem,
+            None,
+            "nothing to run"
+        );
+
+        let on_close = BackupOptions {
+            on_close: true,
+            ..Default::default()
+        };
+        lib.set_backup_options(&on_close).unwrap();
+        let problem = lib.backup_status(&anywhere).unwrap().problem.unwrap();
+        assert!(problem.starts_with("No backup folder is set"), "{problem}");
+
+        let outside = dir.path().join("outside");
+        lib.set_backup_folder(Some(&outside), &FolderRoots::anywhere())
+            .unwrap();
+        assert_eq!(lib.backup_status(&anywhere).unwrap().problem, None);
+        let limited = BackupConfig {
+            roots: FolderRoots::within(&[dir.path().join("allowed")]).unwrap(),
+            ..Default::default()
+        };
+        let problem = lib.backup_status(&limited).unwrap().problem.unwrap();
+        assert!(problem.starts_with("Every backup will fail"), "{problem}");
+        assert!(
+            problem.contains("not in a folder this server allows"),
+            "{problem}"
+        );
     }
 
     #[test]

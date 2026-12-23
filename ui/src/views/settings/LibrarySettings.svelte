@@ -37,6 +37,13 @@
     return current && !KEEP.includes(current) ? [...KEEP, current].sort((a, b) => a - b) : KEEP;
   });
 
+  /** The library's own schedule, in words. */
+  function scheduleText(cron: string | null | undefined): string {
+    if (!cron) return "no schedule";
+    const words = describe(cron);
+    return words ? `${words[0].toLowerCase()}${words.slice(1)}, cron ${cron}` : `cron ${cron}`;
+  }
+
   function keeping(n: number | null | undefined): string {
     return n ? `The ${n} most recent backup${n === 1 ? "" : "s"}` : "All backups";
   }
@@ -75,6 +82,8 @@
     await backupFeedback.run(async () => {
       await api.setBackupFolder(folder);
       backupFolder = folder;
+      // A folder outside the allowed ones, or none, changes the warning.
+      showBackups(await api.backupStatus());
     });
   }
 
@@ -144,6 +153,7 @@
 
 <h3>Backups</h3>
 <FeedbackLine feedback={backupFeedback} />
+{#if backups?.problem}<p class="error" role="alert">⚠ {backups.problem}</p>{/if}
 <p class="muted">
   A backup is a folder holding the database, the original files, plugins and chart scripts. With a backup folder set, each goes into a folder of its own there, named by its date and time.
   {#if served}A server's backups stay on the server: without a backup folder there is no backup.{/if}
@@ -168,24 +178,28 @@
   </label>
   {#if backups}
     <label>On close
-      <span class="row">
-        <input
-          type="checkbox"
-          checked={backups.fixed_on_close ?? backups.options.on_close ?? false}
-          disabled={backups.fixed_on_close !== null}
-          onchange={(e) => setBackupOptions({ on_close: e.currentTarget.checked })}
-        />
-        <span class="grow">
-          {served ? "Back up each time the Harrier app or a browser tab showing this library closes" : "Back up each time Harrier quits (it waits for the backup)"}
-          {#if backups.fixed_on_close !== null}<span class="muted">— set on the server (HARRIER_BACKUP_ON_CLOSE)</span>{/if}
+      <span class="stack">
+        <span class="row">
+          <input
+            type="checkbox"
+            checked={backups.fixed_on_close ?? backups.options.on_close ?? false}
+            disabled={backups.fixed_on_close !== null}
+            onchange={(e) => setBackupOptions({ on_close: e.currentTarget.checked })}
+          />
+          <span class="grow">
+            {served ? "Back up each time the Harrier app or a browser tab showing this library closes" : "Back up each time Harrier quits (it waits for the backup)"}
+          </span>
         </span>
+        {#if backups.fixed_on_close !== null}
+          {@render overridden("HARRIER_BACKUP_ON_CLOSE", backups.options.on_close ? "on" : "off")}
+        {/if}
       </span>
     </label>
     <div class="field">Schedule
       {#if backups.fixed_schedule !== null}
-        <span class="row">
-          <span class="grow">{describe(backups.fixed_schedule) ?? "A custom schedule"} (cron <code>{backups.fixed_schedule}</code>)</span>
-          <span class="muted">set on the server (HARRIER_BACKUP_SCHEDULE)</span>
+        <span class="stack">
+          <span>{describe(backups.fixed_schedule) ?? "A custom schedule"} (cron <code>{backups.fixed_schedule}</code>)</span>
+          {@render overridden("HARRIER_BACKUP_SCHEDULE", scheduleText(backups.options.schedule))}
         </span>
       {:else}
         <BackupSchedule
@@ -198,8 +212,10 @@
     <div class="field">Keep
       <span class="row">
         {#if backups.fixed_keep !== null}
-          <span class="grow">{keeping(backups.fixed_keep)}</span>
-          <span class="muted">set on the server (HARRIER_BACKUP_KEEP)</span>
+          <span class="stack grow">
+            <span>{keeping(backups.fixed_keep)}</span>
+            {@render overridden("HARRIER_BACKUP_KEEP", keeping(backups.options.keep).replace(/^./, (c) => c.toLowerCase()))}
+          </span>
         {:else}
           <select
             value={backups.options.keep ?? 0}
@@ -265,3 +281,19 @@
     </span>
   </label>
 {/snippet}
+
+<!-- A backup setting the server fixes: which side wins, and what becomes of the library's own. -->
+{#snippet overridden(variable: string, own: string)}
+  <span class="muted">
+    Set on the server by <code>{variable}</code>, which takes the place of this setting. The library's own choice ({own}) is kept, not used, and applies
+    again if the server stops setting <code>{variable}</code>.
+  </span>
+{/snippet}
+
+<style>
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+</style>

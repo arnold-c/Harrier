@@ -154,6 +154,12 @@ release version:
     echo "  jj bookmark set main -r @- && jj git push --bookmark main"
     echo "  git push origin v$VERSION"
 
+# Release notes as the release workflow writes them: revision titles
+# since the last tag, grouped by scope. `just changelog` shows what is
+# not released yet; `just changelog v0.4.1` a past release's.
+changelog tag="HEAD":
+    bash scripts/changelog.sh {{quote(tag)}}
+
 # Performance budgets (slow).
 perf:
     cargo test --release -p harrier-query --test perf -- --ignored --nocapture

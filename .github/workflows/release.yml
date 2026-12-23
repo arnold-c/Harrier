@@ -136,11 +136,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.RELEASE_TAG }}
+          # Every tag and commit, for the notes since the last release.
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v4
         with:
           name: release-assets
           path: release-assets
+
+      # GitHub's generated notes list merged pull requests, and changes
+      # land without them; these list the revision titles instead.
+      - name: Write the release notes
+        run: |
+          set -euo pipefail
+          bash scripts/changelog.sh "$RELEASE_TAG" > release-notes.md
+          cat release-notes.md
 
       - name: Attach the .dmg and harrier-server to the release
         env:
@@ -151,7 +161,7 @@ jobs:
             PRERELEASE=()
             case "$RELEASE_TAG" in *-*) PRERELEASE=(--prerelease) ;; esac
             gh release create "$RELEASE_TAG" --verify-tag "${PRERELEASE[@]}" \
-              --title "Harrier ${VERSION}" --generate-notes
+              --title "Harrier ${VERSION}" --notes-file release-notes.md
           fi
           gh release upload "$RELEASE_TAG" release-assets/* --clobber
           if [ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = "true" ]; then

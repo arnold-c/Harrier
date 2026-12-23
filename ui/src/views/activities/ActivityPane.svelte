@@ -241,7 +241,7 @@
     if (!deletable || !activity) return;
     const parts = $activityDetail?.merged_from?.length ?? 0;
     const merged = parts
-      ? ` It was merged from ${parts} activities kept hidden: deleting it deletes them too, or puts them back if set so in Settings → Import → Merging. Use Merged from… → Undo merge to get them back instead.`
+      ? ` It was merged from ${parts} activities kept hidden: deleting it deletes them too, or puts them back if set so in Settings → Library → Merging. Use Merged from… → Undo merge to get them back instead.`
       : " Its original file is kept, so it can be imported again.";
     if (!(await askConfirm(`Delete “${activity.name}”?${merged}`, { action: "Delete", danger: true }))) return;
     await api.deleteActivity(activity.id);

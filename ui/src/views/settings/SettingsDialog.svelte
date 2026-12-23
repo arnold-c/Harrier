@@ -37,8 +37,9 @@
     appearance: [AppearanceSettings, ColourThemes],
     sports: [SportSettings],
     bikes: [BikeSettings, BikeLinkSettings],
-    library: [LibrarySettings],
-    import: [AutoImportSettings, GarminSettings, FoodTrackerSettings, MatchSettings, MergeSettings],
+    // Merging applies to library activities, not only imports.
+    library: [LibrarySettings, MergeSettings],
+    import: [AutoImportSettings, GarminSettings, FoodTrackerSettings, MatchSettings],
     maps: [MapSettings],
     charts: [PageImport, ChartScripts, Plugins],
     metrics: [CustomMetrics],

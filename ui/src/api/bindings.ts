@@ -105,6 +105,55 @@ export const commands = {
 	 *  deleted on Garmin Connect.
 	 */
 	garminForgetKey: (options?: InvokeOptions) => __TAURI_INVOKE<GarminStatus>("garmin_forget_key", undefined, options),
+	/**  The athlete's bikes, by name. */
+	listBikes: (options?: InvokeOptions) => __TAURI_INVOKE<Bike[]>("list_bikes", undefined, options),
+	/**  Adds a bike, unless one of the same name starts within a month. */
+	createBike: (bike: BikeInput, options?: InvokeOptions) => __TAURI_INVOKE<Bike>("create_bike", { bike }, options),
+	/**  Changes a bike; activities outside its new dates lose it. */
+	updateBike: (id: number, bike: BikeInput, options?: InvokeOptions) => __TAURI_INVOKE<Bike>("update_bike", { id, bike }, options),
+	/**  Deletes a bike; its activities lose it here only. */
+	deleteBike: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_bike", { id }, options),
+	bikeRules: (bike: number, options?: InvokeOptions) => __TAURI_INVOKE<BikeRule[]>("bike_rules", { bike }, options),
+	createBikeRule: (bike: number, rule: RuleInput, options?: InvokeOptions) => __TAURI_INVOKE<BikeRule>("create_bike_rule", { bike, rule }, options),
+	updateBikeRule: (id: number, rule: RuleInput, options?: InvokeOptions) => __TAURI_INVOKE<BikeRule>("update_bike_rule", { id, rule }, options),
+	deleteBikeRule: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_bike_rule", { id }, options),
+	/**  The devices and sub-sports bike rides record, for rules. */
+	bikeRuleValues: (options?: InvokeOptions) => __TAURI_INVOKE<BikeRuleValues>("bike_rule_values", undefined, options),
+	/**
+	 *  Gives unassigned bike rides the bike their rules choose. Returns how
+	 *  many were assigned.
+	 */
+	applyBikeRules: (options?: InvokeOptions) => __TAURI_INVOKE<number>("apply_bike_rules", undefined, options),
+	/**  Sets the bike of activities (none with `null`), within its dates. */
+	setActivityBike: (ids: number[], bike: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_activity_bike", { ids, bike }, options),
+	/**
+	 *  The bike maintenance link: its options (without the token), both
+	 *  directions, and how the last sync went.
+	 */
+	bikeLinkStatus: (options?: InvokeOptions) => __TAURI_INVOKE<BikeLinkStatus>("bike_link_status", undefined, options),
+	/**
+	 *  Saves the link's options (a blank token keeps the kept one) and
+	 *  syncs soon.
+	 */
+	bikeLinkSet: (link: BikeLinkOptions, options?: InvokeOptions) => __TAURI_INVOKE<BikeLinkStatus>("bike_link_set", { link }, options),
+	/**
+	 *  Syncs the link now, waiting for it, and reports how it went (an
+	 *  error is also kept in the status).
+	 */
+	bikeLinkSync: (options?: InvokeOptions) => __TAURI_INVOKE<BikeLinkStatus>("bike_link_sync", undefined, options),
+	/**  Activities whose bike differs from bike maintenance's. */
+	bikeConflicts: (options?: InvokeOptions) => __TAURI_INVOKE<BikeConflict[]>("bike_conflicts", undefined, options),
+	/**  Keeps one app's bike for an activity in conflict. */
+	resolveBikeConflict: (activity: number, keep: Keep, options?: InvokeOptions) => __TAURI_INVOKE<null>("resolve_bike_conflict", { activity, keep }, options),
+	/**  Keeps a bike from bike maintenance. */
+	acceptBike: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("accept_bike", { id }, options),
+	/**
+	 *  Takes a bike from bike maintenance as one of the rider's own, not yet
+	 *  linked, which gets its activities.
+	 */
+	mergeBike: (id: number, into: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_bike", { id, into }, options),
+	/**  Deletes a bike from bike maintenance, not to be created again. */
+	dismissBike: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("dismiss_bike", { id }, options),
 	getCalendar: (from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<CalendarView>("get_calendar", { from, to }, options),
 	upsertDayNote: (note: DayNote, options?: InvokeOptions) => __TAURI_INVOKE<null>("upsert_day_note", { note }, options),
 	seasonsList: (options?: InvokeOptions) => __TAURI_INVOKE<Season[]>("seasons_list", undefined, options),
@@ -722,6 +771,158 @@ export type BacktestReport = {
 	use_rules_only_fallback: boolean,
 	summary: string,
 };
+
+/**  A bike the rider keeps. */
+export type Bike = {
+	id: number,
+	athlete_id: number,
+	/**  What the bike maintenance link names the bike by. */
+	link_id: string,
+	name: string,
+	/**  A FIT sub-sport name, such as `road` or `mountain`; may be empty. */
+	bike_type: string,
+	purchased_at: string | null,
+	retired_at: string | null,
+	created_at: string,
+	/**  When its name, type, purchase or retirement last changed. */
+	updated_at: string,
+	/**
+	 *  Came from bike maintenance and waits to be accepted, merged or
+	 *  dismissed.
+	 */
+	review: boolean,
+};
+
+/**  An activity whose bike differs from bike maintenance's. */
+export type BikeConflict = {
+	activity: Activity,
+	/**
+	 *  Bike maintenance's bike, as a bike here; `None` for no bike or one
+	 *  not here (yet).
+	 */
+	bikemaintenance_bike_id: number | null,
+	/**  Whether bike maintenance gave the activity a bike at all. */
+	bikemaintenance_has_bike: boolean,
+	bikemaintenance_set_at: string,
+	bikemaintenance_set_by: string,
+	detected_at: string,
+};
+
+/**  A bike's details as the rider edits them. */
+export type BikeInput = {
+	name?: string,
+	bike_type?: string,
+	purchased_at?: string | null,
+	retired_at?: string | null,
+};
+
+/**  The link's options, as Settings → Bike maintenance edits them. */
+export type BikeLinkOptions = {
+	enabled?: boolean,
+	/**
+	 *  The bike maintenance server's address, such as
+	 *  `https://mini.example.ts.net`.
+	 */
+	url?: string,
+	/**
+	 *  The link token from bike maintenance's overview. Blank when saving
+	 *  keeps the token already kept; it is never shown again.
+	 */
+	token?: string,
+	/**  Harrier's side: whether it sends and receives, and its batching. */
+	settings?: LinkSettings,
+	/**
+	 *  Harrier's own address, when it runs as a server, so bike
+	 *  maintenance's reviews can link to an activity.
+	 */
+	harrier_url?: string | null,
+};
+
+/**  The link as Settings → Bike maintenance shows it. */
+export type BikeLinkStatus = {
+	/**  The options, without the token. */
+	options: BikeLinkOptions,
+	token_set: boolean,
+	/**  The environment variable the token comes from, when it does. */
+	token_env: string | null,
+	/**  Bike maintenance's side as it last reported it. */
+	peer: LinkSettings | null,
+	/**  Harrier → bike maintenance, then bike maintenance → Harrier. */
+	directions: Direction[],
+	last_sync: string | null,
+	last_error: string | null,
+	counts: LinkCounts,
+};
+
+/**
+ *  A bike claims bike rides recorded by a device or of a sub-sport from
+ *  `valid_from` (inclusive) until `valid_until` (exclusive), each open when
+ *  `None`.
+ */
+export type BikeRule = {
+	id: number,
+	bike_id: number,
+	kind: RuleKind,
+	value: string,
+	valid_from: string | null,
+	valid_until: string | null,
+	created_at: string,
+};
+
+/**
+ *  The devices and sub-sports bike rides record, for choosing what a rule
+ *  claims.
+ */
+export type BikeRuleValues = {
+	devices: string[],
+	sub_sports: string[],
+};
+
+/**  Changes flow one way when the sender sends and the receiver receives. */
+export type Direction = {
+	/**  `harrier` or `bikemaintenance`. */
+	from: string,
+	to: string,
+	/**  `None` until the other app has reported its settings. */
+	sends: boolean | null,
+	receives: boolean | null,
+	batch_minutes: number | null,
+	flows: boolean,
+	/**  Which setting stops it, such as `bikemaintenance does not receive`. */
+	stopped_by: string[],
+};
+
+/**  Which app's bike a resolved conflict keeps. */
+export type Keep = "harrier" | "bikemaintenance";
+
+/**  Bikes waiting for review and activities in conflict. */
+export type LinkCounts = {
+	bikes_to_review: number,
+	conflicts: number,
+};
+
+/**  One app's side of the link. */
+export type LinkSettings = {
+	/**  Offer this app's changes to the other. */
+	send: boolean,
+	/**  Apply the other app's changes. */
+	receive: boolean,
+	/**  Send changes at once (0), or gathered every so many minutes. */
+	batch_minutes: number,
+};
+
+/**  What a rule claims, and when. */
+export type RuleInput = {
+	kind: RuleKind,
+	value: string,
+	valid_from: string | null,
+	valid_until: string | null,
+};
+
+/**  What a bike rule matches an activity by. */
+export type RuleKind = 
+/**  The recording device, as the activity names it. */
+"device" | "sub_sport";
 
 export type BodyCsvMapping = {
 	/**  Column with the date (or a combined date and time). */

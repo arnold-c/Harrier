@@ -75,6 +75,7 @@ macro_rules! commands {
 }
 
 pub mod activity;
+pub mod bikes;
 pub mod calendar;
 pub mod garmin;
 pub mod groups;
@@ -113,8 +114,8 @@ macro_rules! modules {
 
 /// Every module's commands, in the order the bindings list them.
 const MODULES: &[Module] = modules![
-    activity, library, garmin, calendar, review, merge, groups, profile, metrics, segments, layout,
-    scripts, planner, training, raw,
+    activity, library, garmin, bikes, calendar, review, merge, groups, profile, metrics, segments,
+    layout, scripts, planner, training, raw,
 ];
 
 /// Every command's name, with its arguments' names as Rust spells them

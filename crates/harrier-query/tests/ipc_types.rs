@@ -145,6 +145,15 @@ fn ipc_types() -> Types {
         .register::<harrier_service::ics::CalendarFeedStatus>()
         .register::<harrier_service::export::LiftingApp>()
         .register::<harrier_service::export::LiftingExport>()
+        .register::<harrier_core::Bike>()
+        .register::<harrier_core::BikeRule>()
+        .register::<harrier_store::bikes::BikeInput>()
+        .register::<harrier_store::bikes::RuleInput>()
+        .register::<harrier_service::bikes::BikeRuleValues>()
+        .register::<harrier_service::bike_link::BikeLinkOptions>()
+        .register::<harrier_service::bike_link::BikeLinkStatus>()
+        .register::<harrier_service::bike_link::BikeConflict>()
+        .register::<harrier_service::bike_link::Keep>()
 }
 
 #[test]

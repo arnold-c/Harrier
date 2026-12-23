@@ -4,6 +4,7 @@
 import * as d3 from "d3";
 import type { StreamChannel as Channel, DataRequest, PowerUnits, Sport } from "../api/bindings";
 import { duration } from "../lib/format";
+import { sportPaceUnit } from "../lib/pace";
 import type { ChartContext, ChartType, DataResult } from "./types";
 import { CHANNEL_COLOURS, ZONE_COLOURS, channelDisplay, errors, frame, message, pick, unitsForSports, zoneBands, zoneKindOf, zoneRange } from "./util";
 
@@ -218,7 +219,7 @@ export const distribution: ChartType<DistConfig> = {
         // Standing still has no pace.
         const counted = set.kind === "pace" ? values.filter((v) => v > 0) : values;
         return bands.map((b, i) => ({
-          label: `${b.name} (${zoneRange(set.kind, b, ctx.units)})`,
+          label: `${b.name} (${zoneRange(set.kind, b, ctx.units, sportPaceUnit(ctx.activity, ctx.units))})`,
           seconds: counted.filter((v) => v >= b.from && v < b.to).length,
           colour: ZONE_COLOURS[i % ZONE_COLOURS.length],
         }));

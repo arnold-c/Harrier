@@ -4,9 +4,11 @@
 // a brushed selection, else the whole activity. Built-in charts only, as
 // it reads `range_stats` through the host's actions.
 
-import type { RangeStats, Sport } from "../api/bindings";
+import type { RangeStats } from "../api/bindings";
 import { distance, duration, elevation, speed } from "../lib/format";
 import type { Units } from "../lib/format";
+import { speedShow } from "../lib/pace";
+import type { SpeedOf } from "../lib/pace";
 import type { ChartContext, ChosenRange, SecondsRange } from "./types";
 import { chosenLabel, chosenSpan } from "./choice";
 import { esc, nearestIndex } from "./util";
@@ -15,15 +17,17 @@ import { esc, nearestIndex } from "./util";
 export type Focus = { kind: "hover" | "chosen" | "selection"; range: SecondsRange; label?: string | null } | null;
 
 /** The pane's rows: a label and its value, for the numbers the stretch has. */
-export function statRows(s: RangeStats, units: Units, sport: Sport | null | undefined): { label: string; value: string }[] {
+export function statRows(s: RangeStats, units: Units, sport: SpeedOf): { label: string; value: string }[] {
   const ch = (c: string) => s.channels.find((x) => x.channel === c);
+  const base = typeof sport === "object" ? sport?.sport : sport;
+  const foot = base === "run" || base === "walk" || base === "hike";
   const round = (v: number | null | undefined, unit = "") => (v == null ? null : `${Math.round(v)}${unit}`);
   const rows: [string, string | null][] = [
     ["Time", duration(s.duration_s)],
     ["Moving", s.moving_s > 0 && s.moving_s < s.duration_s - 1 ? duration(s.moving_s) : null],
     ["Distance", s.distance_m ? distance(s.distance_m, units, 2) : null],
-    [sport === "run" || sport === "walk" || sport === "hike" ? "Pace" : "Speed", s.distance_m && s.duration_s > 0 ? speed(s.distance_m / s.duration_s, units, sport) : null],
-    ["GAP", s.avg_gap_speed && (sport === "run" || sport === "walk" || sport === "hike") ? speed(s.avg_gap_speed, units, sport) : null],
+    [speedShow(sport, units) === "speed" ? "Speed" : "Pace", s.distance_m && s.duration_s > 0 ? speed(s.distance_m / s.duration_s, units, sport) : null],
+    ["GAP", s.avg_gap_speed && foot ? speed(s.avg_gap_speed, units, sport) : null],
     ["HR", ch("hr")?.avg != null ? `${round(ch("hr")!.avg)} / ${round(ch("hr")!.max)} bpm` : null],
     ["Power", round(ch("power")?.avg, " W")],
     ["NP", round(s.np, " W")],
@@ -60,7 +64,7 @@ export function rangeStatsPane(ctx: ChartContext, opts: StatsPaneOptions): { el:
   el.className = "range-stats";
   const rangeStats = ctx.actions?.rangeStats;
   if (!rangeStats || !ctx.activity) return { el, destroy() {} };
-  const sport = ctx.activity.sport;
+  const sport = ctx.activity;
   const cache = new Map<string, Promise<RangeStats>>();
   let hovered: SecondsRange | null = null;
   let chosen: ChosenRange[] = [];

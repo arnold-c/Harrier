@@ -24,6 +24,10 @@ describe("formatting", () => {
     expect(weight(80, "imperial")).toBe("176.4 lb");
     expect(speed(10, "metric", "bike")).toBe("36.0 km/h");
     expect(speed(1000 / 300, "metric", "run")).toBe("5:00 /km");
+    expect(speed(1609.344 / 480, "imperial", "run")).toBe("8:00 /mi");
+    expect(speed(100 / 105, "metric", "swim")).toBe("1:45 /100m");
+    expect(speed(91.44 / 90, "imperial", "swim")).toBe("1:30 /100yd");
+    expect(speed(500 / 120, "metric", "row")).toBe("2:00 /500m");
   });
 
   it("formats metrics by unit", () => {

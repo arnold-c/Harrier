@@ -4,14 +4,18 @@
 // - text size scales only text, through the `--font-scale` CSS variable,
 //   saved as `ui_font_scale`;
 // - units, metric or imperial, saved as `units`, with overrides for
-//   sports and sub-sports saved as `units_overrides` (see units.ts).
+//   sports and sub-sports saved as `units_overrides` (see units.ts);
+// - how each sport's speed reads, as speed or pace, saved as
+//   `speed_display` (see pace.ts).
 
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { get, writable } from "svelte/store";
 import { api, inTauri } from "../api/client";
 import type { Sport } from "../api/bindings";
-import { unitPrefs } from "../state/context";
+import { bumpData, unitPrefs } from "../state/context";
 import type { Units } from "./format";
+import { parseSpeedOverrides, speedOverrides, withSpeedOverride } from "./pace";
+import type { SpeedShow } from "./pace";
 import { isUnits, parseOverrides, withOverride } from "./units";
 
 export const ZOOM_STEPS = [0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
@@ -59,9 +63,25 @@ export async function setUnitOverride(sport: Sport, subSport: string | null, u: 
   if (inTauri()) await api.settingsSet("units_overrides", overrides);
 }
 
+/**
+ * Sets or, with `null`, removes how a sport (by its key, built-in or the
+ * user's own) or one of its sub-sports reads speed. Charts draw again.
+ */
+export async function setSpeedOverride(sport: string, subSport: string | null, show: SpeedShow | null): Promise<void> {
+  const list = withSpeedOverride(get(speedOverrides), sport, subSport, show);
+  speedOverrides.set(list);
+  bumpData();
+  if (inTauri()) await api.settingsSet("speed_display", list);
+}
+
 export async function restoreUnits(): Promise<void> {
-  const [general, overrides] = await Promise.all([api.settingsGet("units"), api.settingsGet("units_overrides")]);
+  const [general, overrides, speeds] = await Promise.all([
+    api.settingsGet("units"),
+    api.settingsGet("units_overrides"),
+    api.settingsGet("speed_display"),
+  ]);
   unitPrefs.update((p) => ({ general: isUnits(general) ? general : p.general, overrides: parseOverrides(overrides) }));
+  speedOverrides.set(parseSpeedOverrides(speeds));
 }
 
 export async function restoreDisplay(): Promise<void> {

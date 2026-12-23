@@ -237,12 +237,15 @@ export function zoneKindOf(c: StreamKey): ZoneKind | null {
   return s === "hr" ? "hr" : s === "power" ? "power" : s === "speed" || s === "gap_speed" ? "pace" : null;
 }
 
-/** A zone band's range for a label: "150–170", or "6:24–5:41 /km" for pace. */
-export function zoneRange(kind: ZoneKind, band: { from: number; to: number }, units: Units): string {
+/**
+ * A zone band's range for a label: "150–170", or "6:24–5:41 /km" for pace,
+ * in `pace` (the sport's, see `scopePaceUnit`) or else per km or mile.
+ */
+export function zoneRange(kind: ZoneKind, band: { from: number; to: number }, units: Units, pace?: PaceUnit): string {
   if (kind !== "pace") return `${Math.round(band.from)}–${band.to === Infinity ? "" : Math.round(band.to)}`;
-  const metres = units === "imperial" ? 1609.344 : 1000;
-  const pace = (mps: number) => (mps > 0 && Number.isFinite(mps) ? duration(metres / mps) : "");
-  return `${pace(band.from)}–${pace(band.to)} /${units === "imperial" ? "mi" : "km"}`;
+  const unit = PACE_UNITS[pace ?? (units === "imperial" ? "mi" : "km")];
+  const text = (mps: number) => (mps > 0 && Number.isFinite(mps) ? duration(unit.metres / mps) : "");
+  return `${text(band.from)}–${text(band.to)} ${unit.label.replace(/^min/, "")}`;
 }
 
 /** Zone bands from a set's lower bounds (as worked out for a date), lowest first. */

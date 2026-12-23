@@ -13,6 +13,7 @@ import type { Autocomplete } from "../lib/autocomplete";
 import { debounce, renderMarkdown } from "../lib/markdown";
 import { WORKOUT_ZONES, distance, duration, elevation, fromKg, metric, placeName, speed, toKg } from "../lib/format";
 import type { Units } from "../lib/format";
+import { speedShow } from "../lib/pace";
 import type { ChartType, DataResult, HostActions } from "./types";
 import { esc, message } from "./util";
 
@@ -79,7 +80,7 @@ export function aetVerdict(drift: number): { found: boolean; text: string } {
 /** The AeT test stretch with its drift and what it found, if the activity has one. */
 function aetTest(m: Record<string, number>, a: ActivityDetail["activity"], u: Units): string {
   if (m.aet_drift === undefined) return "";
-  const at = [m.aet_power !== undefined ? metric(m.aet_power, "watts", u) : null, m.aet_speed !== undefined ? speed(m.aet_speed, u, a.sport) : null].filter(Boolean);
+  const at = [m.aet_power !== undefined ? metric(m.aet_power, "watts", u) : null, m.aet_speed !== undefined ? speed(m.aet_speed, u, a) : null].filter(Boolean);
   const v = aetVerdict(m.aet_drift);
   return `<div class="aet${v.found ? " found" : ""}">
     <b>AeT test</b>
@@ -97,7 +98,7 @@ export function offersAnt(m: Record<string, number>, isTest: boolean): boolean {
 /** The hardest half hour as an AnT test, if it is worth offering. */
 function antTest(m: Record<string, number>, a: ActivityDetail["activity"], u: Units): string {
   if (!offersAnt(m, a.is_test)) return "";
-  const at = [m.ant_power !== undefined ? metric(m.ant_power, "watts", u) : null, m.ant_speed !== undefined ? speed(m.ant_speed, u, a.sport) : null].filter(Boolean);
+  const at = [m.ant_power !== undefined ? metric(m.ant_power, "watts", u) : null, m.ant_speed !== undefined ? speed(m.ant_speed, u, a) : null].filter(Boolean);
   const why = a.is_test ? "Marked as a test effort." : `${Math.round(m.ant_hr_over_lthr)} bpm above your LTHR.`;
   return `<div class="aet found">
     <b>AnT test</b>
@@ -206,7 +207,7 @@ export const activitySummary: ChartType<Config> = {
         ["Moving", duration(a.moving_s)],
         ["Distance", distance(a.distance_m, u, 2)],
         ["Ascent", elevation(a.ascent_m, u)],
-        ["Speed", speed(m.avg_speed, u, a.sport)],
+        [speedShow(a, u) === "speed" ? "Speed" : "Pace", speed(m.avg_speed, u, a)],
         ...HEADLINE.filter(([k]) => m[k] !== undefined).map(([k, label, unit]) => [label, metric(m[k], unit, u)] as [string, string]),
         ...cfg.metrics.filter((k) => m[k] !== undefined).map((k) => [k, metric(m[k], "score", u)] as [string, string]),
       ];

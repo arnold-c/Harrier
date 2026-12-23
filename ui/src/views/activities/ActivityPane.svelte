@@ -19,6 +19,7 @@
   import { candidateFor, dropCandidate, routeCandidates, sessionSkippedRouteActivities, skipRouteForNow } from "../../lib/segments";
   import PageView from "../../layout/PageView.svelte";
   import { activityDetail, bumpData, clearActivitySelection, dataVersion, selectedSegment, tab, unitPrefs, xAxis } from "../../state/context";
+  import { speedOverrides } from "../../lib/pace";
   import { kindTitle } from "../../lib/groups";
   import { groups } from "../../state/groups";
   import SelectionStrip from "./SelectionStrip.svelte";
@@ -162,14 +163,17 @@
   // Rebuild the chart context only when what charts see changes, not on
   // every reload of the activity (editing notes would remount the tiles).
   const info = $derived(
-    activity ? `${activity.id}|${activity.sport}|${activityDate(activity.start_utc, activity.tz_offset_s)}|${activity.sub_sport ?? ""}` : "",
+    activity
+      ? JSON.stringify([activity.id, activity.sport, activityDate(activity.start_utc, activity.tz_offset_s), activity.sub_sport, activity.custom_sport])
+      : "",
   );
   const ctx = $derived.by(() => {
     void $xAxis;
     void $unitPrefs;
+    void $speedOverrides;
     if (!info) return null;
-    const [aid, sport, date, sub] = info.split("|");
-    return makeContext({ activity: { id: Number(aid), sport: sport as Sport, date, sub_sport: sub || null }, range: null, season: null });
+    const [id, sport, date, sub_sport, custom_sport] = JSON.parse(info) as [number, Sport, string, string | null, string | null];
+    return makeContext({ activity: { id, sport, date, sub_sport, custom_sport }, range: null, season: null });
   });
   const version = $derived($dataVersion);
 

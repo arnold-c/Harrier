@@ -10,6 +10,7 @@
   import { THRESHOLD_KINDS } from "../../lib/thresholds";
   import { boundText, boundValue, kindUnit, neededThresholds, refValue, valueText } from "../../lib/zone-rules";
   import type { Where } from "../../lib/zone-rules";
+  import { scopePaceUnit, speedOverrides } from "../../lib/pace";
   import { sportUnits } from "../../state/context";
 
   let {
@@ -41,6 +42,10 @@
 
   const where = $derived<Where>({ thresholds, sport, sub: null, date: isoDate(new Date()) });
   const units = $derived($sportUnits(sport));
+  const pace = $derived.by(() => {
+    void $speedOverrides;
+    return scopePaceUnit(sport, null, units);
+  });
   const label = (k: string) => THRESHOLD_KINDS.find((t) => t.kind === k)?.label ?? k;
 
   /** Thresholds a template needs that are not set for the sport today. */
@@ -107,14 +112,14 @@
 
     {#if template}
       <table>
-        <thead><tr><th>Zone</th><th>Starts at</th><th class="num">Today ({kindUnit(kind, units)})</th></tr></thead>
+        <thead><tr><th>Zone</th><th>Starts at</th><th class="num">Today ({kindUnit(kind, units, pace)})</th></tr></thead>
         <tbody>
           {#each template.names as name, i (i)}
             {@const value = boundValue(template.bounds[i], where)}
             <tr>
               <td>{name}</td>
-              <td class="muted">{boundText(template.bounds[i], kind, units)}</td>
-              <td class="num">{value === null ? "–" : valueText(kind, value, units) || "–"}</td>
+              <td class="muted">{boundText(template.bounds[i], kind, units, pace)}</td>
+              <td class="num">{value === null ? "–" : valueText(kind, value, units, pace) || "–"}</td>
             </tr>
           {/each}
         </tbody>

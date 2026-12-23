@@ -1,10 +1,15 @@
 <script lang="ts">
   // Units: the general system, and overrides for sports and sub-sports,
-  // such as metric everywhere but pounds for strength training.
+  // such as metric everywhere but pounds for strength training. Then how
+  // each sport reads speed: as speed, or as pace per a distance, for the
+  // user's own sports too.
   import type { Sport } from "../../api/client";
-  import { setUnitOverride, setUnits } from "../../lib/display";
+  import { setSpeedOverride, setUnitOverride, setUnits } from "../../lib/display";
   import { SPORT_LABELS, SUB_SPORTS, subSportKey, subSportLabel } from "../../lib/format";
   import type { Units } from "../../lib/format";
+  import { PACE_UNITS, SPEED_SHOWS, speedOverrides, speedShow } from "../../lib/pace";
+  import type { SpeedShow } from "../../lib/pace";
+  import { sportDef, sports, subSportsOf } from "../../lib/sports.svelte";
   import { overrideFor } from "../../lib/units";
   import { sportUnits, unitPrefs } from "../../state/context";
   import { Feedback } from "./feedback.svelte";
@@ -32,7 +37,49 @@
     save(newSport, sub, newUnits);
     newSub = "";
   }
+
+  /** Every sport not hidden, built-in ones first, then the user's own. */
+  const speedSports = $derived(sports.all.filter((d) => !d.hidden));
+  const SHOW_LABELS: Record<SpeedShow, (u: Units) => string> = {
+    speed: (u) => `Speed (${u === "imperial" ? "mph" : "km/h"})`,
+    km: () => "Pace per km",
+    mi: () => "Pace per mile",
+    "500m": () => "Pace per 500 m",
+    "100m": () => "Pace per 100 m",
+    "100yd": () => "Pace per 100 yd",
+  };
+  const showLabel = (show: SpeedShow, u: Units) => (show === "speed" ? SHOW_LABELS.speed(u) : `${SHOW_LABELS[show](u)} (${PACE_UNITS[show].label})`);
+  const subSpeedOverrides = (key: string) => $speedOverrides.filter((o) => o.sport === key && o.sub_sport !== null);
+  const speedSetting = (key: string, sub: string | null) => $speedOverrides.find((o) => o.sport === key && o.sub_sport === sub)?.show;
+  /** How a sport, or one of its sub-sports, reads without its own setting. */
+  function inheritedShow(key: string, sub: string | null): SpeedShow {
+    const base = sportDef(key)?.base ?? (key as Sport);
+    const rest = $speedOverrides.filter((o) => !(o.sport === key && o.sub_sport === sub));
+    const of = { sport: base, sub_sport: sub, custom_sport: key === base ? null : key };
+    return speedShow(of, $sportUnits(base, sub), rest);
+  }
+  function saveSpeed(key: string, sub: string | null, value: string) {
+    void feedback.run(() => setSpeedOverride(key, sub, value === INHERIT ? null : (value as SpeedShow)), "Saved.");
+  }
+
+  let newSpeedSport = $state("swim");
+  let newSpeedSub = $state("");
+  let newSpeedShow = $state<SpeedShow>("100m");
+  function addSpeedSubSport() {
+    const sub = subSportKey(newSpeedSub);
+    if (!sub) return;
+    saveSpeed(newSpeedSport, sub, newSpeedShow);
+    newSpeedSub = "";
+  }
 </script>
+
+{#snippet speedSelect(label: string, key: string, sub: string | null)}
+  {@const u = $sportUnits(sportDef(key)?.base ?? (key as Sport), sub)}
+  <select aria-label={`Speed for ${label}`} value={speedSetting(key, sub) ?? INHERIT} onchange={(e) => saveSpeed(key, sub, (e.target as HTMLSelectElement).value)}>
+    <option value={INHERIT}>Default: {showLabel(inheritedShow(key, sub), u)}</option>
+    {#each SPEED_SHOWS as s (s)}<option value={s}>{showLabel(s, u)}</option>{/each}
+  </select>
+{/snippet}
 
 <!-- `from` names where the units come from without an override: "general" or the sport. -->
 {#snippet unitsSelect(label: string, from: string, inherited: Units, value: Units | undefined, onchange: (v: string) => void)}
@@ -88,6 +135,44 @@
     <option value="imperial">Imperial</option>
   </select>
   <button onclick={addSubSport} disabled={!subSportKey(newSub)}>Add</button>
+</div>
+
+<h3>Speed and pace</h3>
+<p class="muted">
+  How each sport shows speed: as speed, or as pace, the time per distance. By default runs, walks and hikes show pace per
+  km or mile, swims per 100 m or 100 yd, rows per 500 m, and other sports speed. Your own sports follow the sport they
+  count as unless set here.
+</p>
+<table>
+  <thead><tr><th>Sport</th><th>Shown as</th></tr></thead>
+  <tbody>
+    {#each speedSports as d (d.key)}
+      <tr>
+        <td>{d.label}{d.builtin ? "" : ` (${SPORT_LABELS[d.base]})`}</td>
+        <td>{@render speedSelect(d.label, d.key, null)}</td>
+      </tr>
+      {#each subSpeedOverrides(d.key) as o (o.sub_sport)}
+        <tr>
+          <td class="sub">↳ {subSportLabel(o.sub_sport!)}</td>
+          <td>{@render speedSelect(`${d.label} · ${subSportLabel(o.sub_sport!)}`, d.key, o.sub_sport)}</td>
+        </tr>
+      {/each}
+    {/each}
+  </tbody>
+</table>
+<div class="row add">
+  <span>Set a sub-sport</span>
+  <select aria-label="Sport of the sub-sport" bind:value={newSpeedSport}>
+    {#each speedSports as d (d.key)}<option value={d.key}>{d.label}</option>{/each}
+  </select>
+  <input aria-label="Sub-sport" list="speed-sub-sports" placeholder="e.g. open_water" bind:value={newSpeedSub} onkeydown={(e) => e.key === "Enter" && addSpeedSubSport()} />
+  <datalist id="speed-sub-sports">
+    {#each subSportsOf(newSpeedSport) as s (s)}<option value={s}>{subSportLabel(s)}</option>{/each}
+  </datalist>
+  <select aria-label="How the sub-sport shows speed" bind:value={newSpeedShow}>
+    {#each SPEED_SHOWS as s (s)}<option value={s}>{showLabel(s, $unitPrefs.general)}</option>{/each}
+  </select>
+  <button onclick={addSpeedSubSport} disabled={!subSportKey(newSpeedSub)}>Add</button>
 </div>
 
 <style>

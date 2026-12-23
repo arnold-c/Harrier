@@ -3,6 +3,8 @@
 
 import type { Sport, Threshold, ThresholdKind, ZoneKind, ZoneSet } from "../api/bindings";
 import type { Units } from "./format";
+import { PACE_UNITS } from "./pace";
+import type { PaceUnit } from "./pace";
 
 /**
  * Thresholds measured on an activity, offered for saving together (from
@@ -36,8 +38,11 @@ export const THRESHOLD_KINDS: { kind: ThresholdKind; label: string }[] = [
 /** Thresholds stored as a speed and typed as a pace. */
 const isPace = (kind: ThresholdKind) => kind === "threshold_pace" || kind === "aet_pace";
 
-/** The unit a threshold is typed in. */
-export function inputUnit(kind: ThresholdKind, units: Units): string {
+/** A pace threshold's unit: `pace` when given (the sport's), else per km or mile. */
+const paceOf = (units: Units, pace?: PaceUnit): PaceUnit => pace ?? (units === "imperial" ? "mi" : "km");
+
+/** The unit a threshold is typed in; a pace in `pace`, the sport's (see `sportPaceUnit`). */
+export function inputUnit(kind: ThresholdKind, units: Units, pace?: PaceUnit): string {
   switch (kind) {
     case "ftp":
     case "cp":
@@ -47,31 +52,29 @@ export function inputUnit(kind: ThresholdKind, units: Units): string {
       return "kJ";
     case "threshold_pace":
     case "aet_pace":
-      return units === "imperial" ? "min/mi" : "min/km";
+      return PACE_UNITS[paceOf(units, pace)].label;
     default:
       return "bpm";
   }
 }
 
-const METRES = { metric: 1000, imperial: 1609.344 };
-
 /** Stored value (W, J, bpm, m/s) as typed text. */
-export function toInput(kind: ThresholdKind, value: number, units: Units): string {
+export function toInput(kind: ThresholdKind, value: number, units: Units, pace?: PaceUnit): string {
   if (kind === "w_prime") return (value / 1000).toFixed(1);
   if (isPace(kind)) {
-    const secs = Math.round(METRES[units] / value);
+    const secs = Math.round(PACE_UNITS[paceOf(units, pace)].metres / value);
     return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   }
   return String(Math.round(value));
 }
 
 /** Typed text to the stored value; `null` when it cannot be read. */
-export function fromInput(kind: ThresholdKind, text: string, units: Units): number | null {
+export function fromInput(kind: ThresholdKind, text: string, units: Units, pace?: PaceUnit): number | null {
   const t = text.trim();
   if (isPace(kind)) {
     const m = /^(\d+):(\d{1,2})$/.exec(t);
     const secs = m ? Number(m[1]) * 60 + Number(m[2]) : Number(t) * 60;
-    return Number.isFinite(secs) && secs > 0 ? METRES[units] / secs : null;
+    return Number.isFinite(secs) && secs > 0 ? PACE_UNITS[paceOf(units, pace)].metres / secs : null;
   }
   const v = Number(t.replace(",", "."));
   if (!Number.isFinite(v) || v <= 0) return null;

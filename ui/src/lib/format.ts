@@ -1,6 +1,8 @@
 // Display formatting. Values arrive in SI units; these convert for display.
 
-import type { Sport, Unit } from "../api/bindings";
+import type { Unit } from "../api/bindings";
+import { PACE_UNITS, speedShow } from "./pace";
+import type { SpeedOf } from "./pace";
 
 export type Units = "metric" | "imperial";
 
@@ -39,13 +41,17 @@ export function elevation(metres: number | null | undefined, units: Units): stri
   return units === "imperial" ? `${Math.round(metres * 3.28084)} ft` : `${Math.round(metres)} m`;
 }
 
-/** Pace for foot sports, speed otherwise. */
-export function speed(mps: number | null | undefined, units: Units, sport?: Sport | null): string {
+/**
+ * A speed as the sport reads it (see `speedShow`): as pace for foot sports
+ * (per km or mile), swimming (per 100 m or yd) and rowing (per 500 m)
+ * unless set otherwise, as speed for the rest.
+ */
+export function speed(mps: number | null | undefined, units: Units, sport?: SpeedOf): string {
   if (mps == null || !isFinite(mps) || mps <= 0) return dash;
-  const foot = sport === "run" || sport === "walk" || sport === "hike";
-  if (foot) {
-    const perUnit = units === "imperial" ? (KM_PER_MI * 1000) / mps : 1000 / mps;
-    return `${duration(perUnit)} /${units === "imperial" ? "mi" : "km"}`;
+  const show = speedShow(sport, units);
+  if (show !== "speed") {
+    const unit = PACE_UNITS[show];
+    return `${duration(unit.metres / mps)} ${unit.label.replace(/^min/, "")}`;
   }
   return units === "imperial" ? `${((mps * 3.6) / KM_PER_MI).toFixed(1)} mph` : `${(mps * 3.6).toFixed(1)} km/h`;
 }
@@ -100,7 +106,7 @@ export function parseHeight(text: string, units: Units): number | null {
 }
 
 /** Formats a metric value by its unit. */
-export function metric(value: number | null | undefined, unit: Unit, units: Units, sport?: Sport | null): string {
+export function metric(value: number | null | undefined, unit: Unit, units: Units, sport?: SpeedOf): string {
   if (value == null || !isFinite(value)) return dash;
   switch (unit) {
     case "seconds":

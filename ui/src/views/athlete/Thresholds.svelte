@@ -22,13 +22,20 @@
   } from "../../lib/thresholds";
   import { bumpData, dataVersion, sportUnits } from "../../state/context";
   import type { Units } from "../../lib/format";
+  import { scopePaceUnit, speedOverrides } from "../../lib/pace";
+  import type { PaceUnit } from "../../lib/pace";
   import { openOverlay } from "../../state/history";
 
   let thresholds = $state<Threshold[]>([]);
   let error = $state<string | null>(null);
-  /** The threshold being edited, with the units its text is typed in, which stay put if its sport changes. */
-  let editing = $state<{ t: Threshold; text: string; units: Units } | null>(null);
+  /** The threshold being edited, with the units and pace unit its text is typed in, which stay put if its sport changes. */
+  let editing = $state<{ t: Threshold; text: string; units: Units; pace: PaceUnit } | null>(null);
   const unitsOf = (t: Pick<Threshold, "sport" | "sub_sport">) => $sportUnits(t.sport, t.sub_sport);
+  /** The pace unit of a threshold's sport, as Settings → Units sets it. */
+  const paceOf = (t: Pick<Threshold, "sport" | "sub_sport">) => {
+    void $speedOverrides;
+    return scopePaceUnit(t.sport, t.sub_sport, unitsOf(t));
+  };
 
   $effect(() => {
     void $dataVersion;
@@ -42,23 +49,25 @@
     `${sport ? SPORT_LABELS[sport] : "All sports"}${sub ? ` · ${sub}` : ""}`;
 
   function add(sport: Sport | null = "bike", sub_sport: string | null = null, kind: ThresholdKind = "ftp", valid_from = isoDate(new Date())) {
+    const scope = { sport, sub_sport };
     editing = {
       t: { id: null, sport, sub_sport, kind, value: 0, valid_from, source: "manual" },
       text: "",
-      units: $sportUnits(sport, sub_sport),
+      units: unitsOf(scope),
+      pace: paceOf(scope),
     };
   }
 
   function editCell(t: Threshold) {
-    const units = unitsOf(t);
-    editing = { t: { ...t }, text: toInput(t.kind, t.value, units), units };
+    const [units, pace] = [unitsOf(t), paceOf(t)];
+    editing = { t: { ...t }, text: toInput(t.kind, t.value, units, pace), units, pace };
   }
 
   async function save() {
     if (!editing) return;
-    const value = fromInput(editing.t.kind, editing.text, editing.units);
+    const value = fromInput(editing.t.kind, editing.text, editing.units, editing.pace);
     if (value === null) {
-      error = `Enter the value in ${inputUnit(editing.t.kind, editing.units)}.`;
+      error = `Enter the value in ${inputUnit(editing.t.kind, editing.units, editing.pace)}.`;
       return;
     }
     try {
@@ -72,7 +81,9 @@
   }
 
   async function removeItem(t: Threshold) {
-    if (!t.id || !(await askConfirm(`Delete ${label(t.kind)} (${toInput(t.kind, t.value, unitsOf(t))} ${inputUnit(t.kind, unitsOf(t))}) from ${t.valid_from}?`, { action: "Delete", danger: true }))) {
+    const [units, pace] = [unitsOf(t), paceOf(t)];
+    const shown = `${toInput(t.kind, t.value, units, pace)} ${inputUnit(t.kind, units, pace)}`;
+    if (!t.id || !(await askConfirm(`Delete ${label(t.kind)} (${shown}) from ${t.valid_from}?`, { action: "Delete", danger: true }))) {
       return;
     }
     try {
@@ -128,6 +139,7 @@
   <div class="section-body">
     {#each tables as table (table.key)}
       {@const u = unitsOf(table)}
+      {@const pace = paceOf(table)}
       <div class="sport-block">
         <div class="row sport-head">
           <h4 class="grow">{sportHeading(table.sport, table.sub_sport)}</h4>
@@ -145,7 +157,7 @@
               {#each table.columns as kind (kind)}
                 <th class="num" title={label(kind)}>
                   {THRESHOLD_SHORT_LABELS[kind]}
-                  <span class="th-unit">{inputUnit(kind, u)}</span>
+                  <span class="th-unit">{inputUnit(kind, u, pace)}</span>
                 </th>
               {/each}
               <th class="col-actions"></th>
@@ -170,9 +182,9 @@
                           type="button"
                           class="cell-edit"
                           onclick={() => editCell(item)}
-                          title={`Edit ${label(kind)} (${toInput(kind, item.value, u)} ${inputUnit(kind, u)} · ${item.source})`}
+                          title={`Edit ${label(kind)} (${toInput(kind, item.value, u, pace)} ${inputUnit(kind, u, pace)} · ${item.source})`}
                         >
-                          {toInput(kind, item.value, u)}
+                          {toInput(kind, item.value, u, pace)}
                         </button>
                         <button
                           type="button"
@@ -228,7 +240,7 @@
           {#each THRESHOLD_KINDS as k (k.kind)}<option value={k.kind}>{k.label}</option>{/each}
         </select>
       </label>
-      <label>Value ({inputUnit(editing.t.kind, editing.units)}) <input bind:value={editing.text} /></label>
+      <label>Value ({inputUnit(editing.t.kind, editing.units, editing.pace)}) <input bind:value={editing.text} /></label>
       <label>Valid from <input type="date" bind:value={editing.t.valid_from} /></label>
       <div class="row"><span class="grow"></span><button type="button" onclick={() => (editing = null)}>Cancel</button><button type="button" class="primary" onclick={save}>Save</button></div>
     </div>

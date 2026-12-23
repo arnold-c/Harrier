@@ -42,7 +42,7 @@ export type JSONSchema = {
 export type Theme = "light" | "dark";
 
 /** The activity a chart on an activity page shows. */
-export type ActivityInfo = { id: number; sport: Sport; date: string; sub_sport?: string | null };
+export type ActivityInfo = { id: number; sport: Sport; date: string; sub_sport?: string | null; custom_sport?: string | null };
 
 /** A stretch of an activity in seconds after its start, such as a lap. */
 export type SecondsRange = { start_s: number; end_s: number };

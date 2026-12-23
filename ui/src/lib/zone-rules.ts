@@ -5,6 +5,7 @@
 
 import type { Sport, Threshold, ThresholdKind, ZoneBound, ZoneKind, ZoneRef } from "../api/bindings";
 import type { Units } from "./format";
+import type { PaceUnit } from "./pace";
 import { THRESHOLD_KINDS, fromInput, inputUnit, thresholdInEffect, toInput } from "./thresholds";
 
 /** What a kind's rules can take a percentage of. */
@@ -40,17 +41,18 @@ export function isFixed(b: ZoneBound): b is { value: number } {
 /** A threshold typed in the same unit as a kind's values. */
 const UNIT_OF: Record<ZoneKind, ThresholdKind> = { hr: "lthr", power: "ftp", pace: "threshold_pace" };
 
-export function kindUnit(kind: ZoneKind, units: Units): string {
-  return inputUnit(UNIT_OF[kind], units);
+/** A kind's unit; a pace in `pace`, the sport's (see `scopePaceUnit`), else per km or mile. */
+export function kindUnit(kind: ZoneKind, units: Units, pace?: PaceUnit): string {
+  return inputUnit(UNIT_OF[kind], units, pace);
 }
 
 /** A value as typed: bpm, W, or a pace; blank for a pace of nothing. */
-export function valueText(kind: ZoneKind, value: number, units: Units): string {
-  return kind === "pace" && value <= 0 ? "" : toInput(UNIT_OF[kind], value, units);
+export function valueText(kind: ZoneKind, value: number, units: Units, pace?: PaceUnit): string {
+  return kind === "pace" && value <= 0 ? "" : toInput(UNIT_OF[kind], value, units, pace);
 }
 
-export function parseValue(kind: ZoneKind, text: string, units: Units): number | null {
-  return fromInput(UNIT_OF[kind], text, units);
+export function parseValue(kind: ZoneKind, text: string, units: Units, pace?: PaceUnit): number | null {
+  return fromInput(UNIT_OF[kind], text, units, pace);
 }
 
 /** Where values are worked out: the thresholds in effect for a sport on a date. */
@@ -90,7 +92,7 @@ export function percentFor(of: ZoneRef, value: number, w: Where): number | null 
 }
 
 /** A bound in words: "80% AeT HR" or "150 bpm". */
-export function boundText(b: ZoneBound, kind: ZoneKind, units: Units): string {
-  if (isFixed(b)) return b.value <= 0 ? "0" : `${valueText(kind, b.value, units)} ${kindUnit(kind, units)}`;
+export function boundText(b: ZoneBound, kind: ZoneKind, units: Units, pace?: PaceUnit): string {
+  if (isFixed(b)) return b.value <= 0 ? "0" : `${valueText(kind, b.value, units, pace)} ${kindUnit(kind, units, pace)}`;
   return `${b.percent}% ${refLabel(b.of)}`;
 }

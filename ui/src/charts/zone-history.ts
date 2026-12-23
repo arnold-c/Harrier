@@ -6,6 +6,7 @@
 import * as d3 from "d3";
 import type { DataRequest, Sport, ZoneHistorySegment, ZoneKind } from "../api/bindings";
 import { parseDate } from "../lib/format";
+import { PACE_UNITS, scopePaceUnit } from "../lib/pace";
 import type { ChartType, DataResult } from "./types";
 import {
   ZONE_COLOURS,
@@ -147,10 +148,9 @@ export const zoneHistory: ChartType<ZoneHistoryConfig> = {
       const fmtVal = (v: number): string => {
         if (state.config.zone_kind === "pace") {
           if (v <= 0) return "–";
-          const per = units === "imperial" ? 1609.344 / v : 1000 / v;
-          const m = Math.floor(per / 60);
-          const sec = Math.round(per % 60);
-          return `${m}:${String(sec).padStart(2, "0")} ${units === "imperial" ? "/mi" : "/km"}`;
+          const unit = PACE_UNITS[scopePaceUnit(state.config.sport, null, units)];
+          const per = Math.round(unit.metres / v);
+          return `${Math.floor(per / 60)}:${String(per % 60).padStart(2, "0")} ${unit.label.replace(/^min/, "")}`;
         }
         return `${Math.round(disp.scale(v))} ${disp.unit}`;
       };
@@ -278,7 +278,7 @@ export const zoneHistory: ChartType<ZoneHistoryConfig> = {
             const col = ZONE_COLOURS[i % ZONE_COLOURS.length];
             const name = seg.zone_names[i] ?? `Z${i + 1}`;
             lines.push(
-              `<div><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${col};margin-right:5px"></span>${esc(name)}: <b>${esc(zoneRange(state.config.zone_kind, { from: fromV, to: toV }, ctx.unitsFor(state.config.sport)))}</b></div>`,
+              `<div><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${col};margin-right:5px"></span>${esc(name)}: <b>${esc(zoneRange(state.config.zone_kind, { from: fromV, to: toV }, ctx.unitsFor(state.config.sport), scopePaceUnit(state.config.sport, null, ctx.unitsFor(state.config.sport))))}</b></div>`,
             );
           }
           const markers =

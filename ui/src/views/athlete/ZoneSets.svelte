@@ -14,6 +14,7 @@
     type SourceKind,
   } from "../../lib/thresholds";
   import { boundText, boundValue, isFixed, kindUnit, valueText } from "../../lib/zone-rules";
+  import { scopePaceUnit, speedOverrides } from "../../lib/pace";
   import { bumpData, dataVersion, sportUnits } from "../../state/context";
   import ZoneSetEditor from "./ZoneSetEditor.svelte";
   import ZoneTemplatePicker from "./ZoneTemplatePicker.svelte";
@@ -101,10 +102,19 @@
     if (!b || isFixed(b)) return null;
     const v = boundValue(b, { thresholds, sport: z.sport, sub: z.sub_sport, date: z.valid_from });
     if (v === null) return null;
-    const u = $sportUnits(z.sport, z.sub_sport);
-    const txt = valueText(z.kind, v, u);
-    return txt ? `${txt} ${kindUnit(z.kind, u)}` : null;
+    const [u, pace] = unitsOf(z);
+    const txt = valueText(z.kind, v, u, pace);
+    return txt ? `${txt} ${kindUnit(z.kind, u, pace)}` : null;
   }
+
+  /** A zone set's units and pace unit, from its sport. */
+  function unitsOf(z: ZoneSet) {
+    void $speedOverrides;
+    const u = $sportUnits(z.sport, z.sub_sport);
+    return [u, scopePaceUnit(z.sport, z.sub_sport, u)] as const;
+  }
+
+  const boundLabel = (z: ZoneSet, i: number) => boundText(z.bounds[i], z.kind, ...unitsOf(z));
 
   function isGenericZoneName(name: string | undefined, index: number): boolean {
     if (!name) return true;
@@ -182,9 +192,9 @@
                             type="button"
                             class="zone-cell-btn"
                             onclick={() => (editing = $state.snapshot(z))}
-                            title={`${name ?? `Z${zi + 1}`}: starts at ${boundText(bound, z.kind, $sportUnits(z.sport, z.sub_sport))}${resolved ? ` (${resolved})` : ""} — click to edit`}
+                            title={`${name ?? `Z${zi + 1}`}: starts at ${boundLabel(z, zi)}${resolved ? ` (${resolved})` : ""} — click to edit`}
                           >
-                            <span class="zone-bound">{boundText(bound, z.kind, $sportUnits(z.sport, z.sub_sport))}</span>
+                            <span class="zone-bound">{boundLabel(z, zi)}</span>
                             {#if resolved}
                               <span class="zone-sub">{resolved}</span>
                             {:else if !isGenericZoneName(name, zi)}

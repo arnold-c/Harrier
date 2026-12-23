@@ -5,6 +5,7 @@ import {
   fromInput,
   groupThresholdsBySport,
   groupZoneSetsByKindAndSport,
+  inputUnit,
   thresholdInEffect,
   toInput,
 } from "../src/lib/thresholds";
@@ -14,6 +15,14 @@ describe("threshold input", () => {
     const mps = fromInput("threshold_pace", "4:10", "metric")!;
     expect(mps).toBeCloseTo(1000 / 250);
     expect(toInput("threshold_pace", mps, "metric")).toBe("4:10");
+  });
+
+  it("types pace in the sport's unit when given", () => {
+    // A swimmer's threshold pace (critical swim speed) per 100 m.
+    expect(inputUnit("threshold_pace", "metric", "100m")).toBe("min/100m");
+    expect(fromInput("threshold_pace", "1:40", "metric", "100m")).toBeCloseTo(1);
+    expect(toInput("threshold_pace", 1, "metric", "100m")).toBe("1:40");
+    expect(inputUnit("threshold_pace", "imperial")).toBe("min/mi");
   });
 
   it("types AeT pace as a pace", () => {

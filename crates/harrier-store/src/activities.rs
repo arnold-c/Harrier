@@ -91,24 +91,29 @@ pub enum Stage {
     MergePreview,
     /// Built from an activity group's parts for the group's page.
     Group,
+    /// Merged into another activity, and hidden while that merge stands so
+    /// it can be undone (see `merges`).
+    Merged,
 }
 
 impl Stage {
-    fn code(self) -> i64 {
+    pub(crate) fn code(self) -> i64 {
         match self {
             Stage::Library => 0,
             Stage::Review => 1,
             Stage::MergePreview => 2,
             Stage::Group => 3,
+            Stage::Merged => 4,
         }
     }
 
-    fn from_code(code: i64) -> Result<Self> {
+    pub(crate) fn from_code(code: i64) -> Result<Self> {
         match code {
             0 => Ok(Stage::Library),
             1 => Ok(Stage::Review),
             2 => Ok(Stage::MergePreview),
             3 => Ok(Stage::Group),
+            4 => Ok(Stage::Merged),
             _ => Err(StoreError::Invalid(format!("unknown stage {code}"))),
         }
     }

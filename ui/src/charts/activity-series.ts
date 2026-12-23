@@ -378,7 +378,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
     const colourOf = (ch: StreamKey) => cfg.colours?.[ch] ?? streamColour(ch);
 
     /** The distance pace is given per, chosen on the tile or following the sport. */
-    const pace = () => paceUnit(cfg.pace_unit, ctx.activity?.sport, ctx.units);
+    const pace = () => paceUnit(cfg.pace_unit, ctx.activity, ctx.units);
 
     /** A stream's display units; a field's come with its samples. */
     const display = (ch: StreamKey) =>

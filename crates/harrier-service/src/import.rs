@@ -281,7 +281,11 @@ impl Library {
                 let setup =
                     self.suggest_merge(crate::merge::MergeMode::Combine, &[existing, staged_id])?;
                 let preview_id = self.preview_merge(&setup.plan, None)?;
-                self.commit_merge(preview_id, &[existing, staged_id], true)?;
+                self.commit_merge(
+                    preview_id,
+                    &[existing, staged_id],
+                    crate::merge::MergeSources::Hide,
+                )?;
                 Ok(ImportOutcome::Replaced {
                     id: preview_id,
                     replaced: existing,

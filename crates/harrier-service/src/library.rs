@@ -340,17 +340,26 @@ impl Library {
     /// stays in the store so it can be re-imported by hand; the auto-import
     /// does not offer a deleted library activity's file again.
     /// A group it was part of is built again without it. A group's
-    /// combined activity goes with its group, not here.
+    /// combined activity goes with its group, not here. A merged activity
+    /// takes the activities hidden for it along, or puts them back (see
+    /// `merge::MERGE_DELETE_PARTS_SETTING`); a hidden one stays until its
+    /// merge is undone.
     pub fn delete_activity(&self, id: ActivityId) -> Result<()> {
         let stage = activities::stage(&self.conn(), id)?;
         match stage {
             activities::Stage::Library => {
+                self.release_merged_parts(id)?;
                 self.ignore_file_of(id, harrier_store::imports::IgnoreReason::Deleted)?;
             }
             activities::Stage::Group => {
                 return Err(ServiceError::Invalid(
                     "delete the group to delete its combined activity".into(),
                 ));
+            }
+            activities::Stage::Merged => {
+                return Err(ServiceError::Invalid(format!(
+                    "activity {id} is merged into another; undo that merge to get it back"
+                )));
             }
             activities::Stage::Review | activities::Stage::MergePreview => {}
         }

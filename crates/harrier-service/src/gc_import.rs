@@ -585,8 +585,12 @@ mod tests {
             },
         );
         let preview_id = lib.preview_merge(&plan, None).unwrap();
-        lib.commit_merge(preview_id, &[existing_id, staged_id], true)
-            .unwrap();
+        lib.commit_merge(
+            preview_id,
+            &[existing_id, staged_id],
+            crate::merge::MergeSources::Hide,
+        )
+        .unwrap();
 
         // Only the single merged activity remains; duplicate discarded
         let all = lib.list_activities(&ActivityFilter::default()).unwrap();

@@ -27,7 +27,13 @@ export type MergeHighlights = {
 export const mergeFieldHighlights = writable<MergeHighlights | null>(null);
 
 /** One merge to set up: the activities in order (the first is the base for Combine). */
-export type MergeRequest = { ids: number[]; mode: MergeMode; label: string | null; deleteSources?: boolean };
+export type MergeRequest = {
+  ids: number[];
+  mode: MergeMode;
+  label: string | null;
+  /** A duplicate pair: never kept as copies, which would count it twice. */
+  noCopies?: boolean;
+};
 
 /**
  * One merge in a queue: a request fixed up front, or a staged activity
@@ -123,7 +129,7 @@ export function duplicateMergeRequest(s: StagedActivity): MergeRequest | null {
     ids: first ? [existing.id, s.activity.id] : [s.activity.id, existing.id],
     mode: continues ? "join" : "combine",
     label: s.activity.name,
-    deleteSources: true,
+    noCopies: true,
   };
 }
 

@@ -206,11 +206,18 @@ export const commands = {
 	mergePreview: (plan: MergePlan, previous: number | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("merge_preview", { plan, previous }, options),
 	/**
 	 *  Moves a preview into the library and queues matching its segment
-	 *  efforts. Staged parts are dropped; library parts are kept as copies, or
-	 *  with `delete_sources`, deleted. Returns the job id.
+	 *  efforts. The parts are hidden so the merge can be undone, or as `how`
+	 *  says, waiting ones dropped and library ones kept or deleted. Returns
+	 *  the job id.
 	 */
-	mergeCommit: (preview: number, sources: number[], deleteSources: boolean, options?: InvokeOptions) => __TAURI_INVOKE<number>("merge_commit", { preview, sources, deleteSources }, options),
+	mergeCommit: (preview: number, sources: number[], how: MergeSources, options?: InvokeOptions) => __TAURI_INVOKE<number>("merge_commit", { preview, sources, how }, options),
 	mergeDiscard: (preview: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_discard", { preview }, options),
+	/**
+	 *  Undoes the merge that made an activity: the activities it was merged
+	 *  from go back to the library or the review list, and it is deleted.
+	 *  Returns them.
+	 */
+	mergeUndo: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<number[]>("merge_undo", { id }, options),
 	/**  Every group, the latest first. */
 	groupsList: (options?: InvokeOptions) => __TAURI_INVOKE<GroupView[]>("groups_list", undefined, options),
 	/**
@@ -525,6 +532,13 @@ export type ActivityDetail = {
 	channels: StreamChannel[],
 	has_route_segment?: boolean,
 	route_proposal_skipped?: boolean,
+	/**
+	 *  For a merged activity, the activities it was merged from, kept
+	 *  hidden so the merge can be undone, in plan order.
+	 */
+	merged_from?: Activity[],
+	/**  For an activity hidden for a merge, the merged activity. */
+	merged_into?: number | null,
 };
 
 /**  Narrows an activity listing. Empty fields do not filter. */
@@ -2040,6 +2054,18 @@ export type MergeSetup = {
 	/**  Per-section metadata comparison, conflict flags and recommendations. */
 	fields?: MergeFieldProposal[],
 };
+
+/**  What committing a merge does with the activities it was built from. */
+export type MergeSources = 
+/**
+ *  Hide them, library and waiting ones alike, so the merge can be
+ *  undone.
+ */
+"hide" | 
+/**  Keep library activities as copies; waiting ones are dropped. */
+"keep" | 
+/**  Delete them. */
+"delete";
 
 /**  A stream some of the parts have. */
 export type MergeStream = {

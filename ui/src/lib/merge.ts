@@ -5,7 +5,19 @@
 // calls Combine "Stack" (it deepens an activity) and Join "Extend" (it
 // lengthens one).
 
-import type { Activity, Alignment, LapRule, LapSource, MergeFieldChoice, MergeFieldProposal, MergeMode, MergePlan, MergeStream, PartLaps } from "../api/bindings";
+import type {
+  Activity,
+  Alignment,
+  LapRule,
+  LapSource,
+  MergeFieldChoice,
+  MergeFieldProposal,
+  MergeMode,
+  MergePlan,
+  MergeSources,
+  MergeStream,
+  PartLaps,
+} from "../api/bindings";
 import { duration } from "./format";
 
 export type MergeLabel = { group: string; order: number | null };
@@ -116,6 +128,31 @@ export function suggestGroups(activities: Activity[], labels: Record<number, str
       labels,
     );
 }
+
+/** What committing a merge does with its parts, saved as this setting. */
+export const MERGE_SOURCES_SETTING = "merge_sources";
+/** Whether deleting a merged activity deletes its hidden parts (else puts them back), saved as this setting. */
+export const MERGE_DELETE_PARTS_SETTING = "merge_delete_parts";
+
+/** The saved choice of what a merge does with its parts: hide them unless set otherwise. */
+export function parseMergeSources(v: unknown): MergeSources {
+  return v === "keep" || v === "delete" ? v : "hide";
+}
+
+/**
+ * What a merge does with its parts: as saved, but a duplicate pair is
+ * never kept as copies (`noCopies`), which would count it twice.
+ */
+export function mergeSourcesFor(saved: MergeSources, noCopies: boolean): MergeSources {
+  return noCopies && saved === "keep" ? "hide" : saved;
+}
+
+/** What the UI calls each choice of what a merge does with its parts. */
+export const MERGE_SOURCES_LABELS: Record<MergeSources, string> = {
+  hide: "Hide them, so the merge can be undone",
+  keep: "Keep library activities as copies",
+  delete: "Delete them",
+};
 
 /** What the UI calls each mode. */
 export const MODE_LABELS: Record<MergeMode, string> = {

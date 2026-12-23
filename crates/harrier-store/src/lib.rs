@@ -11,6 +11,7 @@ pub mod codec;
 pub mod cp;
 pub mod groups;
 pub mod imports;
+pub mod merges;
 pub mod metrics;
 mod migrations;
 pub mod planned;

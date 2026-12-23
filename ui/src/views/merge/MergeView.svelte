@@ -5,7 +5,7 @@
   // after another.
   import { onDestroy, onMount, untrack } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
-  import type { MergeField, MergeFieldChoice, MergeMode, MergePlan, MergeSetup, StreamChannel } from "../../api/client";
+  import type { MergeField, MergeFieldChoice, MergeMode, MergePlan, MergeSetup, MergeSources, StreamChannel } from "../../api/client";
   import { acceptStaged, loadStaged, mergeFieldHighlights, staged } from "../../app/review";
   import type { MergeFieldHighlight, MergeRequest } from "../../app/review";
   import { bindings, onActions, shortcutHint } from "../../app/actions";
@@ -18,8 +18,12 @@
     joinGaps,
     lapKey,
     lapOptions,
+    MERGE_SOURCES_LABELS,
+    MERGE_SOURCES_SETTING,
+    mergeSourcesFor,
     MODE_LABELS,
     moved,
+    parseMergeSources,
     nextFieldChoice,
     partStretch,
     relativeOffsets,
@@ -49,6 +53,7 @@
   } = $props();
 
   const MODES: MergeMode[] = ["combine", "join"];
+  const MERGE_SOURCES: MergeSources[] = ["hide", "keep", "delete"];
   /** Channels the alignment chart can show, most telling first. */
   const CHART_CHANNELS: StreamChannel[] = ["power", "hr", "cadence", "speed", "alt"];
   const NUDGES = [-60, -10, -1, 1, 10, 60];
@@ -81,7 +86,8 @@
   const shownPart = $derived(pickedPart !== null && (mode === "combine" || preview === null) ? pickedPart : null);
   /** The plan the preview was built from. */
   let built = $state<string | null>(null);
-  let deleteSources = $state(untrack(() => request.deleteSources ?? false));
+  /** What committing does with the parts: the saved choice until changed here. */
+  let sourcesHow = $state<MergeSources>("hide");
   let busy = $state(false);
   let error = $state<string | null>(null);
   let finished = false;
@@ -151,9 +157,7 @@
 
   onMount(() => {
     if (!inTauri()) return;
-    if (request.deleteSources === undefined) {
-      api.settingsGet("merge_delete_sources").then((v) => (deleteSources = v === true));
-    }
+    api.settingsGet(MERGE_SOURCES_SETTING).then((v) => (sourcesHow = mergeSourcesFor(parseMergeSources(v), request.noCopies ?? false)));
     suggest(true);
     return onActions({ "merge-mode-toggle": toggleMode, "merge-commit": commitIfReady });
   });
@@ -317,11 +321,11 @@
     run(async () => {
       if (preview === null || stale) await buildPreview();
       if (preview === null) return;
-      // Staged parts always go; library parts only when deleted.
-      const removed = deleteSources ? [...order] : [...incoming];
-      await api.mergeCommit(preview, order, deleteSources);
+      // Every part goes out of reach, hidden or deleted, but library ones kept as copies.
+      const removed = sourcesHow === "keep" ? [...incoming] : [...order];
+      await api.mergeCommit(preview, order, sourcesHow);
       finished = true;
-      notify(mergedMessage(deleteSources ? [] : inLibrary));
+      notify(mergedMessage(sourcesHow === "keep" ? inLibrary : []));
       // The Activities tab shows the merged activity next.
       selectedActivity.set(preview);
       await loadStaged();
@@ -337,6 +341,7 @@
 
   /** What the user should know after merging, keeping `kept` as copies. */
   function mergedMessage(kept: number[]): string {
+    if (sourcesHow === "hide") return "Merged. To undo it, open the merged activity's Merged from button.";
     if (kept.length === 0) return "Merged.";
     const one = kept.length === 1;
     const tests = kept.some((id) => (setup?.test_intervals[order.indexOf(id)] ?? 0) > 0);
@@ -658,13 +663,22 @@
               </details>
             {/if}
           {/if}
-          {#if inLibrary.length}
-            <label class="check">
-              <input type="checkbox" bind:checked={deleteSources} />
-              Delete the {inLibrary.length} library {inLibrary.length === 1 ? "activity" : "activities"} after merging
-            </label>
-            <p class="muted">Otherwise they are kept as copies for you to delete. New activities from the review are always replaced by the merge.</p>
-          {/if}
+          <label class="sources-how">After merging, the {order.length} activities merged
+            <select bind:value={sourcesHow} disabled={busy}>
+              {#each MERGE_SOURCES as s (s)}
+                <option value={s} disabled={s === "keep" && (request.noCopies ?? false)}>{MERGE_SOURCES_LABELS[s]}</option>
+              {/each}
+            </select>
+          </label>
+          <p class="muted">
+            {#if sourcesHow === "hide"}
+              They leave the lists, training load and CP fits, and come back if you undo the merge from the merged activity.
+            {:else if sourcesHow === "keep"}
+              Library activities stay as copies for you to delete; new activities from the review are replaced by the merge.
+            {:else}
+              They are deleted; their files stay in the library and can be read again from Settings → Auto-import → Ignored files.
+            {/if}
+          </p>
         </div>
       {/snippet}
       {#if shownPart !== null}
@@ -761,10 +775,9 @@
   td {
     padding: 2px 4px;
   }
-  .check {
-    display: flex;
-    gap: 6px;
-    align-items: center;
+  .sources-how {
+    display: grid;
+    gap: 4px;
   }
   .stale {
     margin: 0;

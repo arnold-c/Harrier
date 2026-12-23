@@ -166,7 +166,7 @@ impl Library {
                 (Some(a), _) => {
                     match activities::stage(&conn, a)? {
                         Stage::Library | Stage::Review => {}
-                        Stage::MergePreview | Stage::Group => {
+                        Stage::MergePreview | Stage::Group | Stage::Merged => {
                             return invalid("only library activities can be grouped");
                         }
                     }

@@ -30,6 +30,13 @@ pub struct ActivityDetail {
     pub has_route_segment: bool,
     #[serde(default)]
     pub route_proposal_skipped: bool,
+    /// For a merged activity, the activities it was merged from, kept
+    /// hidden so the merge can be undone, in plan order.
+    #[serde(default)]
+    pub merged_from: Vec<Activity>,
+    /// For an activity hidden for a merge, the merged activity.
+    #[serde(default)]
+    pub merged_into: Option<ActivityId>,
 }
 
 commands! {
@@ -52,6 +59,8 @@ commands! {
             channels: lib.available_channels(id)?,
             has_route_segment: lib.activity_has_route_segment(id)?,
             route_proposal_skipped: lib.is_route_proposal_skipped(id)?,
+            merged_from: lib.merged_from(id)?,
+            merged_into: lib.merged_into(id)?,
         })
     }
 

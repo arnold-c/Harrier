@@ -1,8 +1,9 @@
-//! Merging activities: suggest a plan, preview it, commit or discard it.
+//! Merging activities: suggest a plan, preview it, commit or discard it,
+//! and undo it.
 
 use harrier_core::ActivityId;
 use harrier_service::jobs::Job;
-use harrier_service::merge::{MergeMode, MergePlan, MergeSetup};
+use harrier_service::merge::{MergeMode, MergePlan, MergeSetup, MergeSources};
 
 use crate::{AppResult, Host};
 
@@ -28,15 +29,16 @@ commands! {
     }
 
     /// Moves a preview into the library and queues matching its segment
-    /// efforts. Staged parts are dropped; library parts are kept as copies, or
-    /// with `delete_sources`, deleted. Returns the job id.
+    /// efforts. The parts are hidden so the merge can be undone, or as `how`
+    /// says, waiting ones dropped and library ones kept or deleted. Returns
+    /// the job id.
     fn merge_commit(
         state: &Host,
         preview: ActivityId,
         sources: Vec<ActivityId>,
-        delete_sources: bool,
+        how: MergeSources,
     ) -> AppResult<u32> {
-        state.lib.commit_merge(preview, &sources, delete_sources)?;
+        state.lib.commit_merge(preview, &sources, how)?;
         Ok(state.jobs.submit(Job::MatchSegments {
             activities: vec![preview],
         }) as u32)
@@ -44,5 +46,12 @@ commands! {
 
     fn merge_discard(state: &Host, preview: ActivityId) -> AppResult<()> {
         Ok(state.lib.discard_merge_preview(preview)?)
+    }
+
+    /// Undoes the merge that made an activity: the activities it was merged
+    /// from go back to the library or the review list, and it is deleted.
+    /// Returns them.
+    fn merge_undo(state: &Host, id: ActivityId) -> AppResult<Vec<ActivityId>> {
+        Ok(state.lib.undo_merge(id)?)
     }
 }

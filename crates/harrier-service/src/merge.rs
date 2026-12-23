@@ -10,7 +10,8 @@
 //! A merge is first built as a preview, an activity outside the library
 //! that every page can show, and only joins the library when committed.
 //! Test intervals of the parts carry over, recomputed from the merged
-//! streams.
+//! streams. By default the parts are then hidden rather than deleted, so
+//! the merge can be undone (see `undo`).
 
 use std::collections::BTreeMap;
 
@@ -21,6 +22,7 @@ use harrier_import::Normalised;
 use harrier_store::activities::{self, ActivityPatch, Stage};
 use harrier_store::cp::TestInterval;
 use harrier_store::imports::IgnoreReason;
+use harrier_store::merges::{self, MergedPart};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -28,7 +30,23 @@ use crate::import::insert;
 use crate::{Library, Result, ServiceError};
 
 mod laps;
+mod undo;
 pub use laps::{LapRule, LapSource, PartLaps};
+pub use undo::MERGE_DELETE_PARTS_SETTING;
+
+/// What committing a merge does with the activities it was built from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeSources {
+    /// Hide them, library and waiting ones alike, so the merge can be
+    /// undone.
+    #[default]
+    Hide,
+    /// Keep library activities as copies; waiting ones are dropped.
+    Keep,
+    /// Delete them.
+    Delete,
+}
 
 /// The longest merged activity, in seconds, so a mistyped offset cannot
 /// build enormous streams.
@@ -223,6 +241,11 @@ impl Library {
                     "a group's combined activity cannot be merged".into(),
                 ));
             }
+            Stage::Merged => {
+                return Err(ServiceError::Invalid(format!(
+                    "activity {id} is already merged into another; undo that merge first"
+                )));
+            }
         }
         self.load_part(id)
     }
@@ -313,6 +336,9 @@ impl Library {
         merged.activity.athlete_id = self.athlete();
         merged.activity.places = crate::places::route_places(&merged.streams);
         let id = insert(&mut self.conn(), &merged, Stage::MergePreview)?;
+        // Kept with the merged activity, to build it again from its parts.
+        let plan_json = serde_json::to_string(plan).map_err(harrier_store::StoreError::from)?;
+        merges::save_plan(&self.conn(), id, &plan_json)?;
         // The bike of the previous preview, else of the first part with one.
         for from in previous.iter().chain(&ids) {
             harrier_store::bikes::carry_bike(&self.conn(), *from, id)?;
@@ -339,15 +365,16 @@ impl Library {
         }
     }
 
-    /// Moves a merge preview into the library. Staged parts are dropped and
-    /// their files not offered again; library parts are kept as copies for
-    /// the user to delete, or with `delete_sources`, deleted. Segment
-    /// efforts of the merged activity are still to be matched.
+    /// Moves a merge preview into the library, doing with the parts, in
+    /// plan order, as `how` says: hiding them all so the merge can be
+    /// undone, or dropping waiting ones and keeping or deleting library
+    /// ones. Files of dropped parts are not offered again. Segment efforts
+    /// of the merged activity are still to be matched.
     pub fn commit_merge(
         &self,
         preview: ActivityId,
         sources: &[ActivityId],
-        delete_sources: bool,
+        how: MergeSources,
     ) -> Result<()> {
         self.expect_merge_preview(preview)?;
         let stages = sources
@@ -355,17 +382,27 @@ impl Library {
             .map(|id| Ok((*id, activities::stage(&self.conn(), *id)?)))
             .collect::<Result<Vec<_>>>()?;
         activities::set_stage(&self.conn(), preview, Stage::Library)?;
+        let mut hidden = Vec::new();
         for (id, stage) in stages {
-            let drop = match stage {
-                Stage::Review => true,
-                Stage::Library => delete_sources,
-                Stage::MergePreview | Stage::Group => false,
-            };
-            if drop {
-                self.ignore_file_of(id, IgnoreReason::Merged)?;
-                activities::delete(&self.conn(), id)?;
+            if !matches!(stage, Stage::Library | Stage::Review) {
+                continue;
+            }
+            match how {
+                MergeSources::Hide => {
+                    activities::set_stage(&self.conn(), id, Stage::Merged)?;
+                    hidden.push(MergedPart {
+                        part: id,
+                        prior: stage,
+                    });
+                }
+                MergeSources::Keep if stage == Stage::Library => {}
+                MergeSources::Keep | MergeSources::Delete => {
+                    self.ignore_file_of(id, IgnoreReason::Merged)?;
+                    activities::delete(&self.conn(), id)?;
+                }
             }
         }
+        merges::add_parts(&self.conn(), preview, &hidden)?;
         self.apply_bike_rules(Some(&[preview]))?;
         Ok(())
     }
@@ -1614,7 +1651,8 @@ mod tests {
         );
 
         // Committing keeps the library ride as a copy and drops the staged ski.
-        lib.commit_merge(third, &[ride, ski], false).unwrap();
+        lib.commit_merge(third, &[ride, ski], MergeSources::Keep)
+            .unwrap();
         let listed: Vec<ActivityId> = lib
             .list_activities(&Default::default())
             .unwrap()
@@ -1629,7 +1667,7 @@ mod tests {
             ImportOutcome::Ignored
         );
         assert!(
-            lib.commit_merge(second, &[], false).is_err(),
+            lib.commit_merge(second, &[], MergeSources::Keep).is_err(),
             "committed once"
         );
     }
@@ -1712,10 +1750,12 @@ mod tests {
         let preview = lib.preview_merge(&setup.plan, None).unwrap();
         assert!(lib.discard_merge_preview(ids[0]).is_err());
 
-        lib.commit_merge(preview, &ids, true).unwrap();
+        lib.commit_merge(preview, &ids, MergeSources::Delete)
+            .unwrap();
         let listed = lib.list_activities(&Default::default()).unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].id, preview);
+        assert!(ids.iter().all(|id| lib.activity(*id).is_err()));
         assert_eq!(lib.ignored_files().unwrap().len(), 2);
         assert!(
             lib.ignored_files()

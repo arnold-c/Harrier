@@ -115,11 +115,26 @@ merged streams (power may now come from another recording).
 
 </Steps>
 
-Staged parts disappear once merged (their files go on the ignore list).
-Library parts are **kept as copies** for you to delete, or deleted — choose
-in **Settings → Import → Merging → Library activities merged**.
+## Undoing a merge
+
+By default the activities a merge was built from are **hidden**, not
+deleted: they leave the lists, the PMC and CP fits, but the merged
+activity keeps them. Its **Merged from…** button lists them; **Show**
+opens one as it was, and **Undo merge** puts them all back where they
+were (the library or the review list) and deletes the merged activity.
+
+In **Settings → Import → Merging** you can instead have merges keep
+library activities as copies, or delete them, and change it for each
+merge. Deleting a merged activity deletes the activities it hides too,
+unless you set it to put them back.
 
 <Aside type="caution">
   Kept copies count twice in the PMC and in test-effort CP fits until you
   delete them. Harrier reminds you when you merge.
 </Aside>
+
+Activities deleted by a merge made before hiding, or with **Delete them**,
+can't be put back this way, but their files stay in the library: find
+them in **Settings → Auto-import → Ignored files** (marked as merged),
+choose **Review** to read each into the review list again, then delete the
+merged activity and merge again.

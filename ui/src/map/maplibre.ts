@@ -101,15 +101,7 @@ function riderData(items: Rider[]): GeoJSON.FeatureCollection {
   };
 }
 
-const LAYERS = ["route", "route-emphasis", "route-selection", "route-hovered", "route-highlights", "route-riders"];
-
-/**
- * How strongly the route is drawn: faded when another part of a merge
- * preview gives it, bold when the picked-out part does, and that part's
- * stretch drawn bold over it.
- */
-export type RouteEmphasis = { opacity: number; width: number; stretch: Coords };
-export const PLAIN_ROUTE: RouteEmphasis = { opacity: 1, width: 4, stretch: [] };
+const LAYERS = ["route", "route-selection", "route-hovered", "route-highlights", "route-riders"];
 
 /** Fraction of the line's length at each coordinate, for line-gradient. */
 export function progress(coords: Coords): number[] {
@@ -148,7 +140,6 @@ export class RouteLayer {
   private marker: Marker | null = null;
   private highlights: Highlight[] = [];
   private riders: Rider[] = [];
-  private emphasis: RouteEmphasis = PLAIN_ROUTE;
   private hovered: Coords = [];
   private selected: Coords = [];
   /** What the map is zoomed to besides the whole route, kept for when the route is drawn again. */
@@ -171,15 +162,6 @@ export class RouteLayer {
         layout: { "line-cap": "round", "line-join": "round" },
         paint: g ? { "line-width": 4, "line-gradient": g as never } : { "line-width": 4, "line-color": "#d1495b" },
       });
-      map.addSource("route-emphasis", { type: "geojson", data: line([]) });
-      map.addLayer({
-        id: "route-emphasis",
-        type: "line",
-        source: "route-emphasis",
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-width": 6, "line-color": "#d1495b" },
-      });
-      this.paintEmphasis();
       map.addSource("route-selection", { type: "geojson", data: line(this.selected) });
       map.addLayer({ id: "route-selection", type: "line", source: "route-selection", paint: { "line-width": 8, "line-color": "#2f6fb0", "line-opacity": 0.6 } });
       map.addSource("route-hovered", { type: "geojson", data: line(this.hovered) });
@@ -228,20 +210,6 @@ export class RouteLayer {
   highlight(items: Highlight[]): void {
     this.highlights = items;
     (this.map.getSource("route-highlights") as GeoJSONSource | undefined)?.setData(highlightData(items));
-  }
-
-  /** Draws the route as strongly as `e` says, until told otherwise. */
-  emphasise(e: RouteEmphasis): void {
-    this.emphasis = e;
-    this.paintEmphasis();
-  }
-
-  private paintEmphasis(): void {
-    const map = this.map;
-    if (!map.getLayer("route")) return;
-    map.setPaintProperty("route", "line-opacity", this.emphasis.opacity);
-    map.setPaintProperty("route", "line-width", this.emphasis.width);
-    (map.getSource("route-emphasis") as GeoJSONSource | undefined)?.setData(line(this.emphasis.stretch));
   }
 
   /** Places the replay riders, replacing the last ones. */

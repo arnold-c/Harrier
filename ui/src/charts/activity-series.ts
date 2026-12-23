@@ -3,9 +3,7 @@
 // one, sharing the x axis (time or distance), with lap bands, zone shading,
 // a shared crosshair, brushing and wheel zoom that re-requests the visible
 // window at full resolution. Lines are drawn on canvas; axes and overlays
-// are SVG. On a merge preview with a part picked out, that part's streams
-// (or, on the time axis, its stretch) are drawn strongly and the rest
-// faded. A group's parts (a triathlon's legs and transitions) show as bars
+// are SVG. A group's parts (a triathlon's legs and transitions) show as bars
 // along the x axis, and a table of the laps left of the plots selects and
 // zooms to a lap or part when clicked.
 
@@ -17,8 +15,6 @@ import { coveredMetres, nestLaps, padRange, rangeToX } from "./laps";
 import { rangeStatsPane } from "./range-stats";
 import { applyChoice, chooseByClick } from "./choice";
 import type { DecodedSeries } from "../api/raw";
-import { mergeFieldHighlights } from "../app/review";
-import type { MergeEmphasis } from "../lib/merge";
 import { PACE_CHOICES, PACE_UNITS, paceRange, paceUnit, toPace } from "../lib/pace";
 import type { PaceChoice } from "../lib/pace";
 import type { ChartContext, ChartType, ChosenRange, DataResult, SecondsRange } from "./types";
@@ -65,9 +61,7 @@ const PARTS_H = 14;
 const LAPS_OPEN_W = 210;
 const LAPS_FOLDED_W = 22;
 const PANEL_GAP = 8;
-/** Opacity and line width of streams from other merge parts, and of the picked part's. */
-const FAINT = 0.25;
-const STRONG_WIDTH = 2;
+const LINE_WIDTH = 1.2;
 
 function channels(c: SeriesConfig): StreamKey[] {
   return [...new Set(c.panels.flat())];
@@ -368,8 +362,6 @@ export const activitySeries: ChartType<SeriesConfig> = {
       rect.attr("x", a).attr("width", Math.max(0, b - a));
     }
 
-    /** What of a merge preview comes from the part picked out in the merge view, if any. */
-    let emphasis: MergeEmphasis | null = null;
     let x = d3.scaleLinear();
     let panels: { channels: StreamKey[]; top: number; height: number; y: Map<StreamKey, d3.ScaleLinear<number, number>> }[] = [];
     let series = new Map<StreamKey, { x: Float32Array; y: Float32Array; unit?: string | null }>();
@@ -499,44 +491,27 @@ export const activitySeries: ChartType<SeriesConfig> = {
         for (const ch of p.channels) {
           const s = series.get(ch)!;
           const y = p.y.get(ch)!;
-          const clipTo = (a: number, b: number) => {
-            c2.beginPath();
-            c2.rect(a, p.top, b - a, p.height);
-            c2.clip();
-          };
-          const trace = (alpha: number, lineWidth: number) => {
-            c2.globalAlpha = alpha;
-            c2.lineWidth = lineWidth;
-            c2.beginPath();
-            let pen = false;
-            for (let i = 0; i < s.x.length; i++) {
-              const v = s.y[i];
-              if (!Number.isFinite(v)) {
-                pen = false;
-                continue;
-              }
-              const px = x(s.x[i]);
-              const py = y(v);
-              if (pen) c2.lineTo(px, py);
-              else c2.moveTo(px, py);
-              pen = true;
-            }
-            c2.stroke();
-          };
           c2.strokeStyle = colourOf(ch);
+          c2.lineWidth = LINE_WIDTH;
           c2.save();
-          clipTo(x0, x1);
-          // A picked-out merge part: its stretch (Extend, time axis only, as
-          // the stretch is in seconds) or its streams (Stack) strongly.
-          const range = emphasis?.range && ctx.xAxis === "time" ? emphasis.range : null;
-          const own = !emphasis?.streams || emphasis.streams.includes(ch);
-          if (range) {
-            trace(FAINT, 1.2);
-            clipTo(Math.max(x0, x(range[0])), Math.min(x1, x(range[1])));
-            trace(1, STRONG_WIDTH);
-          } else {
-            trace(own ? 1 : FAINT, emphasis && own ? STRONG_WIDTH : 1.2);
+          c2.beginPath();
+          c2.rect(x0, p.top, x1 - x0, p.height);
+          c2.clip();
+          c2.beginPath();
+          let pen = false;
+          for (let i = 0; i < s.x.length; i++) {
+            const v = s.y[i];
+            if (!Number.isFinite(v)) {
+              pen = false;
+              continue;
+            }
+            const px = x(s.x[i]);
+            const py = y(v);
+            if (pen) c2.lineTo(px, py);
+            else c2.moveTo(px, py);
+            pen = true;
           }
+          c2.stroke();
           c2.restore();
         }
       }
@@ -838,12 +813,6 @@ export const activitySeries: ChartType<SeriesConfig> = {
         }),
       );
     }
-    subs.push(
-      mergeFieldHighlights.subscribe((h) => {
-        emphasis = h && ctx.activity && h.previewId === ctx.activity.id ? (h.emphasis ?? null) : null;
-        if (panels.length > 0) drawCanvas();
-      }),
-    );
     if (ctx.zoom) {
       subs.push(
         ctx.zoom.subscribe((z) => {

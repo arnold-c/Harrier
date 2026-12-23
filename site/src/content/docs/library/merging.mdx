@@ -42,7 +42,7 @@ Press <kbd>Tab</kbd> in the merge view to switch between them.
   shots={[
     "Open a ride and choose Merge…; tick the other recording; Set up merge….",
     "The preview opens in Stack mode, aligned automatically.",
-    "Click a part in the side panel: the streams it supplies are drawn bold.",
+    "Click a part in the side panel to see its own file, then Merged preview to go back.",
     "Pick power from the bike computer and heart rate from the watch.",
     "Merge with ⌘↩.",
   ]}
@@ -60,8 +60,9 @@ In the side panel you can then:
 
 - nudge each part's offset and watch the shared stream of the base and the
   part move into place;
-- choose which part supplies each stream (by default, the first that has
-  it);
+- choose which part supplies each stream (by default, a device recording
+  such as a FIT file over a GoldenCheetah export, else the first part that
+  has it);
 - **Match again automatically** to start over.
 
 Moving time is the union of the parts. Name, sport, RPE and workout come
@@ -103,7 +104,10 @@ merged streams (power may now come from another recording).
    page — plots, map, laps — shows what you'll get.
 2. Change the setup and **Update preview**; edits you made on the preview
    are kept.
-3. **Merge** (<kbd>⌘↩</kbd>) commits. **Keep separate** accepts staged
+3. Click a part's card in the side panel to see that file on its own —
+   its streams, map, laps and details — and the **Merged preview** card to
+   go back to the result.
+4. **Merge** (<kbd>⌘↩</kbd>) commits. **Keep separate** accepts staged
    parts as activities of their own; **Skip this merge** moves on to the
    next queued one; **Stop merging** leaves the queue.
 

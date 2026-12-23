@@ -119,9 +119,6 @@
   );
   const sportDiff = $derived(activeHighlights?.sport && activeHighlights.sport.diff !== "agree" ? activeHighlights.sport : null);
   const nameDiff = $derived(activeHighlights?.name && activeHighlights.name.diff !== "agree" ? activeHighlights.name : null);
-  /** With a merge part picked out, whether the title and the sport come from it. */
-  const nameEmphasis = $derived(activeHighlights?.name?.emphasis);
-  const sportEmphasis = $derived(activeHighlights?.sport?.emphasis);
   // Deduplicated unconfirmed segments matched on this activity.
   const unconfirmedEfforts = $derived.by(() => {
     const efforts = $activityDetail?.efforts ?? [];
@@ -265,8 +262,6 @@
         class:merge-existing={sportDiff?.diff === "existing_only"}
         class:merge-incoming={sportDiff?.diff === "incoming_only"}
         class:merge-conflict={sportDiff?.diff === "conflict"}
-        class:em-strong={sportEmphasis === "strong"}
-        class:em-faint={sportEmphasis === "faint"}
         title={sportDiff?.tooltip}
       >
         <select
@@ -312,8 +307,6 @@
         class:merge-existing={nameDiff?.diff === "existing_only"}
         class:merge-incoming={nameDiff?.diff === "incoming_only"}
         class:merge-conflict={nameDiff?.diff === "conflict"}
-        class:em-strong={nameEmphasis === "strong"}
-        class:em-faint={nameEmphasis === "faint"}
         title={nameDiff?.tooltip}
       >
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -540,14 +533,6 @@
     border: 1.5px solid #dc2626;
     background: rgba(220, 38, 38, 0.12);
     padding: 2px 5px;
-  }
-  /* A merge part picked out: its title and sport read strongly, others fade. */
-  .em-strong,
-  .em-strong select {
-    font-weight: 700;
-  }
-  .em-faint {
-    opacity: 0.4;
   }
   .merge-pill {
     font-size: calc(10px * var(--font-scale, 1));

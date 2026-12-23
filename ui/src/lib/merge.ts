@@ -5,7 +5,7 @@
 // calls Combine "Stack" (it deepens an activity) and Join "Extend" (it
 // lengthens one).
 
-import type { Activity, Alignment, LapRule, LapSource, MergeFieldChoice, MergeFieldProposal, MergeMode, MergePlan, MergeStream, PartLaps } from "../api/bindings";
+import type { Activity, Alignment, LapRule, LapSource, MergeFieldChoice, MergeFieldProposal, MergeMode, MergePlan, PartLaps } from "../api/bindings";
 import { duration } from "./format";
 
 export type MergeLabel = { group: string; order: number | null };
@@ -115,39 +115,6 @@ export function suggestGroups(activities: Activity[], labels: Record<number, str
         ),
       labels,
     );
-}
-
-/**
- * What of a merge preview comes from the part picked out in the merge
- * view's side panel, so the pages can show it strongly and fade the rest.
- */
-export type MergeEmphasis = {
-  /** Stack: the streams it gives, by name. Null for Extend, where it gives a stretch of every stream. */
-  streams: string[] | null;
-  /** Extend: the seconds of the preview it covers. */
-  range: [number, number] | null;
-  /** Stack: whether the route (latitude and longitude) is its. */
-  route: boolean;
-};
-
-/**
- * What part `id` gives the preview: for Stack, the streams taken from it
- * (a stream not chosen comes from the first part that has it); for
- * Extend, the stretch of time it fills.
- */
-export function partEmphasis(plan: MergePlan, streams: MergeStream[], lengths: number[], id: number): MergeEmphasis {
-  if (plan.mode === "join") {
-    const i = plan.parts.findIndex((p) => p.activity === id);
-    const start = plan.parts[i]?.offset_s ?? 0;
-    return { streams: null, range: [start, start + (lengths[i] ?? 0)], route: false };
-  }
-  const own = streams.filter((s) => (plan.sources[String(s.key)] ?? s.parts[0]) === id).map((s) => String(s.key));
-  return { streams: own, range: null, route: own.includes("lat") };
-}
-
-/** Whether a metadata section chosen as `choice` comes from part `id`; combined sections come from every part. */
-export function fieldEmphasis(choice: MergeFieldChoice, id: number): "strong" | "faint" {
-  return choice.kind === "combine" || choice.activity === id ? "strong" : "faint";
 }
 
 /** What the UI calls each mode. */

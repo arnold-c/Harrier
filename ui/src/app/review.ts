@@ -6,7 +6,7 @@
 import { derived, get, writable } from "svelte/store";
 import { api, inTauri } from "../api/client";
 import type { MergeField, MergeMode, StagedActivity } from "../api/client";
-import type { FieldDiffKind, MergeEmphasis } from "../lib/merge";
+import type { FieldDiffKind } from "../lib/merge";
 import { bumpData } from "../state/context";
 
 export type MergeFieldHighlight = {
@@ -14,14 +14,11 @@ export type MergeFieldHighlight = {
   selectedLabel: string;
   tooltip: string;
   onCycle: () => void;
-  /** With a part picked out: whether this field's value comes from it. */
-  emphasis?: "strong" | "faint";
 };
 
 export type MergeHighlights = {
   previewId: number;
   fields: Partial<Record<MergeField, MergeFieldHighlight>>;
-  emphasis?: MergeEmphasis | null;
 };
 
 /** Active merge diff highlights for the preview ActivityPane & activity-summary tile. */

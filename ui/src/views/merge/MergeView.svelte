@@ -15,8 +15,6 @@
   import {
     alignmentText,
     fieldDiffKind,
-    fieldEmphasis,
-    partEmphasis,
     joinGaps,
     lapKey,
     lapOptions,
@@ -71,8 +69,8 @@
   let plan = $state<MergePlan | null>(null);
   /** The part whose alignment is charted. */
   let focus = $state(1);
-  /** The part picked out in the side panel: what comes from it shows strongly, the rest faded. */
-  let pickedPart = $state<number | null>(null);
+  /** The part whose own activity the right pane shows; null for the merged preview. */
+  let shown = $state<number | null>(null);
   let preview = $state<number | null>(null);
   /** The plan the preview was built from. */
   let built = $state<string | null>(null);
@@ -158,18 +156,25 @@
     if (preview !== null && !finished) api.mergeDiscard(preview).catch(() => {});
   });
 
-  /** Switches mode and previews the result straight away. */
   /**
-   * Picks out a part, or shows every part alike when it is picked again;
-   * a part after the first also becomes the one whose alignment is charted.
-   * Clicks on the part's own controls do neither.
+   * Shows a part's own activity on the right; a part after the first also
+   * becomes the one whose alignment is charted. Clicks on the part's own
+   * controls do neither.
    */
-  function pickPart(e: MouseEvent, i: number, id: number) {
+  function showPart(e: MouseEvent, i: number, id: number) {
     if ((e.target as HTMLElement).closest("input, button, select")) return;
-    pickedPart = pickedPart === id ? null : id;
+    shown = id;
     if (i > 0) focus = i;
   }
 
+  /** Builds the preview, or brings it up to date, and shows it. */
+  const showPreview = () =>
+    run(async () => {
+      await buildPreview();
+      shown = null;
+    });
+
+  /** Switches mode and previews the result straight away. */
   function setMode(m: MergeMode) {
     mode = m;
     suggest(true);
@@ -296,12 +301,9 @@
         selectedLabel,
         tooltip: diff === "agree" ? tooltip : `${tooltip}\n\nClick badge to switch between options`,
         onCycle: () => cycleField(f),
-        // Every part holds an agreeing value, so it comes from the picked one too.
-        emphasis: pickedPart === null ? undefined : diff === "agree" ? "strong" : fieldEmphasis(choice, pickedPart),
       };
     }
-    const emphasis = pickedPart === null ? null : partEmphasis(plan, setup.streams, setup.lengths, pickedPart);
-    mergeFieldHighlights.set({ previewId: preview, fields: map, emphasis });
+    mergeFieldHighlights.set({ previewId: preview, fields: map });
   });
 
   const commit = () =>
@@ -394,7 +396,7 @@
         title="Don't merge: import the new {incoming.length === 1 ? 'activity' : 'activities'} as {incoming.length === 1 ? 'its own activity' : 'separate activities'}"
       >Keep separate</button>
     {/if}
-    <button disabled={busy || !plan} onclick={() => run(buildPreview)}>{preview === null ? "Preview" : "Update preview"}</button>
+    <button disabled={busy || !plan} onclick={showPreview}>{preview === null ? "Preview" : "Update preview"}</button>
     <button class="primary" disabled={busy || !plan} onclick={commit} title={`Merge${shortcutHint($bindings, "merge-commit")}`}>Merge</button>
   </header>
   <div class="body">
@@ -419,10 +421,9 @@
                 <div
                   class="part"
                   class:focus={mode === "combine" && i === focus}
-                  class:picked={pickedPart === a.id}
-                  class:faint={pickedPart !== null && pickedPart !== a.id}
-                  title={pickedPart === a.id ? "Click again to show every part alike" : "Click to pick out what comes from this part"}
-                  onclick={(e) => pickPart(e, i, a.id)}
+                  class:picked={shown === a.id}
+                  title="Click to show this file on the right"
+                  onclick={(e) => showPart(e, i, a.id)}
                 >
                   <div class="row">
                     <span class="bar" style:background={activitySportColour(a)}></span>
@@ -460,10 +461,26 @@
                   {/if}
                 </div>
               {/each}
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <div class="part merged" class:picked={shown === null} title="Click to show the merged preview on the right" onclick={() => (shown = null)}>
+                <div class="row">
+                  <span class="bar" style:background="var(--accent)"></span>
+                  <strong class="grow">Merged preview</strong>
+                </div>
+                <div class="muted">
+                  {#if preview === null}
+                    Not built yet
+                  {:else if stale}
+                    Out of date: the setup has changed since
+                  {:else}
+                    {MODE_LABELS[mode]} · {curSetup.activities.length} parts
+                  {/if}
+                </div>
+              </div>
               <div class="row">
                 <button disabled={busy} onclick={() => suggest(false)} title="Match the parts again, as at the start">Match again automatically</button>
               </div>
-              <p class="muted hint">Click a part to pick out its streams, details and route in the preview; the other parts fade.</p>
+              <p class="muted hint">Click a part to see its own file on the right: streams, map, laps and details. Click Merged preview to go back.</p>
             {/snippet}
 
             {#if !hasGcPart}
@@ -547,8 +564,6 @@
                           <div
                             class="field-val selectable"
                             class:picked
-                            class:from-part={pickedPart === v.activity}
-                            class:faint={pickedPart !== null && pickedPart !== v.activity}
                             onclick={(e) => {
                               e.stopPropagation();
                               setFieldChoiceValue(f.field, { kind: "part", activity: v.activity });
@@ -610,8 +625,7 @@
                   <tbody>
                     {#each setup.streams as s (s.key)}
                       {@const key = String(s.key)}
-                      {@const source = plan.sources[key] ?? s.parts[0]}
-                      <tr class:from-part={pickedPart === source} class:faint={pickedPart !== null && pickedPart !== source}>
+                      <tr>
                         <td>{key}{s.unit ? ` (${s.unit})` : ""}</td>
                         <td>
                           {#if s.parts.length > 1}
@@ -638,11 +652,15 @@
           {/if}
         </div>
       {/snippet}
-      {#if preview !== null}
+      {#if shown !== null}
+        <ActivityPane id={shown} deletable={false}>
+          {#snippet actions()}<span class="chip part-chip">part {order.indexOf(shown!) + 1} · {partShortLabels.get(shown!)}</span>{/snippet}
+        </ActivityPane>
+      {:else if preview !== null}
         {#if stale}
           <p class="stale row">
             <span class="grow">The setup has changed since this preview.</span>
-            <button disabled={busy} onclick={() => run(buildPreview)}>Update preview</button>
+            <button disabled={busy} onclick={showPreview}>Update preview</button>
           </p>
         {/if}
         <ActivityPane id={preview} deletable={false}>
@@ -651,7 +669,7 @@
       {:else}
         <div class="empty">
           <p class="muted">Set up the merge on the left, then preview it to check every page, the map included, before merging.</p>
-          <button class="primary" disabled={busy || !plan} onclick={() => run(buildPreview)}>Preview</button>
+          <button class="primary" disabled={busy || !plan} onclick={showPreview}>Preview</button>
         </div>
       {/if}
     </SplitView>
@@ -698,17 +716,15 @@
   .part {
     cursor: pointer;
   }
+  /* The card whose activity the right pane shows. */
   .part.picked {
-    border-width: 2px;
     border-color: var(--fg);
-    font-weight: 600;
+    box-shadow: 0 0 0 1px var(--fg);
   }
-  /* A part picked out: what comes from it reads strongly, the rest fades. */
-  .faint {
-    opacity: 0.4;
-  }
-  .from-part {
-    font-weight: 600;
+  .part-chip {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--fg);
   }
   .hint {
     font-size: 0.85em;

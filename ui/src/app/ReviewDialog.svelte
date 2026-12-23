@@ -15,7 +15,6 @@
   import {
     MERGE_CTA_LABEL,
     acceptStaged,
-    duplicateMergeRequest,
     mergeLabels,
     openDuplicateMerge,
     reviewOpen,
@@ -146,7 +145,8 @@
   }
 
   function resolveAllDuplicates() {
-    const queue = duplicatePairs.map(duplicateMergeRequest).filter((r): r is MergeRequest => r !== null);
+    // Worked out in turn: an earlier merge may replace the library activity a later one matches.
+    const queue = duplicatePairs.map((s) => ({ staged: s.activity.id }));
     if (queue.length) showFullScreen({ kind: "merge", queue, from: "review" });
   }
 

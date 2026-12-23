@@ -30,12 +30,19 @@ export const mergeFieldHighlights = writable<MergeHighlights | null>(null);
 /** One merge to set up: the activities in order (the first is the base for Combine). */
 export type MergeRequest = { ids: number[]; mode: MergeMode; label: string | null; deleteSources?: boolean };
 
+/**
+ * One merge in a queue: a request fixed up front, or a staged activity
+ * whose merge with the library activity it matches is worked out when its
+ * turn comes, since an earlier merge may have replaced that activity.
+ */
+export type MergeStep = MergeRequest | { staged: number };
+
 export type FullScreen =
   | { kind: "review"; ids: number[] }
   /** Activities whose bike differs from bike maintenance's. */
   | { kind: "bikes" }
   /** Merges in turn; `from` is where to go back to after the last. */
-  | { kind: "merge"; queue: MergeRequest[]; from: "review" | "library" };
+  | { kind: "merge"; queue: MergeStep[]; from: "review" | "library" };
 
 export const fullScreen = writable<FullScreen | null>(null);
 /** The review list (a dialog over the tabs). */
@@ -119,6 +126,35 @@ export function duplicateMergeRequest(s: StagedActivity): MergeRequest | null {
     label: s.activity.name,
     deleteSources: true,
   };
+}
+
+/**
+ * The request `step` calls for now, given the activities waiting for
+ * review and those earlier merges removed; null to skip it, when its
+ * staged activity is no longer waiting or it needs a removed activity.
+ */
+export function resolveMergeStep(step: MergeStep, list: StagedActivity[], removed: ReadonlySet<number>): MergeRequest | null {
+  const request = "staged" in step ? stagedMergeRequest(step.staged, list) : step;
+  return request && !request.ids.some((id) => removed.has(id)) ? request : null;
+}
+
+function stagedMergeRequest(id: number, list: StagedActivity[]): MergeRequest | null {
+  const s = list.find((s) => s.activity.id === id);
+  return s ? duplicateMergeRequest(s) : null;
+}
+
+/** The first step from `from` on that still calls for a merge, with its index. */
+export function nextMergeStep(
+  queue: MergeStep[],
+  from: number,
+  list: StagedActivity[],
+  removed: ReadonlySet<number>,
+): { index: number; request: MergeRequest } | null {
+  for (let index = from; index < queue.length; index++) {
+    const request = resolveMergeStep(queue[index], list, removed);
+    if (request) return { index, request };
+  }
+  return null;
 }
 
 /** Opens the colour-coded side-by-side merge view for a staged duplicate pair. */

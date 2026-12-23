@@ -42,8 +42,8 @@
     request: MergeRequest;
     position: number;
     total: number;
-    /** After this merge is committed, skipped or kept separate. */
-    ondone: () => void;
+    /** After this merge is committed, skipped or kept separate, with the activities a commit removed. */
+    ondone: (removed?: number[]) => void;
     /** Leaves the whole queue, skipping this merge and those after it. */
     onexit: () => void;
   } = $props();
@@ -308,6 +308,8 @@
     run(async () => {
       if (preview === null || stale) await buildPreview();
       if (preview === null) return;
+      // Staged parts always go; library parts only when deleted.
+      const removed = deleteSources ? [...order] : [...incoming];
       await api.mergeCommit(preview, order, deleteSources);
       finished = true;
       notify(mergedMessage(deleteSources ? [] : inLibrary));
@@ -315,7 +317,7 @@
       selectedActivity.set(preview);
       await loadStaged();
       bumpData();
-      ondone();
+      ondone(removed);
     });
 
   /** Merges from the keyboard; false while the Merge button is disabled, so the key press goes on. */

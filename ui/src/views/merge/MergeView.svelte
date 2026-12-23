@@ -57,6 +57,8 @@
   /** Channels the alignment chart can show, most telling first. */
   const CHART_CHANNELS: StreamChannel[] = ["power", "hr", "cadence", "speed", "alt"];
   const NUDGES = [-60, -10, -1, 1, 10, 60];
+  /** How long the setup must rest before the preview is built again, so nudges in a row build once. */
+  const AUTO_PREVIEW_MS = 400;
 
   const FIELD_LABELS: Record<MergeField, string> = {
     name: "Title",
@@ -93,6 +95,23 @@
   let finished = false;
 
   const stale = $derived(preview !== null && plan !== null && built !== JSON.stringify(plan));
+  /** The setup the preview was last built for by itself, so one that fails is not tried again and again. */
+  let autoTried = $state<string | null>(null);
+  /** Whether building the preview for the setup by itself failed; it then waits for the button. */
+  const autoFailed = $derived(stale && !busy && autoTried === JSON.stringify(plan));
+
+  // Any change to the setup (stream sources, laps, offsets, gaps, order)
+  // builds the preview again once the setup rests.
+  $effect(() => {
+    if (preview === null || !stale || busy || !plan) return;
+    const key = JSON.stringify(plan);
+    if (key === autoTried) return;
+    const timer = setTimeout(() => {
+      autoTried = key;
+      void run(() => buildPreview());
+    }, AUTO_PREVIEW_MS);
+    return () => clearTimeout(timer);
+  });
   const inLibrary = $derived(order.filter((id) => !$staged.some((s) => s.activity.id === id)));
   /** Parts still waiting in the import review. */
   const incoming = $derived(order.filter((id) => !inLibrary.includes(id)));
@@ -482,8 +501,10 @@
                 <div class="muted">
                   {#if preview === null}
                     Not built yet
+                  {:else if autoFailed}
+                    Could not be updated for this setup
                   {:else if stale}
-                    Out of date: the setup has changed since
+                    Updating…
                   {:else}
                     {MODE_LABELS[mode]} · {curSetup.activities.length} parts
                   {/if}
@@ -688,8 +709,12 @@
       {:else if preview !== null}
         {#if stale}
           <p class="stale row">
-            <span class="grow">The setup has changed since this preview.</span>
-            <button disabled={busy} onclick={showPreview}>Update preview</button>
+            {#if autoFailed}
+              <span class="grow">The preview could not be updated for this setup; it shows the last one that worked.</span>
+              <button disabled={busy} onclick={showPreview}>Try again</button>
+            {:else}
+              <span class="grow">Updating the preview…</span>
+            {/if}
           </p>
         {/if}
         <ActivityPane id={preview} deletable={false}>

@@ -192,7 +192,6 @@
   .discover-modal {
     width: min(960px, 94vw);
     max-width: 94vw;
-    max-height: 82vh;
     padding: 0;
     overflow: hidden;
     display: flex;

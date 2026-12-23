@@ -254,7 +254,7 @@
   .editor {
     width: min(1100px, 94vw);
     max-width: none;
-    height: 90vh;
+    height: calc(100vh - 2 * var(--modal-gap));
     max-height: none;
     box-sizing: border-box;
     display: flex;

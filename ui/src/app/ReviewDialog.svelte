@@ -155,7 +155,7 @@
 </script>
 
 {#if $reviewOpen && ids.length > 0}
-  <div class="modal-backdrop review-backdrop" use:escapeClose={close}>
+  <div class="modal-backdrop" use:escapeClose={close}>
     <div class="modal review" role="dialog" aria-modal="true" aria-label="New activities">
       <div class="review-header">
         <div class="row header-top">
@@ -325,16 +325,9 @@
 {/if}
 
 <style>
-  /* The same gap above and below the dialog when the list fills it. */
-  .review-backdrop {
-    --review-gap: 8vh;
-    padding-top: var(--review-gap);
-  }
   .review {
-    box-sizing: border-box;
     width: min(1100px, 92vw);
     max-width: 92vw;
-    max-height: calc(100vh - 2 * var(--review-gap));
     padding: 0;
     overflow: hidden;
     display: flex;

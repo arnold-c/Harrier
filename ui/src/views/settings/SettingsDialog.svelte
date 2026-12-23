@@ -155,7 +155,7 @@
   .dialog {
     z-index: 91;
     width: min(1120px, 94vw);
-    height: min(880px, 90vh);
+    height: min(880px, calc(100vh - 2 * var(--modal-gap)));
     display: grid;
     grid-template: auto 1fr / 190px 1fr;
     background: var(--bg);

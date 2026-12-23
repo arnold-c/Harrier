@@ -67,6 +67,8 @@ export function installServerTransport(win: Window = window, options: ServerTran
   const listeners = new Map<string, Set<number>>();
   let nextId = 1;
   let source: EventSource | null = null;
+  // Framed by the app: its menu bar and zoom are this page's.
+  const framed = inAppShell(win);
 
   function register(callback: Callback, once = false): number {
     const id = nextId++;
@@ -112,16 +114,19 @@ export function installServerTransport(win: Window = window, options: ServerTran
         emit(String(args.event), args.payload);
         return null;
       case "plugin:webview|set_webview_zoom":
-        win.document.documentElement.style.setProperty("zoom", String(args.value));
+        // The app zooms its webview, as for its own library, so vh, vw and
+        // window sizes stay the window's. CSS zoom, the only zoom a
+        // browser tab offers a page, scales them too.
+        if (framed) win.parent.postMessage({ type: "harrier-zoom", value: args.value }, "*");
+        else win.document.documentElement.style.setProperty("zoom", String(args.value));
         return null;
       default:
         throw { message: "Not available in the browser: use the Harrier app on the server's computer." };
     }
   }
 
-  // Framed by the app: its menu bar is this page's. The framing page
-  // passes the chosen items in, and gets the shortcuts to show on them.
-  const framed = inAppShell(win);
+  // The framing page passes the menu bar's chosen items in, and gets the
+  // shortcuts to show on them.
   if (framed) {
     win.addEventListener("message", (e: MessageEvent) => {
       if (e.source !== win.parent || !APP_ORIGINS.includes(e.origin)) return;

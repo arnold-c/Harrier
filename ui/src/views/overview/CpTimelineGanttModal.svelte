@@ -899,7 +899,6 @@
   .gantt-modal {
     width: min(1180px, 95vw);
     max-width: 95vw;
-    max-height: 90vh;
     display: flex;
     flex-direction: column;
     gap: 10px;

@@ -91,6 +91,16 @@ describe("in the app's frame", () => {
     expect(sent).toEqual([{ type: "harrier-menu-shortcuts", shortcuts }]);
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it("has the app zoom its webview, not CSS zoom", async () => {
+    const { frame, internals } = framedPage(async () => reply(null));
+    const sent: unknown[] = [];
+    window.addEventListener("message", (e) => sent.push(e.data), { once: true });
+    expect(await internals.invoke("plugin:webview|set_webview_zoom", { label: "main", value: 1.1 })).toBeNull();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent).toEqual([{ type: "harrier-zoom", value: 1.1 }]);
+    expect(frame.document.documentElement.style.getPropertyValue("zoom")).toBe("");
+  });
 });
 
 describe("server transport", () => {
@@ -147,6 +157,13 @@ describe("server transport", () => {
     await stop();
     FakeSource.last!.send({ event: "jobs-progress", payload: { job_id: 4 } });
     expect(got).toEqual([{ job_id: 3 }]);
+  });
+
+  it("zooms a browser tab with CSS zoom", async () => {
+    install(async () => reply(null));
+    await invoke("plugin:webview|set_webview_zoom", { label: "main", value: 1.25 });
+    expect(document.documentElement.style.getPropertyValue("zoom")).toBe("1.25");
+    document.documentElement.style.removeProperty("zoom");
   });
 
   it("refuses the app's native features", async () => {

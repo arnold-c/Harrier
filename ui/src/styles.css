@@ -4,6 +4,8 @@
 :root {
   /* Text size, independent of the interface zoom. */
   --font-scale: 1;
+  /* The gap above and below a dialog as tall as the window allows. */
+  --modal-gap: 8vh;
   --font: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -160,7 +162,7 @@ th.num {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 10vh;
+  padding-top: var(--modal-gap);
   z-index: 100;
 }
 
@@ -171,14 +173,15 @@ th.num {
   padding: 16px;
   min-width: 420px;
   max-width: 80vw;
-  max-height: 75vh;
+  max-height: calc(100vh - 2 * var(--modal-gap));
   overflow: auto;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
 }
 
 /* Centres a large dialog in the window, whatever the backdrop's padding;
-   a width and height capped in vw and vh then keep it inside the window
-   on any screen. Centred without a transform, which would trap the fixed
+   a width and height capped in vw and vh (for the height, the window
+   less a `--modal-gap` each side) then keep it inside the window on any
+   screen. Centred without a transform, which would trap the fixed
    dialogs it opens. */
 .modal-centred {
   position: fixed;

@@ -786,7 +786,6 @@
   .cp {
     width: min(1120px, 94vw);
     max-width: 94vw;
-    max-height: 92vh;
     overflow-y: auto;
   }
   .modal-nav {

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
-use harrier_core::{ActivityId, AthleteId};
+use harrier_core::{ActivityId, AthleteId, Sport};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -123,6 +123,18 @@ pub struct MatchVerdict {
     pub added: Vec<String>,
 }
 
+/// What an ignored file holds, for finding it: its first activity.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct IgnoredActivity {
+    pub start_utc: DateTime<Utc>,
+    /// Local time minus UTC, in seconds.
+    pub tz_offset_s: i32,
+    pub sport: Sport,
+    pub sub_sport: Option<String>,
+    pub name: String,
+    pub duration_s: f64,
+}
+
 /// A file the auto-import leaves alone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct IgnoredFile {
@@ -133,6 +145,9 @@ pub struct IgnoredFile {
     pub at: DateTime<Utc>,
     /// For `Matched`, what was measured and decided.
     pub matched: Option<MatchVerdict>,
+    /// What the file holds, once known; never for unreadable files.
+    #[serde(default)]
+    pub activity: Option<IgnoredActivity>,
 }
 
 /// Adds a file to the list, or updates its path and reason.
@@ -191,6 +206,37 @@ fn record(
     Ok(())
 }
 
+/// Saves what an ignored file holds (`None` when it could not be read),
+/// marking it as looked at.
+pub fn describe(
+    conn: &Connection,
+    athlete: AthleteId,
+    file_hash: &str,
+    activity: Option<&IgnoredActivity>,
+) -> StoreResult<()> {
+    let json = activity.map(serde_json::to_string).transpose()?;
+    conn.execute(
+        "UPDATE import_ignore SET activity_json = ?3, activity_read = 1
+         WHERE athlete_id = ?1 AND file_hash = ?2",
+        params![athlete, file_hash, json],
+    )?;
+    Ok(())
+}
+
+/// Ignored files not yet looked at for what they hold, with where they
+/// were; never unreadable ones.
+pub fn undescribed(
+    conn: &Connection,
+    athlete: AthleteId,
+) -> StoreResult<Vec<(String, Option<String>)>> {
+    let mut stmt = conn.prepare(
+        "SELECT file_hash, path FROM import_ignore
+         WHERE athlete_id = ?1 AND activity_read = 0 AND reason != 'unreadable'",
+    )?;
+    let rows = stmt.query_map([athlete], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// One entry of the list, if the file is in it.
 pub fn ignored_file(
     conn: &Connection,
@@ -216,7 +262,7 @@ pub fn is_ignored(conn: &Connection, athlete: AthleteId, file_hash: &str) -> Sto
 /// The list, most recent first.
 pub fn ignored(conn: &Connection, athlete: AthleteId) -> StoreResult<Vec<IgnoredFile>> {
     let mut stmt = conn.prepare(
-        "SELECT file_hash, path, reason, created_at, match_json FROM import_ignore
+        "SELECT file_hash, path, reason, created_at, match_json, activity_json FROM import_ignore
          WHERE athlete_id = ?1 ORDER BY created_at DESC, file_hash",
     )?;
     let rows = stmt.query_map([athlete], |r| {
@@ -226,16 +272,18 @@ pub fn ignored(conn: &Connection, athlete: AthleteId) -> StoreResult<Vec<Ignored
             r.get::<_, String>(2)?,
             r.get::<_, i64>(3)?,
             r.get::<_, Option<String>>(4)?,
+            r.get::<_, Option<String>>(5)?,
         ))
     })?;
     rows.map(|row| {
-        let (file_hash, path, reason, at, match_json) = row?;
+        let (file_hash, path, reason, at, match_json, activity_json) = row?;
         Ok(IgnoredFile {
             file_hash,
             path,
             reason: reason.parse()?,
             at: DateTime::from_timestamp(at, 0).unwrap_or_default(),
             matched: match_json.map(|j| serde_json::from_str(&j)).transpose()?,
+            activity: activity_json.and_then(|j| serde_json::from_str(&j).ok()),
         })
     })
     .collect()
@@ -305,6 +353,37 @@ pub fn unignore(conn: &Connection, athlete: AthleteId, file_hash: &str) -> Store
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remembers_what_ignored_files_hold() {
+        let conn = crate::open_in_memory().unwrap();
+        ignore(&conn, 1, "abc", Some("/in/a.fit"), IgnoreReason::Merged).unwrap();
+        ignore(&conn, 1, "bad", None, IgnoreReason::Unreadable).unwrap();
+        assert_eq!(
+            undescribed(&conn, 1).unwrap(),
+            vec![("abc".into(), Some("/in/a.fit".into()))]
+        );
+        let swim = IgnoredActivity {
+            start_utc: DateTime::from_timestamp(1_700_000_000, 0).unwrap(),
+            tz_offset_s: 3600,
+            sport: Sport::Swim,
+            sub_sport: Some("lap_swimming".into()),
+            name: "Morning swim".into(),
+            duration_s: 1800.0,
+        };
+        describe(&conn, 1, "abc", Some(&swim)).unwrap();
+        assert!(undescribed(&conn, 1).unwrap().is_empty());
+        assert_eq!(
+            ignored_file(&conn, 1, "abc").unwrap().unwrap().activity,
+            Some(swim.clone())
+        );
+        // Ignoring it again keeps what it holds.
+        ignore(&conn, 1, "abc", None, IgnoreReason::Deleted).unwrap();
+        assert_eq!(
+            ignored_file(&conn, 1, "abc").unwrap().unwrap().activity,
+            Some(swim)
+        );
+    }
 
     #[test]
     fn ignores_files_until_allowed_again() {

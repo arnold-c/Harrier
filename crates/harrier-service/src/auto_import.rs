@@ -10,8 +10,9 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use harrier_core::{Activity, ActivityId};
+use harrier_import::normalise;
 use harrier_store::activities::{self, Stage};
-use harrier_store::imports::{self, IgnoreReason, IgnoredFile, ImportMatch};
+use harrier_store::imports::{self, IgnoreReason, IgnoredActivity, IgnoredFile, ImportMatch};
 use harrier_store::streams;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -522,23 +523,38 @@ impl Library {
         })
     }
 
-    /// Puts the file an activity came from in the ignore list, if it has one.
+    /// Puts the file an activity came from in the ignore list, if it has
+    /// one, with what it holds.
     pub(crate) fn ignore_file_of(&self, id: ActivityId, reason: IgnoreReason) -> Result<()> {
         let a = self.activity(id)?.fields;
         if let Some(hash) = a.file_hash.as_deref() {
+            let hash = originals::whole_file(hash);
+            let conn = self.conn();
             imports::ignore(
-                &self.conn(),
+                &conn,
                 self.athlete(),
-                originals::whole_file(hash),
+                hash,
                 a.source_path.as_deref(),
                 reason,
             )?;
+            imports::describe(&conn, self.athlete(), hash, Some(&ignored_activity(&a)))?;
         }
         Ok(())
     }
 
-    /// Files the auto-import does not offer again, most recent first.
+    /// Files the auto-import does not offer again, most recent first, with
+    /// what they hold. Files ignored before that was kept are read for it
+    /// once, from the library's copy or where they were.
     pub fn ignored_files(&self) -> Result<Vec<IgnoredFile>> {
+        let unread = imports::undescribed(&self.conn(), self.athlete())?;
+        for (hash, path) in unread {
+            let held = self
+                .original_bytes(&hash, path.as_deref())
+                .and_then(|bytes| harrier_import::parse(&bytes).ok())
+                .and_then(|(_, raws)| raws.first().map(normalise))
+                .map(|n| ignored_activity(&n.activity));
+            imports::describe(&self.conn(), self.athlete(), &hash, held.as_ref())?;
+        }
         Ok(imports::ignored(&self.conn(), self.athlete())?)
     }
 
@@ -564,6 +580,18 @@ impl Library {
         let reports = self.stage_bytes(&bytes, entry.path.as_deref(), false, false)?;
         self.unignore_file(file_hash)?;
         Ok(reports)
+    }
+}
+
+/// What an ignored file's activity is, for finding the file.
+fn ignored_activity(a: &harrier_core::NewActivity) -> IgnoredActivity {
+    IgnoredActivity {
+        start_utc: a.start_utc,
+        tz_offset_s: a.tz_offset_s,
+        sport: a.sport,
+        sub_sport: a.sub_sport.clone(),
+        name: a.name.clone(),
+        duration_s: a.duration_s,
     }
 }
 
@@ -872,6 +900,31 @@ mod tests {
             vec![stored]
         );
         assert_eq!(lib.staged().unwrap()[0].activity.id, parts[1].id);
+    }
+
+    #[test]
+    fn ignored_files_say_what_they_hold() {
+        harrier_fixtures::require!("activities");
+        let (_dir, lib) = library();
+        let id = staged_id(&lib.auto_import_file(&fixture(SKI), ReadMode::REVIEW));
+        lib.accept_staged(&[id]).unwrap();
+        let ski = lib.activity(id).unwrap().fields;
+        lib.delete_activity(id).unwrap();
+        let held = lib.ignored_files().unwrap()[0].activity.clone().unwrap();
+        assert_eq!((held.start_utc, held.sport), (ski.start_utc, ski.sport));
+
+        // A file ignored before what it holds was kept is read for it.
+        {
+            let conn = lib.conn();
+            conn.execute(
+                "UPDATE import_ignore SET activity_json = NULL, activity_read = 0",
+                [],
+            )
+            .unwrap();
+        }
+        let held = lib.ignored_files().unwrap()[0].activity.clone().unwrap();
+        assert_eq!((held.start_utc, held.sport), (ski.start_utc, ski.sport));
+        assert_eq!(held.name, ski.name);
     }
 
     #[test]

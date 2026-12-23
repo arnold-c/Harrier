@@ -4,11 +4,10 @@
   // and the files it no longer offers, which can be reviewed again.
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
-  import type { AutoImport, IgnoreReason, IgnoredFile } from "../../api/client";
-  import { loadStaged } from "../../app/review";
+  import type { AutoImport } from "../../api/client";
   import { askConfirm, notify } from "../../lib/ask";
   import { chooseLocation } from "../../lib/dialog";
-  import { describeVerdict } from "../../lib/matching";
+  import IgnoredFiles from "./IgnoredFiles.svelte";
 
   const DEFAULTS: Required<AutoImport> = {
     enabled: false,
@@ -18,24 +17,13 @@
     scan_days: null,
     leave_originals: false,
   };
-  const REASONS: Record<IgnoreReason, string> = {
-    skipped: "skipped for good",
-    merged: "merged into another activity",
-    deleted: "deleted after import",
-    unreadable: "nothing Harrier can read",
-    matched: "stacked onto a library activity",
-  };
-
   let options = $state<Required<AutoImport>>({ ...DEFAULTS });
-  let ignored = $state<IgnoredFile[]>([]);
-  let showIgnored = $state(false);
   let error = $state<string | null>(null);
 
   onMount(async () => {
     if (!inTauri()) return;
     try {
       options = { ...DEFAULTS, ...(await api.autoImportGet()) };
-      ignored = await api.ignoredFilesList();
     } catch (e) {
       error = errorMessage(e);
     }
@@ -55,28 +43,6 @@
   async function addFolder() {
     const folder = await chooseLocation("folder", "Folder to watch for new activity files");
     if (folder && !options.folders.includes(folder)) await save({ folders: [...options.folders, folder], enabled: true });
-  }
-
-  async function allow(file: IgnoredFile) {
-    try {
-      await api.ignoredFilesAllow(file.file_hash);
-      ignored = ignored.filter((f) => f !== file);
-    } catch (e) {
-      error = errorMessage(e);
-    }
-  }
-
-  /** Puts the file in the review list now, without stacking it onto a match. */
-  async function review(file: IgnoredFile) {
-    try {
-      await api.ignoredFilesReview(file.file_hash);
-      ignored = ignored.filter((f) => f !== file);
-      await loadStaged();
-      notify(`${fileName(file.path)} is waiting in the review list.`);
-      error = null;
-    } catch (e) {
-      error = errorMessage(e);
-    }
   }
 
   const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(1)} MB`;
@@ -99,8 +65,6 @@
       error = errorMessage(e);
     }
   }
-
-  const fileName = (path: string | null) => path?.split(/[\\/]/).pop() ?? "unknown file";
 </script>
 
 <h3>Auto-import</h3>
@@ -174,35 +138,7 @@
       <button onclick={removeCopies} title="For files imported earlier, with copies">Remove library copies of files in the watched folders…</button>
     </div>
   {/if}
-  <div>
-    <button onclick={() => (showIgnored = !showIgnored)}>
-      {showIgnored ? "Hide" : "Show"} files not offered again ({ignored.length})
-    </button>
-  </div>
-  {#if showIgnored}
-    <ul class="ignored">
-      {#each ignored as file (file.file_hash)}
-        <li>
-          <div class="row">
-            <span class="grow" title={file.path ?? file.file_hash}>{fileName(file.path)}</span>
-            <span class="muted">{REASONS[file.reason]}</span>
-            {#if file.reason !== "unreadable"}
-              <button
-                onclick={() => review(file)}
-                title="Put it in the review list now, to compare, merge, accept or skip it yourself"
-              >Review</button>
-            {/if}
-            <button onclick={() => allow(file)} title="The auto-import offers it again when it next sees it">Offer again</button>
-          </div>
-          {#if file.matched}
-            <div class="muted verdict">{describeVerdict(file.matched)}</div>
-          {/if}
-        </li>
-      {:else}
-        <li class="muted">None.</li>
-      {/each}
-    </ul>
-  {/if}
+  <IgnoredFiles />
 </div>
 
 <style>
@@ -239,18 +175,5 @@
   }
   .folders p {
     margin: 0;
-  }
-  .verdict {
-    font-size: 0.9em;
-    padding-left: 8px;
-  }
-  .ignored {
-    list-style: none;
-    margin: 0;
-    padding: 0 0 0 22px;
-    display: grid;
-    gap: 4px;
-    max-height: 240px;
-    overflow: auto;
   }
 </style>

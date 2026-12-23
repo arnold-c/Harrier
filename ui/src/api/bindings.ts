@@ -1621,6 +1621,17 @@ export type IgnoreReason =
  */
 "matched";
 
+/**  What an ignored file holds, for finding it: its first activity. */
+export type IgnoredActivity = {
+	start_utc: string,
+	/**  Local time minus UTC, in seconds. */
+	tz_offset_s: number,
+	sport: Sport,
+	sub_sport: string | null,
+	name: string,
+	duration_s: number,
+};
+
 /**  A file the auto-import leaves alone. */
 export type IgnoredFile = {
 	file_hash: string,
@@ -1630,6 +1641,8 @@ export type IgnoredFile = {
 	at: string,
 	/**  For `Matched`, what was measured and decided. */
 	matched: MatchVerdict | null,
+	/**  What the file holds, once known; never for unreadable files. */
+	activity?: IgnoredActivity | null,
 };
 
 /**

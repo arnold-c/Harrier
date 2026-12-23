@@ -157,7 +157,10 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
         let new: Vec<ActivityId> = reports
             .iter()
             .filter_map(|r| match r.outcome {
-                ImportOutcome::Imported { id } | ImportOutcome::Replaced { id, .. } => Some(id),
+                // A stacked import is a new merged activity too.
+                ImportOutcome::Imported { id }
+                | ImportOutcome::Replaced { id, .. }
+                | ImportOutcome::Matched { existing: id, .. } => Some(id),
                 _ => None,
             })
             .collect();

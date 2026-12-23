@@ -55,8 +55,8 @@ export async function importGcAthleteDialog(): Promise<void> {
 export async function scanDuplicatesDialog(): Promise<void> {
   const ask =
     "Look for sessions recorded twice in the library? Recordings matching within your tolerances (Settings → Import) are " +
-    "stacked: the one you edited (or the device file, or the one imported first) is kept and gains what the other has, " +
-    "and the other is removed; Settings → Import lists it, where you can review it again. Other matches move to the " +
+    "stacked: merged, keeping the one you edited (or the device file, or the one imported first) and adding what the " +
+    "other has, with both hidden so the merge can be undone from the merged activity. Other matches move to the " +
     "review list, tagged as duplicates, for you to merge, keep or skip.";
   if (!(await askConfirm(ask, { action: "Scan library" }))) return;
   try {
@@ -102,7 +102,7 @@ export function summarise(reports: ImportReport[]): string {
   const parts = [
     [count("imported") + count("replaced"), "imported"],
     [count("merged"), "merged"],
-    [count("matched"), "stacked onto library activities (Settings → Import lists them)"],
+    [count("matched"), "stacked onto library activities (each can be undone from its Merged from button)"],
     [count("staged"), "waiting for review"],
     [count("duplicate"), "already imported"],
     [count("likely_duplicate"), "possible duplicates"],

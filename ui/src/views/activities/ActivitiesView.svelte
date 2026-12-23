@@ -97,7 +97,7 @@
 {/if}
 
 {#if showingParts && detail}
-  <MergedFromDialog merged={detail.activity} parts={mergedFrom} onclose={() => (showingParts = false)} />
+  <MergedFromDialog merged={detail.activity} parts={mergedFrom} verdict={detail.merge_verdict} onclose={() => (showingParts = false)} />
 {/if}
 
 {#if grouping && $activityDetail}

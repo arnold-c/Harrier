@@ -53,10 +53,12 @@ default), a new recording that
 - has no conflicting details, and
 - adds no more than the time tolerance
 
-is not imported at all. Instead the library activity gains whatever it
-lacked — a power channel, the GC export's weight, an empty note — and
-**nothing on it is replaced**. The file goes on the ignore list as "stacked
-onto a library activity", with what was measured and what it added.
+is stacked onto the library activity: the two are merged without asking,
+the merged activity gaining whatever the library one lacked — a power
+channel, the GC export's weight, an empty note — with **nothing on it
+replaced**. Like any merge, both recordings are kept hidden, and the merged
+activity's **Merged from 2…** shows what was measured and added, and can
+[undo the merge](../merging/#undoing-a-merge).
 
 Anything that doesn't qualify waits in the
 [review](../../importing/watched-folders/#reviewing-new-activities) (or, when
@@ -69,7 +71,7 @@ importing by hand, asks whether to skip, replace or merge).
     "Import a bike computer's FIT file for a ride already imported from the watch.",
     "The summary says it was stacked onto a library activity.",
     "The activity now has a power channel it lacked.",
-    "Settings → Import lists the file with its measured differences; Review brings it back.",
+    "Merged from 2… shows the measured differences; Undo merge brings the file back for review.",
   ]}
 />
 
@@ -97,8 +99,8 @@ right after a [GoldenCheetah import](../../importing/goldencheetah/).
    whole.
 2. For each pair it picks the one to keep: the one you edited, else a
    device file over a GC export or manual entry, else the one stored first.
-3. Pairs within the tolerances are stacked and the extra copy removed (its
-   original file stays, so it can be brought back from **Settings → Import**).
+3. Pairs within the tolerances are stacked: merged, the one kept first,
+   with both hidden so the merge can be undone.
 4. Other pairs move to the review list tagged **Library duplicate**, where
    you can merge, keep or skip them.
 

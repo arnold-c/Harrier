@@ -10,6 +10,7 @@ use harrier_service::calendar::ManualActivity;
 use harrier_store::activities::{ActivityFilter, ActivityPatch};
 use harrier_store::calendar::SearchHit;
 use harrier_store::cp::TestInterval;
+use harrier_store::imports::MatchVerdict;
 use harrier_store::segments::{ActivitySearchEntry, SegmentEffort};
 use serde::Serialize;
 use specta::Type;
@@ -37,6 +38,10 @@ pub struct ActivityDetail {
     /// For an activity hidden for a merge, the merged activity.
     #[serde(default)]
     pub merged_into: Option<ActivityId>,
+    /// For a merge made on import, stacking a recording of the same
+    /// session, what was measured and decided.
+    #[serde(default)]
+    pub merge_verdict: Option<MatchVerdict>,
 }
 
 commands! {
@@ -61,6 +66,7 @@ commands! {
             route_proposal_skipped: lib.is_route_proposal_skipped(id)?,
             merged_from: lib.merged_from(id)?,
             merged_into: lib.merged_into(id)?,
+            merge_verdict: lib.merge_verdict(id)?,
         })
     }
 

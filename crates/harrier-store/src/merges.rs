@@ -36,6 +36,28 @@ pub fn plan(conn: &Connection, activity: ActivityId) -> Result<Option<String>> {
         .optional()?)
 }
 
+/// Saves why `activity` was merged automatically, as JSON (see
+/// `imports::MatchVerdict`). Its plan must be saved first.
+pub fn save_verdict(conn: &Connection, activity: ActivityId, verdict_json: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE merge_plan SET verdict_json = ?2 WHERE activity_id = ?1",
+        params![activity, verdict_json],
+    )?;
+    Ok(())
+}
+
+/// Why `activity` was merged automatically, as JSON, if it was.
+pub fn verdict(conn: &Connection, activity: ActivityId) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT verdict_json FROM merge_plan WHERE activity_id = ?1",
+            [activity],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten())
+}
+
 /// Records the activities merged into `activity`, in plan order.
 pub fn add_parts(conn: &Connection, activity: ActivityId, parts: &[MergedPart]) -> Result<()> {
     let mut stmt = conn.prepare(

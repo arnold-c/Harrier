@@ -55,10 +55,14 @@ impl Library {
         let mut reports = Vec::new();
         for i in 0..library.len() {
             progress(i + 1, library.len());
-            let a = &library[i];
             // Each pair is met from its earlier activity; keep looking while
-            // it stays, so a session recorded three times is caught whole.
-            while !gone.contains(&a.id) {
+            // it stays (or the merge it was stacked into), so a session
+            // recorded three times is caught whole.
+            loop {
+                let a = &library[i].clone();
+                if gone.contains(&a.id) {
+                    break;
+                }
                 let later: Vec<Activity> = near(&library[i + 1..], &a.fields, tol)
                     .iter()
                     .filter(|b| !gone.contains(&b.id))
@@ -83,10 +87,16 @@ impl Library {
                 let from = streams::load(&self.conn(), other.id, &[])?;
                 let m = compare(&kept, &have, &other.fields, &from, tol);
                 let outcome = if options.auto && options.accepts(&m) {
-                    let sets = self.sets(other.id)?;
-                    let outcome = self.fold_in(&other.fields, &from, &sets, m, &options)?;
-                    harrier_store::bikes::carry_bike(&self.conn(), other.id, keep.id)?;
-                    activities::delete(&self.conn(), other.id)?;
+                    let outcome = self.stack(other.id, m, &options)?;
+                    // The merged activity takes the kept one's place, so
+                    // later pairs meet it.
+                    if let ImportOutcome::Matched { existing, .. } = &outcome {
+                        let merged = self.activity(*existing)?;
+                        let keep_id = keep.id;
+                        if let Some(slot) = library.iter_mut().find(|x| x.id == keep_id) {
+                            *slot = merged;
+                        }
+                    }
                     outcome
                 } else {
                     self.set_aside(other.id, &m)?;
@@ -178,27 +188,37 @@ mod tests {
         .unwrap();
         let r = lib.scan_duplicates(&mut |_, _| {}).unwrap();
         assert_eq!(r.len(), 1, "{r:?}");
+        let ImportOutcome::Matched {
+            existing: merged,
+            ref added,
+        } = r[0].outcome
+        else {
+            panic!("{r:?}")
+        };
+        assert!(added.is_empty());
+        // A merge of the two, the kept one first, both hidden.
+        let parts: Vec<ActivityId> = lib
+            .merged_from(merged)
+            .unwrap()
+            .iter()
+            .map(|a| a.id)
+            .collect();
+        assert_eq!(parts, vec![second, first]);
+        let listed = lib.list_activities(&Default::default()).unwrap();
         assert_eq!(
-            r[0].outcome,
-            ImportOutcome::Matched {
-                existing: second,
-                added: vec![]
-            }
+            listed.iter().map(|a| a.id).collect::<Vec<_>>(),
+            vec![merged]
         );
-        assert!(lib.activity(first).is_err(), "the other one goes");
-        let kept = lib.activity(second).unwrap().fields;
+        let kept = lib.activity(merged).unwrap().fields;
         assert_eq!(kept.name, "Hill reps");
         assert_eq!(kept.weight_kg, Some(71.0));
         assert!(
-            lib.streams(second, &[])
+            lib.streams(merged, &[])
                 .unwrap()
                 .field("stance_time")
                 .is_some()
         );
-        assert_eq!(
-            lib.ignored_files().unwrap()[0].reason,
-            IgnoreReason::Matched
-        );
+        assert!(lib.ignored_files().unwrap().is_empty());
         // Nothing is left to find.
         assert!(lib.scan_duplicates(&mut |_, _| {}).unwrap().is_empty());
     }
@@ -214,21 +234,23 @@ mod tests {
         // Neither edited: the one stored first is kept, and gains the
         // field and the notes only the second has.
         let r = lib.scan_duplicates(&mut |_, _| {}).unwrap();
-        assert_eq!(
-            r[0].outcome,
-            ImportOutcome::Matched {
-                existing: first,
-                added: vec!["stance_time".into(), "notes".into()]
-            }
-        );
-        assert!(lib.activity(second).is_err());
+        let ImportOutcome::Matched {
+            existing: merged,
+            ref added,
+        } = r[0].outcome
+        else {
+            panic!("{r:?}")
+        };
+        assert_eq!(added, &vec!["stance_time".to_string(), "notes".to_string()]);
+        assert_eq!(lib.merged_from(merged).unwrap()[0].id, first);
         assert!(
-            lib.streams(first, &[])
+            lib.streams(merged, &[])
                 .unwrap()
                 .field("stance_time")
                 .is_some()
         );
-        assert_eq!(lib.activity(first).unwrap().fields.notes_md, "Windy");
+        assert_eq!(lib.activity(merged).unwrap().fields.notes_md, "Windy");
+        let _ = second;
     }
 
     #[test]

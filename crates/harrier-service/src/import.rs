@@ -58,9 +58,10 @@ pub enum ImportOutcome {
         existing: ActivityId,
         channels: Vec<Channel>,
     },
-    /// It matched a library activity within the tolerances: what it adds
-    /// (streams, fields and metadata, by name) went into that activity and
-    /// the file is in the ignore list.
+    /// It matched a library activity within the tolerances and was stacked
+    /// onto it: `existing` is the merged activity, which hides both until
+    /// the merge is undone, and `added` what the file added to it (streams,
+    /// fields and metadata, by name).
     Matched {
         existing: ActivityId,
         added: Vec<String>,
@@ -661,17 +662,24 @@ mod tests {
         n.activity.rpe = Some(6.0);
         n.streams
             .insert_field("stance_time", "ms", vec![250.0; n.streams.len()]);
-        assert_eq!(
-            lib.store(n.clone(), DuplicatePolicy::Keep).unwrap(),
-            ImportOutcome::Matched {
-                existing: id,
-                added: vec!["stance_time".into(), "rpe".into()]
-            }
-        );
-        let a = lib.activity(id).unwrap().fields;
+        let ImportOutcome::Matched {
+            existing: merged,
+            added,
+        } = lib.store(n.clone(), DuplicatePolicy::Keep).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(added, vec!["stance_time".to_string(), "rpe".to_string()]);
+        assert_eq!(lib.merged_from(merged).unwrap()[0].id, id);
+        let a = lib.activity(merged).unwrap().fields;
         assert_eq!(a.rpe, Some(6.0));
         assert!(a.edited_fields.is_empty(), "filled, not edited");
-        assert!(lib.streams(id, &[]).unwrap().field("stance_time").is_some());
+        assert!(
+            lib.streams(merged, &[])
+                .unwrap()
+                .field("stance_time")
+                .is_some()
+        );
         assert_eq!(
             lib.list_activities(&ActivityFilter::default())
                 .unwrap()
@@ -684,7 +692,7 @@ mod tests {
         n.activity.file_hash = Some("third-device".into());
         assert_eq!(
             lib.store(n, DuplicatePolicy::Ask).unwrap(),
-            ImportOutcome::LikelyDuplicate { existing: id }
+            ImportOutcome::LikelyDuplicate { existing: merged }
         );
     }
 

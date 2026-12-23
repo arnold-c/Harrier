@@ -4,15 +4,27 @@
   // them back where they were (the library or the review list) and deletes
   // the merged activity.
   import { api, errorMessage } from "../../api/client";
-  import type { Activity } from "../../api/client";
+  import type { Activity, MatchVerdict } from "../../api/client";
   import { loadStaged } from "../../app/review";
   import { askConfirm, notify } from "../../lib/ask";
   import { escapeClose } from "../../lib/escape";
   import { activityTime, duration } from "../../lib/format";
+  import { describeVerdict } from "../../lib/matching";
   import { activitySportColour, activitySportLabel } from "../../lib/sports.svelte";
   import { bumpData, selectedActivity } from "../../state/context";
 
-  let { merged, parts, onclose }: { merged: Activity; parts: Activity[]; onclose: () => void } = $props();
+  let {
+    merged,
+    parts,
+    verdict = null,
+    onclose,
+  }: {
+    merged: Activity;
+    parts: Activity[];
+    /** Set for a merge made on import, stacking a recording of the same session. */
+    verdict?: MatchVerdict | null;
+    onclose: () => void;
+  } = $props();
 
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -44,6 +56,9 @@
 <div class="modal-backdrop" use:escapeClose={onclose}>
   <div class="modal" role="dialog" aria-modal="true" aria-label="Merged from">
     <h3>Merged from {parts.length} activities</h3>
+    {#if verdict}
+      <p>Stacked automatically on import, as close recordings of one session: {describeVerdict(verdict)}.</p>
+    {/if}
     <p class="muted">Kept hidden so the merge can be undone. They stay out of the lists, training load and CP fits.</p>
     {#if error}<p class="error">{error}</p>{/if}
     <ol class="parts">

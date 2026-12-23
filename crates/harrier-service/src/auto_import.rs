@@ -828,43 +828,50 @@ mod tests {
     }
 
     #[test]
-    fn a_file_matching_a_library_activity_is_folded_in_and_can_be_reviewed_again() {
+    fn a_file_matching_a_library_activity_is_stacked_as_a_merge_that_can_be_undone() {
         harrier_fixtures::require!("activities");
         let (_dir, lib) = library();
         let (stored, dropped) = ride_from_another_device(&lib);
         let r = lib.auto_import_file(&fixture(RIDE), ReadMode::REVIEW);
         let ImportOutcome::Matched {
-            existing,
+            existing: merged,
             ref added,
         } = r[0].outcome
         else {
             panic!("{r:?}")
         };
-        assert_eq!(existing, stored);
         assert_eq!(added, &vec![dropped.as_str().to_string()]);
-        assert!(lib.streams(stored, &[dropped]).unwrap().has(dropped));
+        assert!(lib.streams(merged, &[dropped]).unwrap().has(dropped));
         assert!(lib.staged().unwrap().is_empty());
 
-        // Left out with the verdict, and not offered again...
-        let ignored = lib.ignored_files().unwrap();
-        assert_eq!(ignored[0].reason, IgnoreReason::Matched);
-        let verdict = ignored[0].matched.as_ref().unwrap();
+        // A merge hiding both recordings, with the verdict, its file known
+        // rather than ignored, so not offered again.
+        let listed = lib.list_activities(&Default::default()).unwrap();
+        assert_eq!(
+            listed.iter().map(|a| a.id).collect::<Vec<_>>(),
+            vec![merged]
+        );
+        let parts = lib.merged_from(merged).unwrap();
+        assert_eq!(parts[0].id, stored);
+        let verdict = lib.merge_verdict(merged).unwrap().unwrap();
         assert_eq!(verdict.measured.existing, stored);
         assert_eq!(verdict.time_tolerance_s, 60);
         assert!(verdict.tolerances.values().all(|t| *t == 1.0));
         assert_eq!(verdict.added, *added);
-        assert_eq!(
-            lib.auto_import_file(&fixture(RIDE), ReadMode::REVIEW)[0].outcome,
-            ImportOutcome::Ignored
-        );
-
-        // ...until the user asks to review it.
-        let r = lib.review_ignored(&ignored[0].file_hash).unwrap();
-        let id = staged_id(&r);
-        let staged = lib.staged().unwrap();
-        assert_eq!(staged[0].activity.id, id);
-        assert_eq!(staged[0].matched.as_ref().unwrap().existing, stored);
         assert!(lib.ignored_files().unwrap().is_empty());
+        assert!(matches!(
+            lib.auto_import_file(&fixture(RIDE), ReadMode::REVIEW)[0].outcome,
+            ImportOutcome::Duplicate { .. }
+        ));
+
+        // Undoing it puts the library ride back and the file in review.
+        lib.undo_merge(merged).unwrap();
+        let listed = lib.list_activities(&Default::default()).unwrap();
+        assert_eq!(
+            listed.iter().map(|a| a.id).collect::<Vec<_>>(),
+            vec![stored]
+        );
+        assert_eq!(lib.staged().unwrap()[0].activity.id, parts[1].id);
     }
 
     #[test]

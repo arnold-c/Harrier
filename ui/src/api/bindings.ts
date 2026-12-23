@@ -546,6 +546,11 @@ export type ActivityDetail = {
 	merged_from?: Activity[],
 	/**  For an activity hidden for a merge, the merged activity. */
 	merged_into?: number | null,
+	/**
+	 *  For a merge made on import, stacking a recording of the same
+	 *  session, what was measured and decided.
+	 */
+	merge_verdict?: MatchVerdict | null,
 };
 
 /**  Narrows an activity listing. Empty fields do not filter. */
@@ -1660,9 +1665,10 @@ export type ImportOutcome = { status: "imported"; id: number } |
 /**  A similar activity exists; nothing was done (policy `ask`). */
 { status: "likely_duplicate"; existing: number } | { status: "skipped"; existing: number } | { status: "replaced"; id: number; replaced: number } | { status: "merged"; existing: number; channels: StreamChannel[] } | 
 /**
- *  It matched a library activity within the tolerances: what it adds
- *  (streams, fields and metadata, by name) went into that activity and
- *  the file is in the ignore list.
+ *  It matched a library activity within the tolerances and was stacked
+ *  onto it: `existing` is the merged activity, which hides both until
+ *  the merge is undone, and `added` what the file added to it (streams,
+ *  fields and metadata, by name).
  */
 { status: "matched"; existing: number; added: string[] } | 
 /**

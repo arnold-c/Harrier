@@ -2,24 +2,27 @@
 //! recordings whose starts or ends agree within a tolerance are of one
 //! session, and one that starts where the other ends continues it.
 //! Recordings of one session are then compared on the streams they share
-//! and on their metadata. Within the tolerances, the imported file is
-//! folded into the library activity (whatever it adds is kept there) and
-//! the file goes in the ignore list with the verdict, so it can be found
-//! and reviewed again.
+//! and on their metadata. Within the tolerances, the imported recording is
+//! stacked onto the library activity: merged with it, taking what it adds
+//! and replacing nothing, with both kept hidden so the merge can be undone
+//! like any other, and the verdict kept with the merge.
 
 use std::collections::BTreeMap;
 
-use harrier_core::{Activity, Channel, NewActivity, RawSet, SourceFormat, Sport, Streams};
+use harrier_core::{Activity, ActivityId, Channel, NewActivity, SourceFormat, Sport, Streams};
 use harrier_import::Normalised;
-use harrier_store::activities::{self, ActivityPatch};
-use harrier_store::imports::{self, ImportMatch, MatchKind, MatchStream, MatchVerdict, StreamDiff};
-use harrier_store::{Connection, streams};
+use harrier_store::activities::{self, Stage};
+use harrier_store::imports::{ImportMatch, MatchKind, MatchStream, MatchVerdict, StreamDiff};
+use harrier_store::{Connection, merges, streams};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::import::{merge_streams, missing_streams};
-use crate::merge::{MergeField, field_value_of};
-use crate::{ImportOutcome, Library, Result, ServiceError, originals};
+use crate::import::{insert, missing_streams};
+use crate::merge::{
+    Alignment, LapSource, MergeField, MergeFieldChoice, MergeMode, MergePart, MergePlan,
+    MergeSources, field_value_of,
+};
+use crate::{ImportOutcome, Library, Result, ServiceError};
 
 pub const SETTING: &str = "import_match";
 
@@ -447,33 +450,74 @@ fn conflicts(existing: &Activity, incoming: &NewActivity) -> Vec<String> {
 
 /// The metadata `incoming` holds that `existing` lacks, as a patch, with
 /// the edit keys it fills.
-fn fill_patch(existing: &Activity, incoming: &NewActivity) -> (ActivityPatch, Vec<String>) {
+/// The metadata sections stacking takes from `incoming`: those the library
+/// activity leaves empty and `incoming` fills, never the sport.
+fn filled_fields(existing: &Activity, incoming: &NewActivity) -> Vec<MergeField> {
     let inc = Activity {
         id: 0,
         bike_id: None,
         fields: incoming.clone(),
     };
-    let mut patch = ActivityPatch::default();
-    let mut filled = Vec::new();
-    for f in MergeField::ALL {
-        if !field_value_of(existing, f).0.empty || field_value_of(&inc, f).0.empty {
-            continue;
-        }
-        let a = incoming;
-        match f {
-            MergeField::Name => patch.name = Some(a.name.clone()),
-            MergeField::Sport => continue,
-            MergeField::Rpe => patch.rpe = Some(a.rpe),
-            MergeField::Weight => patch.weight_kg = Some(a.weight_kg),
-            MergeField::WorkoutZone => patch.workout_zone = Some(a.workout_zone),
-            MergeField::WorkoutCode => patch.workout_code = Some(a.workout_code.clone()),
-            MergeField::Keywords => patch.keywords = Some(a.keywords.clone()),
-            MergeField::Notes => patch.notes_md = Some(a.notes_md.clone()),
-            MergeField::IsTest => patch.is_test = Some(true),
-        }
-        filled.push(f.edit_key().to_string());
+    MergeField::ALL
+        .into_iter()
+        .filter(|f| {
+            *f != MergeField::Sport
+                && field_value_of(existing, *f).0.empty
+                && !field_value_of(&inc, *f).0.empty
+        })
+        .collect()
+}
+
+/// How stacking merges `incoming` onto `existing`, `offset_s` after its
+/// start: every stream both have, the laps and every metadata section but
+/// the `filled` ones from `existing`; the rest from `incoming`.
+fn stacking_plan(
+    existing: ActivityId,
+    incoming: ActivityId,
+    offset_s: i64,
+    have: &Streams,
+    from: &Streams,
+    filled: &[MergeField],
+) -> MergePlan {
+    let keys = have
+        .channels()
+        .map(|(c, _)| c.as_str().to_string())
+        .chain(have.fields().map(|(k, _)| k.to_string()));
+    let sources = keys
+        .filter(|k| {
+            from.channels().any(|(c, _)| c.as_str() == k) || from.fields().any(|(f, _)| f == k)
+        })
+        .map(|k| (k, existing))
+        .collect();
+    let field_choices = MergeField::ALL
+        .into_iter()
+        .map(|f| {
+            let activity = if filled.contains(&f) {
+                incoming
+            } else {
+                existing
+            };
+            (f, MergeFieldChoice::Part { activity })
+        })
+        .collect();
+    MergePlan {
+        mode: MergeMode::Combine,
+        parts: vec![
+            MergePart {
+                activity: existing,
+                offset_s: 0,
+                alignment: Alignment::First,
+            },
+            MergePart {
+                activity: incoming,
+                offset_s,
+                alignment: Alignment::Clock,
+            },
+        ],
+        sources,
+        laps: LapSource::Part { activity: existing },
+        field_choices,
     }
-    (patch, filled)
 }
 
 /// Compares an imported activity with the library one it matches by time.
@@ -572,57 +616,53 @@ impl Library {
         Ok(match measured {
             None => Resolution::Unmatched,
             Some(m) if fold && options.auto && options.accepts(&m) => {
-                Resolution::Folded(self.fold_in(&n.activity, &n.streams, &n.sets, m, &options)?)
+                let incoming = insert(&mut self.conn(), n, Stage::Review)?;
+                Resolution::Folded(self.stack(incoming, m, &options)?)
             }
             Some(m) => Resolution::Candidate(m),
         })
     }
 
-    /// Stacks `incoming` (with streams `from` and strength `sets`) onto
-    /// the library activity `m` matched: adds what it has that the library
-    /// one lacks (streams, fields, metadata and set ratings, replacing
-    /// nothing but sets that record less), and puts its file in the ignore
-    /// list with the verdict.
-    pub(crate) fn fold_in(
+    /// Stacks activity `incoming` (waiting for review, or in the library)
+    /// onto the library activity `m` matched: merges the two, adding what
+    /// `incoming` has that the library one lacks (streams, fields and
+    /// metadata) and replacing nothing, as a merge that hides both so it
+    /// can be undone, keeping the verdict with it. Returns the merged
+    /// activity as `existing`, with what was added.
+    pub(crate) fn stack(
         &self,
-        incoming: &NewActivity,
-        from: &Streams,
-        sets: &[RawSet],
+        incoming: ActivityId,
         m: ImportMatch,
         options: &MatchOptions,
     ) -> Result<ImportOutcome> {
         let existing = m.existing;
-        let conn = self.conn();
-        let stored = activities::get(&conn, existing)?;
-        let have = streams::load(&conn, existing, &[])?;
-        let (channels, fields) = missing_streams(&have, from);
-        merge_streams(&conn, existing, from, m.offset_s)?;
-        let (patch, filled) = fill_patch(&stored, incoming);
-        if !filled.is_empty() {
-            activities::fill(&conn, existing, &patch)?;
-        }
-        let stacked = crate::sets::stack_sets(&conn, existing, sets)?;
+        let (kept, other) = (self.activity(existing)?, self.activity(incoming)?);
+        let (have, from) = (self.streams(existing, &[])?, self.streams(incoming, &[])?);
+        let (channels, fields) = missing_streams(&have, &from);
+        let filled = filled_fields(&kept, &other.fields);
+        let plan = stacking_plan(existing, incoming, m.offset_s, &have, &from, &filled);
         let added: Vec<String> = channels
             .iter()
             .map(|c| c.as_str().to_string())
             .chain(fields)
-            .chain(filled)
-            .chain(stacked.map(str::to_string))
+            .chain(filled.iter().map(|f| f.edit_key().to_string()))
             .collect();
-        if let Some(hash) = incoming.file_hash.as_deref() {
-            imports::ignore_matched(
-                &conn,
-                self.athlete(),
-                originals::whole_file(hash),
-                incoming.source_path.as_deref(),
-                &options.verdict(m, added.clone()),
-            )?;
-        }
-        drop(conn);
-        if !added.is_empty() {
-            self.compute_metrics(existing, &self.profile()?)?;
-        }
-        Ok(ImportOutcome::Matched { existing, added })
+        let merged = self.preview_merge(&plan, None)?;
+        self.commit_merge(merged, &[existing, incoming], MergeSources::Hide)?;
+        let verdict = serde_json::to_string(&options.verdict(m, added.clone()))
+            .map_err(harrier_store::StoreError::from)?;
+        merges::save_verdict(&self.conn(), merged, &verdict)?;
+        Ok(ImportOutcome::Matched {
+            existing: merged,
+            added,
+        })
+    }
+
+    /// Why the merged activity `id` was stacked on import, if it was.
+    pub fn merge_verdict(&self, id: ActivityId) -> Result<Option<MatchVerdict>> {
+        let json = merges::verdict(&self.conn(), id)?;
+        json.map(|j| serde_json::from_str(&j).map_err(|e| ServiceError::Invalid(e.to_string())))
+            .transpose()
     }
 }
 
@@ -840,11 +880,30 @@ mod tests {
         gc.weight_kg = Some(70.5);
         gc.notes_md = "Windy".into();
         assert!(conflicts(&existing, &gc).is_empty());
-        let (patch, filled) = fill_patch(&existing, &gc);
-        assert_eq!(filled, vec!["weight", "notes"]);
-        assert_eq!(patch.weight_kg, Some(Some(70.5)));
-        assert_eq!(patch.notes_md.as_deref(), Some("Windy"));
-        assert_eq!(patch.name, None);
+        assert_eq!(
+            filled_fields(&existing, &gc),
+            vec![MergeField::Weight, MergeField::Notes]
+        );
+
+        // Stacking takes those from the import, and the rest, and shared
+        // streams, from the library activity.
+        let mut have = Streams::new(10);
+        have.insert(Channel::Hr, vec![120.0; 10]);
+        let mut from = Streams::new(10);
+        from.insert(Channel::Hr, vec![121.0; 10]);
+        from.insert(Channel::Power, vec![200.0; 10]);
+        let plan = stacking_plan(1, 2, 5, &have, &from, &[MergeField::Notes]);
+        assert_eq!(plan.sources.get("hr"), Some(&1));
+        assert_eq!(plan.sources.get("power"), None, "only the import has it");
+        assert_eq!(plan.parts[1].offset_s, 5);
+        assert_eq!(
+            plan.field_choices[&MergeField::Notes],
+            MergeFieldChoice::Part { activity: 2 }
+        );
+        assert_eq!(
+            plan.field_choices[&MergeField::Name],
+            MergeFieldChoice::Part { activity: 1 }
+        );
 
         gc.rpe = Some(8.0);
         gc.sport = Sport::Run;

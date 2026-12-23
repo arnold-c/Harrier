@@ -24,6 +24,7 @@
   import { SPORT_COLOURS, distance, duration } from "../lib/format";
   import { applyChoice, chooseByClick } from "../charts/choice";
   import { RouteLayer, createMap, mapStyle } from "./maplibre";
+  import { mergeFieldHighlights } from "../app/review";
   import { createClock } from "../lib/clock";
   import ReplayControls from "./ReplayControls.svelte";
   import { cumulative, effortRequest, fractionAt, passesNear, pointAlong, progressFrom, routeSlice } from "./replay";
@@ -293,6 +294,17 @@
     const fresh = r.coordinates.length !== drawnLength;
     drawnLength = r.coordinates.length;
     layer.show(r.coordinates, values, fresh);
+  });
+
+  // On an Extend merge preview with a part picked, its stretch reads bright
+  // over the dimmed route.
+  const mergeStretch = $derived(
+    ctx.activity && $mergeFieldHighlights?.previewId === ctx.activity.id ? ($mergeFieldHighlights.stretch ?? null) : null,
+  );
+  $effect(() => {
+    const [r, s] = [route, mergeStretch];
+    if (!ready || !layer) return;
+    layer.showStretch(r && s ? routeSlice(r, s[0], s[1]) : null);
   });
 
   // Light up the lap, part or effort hovered here or in another list.

@@ -15,6 +15,7 @@ import {
   nextFieldChoice,
   nextGroup,
   parseLabel,
+  partStretch,
   relativeOffsets,
   setJoinGap,
   setRelativeOffset,
@@ -78,6 +79,25 @@ describe("stream sources", () => {
 
   it("counts the streams from each part, in plan order", () => {
     expect(streamSourcesText(plan({ hr: 2 }), streams, label)).toBe("2 from Existing (GC), 1 from Incoming #2 (FIT)");
+  });
+});
+
+describe("an Extend part's stretch", () => {
+  const plan: MergePlan = {
+    mode: "join",
+    parts: [
+      { activity: 1, offset_s: 0, alignment: { by: "first" } },
+      { activity: 2, offset_s: 3700, alignment: { by: "clock" } },
+    ],
+    sources: {},
+    laps: { kind: "each" },
+    field_choices: {},
+  };
+
+  it("is the seconds of the preview the part fills", () => {
+    expect(partStretch(plan, [3600, 1800], 1)).toEqual([0, 3600]);
+    expect(partStretch(plan, [3600, 1800], 2)).toEqual([3700, 5500]);
+    expect(partStretch(plan, [3600, 1800], 9)).toBeNull();
   });
 });
 

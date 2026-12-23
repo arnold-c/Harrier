@@ -175,6 +175,14 @@ export function streamSourcesText(plan: MergePlan, streams: MergeStream[], label
   return counts.map((c) => `${c.count} from ${label(c.id)}`).join(", ");
 }
 
+/** The seconds of an Extend preview that part `id` fills, from the preview's start. */
+export function partStretch(plan: MergePlan, lengths: number[], id: number): [number, number] | null {
+  const i = plan.parts.findIndex((p) => p.activity === id);
+  if (i < 0) return null;
+  const start = plan.parts[i].offset_s - Math.min(...plan.parts.map((p) => p.offset_s));
+  return [start, start + (lengths[i] ?? 0)];
+}
+
 /** Seconds from the first part's start to each part's start. */
 export function relativeOffsets(plan: MergePlan): number[] {
   const first = plan.parts[0]?.offset_s ?? 0;

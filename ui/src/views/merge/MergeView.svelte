@@ -21,6 +21,7 @@
     MODE_LABELS,
     moved,
     nextFieldChoice,
+    partStretch,
     relativeOffsets,
     setJoinGap,
     setRelativeOffset,
@@ -70,9 +71,14 @@
   let plan = $state<MergePlan | null>(null);
   /** The part whose alignment is charted. */
   let focus = $state(1);
-  /** The part whose own activity the right pane shows; null for the merged preview. */
-  let shown = $state<number | null>(null);
+  /** The part picked in the side panel; null for the merged preview. */
+  let pickedPart = $state<number | null>(null);
   let preview = $state<number | null>(null);
+  /**
+   * The part whose own activity the right pane shows: a Stack's picked part,
+   * or an Extend's until there is a preview to show its stretch in.
+   */
+  const shownPart = $derived(pickedPart !== null && (mode === "combine" || preview === null) ? pickedPart : null);
   /** The plan the preview was built from. */
   let built = $state<string | null>(null);
   let deleteSources = $state(untrack(() => request.deleteSources ?? false));
@@ -158,13 +164,12 @@
   });
 
   /**
-   * Shows a part's own activity on the right; a part after the first also
-   * becomes the one whose alignment is charted. Clicks on the part's own
-   * controls do neither.
+   * Picks a part; a part after the first also becomes the one whose
+   * alignment is charted. Clicks on the part's own controls do neither.
    */
-  function showPart(e: MouseEvent, i: number, id: number) {
+  function pickPart(e: MouseEvent, i: number, id: number) {
     if ((e.target as HTMLElement).closest("input, button, select")) return;
-    shown = id;
+    pickedPart = id;
     if (i > 0) focus = i;
   }
 
@@ -172,7 +177,7 @@
   const showPreview = () =>
     run(async () => {
       await buildPreview();
-      shown = null;
+      if (mode === "combine") pickedPart = null;
     });
 
   /** Switches mode and previews the result straight away. */
@@ -304,7 +309,8 @@
         onCycle: () => cycleField(f),
       };
     }
-    mergeFieldHighlights.set({ previewId: preview, fields: map });
+    const stretch = mode === "join" && pickedPart !== null ? partStretch(plan, setup.lengths, pickedPart) : null;
+    mergeFieldHighlights.set({ previewId: preview, fields: map, stretch });
   });
 
   const commit = () =>
@@ -422,9 +428,9 @@
                 <div
                   class="part"
                   class:focus={mode === "combine" && i === focus}
-                  class:picked={shown === a.id}
-                  title="Click to show this file on the right"
-                  onclick={(e) => showPart(e, i, a.id)}
+                  class:picked={pickedPart === a.id}
+                  title={mode === "combine" ? "Click to show this file on the right" : "Click to pick out this part's stretch of the preview"}
+                  onclick={(e) => pickPart(e, i, a.id)}
                 >
                   <div class="row">
                     <span class="bar" style:background={activitySportColour(a)}></span>
@@ -463,7 +469,7 @@
                 </div>
               {/each}
               <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-              <div class="part merged" class:picked={shown === null} title="Click to show the merged preview on the right" onclick={() => (shown = null)}>
+              <div class="part merged" class:picked={pickedPart === null} title="Click to show the whole merged preview on the right" onclick={() => (pickedPart = null)}>
                 <div class="row">
                   <span class="bar" style:background="var(--accent)"></span>
                   <strong class="grow">Merged preview</strong>
@@ -481,7 +487,13 @@
               <div class="row">
                 <button disabled={busy} onclick={() => suggest(false)} title="Match the parts again, as at the start">Match again automatically</button>
               </div>
-              <p class="muted hint">Click a part to see its own file on the right: streams, map, laps and details. Click Merged preview to go back.</p>
+              <p class="muted hint">
+                {#if mode === "combine"}
+                  Click a part to see its own file on the right: streams, map, laps and details. Click Merged preview to go back.
+                {:else}
+                  Click a part to pick out its stretch of the preview, the rest dimmed. Click Merged preview to show it all alike.
+                {/if}
+              </p>
             {/snippet}
 
             {#if !hasGcPart}
@@ -655,9 +667,9 @@
           {/if}
         </div>
       {/snippet}
-      {#if shown !== null}
-        <ActivityPane id={shown} deletable={false}>
-          {#snippet actions()}<span class="chip part-chip">part {order.indexOf(shown!) + 1} · {partShortLabels.get(shown!)}</span>{/snippet}
+      {#if shownPart !== null}
+        <ActivityPane id={shownPart} deletable={false}>
+          {#snippet actions()}<span class="chip part-chip">part {order.indexOf(shownPart!) + 1} · {partShortLabels.get(shownPart!)}</span>{/snippet}
         </ActivityPane>
       {:else if preview !== null}
         {#if stale}

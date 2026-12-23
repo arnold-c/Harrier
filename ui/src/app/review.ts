@@ -19,6 +19,8 @@ export type MergeFieldHighlight = {
 export type MergeHighlights = {
   previewId: number;
   fields: Partial<Record<MergeField, MergeFieldHighlight>>;
+  /** Extend, with a part picked: the seconds of the preview it fills, drawn bright and the rest dimmed. */
+  stretch?: [number, number] | null;
 };
 
 /** Active merge diff highlights for the preview ActivityPane & activity-summary tile. */

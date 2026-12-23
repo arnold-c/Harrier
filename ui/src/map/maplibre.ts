@@ -101,7 +101,7 @@ function riderData(items: Rider[]): GeoJSON.FeatureCollection {
   };
 }
 
-const LAYERS = ["route", "route-selection", "route-hovered", "route-highlights", "route-riders"];
+const LAYERS = ["route", "route-stretch", "route-selection", "route-hovered", "route-highlights", "route-riders"];
 
 /** Fraction of the line's length at each coordinate, for line-gradient. */
 export function progress(coords: Coords): number[] {
@@ -142,6 +142,8 @@ export class RouteLayer {
   private riders: Rider[] = [];
   private hovered: Coords = [];
   private selected: Coords = [];
+  /** A stretch drawn bright over the dimmed route, such as an Extend merge part's; null for none. */
+  private stretch: Coords | null = null;
   /** What the map is zoomed to besides the whole route, kept for when the route is drawn again. */
   private framed: Coords | null = null;
 
@@ -162,6 +164,15 @@ export class RouteLayer {
         layout: { "line-cap": "round", "line-join": "round" },
         paint: g ? { "line-width": 4, "line-gradient": g as never } : { "line-width": 4, "line-color": "#d1495b" },
       });
+      map.addSource("route-stretch", { type: "geojson", data: line([]) });
+      map.addLayer({
+        id: "route-stretch",
+        type: "line",
+        source: "route-stretch",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-width": 6, "line-color": "#d1495b" },
+      });
+      this.paintStretch();
       map.addSource("route-selection", { type: "geojson", data: line(this.selected) });
       map.addLayer({ id: "route-selection", type: "line", source: "route-selection", paint: { "line-width": 8, "line-color": "#2f6fb0", "line-opacity": 0.6 } });
       map.addSource("route-hovered", { type: "geojson", data: line(this.hovered) });
@@ -210,6 +221,19 @@ export class RouteLayer {
   highlight(items: Highlight[]): void {
     this.highlights = items;
     (this.map.getSource("route-highlights") as GeoJSONSource | undefined)?.setData(highlightData(items));
+  }
+
+  /** Draws `stretch` bright over the dimmed route, or with null the route as usual. */
+  showStretch(stretch: Coords | null): void {
+    this.stretch = stretch;
+    this.paintStretch();
+  }
+
+  private paintStretch(): void {
+    const map = this.map;
+    if (!map.getLayer("route")) return;
+    map.setPaintProperty("route", "line-opacity", this.stretch ? 0.3 : 1);
+    (map.getSource("route-stretch") as GeoJSONSource | undefined)?.setData(line(this.stretch ?? []));
   }
 
   /** Places the replay riders, replacing the last ones. */

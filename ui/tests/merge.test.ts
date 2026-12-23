@@ -10,12 +10,14 @@ import {
   lapKey,
   lapOptions,
   lapRuleText,
+  mergedSpan,
   mergeGroups,
   moved,
   nextFieldChoice,
   nextGroup,
   parseLabel,
   partStretch,
+  pinnedDomain,
   relativeOffsets,
   setJoinGap,
   setRelativeOffset,
@@ -23,6 +25,7 @@ import {
   suggestGroups,
   tidyLabel,
   traceMeans,
+  unionBounds,
 } from "../src/lib/merge";
 
 function activity(id: number, start: string, duration_s: number): Activity {
@@ -98,6 +101,37 @@ describe("an Extend part's stretch", () => {
     expect(partStretch(plan, [3600, 1800], 1)).toEqual([0, 3600]);
     expect(partStretch(plan, [3600, 1800], 2)).toEqual([3700, 5500]);
     expect(partStretch(plan, [3600, 1800], 9)).toBeNull();
+  });
+});
+
+describe("a Stack's extent", () => {
+  const plan = (offsets: number[]): MergePlan => ({
+    mode: "combine",
+    parts: offsets.map((offset_s, i) => ({ activity: i + 1, offset_s, alignment: { by: "clock" } })),
+    sources: {},
+    laps: { kind: "each" },
+    field_choices: {},
+  });
+
+  it("spans from the earliest start to the latest end", () => {
+    expect(mergedSpan(plan([0, 0]), [3600, 600])).toBe(3600);
+    expect(mergedSpan(plan([0, 3300]), [3600, 600])).toBe(3900);
+    // Nudged before the base.
+    expect(mergedSpan(plan([0, -300]), [3600, 600])).toBe(3900);
+    expect(mergedSpan(plan([]), [])).toBe(0);
+  });
+
+  it("pins an axis from 0 to the end", () => {
+    expect(pinnedDomain([0, 600], 3600)).toEqual([0, 3600]);
+    expect(pinnedDomain([0, 4000], 3600)).toEqual([0, 4000]);
+    expect(pinnedDomain([0, 600], null)).toEqual([0, 600]);
+  });
+
+  it("frames every part's route", () => {
+    const a = { min_lat: 51, min_lon: -1, max_lat: 52, max_lon: 0 };
+    const b = { min_lat: 50.5, min_lon: -0.5, max_lat: 51.5, max_lon: 0.5 };
+    expect(unionBounds([a, null, b])).toEqual({ min_lat: 50.5, min_lon: -1, max_lat: 52, max_lon: 0.5 });
+    expect(unionBounds([null])).toBeNull();
   });
 });
 

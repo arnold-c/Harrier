@@ -8,6 +8,7 @@
 import type {
   Activity,
   Alignment,
+  Bounds,
   LapRule,
   LapSource,
   MergeFieldChoice,
@@ -210,6 +211,34 @@ export function streamSourcesText(plan: MergePlan, streams: MergeStream[], label
     .filter((c) => c.count > 0);
   if (counts.length === 1) return `all from ${label(counts[0].id)}`;
   return counts.map((c) => `${c.count} from ${label(c.id)}`).join(", ");
+}
+
+/** A Stack's span in seconds, from the earliest part's start to the latest part's end. */
+export function mergedSpan(plan: MergePlan, lengths: number[]): number {
+  if (plan.parts.length === 0) return 0;
+  const start = Math.min(...plan.parts.map((p) => p.offset_s));
+  return Math.max(...plan.parts.map((p, i) => p.offset_s + (lengths[i] ?? 0))) - start;
+}
+
+/** The box around every one of `all`, or null with none. */
+export function unionBounds(all: (Bounds | null | undefined)[]): Bounds | null {
+  const some = all.filter((b): b is Bounds => !!b);
+  if (some.length === 0) return null;
+  return {
+    min_lat: Math.min(...some.map((b) => b.min_lat)),
+    min_lon: Math.min(...some.map((b) => b.min_lon)),
+    max_lat: Math.max(...some.map((b) => b.max_lat)),
+    max_lon: Math.max(...some.map((b) => b.max_lon)),
+  };
+}
+
+/**
+ * An x axis `extent` widened to run from 0 to at least `end`, so pages
+ * of different lengths share one axis; as it is without an end.
+ */
+export function pinnedDomain(extent: [number, number], end: number | null | undefined): [number, number] {
+  if (!end || !extent.every(Number.isFinite)) return extent;
+  return [Math.min(extent[0], 0), Math.max(extent[1], end)];
 }
 
 /** The seconds of an Extend preview that part `id` fills, from the preview's start. */

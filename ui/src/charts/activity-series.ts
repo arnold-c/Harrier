@@ -17,7 +17,9 @@ import { coveredMetres, nestLaps, padRange, rangeToX } from "./laps";
 import { rangeStatsPane } from "./range-stats";
 import { applyChoice, chooseByClick } from "./choice";
 import type { DecodedSeries } from "../api/raw";
-import { mergeFieldHighlights } from "../app/review";
+import { mergeExtent, mergeExtentFor, mergeFieldHighlights } from "../app/review";
+import type { MergeExtent } from "../app/review";
+import { pinnedDomain } from "../lib/merge";
 import { PACE_CHOICES, PACE_UNITS, paceRange, paceUnit, toPace } from "../lib/pace";
 import type { PaceChoice } from "../lib/pace";
 import type { ChartContext, ChartType, ChosenRange, DataResult, SecondsRange } from "./types";
@@ -370,6 +372,8 @@ export const activitySeries: ChartType<SeriesConfig> = {
 
     /** The seconds of a merge preview the picked part fills, if any. */
     let stretch: [number, number] | null = null;
+    /** On a Stack merge's pages, how far the whole merge reaches. */
+    let pin: MergeExtent | null = null;
     let x = d3.scaleLinear();
     let panels: { channels: StreamKey[]; top: number; height: number; y: Map<StreamKey, d3.ScaleLinear<number, number>> }[] = [];
     let series = new Map<StreamKey, { x: Float32Array; y: Float32Array; unit?: string | null }>();
@@ -407,6 +411,12 @@ export const activitySeries: ChartType<SeriesConfig> = {
       return [fromZero ? Math.min(0, lo) : lo - pad, hi + pad];
     }
 
+    /** The x range of the whole activity; on a Stack merge's pages, of the whole merge. */
+    function fullExtent(): [number, number] {
+      const ends = [...series.values()].flatMap((s) => [s.x[0], s.x[s.x.length - 1]]).filter(Number.isFinite);
+      return pinnedDomain(d3.extent(ends) as [number, number], ctx.xAxis === "time" ? pin?.seconds : pin?.metres);
+    }
+
     function prepare(): boolean {
       const streams = pick(results, "streams");
       if (!streams) {
@@ -431,9 +441,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
         message(el, "This activity has none of the chosen channels.");
         return false;
       }
-      const all = [...series.values()];
-      const extent = d3.extent(all.flatMap((s) => [s.x[0], s.x[s.x.length - 1]]).filter(Number.isFinite)) as [number, number];
-      x = d3.scaleLinear().domain(zoom ?? extent).range([MARGIN.left, width - MARGIN.right]);
+      x = d3.scaleLinear().domain(zoom ?? fullExtent()).range([MARGIN.left, width - MARGIN.right]);
       const plotHeight = height - MARGIN.top - MARGIN.bottom - PANEL_GAP * (groups.length - 1);
       const each = Math.max(30, plotHeight / groups.length);
       panels = groups.map((g, i) => {
@@ -628,7 +636,7 @@ export const activitySeries: ChartType<SeriesConfig> = {
           const [d0, d1] = x.domain();
           const at = x.invert(d3.pointer(e)[0]);
           const k = e.deltaY > 0 ? 1.25 : 0.8;
-          const full = d3.extent([...series.values()].flatMap((s) => [s.x[0], s.x[s.x.length - 1]])) as [number, number];
+          const full = fullExtent();
           let next: [number, number] = [at - (at - d0) * k, at + (d1 - at) * k];
           if (next[1] - next[0] >= (full[1] - full[0]) * 0.98) {
             zoom = null;
@@ -840,6 +848,10 @@ export const activitySeries: ChartType<SeriesConfig> = {
       mergeFieldHighlights.subscribe((h) => {
         stretch = h && ctx.activity && h.previewId === ctx.activity.id ? (h.stretch ?? null) : null;
         if (panels.length > 0) drawCanvas();
+      }),
+      mergeExtent.subscribe((e) => {
+        pin = mergeExtentFor(e, ctx.activity?.id);
+        if (panels.length > 0) render();
       }),
     );
     if (ctx.zoom) {

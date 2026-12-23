@@ -4,9 +4,9 @@
   // recordings of one session side by side; Join ("Extend") puts them one
   // after another.
   import { onDestroy, onMount, untrack } from "svelte";
-  import { api, errorMessage, inTauri } from "../../api/client";
-  import type { MergeField, MergeFieldChoice, MergeMode, MergePlan, MergeSetup, MergeSources, StreamChannel } from "../../api/client";
-  import { acceptStaged, loadStaged, mergeFieldHighlights, staged } from "../../app/review";
+  import { api, errorMessage, inTauri, resolve } from "../../api/client";
+  import type { Bounds, DataRequest, MergeField, MergeFieldChoice, MergeMode, MergePlan, MergeSetup, MergeSources, StreamChannel } from "../../api/client";
+  import { acceptStaged, loadStaged, mergeExtent, mergeFieldHighlights, staged } from "../../app/review";
   import type { MergeFieldHighlight, MergeRequest } from "../../app/review";
   import { bindings, onActions, shortcutHint } from "../../app/actions";
   import { notify } from "../../lib/ask";
@@ -20,6 +20,7 @@
     lapOptions,
     MERGE_SOURCES_LABELS,
     MERGE_SOURCES_SETTING,
+    mergedSpan,
     mergeSourcesFor,
     MODE_LABELS,
     moved,
@@ -30,6 +31,7 @@
     setJoinGap,
     setRelativeOffset,
     streamSourcesText,
+    unionBounds,
   } from "../../lib/merge";
   import SplitView from "../../layout/SplitView.svelte";
   import { bumpData, selectedActivity } from "../../state/context";
@@ -93,6 +95,8 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let finished = false;
+  /** The box around every part's route, for the map to frame them all alike. */
+  let routeBounds = $state<Bounds | null>(null);
 
   const stale = $derived(preview !== null && plan !== null && built !== JSON.stringify(plan));
   /** The setup the preview was last built for by itself, so one that fails is not tried again and again. */
@@ -175,11 +179,15 @@
     if (!inTauri()) return;
     api.settingsGet(MERGE_SOURCES_SETTING).then((v) => (sourcesHow = mergeSourcesFor(parseMergeSources(v), request.noCopies ?? false)));
     suggest(true);
+    resolve(request.ids.map((id): DataRequest => ({ kind: "route", activity: id }))).then(
+      (rs) => (routeBounds = unionBounds(rs.map((r) => (r.kind === "route" ? r.route.bounds : null)))),
+    );
     return onActions({ "merge-mode-toggle": toggleMode, "merge-commit": commitIfReady });
   });
 
   onDestroy(() => {
     mergeFieldHighlights.set(null);
+    mergeExtent.set(null);
     if (preview !== null && !finished) api.mergeDiscard(preview).catch(() => {});
   });
 
@@ -331,6 +339,21 @@
     }
     const stretch = mode === "join" && pickedPart !== null ? partStretch(plan, setup.lengths, pickedPart) : null;
     mergeFieldHighlights.set({ previewId: preview, fields: map, stretch });
+  });
+
+  // A Stack's parts and preview share one extent, the longest's, so
+  // switching between them keeps the plots and the map still.
+  $effect(() => {
+    if (mode !== "combine" || !setup || !plan) {
+      mergeExtent.set(null);
+      return;
+    }
+    mergeExtent.set({
+      ids: preview === null ? [...order] : [...order, preview],
+      seconds: mergedSpan(plan, setup.lengths),
+      metres: Math.max(0, ...setup.activities.map((a) => a.distance_m ?? 0)) || null,
+      bounds: routeBounds,
+    });
   });
 
   const commit = () =>

@@ -5,7 +5,7 @@
 
 import { derived, get, writable } from "svelte/store";
 import { api, inTauri } from "../api/client";
-import type { MergeField, MergeMode, StagedActivity } from "../api/client";
+import type { Bounds, MergeField, MergeMode, StagedActivity } from "../api/client";
 import type { FieldDiffKind } from "../lib/merge";
 import { bumpData } from "../state/context";
 
@@ -25,6 +25,29 @@ export type MergeHighlights = {
 
 /** Active merge diff highlights for the preview ActivityPane & activity-summary tile. */
 export const mergeFieldHighlights = writable<MergeHighlights | null>(null);
+
+/**
+ * How far every page of a Stack reaches, the parts' and the preview's
+ * alike, so switching between them keeps the plots and the map still.
+ */
+export type MergeExtent = {
+  /** The parts and the preview it applies to. */
+  ids: number[];
+  /** The merged span in seconds, which every part fits in. */
+  seconds: number;
+  /** The longest part's distance in metres; null with none. */
+  metres: number | null;
+  /** The box around every part's route; null without GPS. */
+  bounds: Bounds | null;
+};
+
+/** The extent of the Stack being set up, if any. */
+export const mergeExtent = writable<MergeExtent | null>(null);
+
+/** `extent` if activity `id` is one of its pages, else null. */
+export function mergeExtentFor(extent: MergeExtent | null, id: number | undefined): MergeExtent | null {
+  return extent && id !== undefined && extent.ids.includes(id) ? extent : null;
+}
 
 /** One merge to set up: the activities in order (the first is the base for Combine). */
 export type MergeRequest = {

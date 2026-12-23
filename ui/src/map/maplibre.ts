@@ -149,8 +149,11 @@ export class RouteLayer {
 
   constructor(private map: MapLibre) {}
 
-  /** Draws (or replaces) the route, coloured by `values` when given. */
-  show(coords: Coords, values: (number | null)[] | null, fit = true): void {
+  /**
+   * Draws (or replaces) the route, coloured by `values` when given, and
+   * with `fit` zooms to what is framed, else to `whole`.
+   */
+  show(coords: Coords, values: (number | null)[] | null, fit = true, whole: Coords = coords): void {
     const map = this.map;
     const apply = () => {
       for (const id of LAYERS) if (map.getLayer(id)) map.removeLayer(id);
@@ -198,7 +201,7 @@ export class RouteLayer {
         source: "route-riders",
         paint: { "circle-radius": 6, "circle-color": ["get", "colour"], "circle-stroke-color": "#ffffff", "circle-stroke-width": 2 },
       });
-      if (fit) this.fit(this.framed && this.framed.length > 0 ? this.framed : coords, false);
+      if (fit) this.fit(this.framed && this.framed.length > 0 ? this.framed : whole, false);
     };
     if (map.isStyleLoaded()) apply();
     else map.once("load", apply);

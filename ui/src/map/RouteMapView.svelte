@@ -24,7 +24,7 @@
   import { SPORT_COLOURS, distance, duration } from "../lib/format";
   import { applyChoice, chooseByClick } from "../charts/choice";
   import { RouteLayer, createMap, mapStyle } from "./maplibre";
-  import { mergeFieldHighlights } from "../app/review";
+  import { mergeExtent, mergeExtentFor, mergeFieldHighlights } from "../app/review";
   import { createClock } from "../lib/clock";
   import ReplayControls from "./ReplayControls.svelte";
   import { cumulative, effortRequest, fractionAt, passesNear, pointAlong, progressFrom, routeSlice } from "./replay";
@@ -285,6 +285,17 @@
     );
   }
 
+  /**
+   * What the map shows with nothing chosen: the route, or on a Stack
+   * merge's pages the box around every part's route, so switching between
+   * them keeps the map still.
+   */
+  const whole = $derived.by((): LngLat[] => {
+    const b = mergeExtentFor($mergeExtent, ctx.activity?.id)?.bounds;
+    if (b) return [[b.min_lon, b.min_lat], [b.max_lon, b.max_lat]];
+    return route?.coordinates ?? [];
+  });
+
   // Draw the route, fitting the map when it is new.
   $effect(() => {
     const r = route;
@@ -293,7 +304,7 @@
     const values = c === "none" ? null : r.index.map((s) => series.get(c)?.[s] ?? null);
     const fresh = r.coordinates.length !== drawnLength;
     drawnLength = r.coordinates.length;
-    layer.show(r.coordinates, values, fresh);
+    layer.show(r.coordinates, values, fresh, untrack(() => whole));
   });
 
   // On an Extend merge preview with a part picked, its stretch reads bright
@@ -346,7 +357,8 @@
     const stretch = selectedStretch;
     if (!ready || !layer || !r || r.coordinates.length < 2) return;
     const target = items.length > 0 ? items.flatMap((i) => routeSlice(r, i.start_s, i.end_s)) : stretch.length >= 2 ? stretch : null;
-    untrack(() => layer!.frame(target, r.coordinates));
+    const all = whole;
+    untrack(() => layer!.frame(target, all));
   });
 
   onMount(() => {

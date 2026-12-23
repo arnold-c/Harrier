@@ -139,6 +139,7 @@ commands! {
         Ok(state.jobs.submit(Job::Backup {
             folder,
             dated: false,
+            keep: None,
         }) as u32)
     }
 

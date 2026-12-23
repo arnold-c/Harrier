@@ -30,6 +30,17 @@
   let backups = $state<BackupStatus | null>(null);
   let serverAddress = $state("");
 
+  /** How many backups may be kept; any other number set before stays offered. */
+  const KEEP = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 14, 20, 30, 50, 100];
+  const keepChoices = $derived.by(() => {
+    const current = backups?.options.keep;
+    return current && !KEEP.includes(current) ? [...KEEP, current].sort((a, b) => a - b) : KEEP;
+  });
+
+  function keeping(n: number | null | undefined): string {
+    return n ? `The ${n} most recent backup${n === 1 ? "" : "s"}` : "All backups";
+  }
+
   onMount(() => {
     if (!inTauri()) return;
     void (async () => {
@@ -49,7 +60,7 @@
   }
 
   /** Saves the library's own backup options, as changed by `change`. */
-  async function setBackupOptions(change: { on_close?: boolean; schedule?: string | null }) {
+  async function setBackupOptions(change: { on_close?: boolean; schedule?: string | null; keep?: number | null }) {
     if (!backups) return;
     const current = backups;
     await backupFeedback.run(async () => showBackups(await api.setBackupOptions({ ...current.options, ...change })));
@@ -184,6 +195,26 @@
         />
       {/if}
     </div>
+    <div class="field">Keep
+      <span class="row">
+        {#if backups.fixed_keep !== null}
+          <span class="grow">{keeping(backups.fixed_keep)}</span>
+          <span class="muted">set on the server (HARRIER_BACKUP_KEEP)</span>
+        {:else}
+          <select
+            value={backups.options.keep ?? 0}
+            onchange={(e) => setBackupOptions({ keep: Number(e.currentTarget.value) || null })}
+            aria-label="How many backups to keep"
+          >
+            <option value={0}>All backups</option>
+            {#each keepChoices as n (n)}<option value={n}>{keeping(n)}</option>{/each}
+          </select>
+          <span class="grow muted">
+            {#if backups.options.keep}After each backup into the backup folder, older backups Harrier made there are deleted.{:else}Nothing is deleted.{/if}
+          </span>
+        {/if}
+      </span>
+    </div>
     <div class="field">Next
       <span class="row muted">
         {#if backups.next}{when(backups.next)}{:else}No scheduled backup{/if}
@@ -193,7 +224,10 @@
       <span class="row">
         {#if !backups.last}<span class="muted">None yet</span>
         {:else if backups.last.error}<span class="error">{when(backups.last.at)}: {backups.last.error}</span>
-        {:else}<span>{when(backups.last.at)}: <code>{backups.last.path}</code></span>{/if}
+        {:else}<span>
+            {when(backups.last.at)}: <code>{backups.last.path}</code>
+            {#if backups.last.removed}<span class="muted">(deleted {backups.last.removed} older)</span>{/if}
+          </span>{/if}
       </span>
     </div>
   {/if}

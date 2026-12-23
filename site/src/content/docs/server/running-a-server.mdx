@@ -210,15 +210,25 @@ Backup progress and results show at the bottom right of every open page.
 
 ### Setting them in `server.env`
 
-The schedule and on-close choice can be set on the server instead: add
-them to `server.env` (or, with launchd, to the plist's
-`EnvironmentVariables`) and restart the server. They then take the
-place of the settings, which show them but can't change them.
+The schedule, on-close choice and number of backups kept can be set on
+the server instead: add them to `server.env` (or, with launchd, to the
+plist's `EnvironmentVariables`) and restart the server. They then take
+the place of the settings, which show them but can't change them.
 
 ```sh
 HARRIER_BACKUP_SCHEDULE="0 3 * * *"   # every day at 03:00
 HARRIER_BACKUP_ON_CLOSE=true          # or false
+HARRIER_BACKUP_KEEP=14                # the 14 most recent; 0 keeps them all
 ```
+
+Started by hand, the server takes the same as `--backup-schedule`,
+`--backup-on-close` and `--backup-keep`.
+
+`HARRIER_BACKUP_KEEP` deletes the oldest backups beyond that number after
+each backup, of those Harrier made only (see
+[Keeping only the most recent](../../library/backups/#keeping-only-the-most-recent));
+`0` keeps every backup, whatever the settings say. Without it, the
+settings choose, and keep them all until told otherwise.
 
 Quote the schedule: `server.env` is read as a shell script. It is a
 [cron](https://en.wikipedia.org/wiki/Cron) schedule, the form the

@@ -21,8 +21,9 @@
 //!
 //! Backups stay on the server, in the backup folder; a page cannot have
 //! one written elsewhere to download. Given backup roots, a page may only
-//! list and choose a backup folder in them. A backup schedule or on-close
-//! choice given here takes the place of the library's settings.
+//! list and choose a backup folder in them. A backup schedule, on-close
+//! choice or number of backups to keep given here takes the place of the
+//! library's settings.
 
 mod desktop_only;
 mod events;
@@ -60,6 +61,9 @@ pub struct Config {
     /// Whether to back up when a client closes, in place of the library's
     /// choice.
     pub backup_on_close: Option<bool>,
+    /// How many backups to keep in the backup folder, the most recent, in
+    /// place of the library's choice: `0` for all of them.
+    pub backup_keep: Option<u32>,
 }
 
 impl Config {
@@ -78,6 +82,7 @@ impl Config {
             roots,
             schedule,
             on_close: self.backup_on_close,
+            keep: self.backup_keep,
         })
     }
 }

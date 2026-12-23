@@ -33,6 +33,7 @@ fn config(library: &std::path::Path) -> Config {
         backup_roots: Vec::new(),
         backup_schedule: None,
         backup_on_close: None,
+        backup_keep: None,
     }
 }
 
@@ -422,11 +423,13 @@ fn the_server_can_fix_the_backup_options() {
     let s = start_with(|c| {
         c.backup_schedule = Some("0 3 * * *".into());
         c.backup_on_close = Some(true);
+        c.backup_keep = Some(2);
     });
     let addr = s.server.addr();
     let status = invoke(addr, "backup_status", json!({})).json();
     assert_eq!(status["fixed_schedule"], "0 3 * * *");
     assert_eq!(status["fixed_on_close"], true);
+    assert_eq!(status["fixed_keep"], 2);
     assert!(status["next"].is_string());
 
     let backups = tempfile::tempdir().unwrap();

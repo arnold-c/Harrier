@@ -12,10 +12,13 @@
 //! in the [`FolderRoots`] the host allows, when it was set and each time a
 //! backup goes into it, and the host's [`BackupConfig`] can fix the
 //! options in place of the library's (harrier-server's environment).
+//! With a number to keep, each backup into the backup folder is followed
+//! by deleting the oldest beyond it, of the folders Harrier made there
+//! only (named `harrier-backup-<time>`, holding a database).
 
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Local};
+use chrono::{DateTime, Local, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::Type;
@@ -67,9 +70,22 @@ pub struct BackupOptions {
     /// A cron schedule (see [`crate::cron`]), such as `0 3 * * *` for
     /// every day at 3:00, or none.
     pub schedule: Option<String>,
+    /// How many backups to keep in the backup folder, the most recent;
+    /// all when none.
+    pub keep: Option<u32>,
 }
 
 impl BackupOptions {
+    /// `Ok` when the options make sense: a schedule that reads, and at
+    /// least one backup kept.
+    pub fn check(&self) -> Result<()> {
+        self.cron()?;
+        if self.keep == Some(0) {
+            return Err(ServiceError::Invalid("keep at least one backup".into()));
+        }
+        Ok(())
+    }
+
     /// The schedule, read; `None` when there is none.
     pub fn cron(&self) -> Result<Option<CronSchedule>> {
         self.schedule
@@ -94,6 +110,9 @@ pub struct BackupConfig {
     pub schedule: Option<CronSchedule>,
     /// Whether to back up when a client closes, in place of the library's.
     pub on_close: Option<bool>,
+    /// How many backups to keep, in place of the library's choice: `0`
+    /// for all of them.
+    pub keep: Option<u32>,
 }
 
 impl BackupConfig {
@@ -106,8 +125,22 @@ impl BackupConfig {
                 .as_ref()
                 .map(ToString::to_string)
                 .or(options.schedule),
+            keep: match self.keep {
+                Some(0) => None,
+                Some(n) => Some(n),
+                None => options.keep,
+            },
         }
     }
+}
+
+/// A backup made into the backup folder.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MadeBackup {
+    /// Its folder.
+    pub path: PathBuf,
+    /// The older backups deleted to keep only the number asked for.
+    pub removed: Vec<PathBuf>,
 }
 
 /// The last backup into the backup folder, or the last try.
@@ -119,6 +152,10 @@ pub struct LastBackup {
     pub path: Option<String>,
     /// Why it was not, when it failed.
     pub error: Option<String>,
+    /// How many older backups were deleted after it, to keep only the
+    /// number asked for.
+    #[serde(default)]
+    pub removed: u32,
 }
 
 /// Backups as the settings show them.
@@ -131,14 +168,23 @@ pub struct BackupStatus {
     /// Whether the host backs up when a client closes, in place of the
     /// library's choice.
     pub fixed_on_close: Option<bool>,
+    /// How many backups the host keeps, in place of the library's choice:
+    /// `0` for all of them.
+    pub fixed_keep: Option<u32>,
     /// When the next scheduled backup is, as an RFC 3339 local time.
     pub next: Option<String>,
     pub last: Option<LastBackup>,
 }
 
+/// The start of the name of each backup folder Harrier makes.
+const BACKUP_PREFIX: &str = "harrier-backup-";
+
+/// How the time in a backup folder's name is written.
+const STAMP: &str = "%Y-%m-%d-%H%M%S";
+
 /// A folder in `folder` not yet there for a backup made `at`.
 fn dated_backup(folder: &Path, at: DateTime<Local>) -> PathBuf {
-    let base = format!("harrier-backup-{}", at.format("%Y-%m-%d-%H%M%S"));
+    let base = format!("{BACKUP_PREFIX}{}", at.format(STAMP));
     (1..)
         .map(|i| match i {
             1 => folder.join(&base),
@@ -146,6 +192,47 @@ fn dated_backup(folder: &Path, at: DateTime<Local>) -> PathBuf {
         })
         .find(|p| !p.exists())
         .expect("some name is free")
+}
+
+/// Where a folder Harrier made for a backup comes among the others: the
+/// time and count in its name. `None` for any other name.
+fn backup_order(name: &str) -> Option<(String, u32)> {
+    let rest = name.strip_prefix(BACKUP_PREFIX)?;
+    let stamp = rest.get(..17)?;
+    NaiveDateTime::parse_from_str(stamp, STAMP).ok()?;
+    let count = match &rest[17..] {
+        "" => 1,
+        more => more.strip_prefix('-')?.parse().ok().filter(|n| *n >= 2)?,
+    };
+    Some((stamp.to_string(), count))
+}
+
+/// Deletes the oldest backups Harrier made in `folder` beyond the `keep`
+/// most recent, `made` (the one just made) always among them. Only
+/// folders named as Harrier names them and holding a database count;
+/// links are left alone. Returns those deleted.
+fn prune_backups(folder: &Path, made: &Path, keep: u32) -> Result<Vec<PathBuf>> {
+    let io = |p: &Path| {
+        let p = p.display().to_string();
+        move |e| ServiceError::Io(p, e)
+    };
+    let mut older: Vec<((String, u32), PathBuf)> = std::fs::read_dir(folder)
+        .map_err(io(folder))?
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| Some((backup_order(e.file_name().to_str()?)?, e.path())))
+        .filter(|(_, p)| p != made && p.join(DATABASE_FILE).is_file())
+        .collect();
+    older.sort();
+    let extra = older.len().saturating_sub(keep.saturating_sub(1) as usize);
+    older
+        .into_iter()
+        .take(extra)
+        .map(|(_, p)| {
+            std::fs::remove_dir_all(&p).map_err(io(&p))?;
+            Ok(p)
+        })
+        .collect()
 }
 
 impl Library {
@@ -176,15 +263,21 @@ impl Library {
     }
 
     /// Writes a backup into a new dated folder in `folder`, telling
-    /// `progress` each step done of all. Returns where it went.
+    /// `progress` each step done of all, then with `keep`, deletes the
+    /// oldest backups there beyond that many.
     pub fn back_up_into(
         &self,
         folder: &Path,
+        keep: Option<u32>,
         progress: &mut dyn FnMut(usize, usize),
-    ) -> Result<PathBuf> {
-        let dest = dated_backup(folder, Local::now());
-        self.export_library_with(&dest, progress)?;
-        Ok(dest)
+    ) -> Result<MadeBackup> {
+        let path = dated_backup(folder, Local::now());
+        self.export_library_with(&path, progress)?;
+        let removed = match keep {
+            Some(keep) => prune_backups(folder, &path, keep)?,
+            None => Vec::new(),
+        };
+        Ok(MadeBackup { path, removed })
     }
 
     /// Writes a backup into `dest`, which must not exist or be empty.
@@ -230,20 +323,21 @@ impl Library {
             .unwrap_or_default())
     }
 
-    /// Saves the backup options, once their schedule reads.
+    /// Saves the backup options, once they make sense.
     pub fn set_backup_options(&self, options: &BackupOptions) -> Result<()> {
-        options.cron()?;
+        options.check()?;
         let value = serde_json::to_value(options)
             .map_err(|e| ServiceError::Invalid(format!("backup options: {e}")))?;
         self.set_setting(OPTIONS_SETTING, &value)
     }
 
     /// Records how a backup into the backup folder went.
-    pub fn record_backup(&self, made: std::result::Result<&Path, &str>) -> Result<()> {
+    pub fn record_backup(&self, made: std::result::Result<&MadeBackup, &str>) -> Result<()> {
         let last = LastBackup {
             at: Local::now().to_rfc3339(),
-            path: made.ok().map(|p| p.display().to_string()),
+            path: made.ok().map(|m| m.path.display().to_string()),
             error: made.err().map(str::to_string),
+            removed: made.map_or(0, |m| m.removed.len() as u32),
         };
         let value = serde_json::to_value(last)
             .map_err(|e| ServiceError::Invalid(format!("last backup: {e}")))?;
@@ -263,6 +357,7 @@ impl Library {
             options,
             fixed_schedule: config.schedule.as_ref().map(ToString::to_string),
             fixed_on_close: config.on_close,
+            fixed_keep: config.keep,
             next,
             last: self
                 .setting(LAST_SETTING)?
@@ -370,11 +465,14 @@ mod tests {
         assert_eq!(lib.checked_backup_folder(&anywhere).unwrap(), folder);
         let mut steps = Vec::new();
         let first = lib
-            .back_up_into(&folder, &mut |d, t| steps.push((d, t)))
-            .unwrap();
+            .back_up_into(&folder, None, &mut |d, t| steps.push((d, t)))
+            .unwrap()
+            .path;
         assert_eq!(steps.first(), Some(&(0, STEPS)));
         assert_eq!(steps.last(), Some(&(STEPS, STEPS)));
-        let second = lib.back_up_into(&folder, &mut |_, _| {}).unwrap();
+        let second = lib.back_up_into(&folder, None, &mut |_, _| {}).unwrap();
+        assert!(second.removed.is_empty(), "all kept");
+        let second = second.path;
         assert_ne!(first, second, "one folder per backup");
         for backup in [&first, &second] {
             assert_eq!(backup.parent(), Some(folder.as_path()));
@@ -413,14 +511,20 @@ mod tests {
         let lib = Library::open(&dir.path().join("lib")).unwrap();
         assert_eq!(lib.backup_options().unwrap(), BackupOptions::default());
         let bad = BackupOptions {
-            on_close: false,
             schedule: Some("every day".into()),
+            ..Default::default()
         };
         assert!(lib.set_backup_options(&bad).is_err());
+        let none_kept = BackupOptions {
+            keep: Some(0),
+            ..Default::default()
+        };
+        assert!(lib.set_backup_options(&none_kept).is_err());
 
         let daily = BackupOptions {
             on_close: true,
             schedule: Some("0 3 * * *".into()),
+            keep: Some(7),
         };
         lib.set_backup_options(&daily).unwrap();
         let status = lib.backup_status(&BackupConfig::default()).unwrap();
@@ -431,15 +535,112 @@ mod tests {
         let fixed = BackupConfig {
             schedule: Some("@weekly".parse().unwrap()),
             on_close: Some(false),
+            keep: Some(3),
             ..Default::default()
         };
         let applied = fixed.apply(daily.clone());
         assert_eq!(applied.schedule.as_deref(), Some("@weekly"));
         assert!(!applied.on_close);
+        assert_eq!(applied.keep, Some(3));
         let status = lib.backup_status(&fixed).unwrap();
         assert_eq!(status.options, daily, "the library's own stay");
         assert_eq!(status.fixed_schedule.as_deref(), Some("@weekly"));
         assert_eq!(status.fixed_on_close, Some(false));
+        assert_eq!(status.fixed_keep, Some(3));
+
+        let keep_all = BackupConfig {
+            keep: Some(0),
+            ..Default::default()
+        };
+        assert_eq!(keep_all.apply(daily).keep, None, "0 keeps them all");
+    }
+
+    #[test]
+    fn only_the_most_recent_backups_harrier_made_are_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(&dir.path().join("lib")).unwrap();
+        let folder = dir.path().join("backups");
+        let made = |name: &str| {
+            std::fs::create_dir_all(folder.join(name)).unwrap();
+            std::fs::write(folder.join(name).join(DATABASE_FILE), "").unwrap();
+        };
+        // Older backups, out of order, one a second count.
+        made("harrier-backup-2026-01-02-030000");
+        made("harrier-backup-2025-12-31-030000");
+        made("harrier-backup-2026-01-02-030000-2");
+        made("harrier-backup-2026-01-02-030000-10");
+        // Not Harrier's backups: kept whatever their age.
+        made("my-backup-2020-01-01-000000");
+        made("harrier-backup-notes");
+        std::fs::create_dir_all(folder.join("harrier-backup-2020-01-01-000000")).unwrap();
+        std::fs::write(folder.join("harrier-backup-2020-01-01-000001"), "a file").unwrap();
+
+        let backup = lib.back_up_into(&folder, Some(3), &mut |_, _| {}).unwrap();
+        let names = |paths: &[PathBuf]| -> Vec<String> {
+            let mut names: Vec<String> = paths
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(
+            names(&backup.removed),
+            [
+                "harrier-backup-2025-12-31-030000",
+                "harrier-backup-2026-01-02-030000",
+            ],
+            "the oldest, -10 after -2"
+        );
+        let mut left: Vec<PathBuf> = std::fs::read_dir(&folder)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        left.sort();
+        let left = names(&left);
+        let new = backup
+            .path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        for kept in [
+            "harrier-backup-2026-01-02-030000-2",
+            "harrier-backup-2026-01-02-030000-10",
+            new.as_str(),
+            "my-backup-2020-01-01-000000",
+            "harrier-backup-notes",
+            "harrier-backup-2020-01-01-000000",
+            "harrier-backup-2020-01-01-000001",
+        ] {
+            assert!(left.iter().any(|n| n == kept), "{kept} kept");
+        }
+        assert_eq!(left.len(), 7);
+
+        let only = lib.back_up_into(&folder, Some(1), &mut |_, _| {}).unwrap();
+        assert_eq!(only.removed.len(), 3, "keeping one keeps the new one");
+        assert!(only.path.join(DATABASE_FILE).is_file());
+    }
+
+    #[test]
+    fn backup_folder_names_order_by_time_then_count() {
+        assert_eq!(
+            backup_order("harrier-backup-2026-01-02-030000"),
+            Some(("2026-01-02-030000".into(), 1))
+        );
+        assert_eq!(
+            backup_order("harrier-backup-2026-01-02-030000-10"),
+            Some(("2026-01-02-030000".into(), 10))
+        );
+        for other in [
+            "harrier-backup-notes",
+            "harrier-backup-2026-13-02-030000",
+            "harrier-backup-2026-01-02-030000-1",
+            "harrier-backup-2026-01-02-030000x",
+            "backup-2026-01-02-030000",
+        ] {
+            assert_eq!(backup_order(other), None, "{other}");
+        }
     }
 
     #[test]
@@ -451,10 +652,15 @@ mod tests {
         let last = last.unwrap();
         assert_eq!(last.error.as_deref(), Some("no backup folder is set"));
         assert_eq!(last.path, None);
-        lib.record_backup(Ok(Path::new("/b/harrier-backup-1")))
-            .unwrap();
+        let made = MadeBackup {
+            path: PathBuf::from("/b/harrier-backup-1"),
+            removed: vec![PathBuf::from("/b/harrier-backup-0")],
+        };
+        lib.record_backup(Ok(&made)).unwrap();
         let last = lib.backup_status(&BackupConfig::default()).unwrap().last;
-        assert_eq!(last.unwrap().path.as_deref(), Some("/b/harrier-backup-1"));
+        let last = last.unwrap();
+        assert_eq!(last.path.as_deref(), Some("/b/harrier-backup-1"));
+        assert_eq!(last.removed, 1);
     }
 
     #[test]

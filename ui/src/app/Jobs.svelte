@@ -31,7 +31,7 @@
       running = rest;
       bumpData();
       if (p.error) note(`${p.label} failed: ${p.error}`, true);
-      else if (p.label === "Backup") note(`Saved the backup to ${p.detail}${servedByServer() ? " on the server" : ""}.`);
+      else if (p.label === "Backup") note(`Saved the backup${servedByServer() ? " on the server" : ""} to ${p.detail}.`);
       else if (p.label === "Re-read") note("Read again from the original files.");
       else if (p.label === "Folder scan" && !autoImportNews(p.reports)) {
         tell("No new files to import", nothingNewDetail(p.reports));

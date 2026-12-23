@@ -59,6 +59,13 @@ struct Args {
     /// the choice in Settings -> Library.
     #[arg(long, env = "HARRIER_BACKUP_ON_CLOSE")]
     backup_on_close: Option<bool>,
+
+    /// How many backups to keep in the backup folder: after each backup,
+    /// the oldest beyond this many are deleted (only those Harrier made).
+    /// 0 keeps them all. Takes the place of the choice in Settings ->
+    /// Library.
+    #[arg(long, env = "HARRIER_BACKUP_KEEP")]
+    backup_keep: Option<u32>,
 }
 
 fn main() -> ExitCode {
@@ -104,6 +111,7 @@ fn run(args: Args) -> Result<(), String> {
             .collect(),
         backup_schedule: args.backup_schedule,
         backup_on_close: args.backup_on_close,
+        backup_keep: args.backup_keep,
     })?;
     eprintln!(
         "harrier-server {}: serving {} on http://{} for {}",

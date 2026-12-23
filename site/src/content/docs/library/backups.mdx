@@ -1,6 +1,6 @@
 ---
 title: Backups
-description: Back the library up into a folder, on demand, on a schedule or each time Harrier closes, and restore a backup.
+description: Back the library up into a folder, on demand, on a schedule or each time Harrier closes, keep only the most recent, and restore a backup.
 sidebar:
   order: 4
 ---
@@ -58,10 +58,23 @@ With a backup folder set, Harrier can also back up:
   [server](../../server/running-a-server/) runs its schedule whether or
   not anyone has the library open.
 
+## Keeping only the most recent
+
+Each backup is a whole copy of the library, original files included, so
+a frequent schedule, or backing up on every close, fills the folder
+quickly. **Keep** chooses how many to keep: **All backups** (the
+default, nothing is ever deleted), or the most recent 1 to 10, 14, 20,
+30, 50 or 100. After
+each backup into the backup folder, Harrier deletes the oldest beyond
+that number. **Last** says how many it deleted, as does the note at the
+bottom right.
+
 <Aside type="caution">
-  Each backup is a whole copy of the library, original files included. A
-  frequent schedule, or backing up on every close, fills the folder
-  quickly: delete old backups from time to time.
+  Harrier only ever deletes folders it made there: named
+  `harrier-backup-` and a date and time, and holding a `harrier.db`.
+  Anything else in the backup folder, backups you renamed or moved in
+  included, is left alone and doesn't count. Backups made with **Export
+  library…** into a folder of your choosing are never deleted.
 </Aside>
 
 ## Restoring a backup
@@ -84,6 +97,6 @@ A server's library is backed up on the server, into a backup folder
 there, chosen by looking through the server's folders. A backup is never
 downloaded to the computer you are using, and without a backup folder
 the server's library isn't backed up. The server can limit which folders
-may be chosen, and fix the schedule and on-close choice in its settings
-file; restoring is done on the server's Mac. See
+may be chosen, and fix the schedule, on-close choice and number kept in
+its settings file; restoring is done on the server's Mac. See
 [Backups on the server](../../server/running-a-server/#backups-on-the-server).

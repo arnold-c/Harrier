@@ -45,7 +45,7 @@ fn the_app_backs_up_at_once_as_it_quits_when_asked_to() {
         "set_backup_options",
         json!({ "backupOptions": { "on_close": true } }),
     );
-    let made = host.back_up_now_on_close().unwrap().unwrap();
+    let made = host.back_up_now_on_close().unwrap().unwrap().path;
     assert_eq!(made.parent(), Some(backups.path()));
     assert!(made.join("harrier.db").is_file());
     let Reply::Json(status) = call(&host, "backup_status", json!({})) else {
@@ -56,6 +56,19 @@ fn the_app_backs_up_at_once_as_it_quits_when_asked_to() {
         json!(made.display().to_string()),
         "recorded"
     );
+
+    call(
+        &host,
+        "set_backup_options",
+        json!({ "backupOptions": { "on_close": true, "keep": 1 } }),
+    );
+    let next = host.back_up_now_on_close().unwrap().unwrap();
+    assert_eq!(next.removed, [made.clone()], "only the most recent kept");
+    assert!(!made.exists());
+    let Reply::Json(status) = call(&host, "backup_status", json!({})) else {
+        panic!("json");
+    };
+    assert_eq!(status["last"]["removed"], 1);
 }
 
 #[test]

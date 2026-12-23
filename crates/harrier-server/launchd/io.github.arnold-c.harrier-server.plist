@@ -48,6 +48,11 @@
     <key>HARRIER_BACKUP_ON_CLOSE</key>
     <string>true</string>
     -->
+    <!-- Optional: how many backups to keep (0 for all), in place of the
+         setting; the oldest beyond it are deleted after each backup.
+    <key>HARRIER_BACKUP_KEEP</key>
+    <string>14</string>
+    -->
   </dict>
 
   <!-- Start at login (or boot, as a LaunchDaemon) and restart if it stops. -->

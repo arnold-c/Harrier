@@ -860,6 +860,11 @@ export type BackupOptions = {
 	 *  every day at 3:00, or none.
 	 */
 	schedule?: string | null,
+	/**
+	 *  How many backups to keep in the backup folder, the most recent;
+	 *  all when none.
+	 */
+	keep?: number | null,
 };
 
 /**  Backups as the settings show them. */
@@ -873,6 +878,11 @@ export type BackupStatus = {
 	 *  library's choice.
 	 */
 	fixed_on_close: boolean | null,
+	/**
+	 *  How many backups the host keeps, in place of the library's choice:
+	 *  `0` for all of them.
+	 */
+	fixed_keep: number | null,
 	/**  When the next scheduled backup is, as an RFC 3339 local time. */
 	next: string | null,
 	last: LastBackup | null,
@@ -1883,6 +1893,11 @@ export type LastBackup = {
 	path: string | null,
 	/**  Why it was not, when it failed. */
 	error: string | null,
+	/**
+	 *  How many older backups were deleted after it, to keep only the
+	 *  number asked for.
+	 */
+	removed?: number,
 };
 
 /**  What a PMC sums per day. */

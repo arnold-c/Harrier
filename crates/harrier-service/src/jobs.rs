@@ -76,9 +76,14 @@ pub enum Job {
     /// Refit one capacity model (or all capacities when `capacity` is `None`).
     ModelRefit { capacity: Option<String> },
     /// Back the library up: with `dated`, into a new dated folder in
-    /// `folder` (the backup folder, recording how it went), else into
-    /// `folder` itself, which must be empty.
-    Backup { folder: PathBuf, dated: bool },
+    /// `folder` (the backup folder, recording how it went), keeping only
+    /// the `keep` most recent there when given; else into `folder` itself,
+    /// which must be empty.
+    Backup {
+        folder: PathBuf,
+        dated: bool,
+        keep: Option<u32>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -295,18 +300,32 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             emit("Fitting capacity model", 1, 1);
             Ok(vec![])
         }
-        Job::Backup { folder, dated } => {
+        Job::Backup {
+            folder,
+            dated,
+            keep,
+        } => {
             let progress = &mut |d, t| emit("Backing up", d, t);
             let made = if *dated {
-                let made = lib.back_up_into(folder, progress);
+                let made = lib.back_up_into(folder, *keep, progress);
                 let why = made.as_ref().map_err(ToString::to_string);
-                lib.record_backup(why.as_deref().map(PathBuf::as_path).map_err(String::as_str))?;
-                made
+                lib.record_backup(why.as_ref().copied().map_err(String::as_str))?;
+                made?
             } else {
-                lib.export_library_with(folder, progress)
-                    .map(|()| folder.clone())
+                lib.export_library_with(folder, progress)?;
+                crate::backup::MadeBackup {
+                    path: folder.clone(),
+                    removed: Vec::new(),
+                }
             };
-            detail = Some(made?.display().to_string());
+            detail = Some(match made.removed.len() {
+                0 => made.path.display().to_string(),
+                n => format!(
+                    "{} (deleted {n} older backup{})",
+                    made.path.display(),
+                    if n == 1 { "" } else { "s" }
+                ),
+            });
             Ok(vec![])
         }
     })();
@@ -426,11 +445,18 @@ pub(crate) mod tests {
         let dated = jobs.submit(Job::Backup {
             folder: backups.path().to_path_buf(),
             dated: true,
+            keep: None,
         });
         let chosen = backups.path().join("chosen");
         let plain = jobs.submit(Job::Backup {
             folder: chosen.clone(),
             dated: false,
+            keep: None,
+        });
+        let kept = jobs.submit(Job::Backup {
+            folder: backups.path().to_path_buf(),
+            dated: true,
+            keep: Some(1),
         });
         drop(jobs);
         let events = sink.0.lock().unwrap();
@@ -445,11 +471,17 @@ pub(crate) mod tests {
         let path = PathBuf::from(made.detail.as_deref().unwrap());
         assert_eq!(path.parent(), Some(backups.path()));
         assert!(events.iter().any(|e| e.label == "Backing up"));
-        let last = lib.backup_status(&Default::default()).unwrap().last;
-        assert_eq!(last.unwrap().path, made.detail, "recorded");
         assert_eq!(
             finished(plain).detail.as_deref(),
             Some(chosen.display().to_string().as_str())
         );
+        let kept = finished(kept).detail.clone().unwrap();
+        let (kept_path, note) = kept.split_once(" (").unwrap();
+        assert_eq!(note, "deleted 1 older backup)");
+        assert!(!path.exists(), "the first backup was deleted");
+        assert!(chosen.exists(), "a folder not named as a backup stays");
+        let last = lib.backup_status(&Default::default()).unwrap().last.unwrap();
+        assert_eq!(last.path.as_deref(), Some(kept_path), "recorded");
+        assert_eq!(last.removed, 1);
     }
 }

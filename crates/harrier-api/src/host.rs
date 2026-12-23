@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use harrier_service::Library;
 use harrier_service::auto_import::AutoImport;
-use harrier_service::backup::{BackupConfig, BackupOptions};
+use harrier_service::backup::{BackupConfig, BackupOptions, MadeBackup};
 use harrier_service::bike_link::{HttpLink, Syncer};
 use harrier_service::chart_scripts::{ChartScriptChange, ScriptWatcher};
 use harrier_service::folder_roots::FolderRoots;
@@ -131,14 +131,10 @@ impl Host {
         let mut timer = self.backup_timer.lock().unwrap_or_else(|p| p.into_inner());
         *timer = None;
         if let Some(schedule) = self.backup_options()?.cron()? {
-            let (lib, jobs, roots) = (
-                self.lib.clone(),
-                self.jobs.clone(),
-                self.backup.roots.clone(),
-            );
+            let (lib, jobs, config) = (self.lib.clone(), self.jobs.clone(), self.backup.clone());
             *timer = Some(Cron::start(schedule, move || {
                 // Without a folder to back up into, the try is recorded.
-                if let Err(e) = submit_backup(&lib, &jobs, &roots) {
+                if let Err(e) = submit_backup(&lib, &jobs, &config) {
                     let _ = lib.record_backup(Err(&e.to_string()));
                 }
             }));
@@ -148,7 +144,7 @@ impl Host {
 
     /// Queues a backup into the backup folder. Returns the job id.
     pub fn back_up(&self) -> harrier_service::Result<u64> {
-        submit_backup(&self.lib, &self.jobs, &self.backup.roots)
+        submit_backup(&self.lib, &self.jobs, &self.backup)
     }
 
     /// Queues a backup into the backup folder if backups are made when a
@@ -161,18 +157,20 @@ impl Host {
     }
 
     /// Backs up into the backup folder at once, before the app quits, if
-    /// backups are made when a client closes. Returns where it went.
-    pub fn back_up_now_on_close(&self) -> harrier_service::Result<Option<PathBuf>> {
-        if !self.backup_options()?.on_close {
+    /// backups are made when a client closes, keeping as many as the
+    /// options say. Returns the backup.
+    pub fn back_up_now_on_close(&self) -> harrier_service::Result<Option<MadeBackup>> {
+        let options = self.backup_options()?;
+        if !options.on_close {
             return Ok(None);
         }
         let made = self
             .lib
             .checked_backup_folder(&self.backup.roots)
-            .and_then(|folder| self.lib.back_up_into(&folder, &mut |_, _| {}));
+            .and_then(|folder| self.lib.back_up_into(&folder, options.keep, &mut |_, _| {}));
         let why = made.as_ref().map_err(ToString::to_string);
         self.lib
-            .record_backup(why.as_deref().map(PathBuf::as_path).map_err(String::as_str))?;
+            .record_backup(why.as_ref().copied().map_err(String::as_str))?;
         made.map(Some)
     }
 
@@ -339,13 +337,20 @@ impl Host {
     }
 }
 
-/// Queues a backup into the backup folder, which must be set and in
-/// `roots`. Returns the job id.
-fn submit_backup(lib: &Library, jobs: &Jobs, roots: &FolderRoots) -> harrier_service::Result<u64> {
-    let folder = lib.checked_backup_folder(roots)?;
+/// Queues a backup into the backup folder, which must be set and in the
+/// allowed folders, keeping as many as the options in effect say.
+/// Returns the job id.
+fn submit_backup(
+    lib: &Library,
+    jobs: &Jobs,
+    config: &BackupConfig,
+) -> harrier_service::Result<u64> {
+    let folder = lib.checked_backup_folder(&config.roots)?;
+    let keep = config.apply(lib.backup_options()?).keep;
     Ok(jobs.submit(Job::Backup {
         folder,
         dated: true,
+        keep,
     }))
 }
 

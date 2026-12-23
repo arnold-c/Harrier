@@ -71,6 +71,11 @@ class HarrierServer < Formula
       # Settings -> Library. Keep the quotes: the file is read by sh.
       # HARRIER_BACKUP_SCHEDULE="0 3 * * *"
       # HARRIER_BACKUP_ON_CLOSE=true
+
+      # How many backups to keep: after each backup, the oldest beyond this
+      # many (of those Harrier made) are deleted. 0 keeps them all. Takes
+      # the place of the setting.
+      # HARRIER_BACKUP_KEEP=14
     EOS
   end
 

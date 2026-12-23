@@ -1,7 +1,7 @@
 {
   "name": "harrier-ui",
   "private": true,
-  "version": "0.4.2",
+  "version": "0.5.0",
   "type": "module",
   "license": "GPL-3.0-or-later",
   "packageManager": "yarn@4.19.0",

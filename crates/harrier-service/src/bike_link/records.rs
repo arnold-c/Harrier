@@ -1,0 +1,719 @@
+//! The link's side in Harrier's library: offering this app's changes,
+//! taking bike maintenance's, acknowledgements, conflicts and bikes to
+//! review. Mirrors bike maintenance's `src/store/link.rs`.
+
+use chrono::{DateTime, Duration, Utc};
+use harrier_core::{Activity, ActivityId, AthleteId, Bike, BikeId, BikeSetBy, Sport};
+use harrier_store::bikes::{self, BikeInput};
+use harrier_store::rusqlite::{self, OptionalExtension, params};
+use harrier_store::{Connection, activities, bike_link};
+
+use super::protocol::{
+    ActivityKey, Assignment, AssignmentResult, BikeOutcome, BikeResult, Changes, Decision,
+    LinkBike, Outcome, Results, Summary, decide,
+};
+use crate::bikes::unassign_outside;
+use crate::{Result, ServiceError};
+
+/// Activities the other app could not match are offered again after this.
+const UNMATCHED_RETRY_HOURS: i64 = 1;
+/// Activities starting this close, with similar moving times, are the same.
+const MATCH_SECONDS: i64 = 120;
+
+fn time(seconds: i64) -> DateTime<Utc> {
+    DateTime::from_timestamp(seconds, 0).unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Default)]
+struct LinkRow {
+    peer_id: String,
+    synced_known: bool,
+    synced_bike: Option<String>,
+    force_send: bool,
+    unmatched_at: Option<DateTime<Utc>>,
+}
+
+fn link_row(conn: &Connection, id: ActivityId) -> Result<LinkRow> {
+    Ok(conn
+        .query_row(
+            "SELECT peer_id, synced_known, synced_bike, force_send, unmatched_at
+             FROM bike_link_activity WHERE activity_id = ?1",
+            [id],
+            |r| {
+                Ok(LinkRow {
+                    peer_id: r.get(0)?,
+                    synced_known: r.get(1)?,
+                    synced_bike: r.get(2)?,
+                    force_send: r.get(3)?,
+                    unmatched_at: r.get::<_, Option<i64>>(4)?.map(time),
+                })
+            },
+        )
+        .optional()?
+        .unwrap_or_default())
+}
+
+/// Records bike maintenance's id for an activity.
+fn note_peer(conn: &Connection, id: ActivityId, key: &ActivityKey) -> Result<()> {
+    bike_link::ensure(conn, id)?;
+    if let Some(peer) = key.bikemaintenance_id.as_deref().filter(|p| !p.is_empty()) {
+        conn.execute(
+            "UPDATE bike_link_activity SET peer_id = ?2 WHERE activity_id = ?1",
+            params![id, peer],
+        )?;
+    }
+    Ok(())
+}
+
+/// Both apps now hold `bike` for the activity; any conflict is over.
+fn mark_synced(conn: &Connection, id: ActivityId, bike: Option<&str>) -> Result<()> {
+    bike_link::ensure(conn, id)?;
+    conn.execute(
+        "UPDATE bike_link_activity SET synced_known = 1, synced_bike = ?2, force_send = 0,
+           unmatched_at = NULL WHERE activity_id = ?1",
+        params![id, bike],
+    )?;
+    conn.execute(
+        "DELETE FROM bike_link_conflict WHERE activity_id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
+fn record_conflict(
+    conn: &Connection,
+    id: ActivityId,
+    peer_bike: Option<&str>,
+    set_at: DateTime<Utc>,
+    set_by: &str,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO bike_link_conflict (activity_id, peer_bike, peer_set_at, peer_set_by, detected_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (activity_id) DO UPDATE SET peer_bike = excluded.peer_bike,
+           peer_set_at = excluded.peer_set_at, peer_set_by = excluded.peer_set_by",
+        params![id, peer_bike, set_at.timestamp(), set_by, now.timestamp()],
+    )?;
+    Ok(())
+}
+
+fn link_of(conn: &Connection, bike: Option<BikeId>) -> Result<Option<String>> {
+    Ok(bike
+        .map(|id| bikes::get(conn, id))
+        .transpose()?
+        .map(|b| b.link_id))
+}
+
+/// A stored file hash as the link sends it: the whole file's hash and the
+/// session's index within it.
+fn split_hash(hash: &str) -> (String, u32) {
+    match hash.split_once('#') {
+        Some((whole, index)) => (whole.to_string(), index.parse().unwrap_or(0)),
+        None => (hash.to_string(), 0),
+    }
+}
+
+/// The library bike ride `key` names: by Harrier's id, by bike
+/// maintenance's, by file and session, then by start and a similar moving
+/// time.
+fn find_activity(
+    conn: &Connection,
+    athlete: AthleteId,
+    key: &ActivityKey,
+) -> Result<Option<Activity>> {
+    let library_ride = |id: ActivityId| -> Result<Option<Activity>> {
+        let found = activities::get(conn, id).ok().filter(|a| {
+            a.fields.athlete_id == athlete
+                && a.fields.sport == Sport::Bike
+                && activities::stage(conn, id).is_ok_and(|s| s == activities::Stage::Library)
+        });
+        Ok(found)
+    };
+    if let Some(id) = key.harrier_id.as_deref().and_then(|s| s.parse().ok()) {
+        if let Some(found) = library_ride(id)? {
+            return Ok(Some(found));
+        }
+    }
+    if let Some(peer) = key.bikemaintenance_id.as_deref().filter(|p| !p.is_empty()) {
+        let id: Option<ActivityId> = conn
+            .query_row(
+                "SELECT activity_id FROM bike_link_activity WHERE peer_id = ?1",
+                [peer],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(found) = id.map(library_ride).transpose()?.flatten() {
+            return Ok(Some(found));
+        }
+    }
+    if let Some(hash) = key.file_hash.as_deref().filter(|h| !h.is_empty()) {
+        let stored = if key.index == 0 {
+            vec![hash.to_string(), format!("{hash}#0")]
+        } else {
+            vec![format!("{hash}#{}", key.index)]
+        };
+        for stored in stored {
+            if let Some(id) = activities::find_by_hash(conn, athlete, &stored)? {
+                if let Some(found) = library_ride(id)? {
+                    return Ok(Some(found));
+                }
+            }
+        }
+    }
+    let start = key.started_at.timestamp();
+    let near: Vec<ActivityId> = conn
+        .prepare(
+            "SELECT id FROM activity WHERE athlete_id = ?1 AND staged = 0 AND sport = 'bike'
+               AND start_utc BETWEEN ?2 AND ?3 ORDER BY ABS(start_utc - ?4)",
+        )?
+        .query_map(
+            params![athlete, start - MATCH_SECONDS, start + MATCH_SECONDS, start],
+            |r| r.get(0),
+        )?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in near {
+        let a = activities::get(conn, id)?;
+        let (ours, theirs) = (a.fields.moving_s, key.duration_s);
+        if ours <= 0.0 || theirs <= 0.0 || (0.75..=1.0 / 0.75).contains(&(ours / theirs)) {
+            return Ok(Some(a));
+        }
+    }
+    Ok(None)
+}
+
+/// Harrier's summary of an activity for bike maintenance's reviews.
+pub(crate) fn summary(conn: &Connection, a: &Activity) -> Result<Summary> {
+    let metrics = harrier_store::metrics::for_activity(conn, a.id)?;
+    let f = &a.fields;
+    Ok(Summary {
+        name: f.name.clone(),
+        started_at: f.start_utc,
+        distance_m: f.distance_m,
+        moving_s: f.moving_s,
+        avg_speed_mps: metrics.get("avg_speed").copied().or_else(|| {
+            f.distance_m
+                .filter(|_| f.moving_s > 0.0)
+                .map(|d| d / f.moving_s)
+        }),
+        avg_hr: metrics.get("avg_hr").copied(),
+        avg_power: metrics.get("avg_power").copied(),
+        sub_sport: f.sub_sport.clone(),
+        device: f.device.clone(),
+    })
+}
+
+fn key_of(a: &Activity, row: &LinkRow) -> ActivityKey {
+    let (file_hash, index) = a
+        .fields
+        .file_hash
+        .as_deref()
+        .map(split_hash)
+        .map_or((None, 0), |(h, i)| (Some(h), i));
+    ActivityKey {
+        harrier_id: Some(a.id.to_string()),
+        bikemaintenance_id: Some(row.peer_id.clone()).filter(|p| !p.is_empty()),
+        file_hash,
+        index,
+        started_at: a.fields.start_utc,
+        duration_s: a.fields.moving_s,
+        distance_m: a.fields.distance_m,
+    }
+}
+
+fn link_bike(b: &Bike) -> LinkBike {
+    LinkBike {
+        link_id: b.link_id.clone(),
+        name: b.name.clone(),
+        bike_type: b.bike_type.clone(),
+        purchased_at: b.purchased_at,
+        retired_at: b.retired_at,
+        created_at: b.created_at,
+        updated_at: b.updated_at,
+    }
+}
+
+fn input_of(incoming: &LinkBike) -> Result<BikeInput> {
+    Ok(BikeInput {
+        name: incoming.name.clone(),
+        bike_type: incoming.bike_type.clone(),
+        purchased_at: incoming.purchased_at,
+        retired_at: incoming.retired_at,
+    }
+    .tidy()?)
+}
+
+/// Takes a bike's details from bike maintenance; rides outside its dates
+/// lose it, as they do when the rider changes them.
+fn apply_bike_details(conn: &Connection, local: &Bike, incoming: &LinkBike) -> Result<()> {
+    bikes::update(conn, local.id, &input_of(incoming)?, incoming.updated_at)?;
+    bikes::set_link_synced_at(conn, local.id, incoming.updated_at)?;
+    unassign_outside(conn, &bikes::get(conn, local.id)?, Utc::now())?;
+    Ok(())
+}
+
+/// Renames a link id wherever the link records it.
+fn relink(conn: &Connection, from: &str, to: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE bike SET link_id = ?2 WHERE link_id = ?1",
+        params![from, to],
+    )?;
+    conn.execute(
+        "UPDATE bike_link_activity SET synced_bike = ?2 WHERE synced_bike = ?1",
+        params![from, to],
+    )?;
+    conn.execute(
+        "UPDATE bike_link_conflict SET peer_bike = ?2 WHERE peer_bike = ?1",
+        params![from, to],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn receive_bike(
+    conn: &Connection,
+    athlete: AthleteId,
+    incoming: &LinkBike,
+) -> Result<BikeResult> {
+    let result = |outcome| BikeResult {
+        link_id: incoming.link_id.clone(),
+        updated_at: incoming.updated_at,
+        outcome,
+    };
+    if let Some(local) = bikes::by_link(conn, &incoming.link_id)? {
+        if incoming.updated_at > local.updated_at {
+            apply_bike_details(conn, &local, incoming)?;
+        } else if bikes::link_synced_at(conn, local.id)?.is_none() {
+            bikes::set_link_synced_at(conn, local.id, incoming.updated_at)?;
+        }
+        return Ok(result(BikeOutcome::Updated));
+    }
+    if bike_link::is_dismissed(conn, &incoming.link_id)? {
+        return Ok(result(BikeOutcome::Dismissed));
+    }
+    let mut duplicate = None;
+    for b in bikes::list(conn, athlete)? {
+        if bikes::link_synced_at(conn, b.id)?.is_none()
+            && b.duplicated_by(&incoming.name, incoming.start())
+        {
+            duplicate = Some(b);
+            break;
+        }
+    }
+    if let Some(local) = duplicate {
+        relink(conn, &local.link_id, &incoming.link_id)?;
+        if incoming.updated_at > local.updated_at {
+            apply_bike_details(conn, &local, incoming)?;
+        } else {
+            bikes::set_link_synced_at(conn, local.id, incoming.updated_at)?;
+        }
+        return Ok(result(BikeOutcome::Linked {
+            former_link_id: local.link_id,
+        }));
+    }
+    let id = bikes::insert(
+        conn,
+        athlete,
+        &input_of(incoming)?,
+        &incoming.link_id,
+        true,
+        incoming.created_at,
+        incoming.updated_at,
+    )?;
+    bikes::set_link_synced_at(conn, id, incoming.updated_at)?;
+    Ok(result(BikeOutcome::Created))
+}
+
+pub(crate) fn receive_assignment(
+    conn: &Connection,
+    athlete: AthleteId,
+    a: &Assignment,
+    now: DateTime<Utc>,
+) -> Result<AssignmentResult> {
+    let result = |outcome, summary| AssignmentResult {
+        activity: a.activity.clone(),
+        sent: a.bike.clone(),
+        outcome,
+        summary,
+    };
+    let Some(activity) = find_activity(conn, athlete, &a.activity)? else {
+        return Ok(result(Outcome::Unmatched, None));
+    };
+    note_peer(conn, activity.id, &a.activity)?;
+    let ours = Some(summary(conn, &activity)?);
+    let incoming = match a.bike.as_deref() {
+        None => None,
+        Some(link) => match bikes::by_link(conn, link)? {
+            Some(b) => Some(b),
+            None => return Ok(result(Outcome::UnknownBike, ours)),
+        },
+    };
+    let local = link_of(conn, activity.bike_id)?;
+    let state = bikes::bike_state(conn, activity.id)?;
+    let decided = state.set_at.is_some() || link_row(conn, activity.id)?.synced_known;
+    Ok(
+        match decide(
+            local.as_deref(),
+            decided,
+            a.bike.as_deref(),
+            a.base_known,
+            a.base.as_deref(),
+        ) {
+            Decision::Agree => {
+                mark_synced(conn, activity.id, local.as_deref())?;
+                result(Outcome::Agreed, ours)
+            }
+            Decision::Apply => {
+                bikes::set_activity_bike(
+                    conn,
+                    activity.id,
+                    incoming.map(|b| b.id),
+                    BikeSetBy::Link,
+                    now,
+                    false,
+                )?;
+                mark_synced(conn, activity.id, a.bike.as_deref())?;
+                result(Outcome::Applied, ours)
+            }
+            Decision::Conflict => {
+                record_conflict(
+                    conn,
+                    activity.id,
+                    a.bike.as_deref(),
+                    a.set_at,
+                    &a.set_by,
+                    now,
+                )?;
+                result(
+                    Outcome::Conflict {
+                        bike: local,
+                        set_at: state.set_at,
+                        set_by: state
+                            .set_by
+                            .map(|b| b.as_str().to_string())
+                            .unwrap_or_default(),
+                    },
+                    ours,
+                )
+            }
+        },
+    )
+}
+
+/// Takes bike maintenance's changes and says what became of each.
+pub(crate) fn receive(
+    conn: &Connection,
+    athlete: AthleteId,
+    incoming: &Changes,
+    now: DateTime<Utc>,
+) -> Result<Results> {
+    let tx = conn.unchecked_transaction()?;
+    let bikes = incoming
+        .bikes
+        .iter()
+        .map(|b| receive_bike(&tx, athlete, b))
+        .collect::<Result<_>>()?;
+    let assignments = incoming
+        .assignments
+        .iter()
+        .map(|a| receive_assignment(&tx, athlete, a, now))
+        .collect::<Result<_>>()?;
+    tx.commit()?;
+    Ok(Results { bikes, assignments })
+}
+
+/// Harrier's changes bike maintenance has not acknowledged.
+pub(crate) fn changes(
+    conn: &Connection,
+    athlete: AthleteId,
+    now: DateTime<Utc>,
+) -> Result<Changes> {
+    let mut unsynced = Vec::new();
+    for b in bikes::list(conn, athlete)? {
+        if bikes::link_synced_at(conn, b.id)?.is_none_or(|at| b.updated_at > at) {
+            unsynced.push(link_bike(&b));
+        }
+    }
+    let candidates: Vec<ActivityId> = conn
+        .prepare(
+            "SELECT id FROM activity WHERE athlete_id = ?1 AND staged = 0 AND sport = 'bike'
+               AND (bike_id IS NOT NULL OR id IN (SELECT activity_id FROM bike_link_activity))
+               AND id NOT IN (SELECT activity_id FROM bike_link_conflict)
+             ORDER BY start_utc",
+        )?
+        .query_map([athlete], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut assignments = Vec::new();
+    for id in candidates {
+        let a = activities::get(conn, id)?;
+        let row = link_row(conn, id)?;
+        let local = link_of(conn, a.bike_id)?;
+        let changed = if row.synced_known {
+            local != row.synced_bike
+        } else {
+            local.is_some()
+        };
+        let retry_due = row
+            .unmatched_at
+            .is_none_or(|at| now - at >= Duration::hours(UNMATCHED_RETRY_HOURS));
+        if !(row.force_send || (changed && retry_due)) {
+            continue;
+        }
+        let state = bikes::bike_state(conn, id)?;
+        assignments.push(Assignment {
+            activity: key_of(&a, &row),
+            bike: local,
+            base_known: row.synced_known,
+            base: row.synced_bike.clone(),
+            set_at: state.set_at.unwrap_or(now),
+            set_by: state
+                .set_by
+                .map(|b| b.as_str().to_string())
+                .unwrap_or_default(),
+            summary: Some(summary(conn, &a)?),
+        });
+    }
+    Ok(Changes {
+        bikes: unsynced,
+        assignments,
+    })
+}
+
+/// Takes what became of Harrier's changes, as bike maintenance answered a
+/// push.
+pub(crate) fn acknowledge(
+    conn: &Connection,
+    athlete: AthleteId,
+    results: &Results,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    for r in &results.bikes {
+        if let Some(b) = bikes::by_link(&tx, &r.link_id)? {
+            if b.updated_at.timestamp() == r.updated_at.timestamp() {
+                bikes::set_link_synced_at(&tx, b.id, r.updated_at)?;
+            }
+        }
+    }
+    for r in &results.assignments {
+        let Some(a) = find_activity(&tx, athlete, &r.activity)? else {
+            continue;
+        };
+        note_peer(&tx, a.id, &r.activity)?;
+        match &r.outcome {
+            Outcome::Applied | Outcome::Agreed => {
+                let local = link_of(&tx, a.bike_id)?;
+                if local == r.sent {
+                    mark_synced(&tx, a.id, local.as_deref())?;
+                }
+            }
+            Outcome::Conflict {
+                bike,
+                set_at,
+                set_by,
+            } => {
+                record_conflict(
+                    &tx,
+                    a.id,
+                    bike.as_deref(),
+                    set_at.unwrap_or(now),
+                    set_by,
+                    now,
+                )?;
+            }
+            Outcome::Unmatched | Outcome::UnknownBike => {
+                tx.execute(
+                    "UPDATE bike_link_activity SET unmatched_at = ?2 WHERE activity_id = ?1",
+                    params![a.id, now.timestamp()],
+                )?;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// An activity whose bike differs from bike maintenance's.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
+pub struct BikeConflict {
+    pub activity: Activity,
+    /// Bike maintenance's bike, as a bike here; `None` for no bike or one
+    /// not here (yet).
+    pub bikemaintenance_bike_id: Option<BikeId>,
+    /// Whether bike maintenance gave the activity a bike at all.
+    pub bikemaintenance_has_bike: bool,
+    pub bikemaintenance_set_at: DateTime<Utc>,
+    pub bikemaintenance_set_by: String,
+    pub detected_at: DateTime<Utc>,
+}
+
+pub(crate) fn conflicts(conn: &Connection, athlete: AthleteId) -> Result<Vec<BikeConflict>> {
+    let rows: Vec<(ActivityId, Option<String>, i64, String, i64)> = conn
+        .prepare(
+            "SELECT c.activity_id, c.peer_bike, c.peer_set_at, c.peer_set_by, c.detected_at
+             FROM bike_link_conflict c JOIN activity a ON a.id = c.activity_id
+             WHERE a.athlete_id = ?1 ORDER BY a.start_utc DESC",
+        )?
+        .query_map([athlete], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    rows.into_iter()
+        .map(|(id, peer_bike, set_at, set_by, detected_at)| {
+            Ok(BikeConflict {
+                activity: activities::get(conn, id)?,
+                bikemaintenance_bike_id: peer_bike
+                    .as_deref()
+                    .map(|link| bikes::by_link(conn, link))
+                    .transpose()?
+                    .flatten()
+                    .map(|b| b.id),
+                bikemaintenance_has_bike: peer_bike.is_some(),
+                bikemaintenance_set_at: time(set_at),
+                bikemaintenance_set_by: set_by,
+                detected_at: time(detected_at),
+            })
+        })
+        .collect()
+}
+
+/// Which app's bike a resolved conflict keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum Keep {
+    Harrier,
+    Bikemaintenance,
+}
+
+/// Settles a conflict with one app's bike; the next sync tells bike
+/// maintenance, which clears its copy.
+pub(crate) fn resolve(
+    conn: &Connection,
+    activity: ActivityId,
+    keep: Keep,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    let peer_bike: Option<String> = tx
+        .query_row(
+            "SELECT peer_bike FROM bike_link_conflict WHERE activity_id = ?1",
+            [activity],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| {
+            ServiceError::Invalid(format!("activity {activity} has no bike conflict"))
+        })?;
+    bike_link::ensure(&tx, activity)?;
+    if keep == Keep::Bikemaintenance {
+        let bike = match peer_bike.as_deref() {
+            None => None,
+            Some(link) => Some(
+                bikes::by_link(&tx, link)?
+                    .ok_or_else(|| {
+                        ServiceError::Invalid(
+                            "bike maintenance's bike is not here yet; accept it first".into(),
+                        )
+                    })?
+                    .id,
+            ),
+        };
+        bikes::set_activity_bike(&tx, activity, bike, BikeSetBy::User, now, false)?;
+    }
+    tx.execute(
+        "UPDATE bike_link_activity SET synced_known = 1, synced_bike = ?2, force_send = ?3,
+           unmatched_at = NULL WHERE activity_id = ?1",
+        params![activity, peer_bike, keep == Keep::Bikemaintenance],
+    )?;
+    tx.execute(
+        "DELETE FROM bike_link_conflict WHERE activity_id = ?1",
+        [activity],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Bikes waiting for review and activities in conflict.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type,
+)]
+pub struct LinkCounts {
+    pub bikes_to_review: u32,
+    pub conflicts: u32,
+}
+
+pub(crate) fn counts(conn: &Connection, athlete: AthleteId) -> Result<LinkCounts> {
+    Ok(LinkCounts {
+        bikes_to_review: conn.query_row(
+            "SELECT COUNT(*) FROM bike WHERE athlete_id = ?1 AND review = 1",
+            [athlete],
+            |r| r.get(0),
+        )?,
+        conflicts: conn.query_row(
+            "SELECT COUNT(*) FROM bike_link_conflict c JOIN activity a ON a.id = c.activity_id
+             WHERE a.athlete_id = ?1",
+            [athlete],
+            |r| r.get(0),
+        )?,
+    })
+}
+
+fn bike_to_review(conn: &Connection, athlete: AthleteId, id: BikeId) -> Result<Bike> {
+    let b = bikes::get(conn, id)?;
+    if b.athlete_id != athlete || !b.review {
+        return Err(ServiceError::Invalid(format!(
+            "“{}” is not waiting for review",
+            b.name
+        )));
+    }
+    Ok(b)
+}
+
+/// Keeps a bike from bike maintenance.
+pub(crate) fn accept(conn: &Connection, athlete: AthleteId, id: BikeId) -> Result<()> {
+    bike_to_review(conn, athlete, id)?;
+    Ok(bikes::set_review(conn, id, false)?)
+}
+
+/// Takes a bike from bike maintenance as `into`, a bike of Harrier's not
+/// yet linked, which gets its rides and link id and sends its own details.
+pub(crate) fn merge(conn: &Connection, athlete: AthleteId, id: BikeId, into: BikeId) -> Result<()> {
+    let incoming = bike_to_review(conn, athlete, id)?;
+    let target = bikes::get(conn, into)?;
+    if target.athlete_id != athlete || target.review || bikes::link_synced_at(conn, into)?.is_some()
+    {
+        return Err(ServiceError::Invalid(
+            "merge into one of your bikes that is not yet linked to bike maintenance".into(),
+        ));
+    }
+    let tx = conn.unchecked_transaction()?;
+    tx.execute(
+        "UPDATE activity SET bike_id = ?2 WHERE bike_id = ?1",
+        params![id, into],
+    )?;
+    bikes::delete(&tx, id)?;
+    bikes::set_link_id(&tx, into, &incoming.link_id)?;
+    tx.execute(
+        "UPDATE bike SET updated_at = ?2 WHERE id = ?1",
+        params![into, Utc::now().timestamp()],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Deletes a bike from bike maintenance and remembers not to create it
+/// again; its rides here lose it without telling bike maintenance.
+pub(crate) fn dismiss(conn: &Connection, athlete: AthleteId, id: BikeId) -> Result<()> {
+    let b = bike_to_review(conn, athlete, id)?;
+    let tx = conn.unchecked_transaction()?;
+    let rides: Vec<ActivityId> = tx
+        .prepare("SELECT id FROM activity WHERE bike_id = ?1")?
+        .query_map([id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for ride in rides {
+        bike_link::forget_agreement(&tx, ride)?;
+    }
+    bike_link::dismiss(&tx, &b.link_id, Utc::now())?;
+    bikes::delete(&tx, id)?;
+    tx.commit()?;
+    Ok(())
+}

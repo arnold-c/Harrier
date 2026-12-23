@@ -24,6 +24,9 @@ serde_json.workspace = true
 sha2.workspace = true
 specta.workspace = true
 thiserror.workspace = true
+# The bike maintenance link: rustls, checking certificates against the
+# system's trust store, as harrier-garmin does.
+ureq = { workspace = true, features = ["rustls", "platform-verifier"] }
 
 [dev-dependencies]
 harrier-fixtures.workspace = true

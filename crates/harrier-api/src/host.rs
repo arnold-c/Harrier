@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use harrier_service::Library;
 use harrier_service::auto_import::AutoImport;
+use harrier_service::bike_link::{HttpLink, Syncer};
 use harrier_service::chart_scripts::{ChartScriptChange, ScriptWatcher};
 use harrier_service::food_tracker::FoodTracker;
 use harrier_service::garmin::{GarminAccount, GarminSync};
@@ -50,6 +51,8 @@ pub struct Host {
     food: Mutex<Option<FileWatcher>>,
     feed: Mutex<Option<FeedServer>>,
     garmin: Mutex<Option<Every>>,
+    /// Syncs the bike maintenance link while it is on.
+    bike_link: Mutex<Option<Syncer>>,
     /// Held while the host is open; dropped last.
     _lock: LibraryLock,
 }
@@ -83,6 +86,7 @@ impl Host {
             food: Mutex::new(None),
             feed: Mutex::new(None),
             garmin: Mutex::new(None),
+            bike_link: Mutex::new(None),
             _lock: lock,
         };
         host.start();
@@ -114,8 +118,28 @@ impl Host {
             self.schedule_garmin(&options);
             self.sync_garmin_if_enabled();
         }
+        // The link checks its own options before every sync.
+        *self.bike_link.lock().unwrap_or_else(|p| p.into_inner()) = Some(Syncer::start(
+            self.lib.clone(),
+            Box::new(HttpLink::default()),
+        ));
         // Catch up on metrics left stale by a previous session.
         self.jobs.submit(Job::Recompute);
+    }
+
+    /// Syncs the bike maintenance link soon, if it sends changes at once,
+    /// such as after the rider changed a bike.
+    pub fn bike_changed(&self) {
+        if self.lib.bike_link_sends_at_once() {
+            self.sync_bike_link_now();
+        }
+    }
+
+    /// Syncs the bike maintenance link soon, whatever its batching.
+    pub fn sync_bike_link_now(&self) {
+        if let Some(syncer) = &*self.bike_link.lock().unwrap_or_else(|p| p.into_inner()) {
+            syncer.nudge();
+        }
     }
 
     /// (Re)starts watching the chart scripts folder, creating it and its

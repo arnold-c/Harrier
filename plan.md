@@ -570,7 +570,9 @@ bike maintenance's ADR 0002. One jj revision per step.
   `bike_set_at`, `bike_set_by` (migration 039, structural)
 - [x] service: bikes with the duplicate guard, dated rules applied as
   bike rides enter the library
-- [ ] service: bike maintenance link client and `BikeLink` job
+- [x] service: bike maintenance link client and syncer (a thread that
+  polls each minute and is nudged by changes, rather than a job, so the
+  jobs panel is not filled every minute)
 - [ ] api, ui: Settings → Bikes and → Bike maintenance, bike picker
   in the activity pane and bulk edit, bikes to review, Bike review view,
   `?activity=<id>`

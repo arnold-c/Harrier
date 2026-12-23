@@ -102,8 +102,9 @@ merged streams (power may now come from another recording).
 
 1. **Preview** builds the merged activity as a temporary activity, so every
    page — plots, map, laps — shows what you'll get.
-2. Change the setup and **Update preview**; edits you made on the preview
-   are kept.
+2. Change the setup — stream sources, laps, offsets, order or details —
+   and the preview is built again as soon as you stop; edits you made on
+   the preview are kept.
 3. Click a part's card in the side panel to look at it. When stacking,
    the preview gives way to that file on its own — its streams, map, laps
    and details. When extending, the preview stays, with that part's
@@ -123,6 +124,12 @@ activity keeps them. Its **Merged from…** button lists them; **Show**
 opens one as it was, and **Undo merge** puts them all back where they
 were (the library or the review list) and deletes the merged activity.
 
+To find hidden activities, tick **Hidden** among the activity list's
+filters (beside **Active**, so you can list either or both), or choose
+**Show hidden activities…** in **Settings → Import → Merging**, which opens
+the list on hidden ones only. They search, filter and open like any
+other, each marked *merged* with a button back to its merge.
+
 In **Settings → Import → Merging** you can instead have merges keep
 library activities as copies, or delete them, and change it for each
 merge. Deleting a merged activity deletes the activities it hides too,
@@ -135,6 +142,7 @@ unless you set it to put them back.
 
 Activities deleted by a merge made before hiding, or with **Delete them**,
 can't be put back this way, but their files stay in the library: find
-them in **Settings → Auto-import → Ignored files** (marked as merged),
-choose **Review** to read each into the review list again, then delete the
-merged activity and merge again.
+them in **Settings → Auto-import → Show files not offered again**, which
+narrows by the date, sport and sub-sport of each file's activity, choose
+**Review** (or **Review all** for those shown) to read them into the
+review list again, then delete the merged activity and merge again.

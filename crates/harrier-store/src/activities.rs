@@ -34,6 +34,10 @@ pub struct ActivityFilter {
     pub tests_only: bool,
     /// Only activities that match at least one unconfirmed segment.
     pub unconfirmed_segments_only: bool,
+    /// Include activities hidden for a merge.
+    pub with_hidden: bool,
+    /// Leave out library activities, as when listing only hidden ones.
+    pub without_active: bool,
 }
 
 /// Fields the user can edit on an existing activity. `None` leaves a field
@@ -168,7 +172,7 @@ pub fn clean_keywords(keywords: &[String]) -> Vec<String> {
 const COLUMNS: &str = "id, athlete_id, start_utc, tz_offset_s, sport, sub_sport, name, \
     duration_s, moving_s, distance_m, ascent_m, device, format, file_hash, source_path, \
     rpe, notes_md, manual, is_test, workout_zone, workout_code, places_json, weight_kg, \
-    keywords_json, edited_fields_json, custom_sport, bike_id";
+    keywords_json, edited_fields_json, custom_sport, bike_id, staged";
 
 /// A row with its enum and JSON columns still as text; see [`parse`].
 type RawRow = (Activity, String, String, Option<String>, String, String);
@@ -206,6 +210,7 @@ fn from_row(row: &Row) -> rusqlite::Result<RawRow> {
         Activity {
             id: row.get(0)?,
             bike_id: row.get(26)?,
+            hidden: row.get::<_, i64>(27)? == Stage::Merged.code(),
             fields,
         },
         row.get(4)?,
@@ -575,9 +580,24 @@ pub fn workout_codes(conn: &Connection, athlete: AthleteId) -> Result<Vec<String
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Lists library activities, newest first.
+/// Lists library activities, newest first; with `with_hidden`, those
+/// hidden for a merge too (only those, with `without_active`).
 pub fn list(conn: &Connection, athlete: AthleteId, f: &ActivityFilter) -> Result<Vec<Activity>> {
-    let mut sql = format!("SELECT {COLUMNS} FROM activity WHERE athlete_id = ? AND staged = 0");
+    let stages: Vec<String> = [
+        (!f.without_active).then(|| Stage::Library.code()),
+        f.with_hidden.then(|| Stage::Merged.code()),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|c| c.to_string())
+    .collect();
+    let stages = if stages.is_empty() {
+        "NULL".to_string()
+    } else {
+        stages.join(", ")
+    };
+    let mut sql =
+        format!("SELECT {COLUMNS} FROM activity WHERE athlete_id = ? AND staged IN ({stages})");
     let mut args: Vec<rusqlite::types::Value> = vec![athlete.into()];
     // Each word may match a different field: "toronto z4".
     const TEXT_FIELDS: [&str; 6] = [
@@ -1104,6 +1124,41 @@ pub(crate) mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn hidden_activities_list_only_when_asked() {
+        let conn = crate::open_in_memory().unwrap();
+        let kept = insert(&conn, &sample(at(1, 8), Sport::Bike)).unwrap();
+        let hidden = insert(&conn, &sample(at(1, 9), Sport::Swim)).unwrap();
+        set_stage(&conn, hidden, Stage::Merged).unwrap();
+        let ids = |f: ActivityFilter| -> Vec<(ActivityId, bool)> {
+            list(&conn, 1, &f)
+                .unwrap()
+                .iter()
+                .map(|a| (a.id, a.hidden))
+                .collect()
+        };
+        assert_eq!(ids(ActivityFilter::default()), vec![(kept, false)]);
+        let with_hidden = ActivityFilter {
+            with_hidden: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            ids(with_hidden.clone()),
+            vec![(hidden, true), (kept, false)]
+        );
+        let only_hidden = ActivityFilter {
+            without_active: true,
+            ..with_hidden
+        };
+        assert_eq!(ids(only_hidden), vec![(hidden, true)]);
+        let neither = ActivityFilter {
+            without_active: true,
+            ..Default::default()
+        };
+        assert!(ids(neither).is_empty());
+        assert!(get(&conn, hidden).unwrap().hidden);
     }
 
     #[test]

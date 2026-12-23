@@ -211,6 +211,7 @@ pub(crate) mod tests {
             activity: Activity {
                 id: 1,
                 bike_id: None,
+                hidden: false,
                 fields: NewActivity {
                     athlete_id: 1,
                     start_utc: Utc.with_ymd_and_hms(2025, 6, 1, 8, 0, 0).unwrap(),

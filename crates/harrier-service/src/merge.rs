@@ -1377,6 +1377,7 @@ mod tests {
             activity: Activity {
                 id,
                 bike_id: None,
+                hidden: false,
                 fields: NewActivity {
                     athlete_id: 1,
                     start_utc: start + chrono::Duration::seconds(start_s),

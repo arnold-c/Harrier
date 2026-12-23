@@ -432,11 +432,7 @@ pub(crate) fn compare_streams(
 /// Metadata both hold with different values, by edit key. Sports that can
 /// be one session's do not conflict.
 fn conflicts(existing: &Activity, incoming: &NewActivity) -> Vec<String> {
-    let inc = Activity {
-        id: 0,
-        bike_id: None,
-        fields: incoming.clone(),
-    };
+    let inc = unstored(incoming);
     MergeField::ALL
         .into_iter()
         .filter(|f| *f != MergeField::Sport || !sports_compatible(&existing.fields, incoming))
@@ -448,16 +444,20 @@ fn conflicts(existing: &Activity, incoming: &NewActivity) -> Vec<String> {
         .collect()
 }
 
-/// The metadata `incoming` holds that `existing` lacks, as a patch, with
-/// the edit keys it fills.
+/// An imported activity as an unstored one, to compare its fields.
+fn unstored(incoming: &NewActivity) -> Activity {
+    Activity {
+        id: 0,
+        bike_id: None,
+        hidden: false,
+        fields: incoming.clone(),
+    }
+}
+
 /// The metadata sections stacking takes from `incoming`: those the library
 /// activity leaves empty and `incoming` fills, never the sport.
 fn filled_fields(existing: &Activity, incoming: &NewActivity) -> Vec<MergeField> {
-    let inc = Activity {
-        id: 0,
-        bike_id: None,
-        fields: incoming.clone(),
-    };
+    let inc = unstored(incoming);
     MergeField::ALL
         .into_iter()
         .filter(|f| {
@@ -675,6 +675,7 @@ mod tests {
         Activity {
             id,
             bike_id: None,
+            hidden: false,
             fields: NewActivity {
                 athlete_id: 1,
                 start_utc: Utc.timestamp_opt(1_700_000_000 + start_s, 0).unwrap(),

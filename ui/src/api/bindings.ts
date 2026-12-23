@@ -526,6 +526,11 @@ export type Activity = {
 	 *  maintenance link.
 	 */
 	bike_id?: number | null,
+	/**
+	 *  Merged into another activity and hidden while that merge stands,
+	 *  so it can be undone.
+	 */
+	hidden?: boolean,
 } & NewActivity;
 
 /**  Everything the activity pages show besides streams. */
@@ -578,6 +583,10 @@ export type ActivityFilter = {
 	tests_only?: boolean,
 	/**  Only activities that match at least one unconfirmed segment. */
 	unconfirmed_segments_only?: boolean,
+	/**  Include activities hidden for a merge. */
+	with_hidden?: boolean,
+	/**  Leave out library activities, as when listing only hidden ones. */
+	without_active?: boolean,
 };
 
 /**  Activities done as one session, in order. */

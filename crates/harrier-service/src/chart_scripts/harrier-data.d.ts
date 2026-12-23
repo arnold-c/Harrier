@@ -8,6 +8,11 @@ export type Activity = {
 	 *  maintenance link.
 	 */
 	bike_id?: number | null,
+	/**
+	 *  Merged into another activity and hidden while that merge stands,
+	 *  so it can be undone.
+	 */
+	hidden?: boolean,
 } & NewActivity;
 
 /**  Narrows an activity listing. Empty fields do not filter. */
@@ -35,6 +40,10 @@ export type ActivityFilter = {
 	tests_only?: boolean,
 	/**  Only activities that match at least one unconfirmed segment. */
 	unconfirmed_segments_only?: boolean,
+	/**  Include activities hidden for a merge. */
+	with_hidden?: boolean,
+	/**  Leave out library activities, as when listing only hidden ones. */
+	without_active?: boolean,
 };
 
 /**  Where a part of a group lies in the group's combined activity. */

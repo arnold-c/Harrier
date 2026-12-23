@@ -47,7 +47,16 @@
     sessionSkippedRouteActivities,
     visibleCandidates,
   } from "../../lib/segments";
-  import { activityListLimit, bumpData, dataVersion, pickedActivities, selectedActivity, sportUnits } from "../../state/context";
+  import {
+    ACTIVE_ONLY,
+    activityListLimit,
+    activityStages,
+    bumpData,
+    dataVersion,
+    pickedActivities,
+    selectedActivity,
+    sportUnits,
+  } from "../../state/context";
   import { askConfirm, notify } from "../../lib/ask";
   import { deleteEach, deleteQuestion, nextAfterRemoving } from "../../lib/deleting";
   import { foldGroups, groupOf, kindTitle, memberName, pickAfterClick, planGrouping, visibleIds } from "../../lib/groups";
@@ -751,6 +760,10 @@
     return terms.every((t) => fields.some((f) => f.includes(t)));
   }
 
+  /** Which activities to list: active ones, those hidden for a merge, or both. */
+  const stageFlags = $derived({ with_hidden: $activityStages.hidden, without_active: !$activityStages.active });
+  const showingStages = $derived($activityStages.hidden || !$activityStages.active);
+
   async function load() {
     const seq = ++loadSeq;
     try {
@@ -774,6 +787,7 @@
           offset: null,
           tests_only: false,
           unconfirmed_segments_only: unconfirmedOnly,
+          ...stageFlags,
         });
         if (seq !== loadSeq) return;
         const only = onlyIds;
@@ -812,6 +826,7 @@
           offset: null,
           tests_only: testsOnly,
           unconfirmed_segments_only: unconfirmedOnly,
+          ...stageFlags,
         };
         const only = onlyIds;
         if (only) {
@@ -907,6 +922,7 @@
         offset: null,
         tests_only: testsOnly,
         unconfirmed_segments_only: unconfirmedOnly,
+        ...stageFlags,
       });
       if (seq !== jumpSeq) return;
       let target = before[0];
@@ -924,6 +940,7 @@
           offset: null,
           tests_only: testsOnly,
           unconfirmed_segments_only: unconfirmedOnly,
+          ...stageFlags,
         });
         if (seq !== jumpSeq) return;
         target = after[after.length - 1];
@@ -999,6 +1016,7 @@
       onlyIds,
       effectiveLimit,
       $dataVersion,
+      stageFlags,
     ];
     void load();
   });
@@ -1110,6 +1128,8 @@
 
   /** The listed activities among those chosen; a group's own row is not one. */
   const editable = $derived(activities.filter((a) => chosen.includes(a.id)));
+  /** Those that can be deleted: not hidden for a merge, which only undoing it brings back. */
+  const deletable = $derived(editable.filter((a) => !a.hidden));
   /** The activities the bulk editor is open on. */
   let bulkEditing = $state<Activity[] | null>(null);
 
@@ -1143,7 +1163,7 @@
   /** Deletes the chosen activities (not a group's own row) after asking. */
   async function deleteChosen() {
     menu = null;
-    const doomed = editable;
+    const doomed = deletable;
     if (doomed.length === 0) return;
     const question = deleteQuestion(
       doomed.map((a) => a.name),
@@ -1190,6 +1210,32 @@
     });
   });
 </script>
+
+<!-- Whether active activities, those hidden for a merge, or both are listed. -->
+{#snippet stageToggles()}
+  <span class="stage-toggles">
+    <label class="muted" title="Activities in the library">
+      <input
+        type="checkbox"
+        checked={$activityStages.active}
+        onchange={(e) => {
+          cancelLocate();
+          activityStages.update((s) => ({ ...s, active: (e.target as HTMLInputElement).checked }));
+        }}
+      /> Active
+    </label>
+    <label class="muted" title="Activities merged into another, kept hidden so the merge can be undone">
+      <input
+        type="checkbox"
+        checked={$activityStages.hidden}
+        onchange={(e) => {
+          cancelLocate();
+          activityStages.update((s) => ({ ...s, hidden: (e.target as HTMLInputElement).checked }));
+        }}
+      /> Hidden
+    </label>
+  </span>
+{/snippet}
 
 {#snippet clauseControl(key: ClauseKey, active: boolean)}
   {#if active}
@@ -1501,6 +1547,10 @@
           {@render clauseControl("tests", testsOnly)}
         </div>
 
+        <div class="filter-row">
+          {@render stageToggles()}
+        </div>
+
         {#if activeClauses.length > 0}
           <div class="row drawer-foot">
             <button
@@ -1547,6 +1597,22 @@
           }}
           title="Show every activity again"
           aria-label="Stop showing potential routes"
+        >✕</button>
+      </div>
+    {/if}
+    {#if showingStages}
+      <div class="row stages-bar">
+        <span class="grow">{$activityStages.active ? "Showing hidden activities too" : "Showing hidden activities"}</span>
+        {@render stageToggles()}
+        <button
+          type="button"
+          class="mini"
+          onclick={() => {
+            cancelLocate();
+            activityStages.set(ACTIVE_ONLY);
+          }}
+          title="Show active activities only, as usual"
+          aria-label="Stop showing hidden activities"
         >✕</button>
       </div>
     {/if}
@@ -1674,6 +1740,7 @@
             {#if unconfirmedActivityIds.has(a.id)}<span class="chip unconfirmed-chip" title="Contains an unconfirmed suggested segment">segment?</span>{/if}
             {#if candidate}<span class="chip route-chip" title={`Follows a potential route shared by ${candidate.match_count} activit${candidate.match_count === 1 ? "y" : "ies"}`}>route{candidate.match_count > 1 ? ` ×${candidate.match_count}` : ""}</span>{/if}
             {#if a.is_test}<span class="chip" style:background="var(--accent)">test</span>{/if}
+            {#if a.hidden}<span class="chip hidden-chip" title="Merged into another activity; hidden until the merge is undone">merged</span>{/if}
           </div>
           <div class="muted row">
             <span class="grow">{activityTime(a.start_utc, a.tz_offset_s)}</span>
@@ -1727,10 +1794,14 @@
       type="button"
       role="menuitem"
       class="danger"
-      disabled={editable.length === 0}
-      title={editable.length === 0 ? "A group's own row is not an activity; delete its parts" : "Original files are kept, so they can be imported again"}
+      disabled={deletable.length === 0}
+      title={editable.length === 0
+        ? "A group's own row is not an activity; delete its parts"
+        : deletable.length === 0
+          ? "Hidden activities come back by undoing their merge, from the merged activity"
+          : "Original files are kept, so they can be imported again"}
       onclick={deleteChosen}
-    >{editable.length > 1 ? `Delete ${editable.length} activities…` : "Delete activity…"}</button>
+    >{deletable.length > 1 ? `Delete ${deletable.length} activities…` : "Delete activity…"}</button>
   </ContextMenu>
 {/if}
 
@@ -2266,6 +2337,21 @@
     border: 1px solid #2563eb;
     border-radius: 5px;
     background: rgba(37, 99, 235, 0.1);
+  }
+  .stages-bar {
+    gap: 6px;
+    align-items: center;
+    padding: 3px 6px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--panel-2);
+  }
+  .stage-toggles {
+    display: inline-flex;
+    gap: 10px;
+  }
+  .hidden-chip {
+    background: var(--muted);
   }
   .route-candidates-label {
     color: #1d4ed8;

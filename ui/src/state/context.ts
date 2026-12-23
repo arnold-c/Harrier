@@ -203,6 +203,15 @@ export const activityDetail: Writable<ActivityDetail | null> = writable(null);
  */
 export const pickedActivities: Writable<number[]> = writable([]);
 
+/**
+ * Which activities the list shows: active ones (in the library) and those
+ * hidden for a merge, either or both. Active only by default; Settings →
+ * Import → Merging opens the list on hidden ones only.
+ */
+export type ActivityStages = { active: boolean; hidden: boolean };
+export const ACTIVE_ONLY: ActivityStages = { active: true, hidden: false };
+export const activityStages: Writable<ActivityStages> = writable(ACTIVE_ONLY);
+
 /** The overview date range, set by choosing a season or rolling range. */
 export const rangeChoice: Writable<RangeChoice> = writable(
   resolveDefaultOverviewRange(initialDefaultOverviewRange, [], initialCustomRanges),

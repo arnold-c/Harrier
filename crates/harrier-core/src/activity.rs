@@ -63,6 +63,10 @@ pub struct Activity {
     /// maintenance link.
     #[serde(default)]
     pub bike_id: Option<crate::bike::BikeId>,
+    /// Merged into another activity and hidden while that merge stands,
+    /// so it can be undone.
+    #[serde(default)]
+    pub hidden: bool,
     #[serde(flatten)]
     pub fields: NewActivity,
 }
@@ -83,6 +87,7 @@ pub(crate) mod tests_support {
         Activity {
             id: 1,
             bike_id: None,
+            hidden: false,
             fields: NewActivity {
                 athlete_id: 1,
                 start_utc: start,

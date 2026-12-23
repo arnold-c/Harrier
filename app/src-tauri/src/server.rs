@@ -74,6 +74,10 @@ fn server_window(app: &AppHandle, origin: &str) -> tauri::Result<()> {
         .initialization_script(script)
         // The server's pages take drops themselves, as files to upload.
         .disable_drag_drop_handler()
+        // What they save (backups, FIT workouts, page bundles) comes as
+        // downloads, which WebKit drops without a handler; wry puts them
+        // in the Downloads folder.
+        .on_download(|_, _| true)
         .build()?;
     Ok(())
 }

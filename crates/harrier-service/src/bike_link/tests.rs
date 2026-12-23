@@ -158,7 +158,6 @@ fn linked() -> (tempfile::TempDir, Library) {
         url: "https://bm.example/".into(),
         token: "secret".into(),
         settings: LinkSettings::default(),
-        harrier_url: Some("https://harrier.example".into()),
     })
     .unwrap();
     (dir, lib)
@@ -288,6 +287,8 @@ fn a_blank_token_keeps_the_kept_one_and_status_never_shows_it() {
 #[test]
 fn harriers_bikes_and_choices_are_pushed_once_with_their_base() {
     let (_dir, lib) = linked();
+    // Served by harrier-server, whose address bike maintenance links to.
+    lib.set_served_at("https://harrier.example/");
     let bm = FakeBikeMaintenance::new();
     let druid = bike(&lib, "Druid");
     let id = ride(&lib, "hash-1", "2026-01-10T09:00:00Z");
@@ -298,6 +299,10 @@ fn harriers_bikes_and_choices_are_pushed_once_with_their_base() {
     assert_eq!(
         hello.activity_url.as_deref(),
         Some("https://harrier.example/?activity={id}")
+    );
+    assert_eq!(
+        lib.bike_link_status().unwrap().harrier_url.as_deref(),
+        Some("https://harrier.example")
     );
     let pushed = bm.pushed();
     assert_eq!(pushed.len(), 1);

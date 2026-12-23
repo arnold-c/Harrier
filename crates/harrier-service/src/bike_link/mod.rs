@@ -54,9 +54,6 @@ pub struct BikeLinkOptions {
     pub token: String,
     /// Harrier's side: whether it sends and receives, and its batching.
     pub settings: LinkSettings,
-    /// Harrier's own address, when it runs as a server, so bike
-    /// maintenance's reviews can link to an activity.
-    pub harrier_url: Option<String>,
 }
 
 impl Default for BikeLinkOptions {
@@ -66,7 +63,6 @@ impl Default for BikeLinkOptions {
             url: String::new(),
             token: String::new(),
             settings: LinkSettings::default(),
-            harrier_url: None,
         }
     }
 }
@@ -98,6 +94,9 @@ pub struct BikeLinkStatus {
     pub last_sync: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
     pub counts: LinkCounts,
+    /// Where bike maintenance's reviews open an activity here: the address
+    /// harrier-server serves the library at; none for the desktop app.
+    pub harrier_url: Option<String>,
 }
 
 /// What one sync moved.
@@ -199,11 +198,6 @@ impl Library {
         let saved = BikeLinkOptions {
             url,
             token,
-            harrier_url: options
-                .harrier_url
-                .as_deref()
-                .map(|u| u.trim().trim_end_matches('/').to_string())
-                .filter(|u| !u.is_empty()),
             ..options.clone()
         };
         let value =
@@ -240,6 +234,7 @@ impl Library {
             last_sync: state.last_sync,
             last_error: state.last_error,
             counts: records::counts(&self.conn(), self.athlete())?,
+            harrier_url: self.served_at().map(str::to_string),
         })
     }
 
@@ -289,10 +284,7 @@ impl Library {
         let hello = protocol::Hello {
             app: protocol::APP.into(),
             settings: ours,
-            activity_url: options
-                .harrier_url
-                .as_ref()
-                .map(|u| format!("{u}/?activity={{id}}")),
+            activity_url: self.served_at().map(|u| format!("{u}/?activity={{id}}")),
         };
         let reply: protocol::HelloReply = call(
             transport,

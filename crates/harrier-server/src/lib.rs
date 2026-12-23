@@ -68,6 +68,11 @@ impl Server {
     pub fn start(config: Config) -> Result<Self, String> {
         let events = Arc::new(events::Broadcaster::default());
         let host = Host::open(&config.library, events.clone())?;
+        // The first origin is the one given first with --origin, else the
+        // loopback one: where links back to the library point.
+        if let Some(origin) = config.origins.first() {
+            host.lib.set_served_at(origin);
+        }
         files::prune(host.lib.root());
         let http = Arc::new(
             tiny_http::Server::http(config.listen)

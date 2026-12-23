@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 
 use harrier_core::{
     Activity, ActivityId, AthleteId, Channel, FieldInfo, Lap, RawSet, StreamKey, Streams,
@@ -136,6 +136,8 @@ pub struct Library {
     conn: Mutex<Connection>,
     athlete: AthleteId,
     pub(crate) registry: RwLock<Arc<Registry>>,
+    /// The address the library is served at, when harrier-server serves it.
+    served_at: OnceLock<String>,
 }
 
 #[cfg(test)]
@@ -238,6 +240,7 @@ impl Library {
             conn: Mutex::new(conn),
             athlete: DEFAULT_ATHLETE,
             registry: RwLock::new(Arc::new(Registry::builtin())),
+            served_at: OnceLock::new(),
         };
         lib.reload_registry()?;
         lib.seed_builtin_pages()?;
@@ -246,6 +249,18 @@ impl Library {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Records the address harrier-server serves the library at (its
+    /// first `--origin`), for links back to it such as bike maintenance's.
+    /// Set once; later calls change nothing.
+    pub fn set_served_at(&self, origin: &str) {
+        let _ = self.served_at.set(origin.trim_end_matches('/').to_string());
+    }
+
+    /// The address the library is served at, when a server serves it.
+    pub fn served_at(&self) -> Option<&str> {
+        self.served_at.get().map(String::as_str)
     }
 
     pub fn athlete(&self) -> AthleteId {

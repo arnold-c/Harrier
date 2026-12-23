@@ -866,11 +866,6 @@ export type BikeLinkOptions = {
 	token?: string,
 	/**  Harrier's side: whether it sends and receives, and its batching. */
 	settings?: LinkSettings,
-	/**
-	 *  Harrier's own address, when it runs as a server, so bike
-	 *  maintenance's reviews can link to an activity.
-	 */
-	harrier_url?: string | null,
 };
 
 /**  The link as Settings → Bike maintenance shows it. */
@@ -887,6 +882,11 @@ export type BikeLinkStatus = {
 	last_sync: string | null,
 	last_error: string | null,
 	counts: LinkCounts,
+	/**
+	 *  Where bike maintenance's reviews open an activity here: the address
+	 *  harrier-server serves the library at; none for the desktop app.
+	 */
+	harrier_url: string | null,
 };
 
 /**

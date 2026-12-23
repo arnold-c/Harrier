@@ -4,7 +4,7 @@
   // changes and whether it takes the other's; a direction flows only when
   // both agree, and the summary says which setting stops one.
   import { onMount } from "svelte";
-  import { api, inTauri, servedByServer } from "../../api/client";
+  import { api, inTauri } from "../../api/client";
   import type { BikeLinkOptions, BikeLinkStatus } from "../../api/client";
   import { batchLabel, directionLabel, directionStatus, onOff } from "../../lib/bikes";
   import { restoreBikes } from "../../lib/bikes.svelte";
@@ -69,8 +69,6 @@
 
   const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : "never");
   const read = (e: Event) => (e.target as HTMLInputElement).value;
-  // A server page suggests its own address for links from bike maintenance.
-  const here = servedByServer() ? location.origin : "";
 </script>
 
 <h3>Bike maintenance</h3>
@@ -161,15 +159,14 @@
         minutes
       {/if}
     </label>
-    <label class="field" title="So bike maintenance's reviews can open an activity here; only when Harrier runs as a server">
-      Harrier's address
-      <input
-        class="grow"
-        placeholder={here || "only when Harrier runs as a server"}
-        value={options.harrier_url ?? ""}
-        onchange={(e) => change({ harrier_url: read(e) || null })}
-      />
-    </label>
+    <p class="muted note">
+      {#if status.harrier_url}
+        Bike maintenance's reviews open activities here at <code>{status.harrier_url}</code>, the address harrier-server
+        serves this library at.
+      {:else}
+        Bike maintenance's reviews can open activities here only when harrier-server serves the library, at its address.
+      {/if}
+    </p>
     <div class="row">
       <button class="primary" onclick={save} disabled={!edited}>Save</button>
       <button onclick={syncNow} disabled={syncing || !status.options.enabled}>{syncing ? "Syncing…" : "Sync now"}</button>

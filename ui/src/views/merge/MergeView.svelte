@@ -134,9 +134,6 @@
   const activeFields = $derived(fields.filter((f) => f.conflict || f.values.some((v) => !v.empty)));
   const conflictCount = $derived(fields.filter((f) => f.conflict).length);
   const hasGcPart = $derived(setup?.activities.some((a) => a.format === "goldencheetah") ?? false);
-  const incomingAddsStreams = $derived(
-    setup?.streams.some((s) => s.parts.length > 0 && !s.parts.includes(order[0])) ?? false,
-  );
   const laps = $derived(setup ? lapOptions(mode, setup.activities, setup.laps) : []);
   const chartChannel = $derived(
     CHART_CHANNELS.find((c) => setup?.streams.some((s) => s.key === c && s.parts.includes(order[0]) && s.parts.includes(order[focus]))) ?? null,
@@ -653,14 +650,12 @@
               <AlignChart base={order[0]} part={order[focus]} channel={chartChannel} offset={offsets[focus]} />
             {/if}
             {#if mode === "combine"}
-              <details class="streams-details" open={!hasGcPart || incomingAddsStreams}>
+              <details class="streams-details" open>
                 <summary>
                   <strong>Streams</strong>
-                  {#if hasGcPart && !incomingAddsStreams}
-                    <span class="muted">
-                      — {streamSourcesText(plan, setup.streams, (id) => partShortLabels.get(id) ?? "a part")} (click to inspect)
-                    </span>
-                  {/if}
+                  <span class="muted">
+                    — {streamSourcesText(plan, setup.streams, (id) => partShortLabels.get(id) ?? "a part")}
+                  </span>
                 </summary>
                 <table>
                   <tbody>

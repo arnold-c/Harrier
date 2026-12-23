@@ -112,6 +112,48 @@ docs-video name input:
     ffmpeg -y -i "{{input}}" -vf "scale='min(1600,iw)':-2,fps=30" -c:v libx264 -crf 26 -preset slow -pix_fmt yuv420p -an -movflags +faststart "site/public/videos/{{name}}.mp4"
     ffmpeg -y -ss 1 -i "site/public/videos/{{name}}.mp4" -frames:v 1 -q:v 3 "site/public/videos/{{name}}.jpg"
 
+# Set the version everywhere it is kept, e.g. `just release 0.4.2`: the
+# app (tauri.conf.json, which the release workflow checks the tag
+# against), the Rust workspace (harrier-server --version, which the
+# Homebrew formula's test checks) with Cargo.lock, and the UI package,
+# in a revision of its own described `release: version <version>` and
+# tagged v<version>, with a new empty revision on top. Then push the
+# revision and the tag: the tag starts the release workflow.
+release version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export VERSION="{{version}}"
+    if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+        echo "Not a version like 0.4.2 or 0.5.0-beta.1: $VERSION" >&2
+        exit 1
+    fi
+    if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+        echo "Tag v$VERSION already exists." >&2
+        exit 1
+    fi
+    # The bump gets its own revision unless @ is empty and undescribed.
+    if [ "$(jj log -r @ --no-graph -T 'if(empty && !description, "fresh")')" != "fresh" ]; then
+        jj new
+    fi
+    # Each file's first matching line only; dies when there is none.
+    bump() {
+        perl -0pi -e "s/$2/\${1}\"\$ENV{VERSION}\"/m or die \"no version in $1\n\"" "$1"
+    }
+    bump app/src-tauri/tauri.conf.json '^(\s*"version":\s*)"[^"]*"'
+    bump ui/package.json '^(\s*"version":\s*)"[^"]*"'
+    bump Cargo.toml '^(version\s*=\s*)"[^"]*"'
+    cargo update --workspace --offline --quiet
+    echo "Version $VERSION in:"
+    rg -n --no-heading '^\s*"version"|^version' app/src-tauri/tauri.conf.json ui/package.json Cargo.toml
+    jj describe -m "release: version $VERSION"
+    # Leave the release revision, so later edits don't rewrite it under
+    # its tag; jj exports the tag to git as a lightweight tag.
+    jj new
+    jj tag set "v$VERSION" -r @-
+    echo "Tagged v$VERSION. To publish, push the release, then the tag:"
+    echo "  jj bookmark set main -r @- && jj git push --bookmark main"
+    echo "  git push origin v$VERSION"
+
 # Performance budgets (slow).
 perf:
     cargo test --release -p harrier-query --test perf -- --ignored --nocapture

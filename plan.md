@@ -561,6 +561,20 @@ The phases are in order, not to scale. Release 1 is the longest, because the par
 - [ ] `import_files` and `list_activities` commands, and a bare activity list in the UI
 - [ ] `get_streams` returning raw bytes, and one d3 canvas line plot of heart rate
 
+## Bikes and the bike maintenance link
+
+Design: `docs/adr/0002-bike-maintenance-link.md`, with the protocol in
+bike maintenance's ADR 0002. One jj revision per step.
+
+- [ ] store: `bike`, `bike_rule`, link tables; `activity.bike_id`,
+  `bike_set_at`, `bike_set_by` (migration 039, structural)
+- [ ] service: bikes with the duplicate guard, dated rules applied as
+  bike rides enter the library
+- [ ] service: bike maintenance link client and `BikeLink` job
+- [ ] api, ui: Settings → Bikes and → Bike maintenance, bike picker
+  in the activity pane and bulk edit, bikes to review, Bike review view,
+  `?activity=<id>`
+
 ## Testing
 
 Most bugs will come from real-world files, so a fixture library of your own files is the most valuable test asset. Start collecting it before writing the parsers.

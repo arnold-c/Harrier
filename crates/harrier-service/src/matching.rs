@@ -431,6 +431,7 @@ pub(crate) fn compare_streams(
 fn conflicts(existing: &Activity, incoming: &NewActivity) -> Vec<String> {
     let inc = Activity {
         id: 0,
+        bike_id: None,
         fields: incoming.clone(),
     };
     MergeField::ALL
@@ -449,6 +450,7 @@ fn conflicts(existing: &Activity, incoming: &NewActivity) -> Vec<String> {
 fn fill_patch(existing: &Activity, incoming: &NewActivity) -> (ActivityPatch, Vec<String>) {
     let inc = Activity {
         id: 0,
+        bike_id: None,
         fields: incoming.clone(),
     };
     let mut patch = ActivityPatch::default();
@@ -632,6 +634,7 @@ mod tests {
     fn activity(id: i64, start_s: i64, duration_s: f64) -> Activity {
         Activity {
             id,
+            bike_id: None,
             fields: NewActivity {
                 athlete_id: 1,
                 start_utc: Utc.timestamp_opt(1_700_000_000 + start_s, 0).unwrap(),

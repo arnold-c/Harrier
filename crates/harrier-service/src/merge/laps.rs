@@ -504,6 +504,7 @@ mod tests {
         Part {
             activity: harrier_core::Activity {
                 id,
+                bike_id: None,
                 fields: harrier_core::NewActivity {
                     athlete_id: 1,
                     start_utc: start,

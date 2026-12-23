@@ -59,6 +59,10 @@ pub struct NewActivity {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct Activity {
     pub id: ActivityId,
+    /// The bike ridden, set by the rider, a bike rule or the bike
+    /// maintenance link.
+    #[serde(default)]
+    pub bike_id: Option<crate::bike::BikeId>,
     #[serde(flatten)]
     pub fields: NewActivity,
 }
@@ -67,6 +71,46 @@ impl Activity {
     /// The local calendar date the activity started on.
     pub fn local_date(&self) -> NaiveDate {
         local_date(self.fields.start_utc, self.fields.tz_offset_s)
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests_support {
+    use super::*;
+
+    /// A bike ride of an hour starting at `start`, with nothing else set.
+    pub fn bike_ride(start: DateTime<Utc>) -> Activity {
+        Activity {
+            id: 1,
+            bike_id: None,
+            fields: NewActivity {
+                athlete_id: 1,
+                start_utc: start,
+                tz_offset_s: 0,
+                sport: crate::Sport::Bike,
+                sub_sport: None,
+                custom_sport: None,
+                name: "Ride".into(),
+                duration_s: 3600.0,
+                moving_s: 3600.0,
+                distance_m: None,
+                ascent_m: None,
+                device: None,
+                format: crate::SourceFormat::Fit,
+                file_hash: None,
+                source_path: None,
+                rpe: None,
+                weight_kg: None,
+                workout_zone: None,
+                workout_code: None,
+                keywords: Vec::new(),
+                places: Vec::new(),
+                notes_md: String::new(),
+                manual: false,
+                is_test: false,
+                edited_fields: Vec::new(),
+            },
+        }
     }
 }
 

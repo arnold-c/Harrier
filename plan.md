@@ -566,7 +566,7 @@ The phases are in order, not to scale. Release 1 is the longest, because the par
 Design: `docs/adr/0002-bike-maintenance-link.md`, with the protocol in
 bike maintenance's ADR 0002. One jj revision per step.
 
-- [ ] store: `bike`, `bike_rule`, link tables; `activity.bike_id`,
+- [x] store: `bike`, `bike_rule`, link tables; `activity.bike_id`,
   `bike_set_at`, `bike_set_by` (migration 039, structural)
 - [ ] service: bikes with the duplicate guard, dated rules applied as
   bike rides enter the library

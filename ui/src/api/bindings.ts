@@ -458,6 +458,11 @@ export const events = {
 /**  A stored activity summary row. */
 export type Activity = {
 	id: number,
+	/**
+	 *  The bike ridden, set by the rider, a bike rule or the bike
+	 *  maintenance link.
+	 */
+	bike_id?: number | null,
 } & NewActivity;
 
 /**  Everything the activity pages show besides streams. */

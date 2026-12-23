@@ -163,7 +163,7 @@ pub fn clean_keywords(keywords: &[String]) -> Vec<String> {
 const COLUMNS: &str = "id, athlete_id, start_utc, tz_offset_s, sport, sub_sport, name, \
     duration_s, moving_s, distance_m, ascent_m, device, format, file_hash, source_path, \
     rpe, notes_md, manual, is_test, workout_zone, workout_code, places_json, weight_kg, \
-    keywords_json, edited_fields_json, custom_sport";
+    keywords_json, edited_fields_json, custom_sport, bike_id";
 
 /// A row with its enum and JSON columns still as text; see [`parse`].
 type RawRow = (Activity, String, String, Option<String>, String, String);
@@ -200,6 +200,7 @@ fn from_row(row: &Row) -> rusqlite::Result<RawRow> {
     Ok((
         Activity {
             id: row.get(0)?,
+            bike_id: row.get(26)?,
             fields,
         },
         row.get(4)?,

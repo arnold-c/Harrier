@@ -15,7 +15,9 @@ cask "harrier" do
     strategy :github_latest
   end
 
-  depends_on macos: ">= :monterey"
+  # A bare symbol means this version or later; Homebrew deprecated the
+  # ">= :monterey" string form.
+  depends_on macos: :monterey
 
   app "Harrier.app"
 

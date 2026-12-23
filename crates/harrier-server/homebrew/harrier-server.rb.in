@@ -14,7 +14,9 @@ class HarrierServer < Formula
     strategy :github_latest
   end
 
-  depends_on macos: ">= :monterey"
+  # A bare symbol means this version or later; Homebrew rejects the
+  # ">= :monterey" string form.
+  depends_on macos: :monterey
 
   def install
     bin.install "harrier-server"

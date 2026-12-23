@@ -163,10 +163,13 @@ After editing the file, unload it with `bootout` and load it again with
 
 - **Files you pick** — activity files, folders to import, CSVs, page and
   plugin bundles — are uploaded to the server first. Files Harrier writes,
-  such as backups and FIT workouts, download to your computer.
+  such as FIT workouts and page bundles, download to your computer.
+  Backups never do: they stay in the
+  [backup folder](#backups-on-the-server) on the server.
 - **Settings that name folders** — watched folders, the chart scripts
-  folder, the food tracker database, the calendar feed file — are paths on
-  the server's Mac, typed in rather than picked.
+  folder, the food tracker database, the calendar feed file — are paths
+  on the server's Mac, typed in rather than picked. The backup folder is
+  chosen by looking through the server's folders.
 - **On the server's Mac only:** moving, restoring or resetting the library
   (stop the server and use the app there), and setting a command for the
   Garmin Connect key ([below](#garmin-connect-sync)). A Garmin Connect key
@@ -174,6 +177,84 @@ After editing the file, unload it with `bootout` and load it again with
 - **Two computers at once** both see the library, but a page shows the
   other computer's changes when it reloads its data. Job progress reaches
   every open page.
+
+## Backups on the server
+
+[Backups](../../library/backups/) of a server's library work as on a
+Mac's own, with these differences.
+
+### They stay on the server
+
+A backup is never downloaded to the computer you are using, so nothing
+the server sends lands on it. Backups go only into the backup folder on
+the server; until one is set, the server's library isn't backed up and
+**Back up now** is greyed out. Restoring is done on the server's Mac:
+stop the server and use the Harrier app there.
+
+### Choosing the backup folder
+
+Under **Settings → Library → Backups → Backup folder**, **Choose…**
+lists the folders on the server's Mac. Click folders to open them and
+**↑** to go up, or type a path (a folder that doesn't exist yet is made
+at the first backup), then click **Choose this folder**.
+
+### On close and on a schedule
+
+- **On close** backs up each time the Harrier app showing the library
+  quits, or a browser tab showing it closes or reloads. The server makes
+  the backup, so the app quits at once.
+- **The schedule** keeps the server Mac's time, and runs whether or not
+  anyone has the library open.
+
+Backup progress and results show at the bottom right of every open page.
+
+### Setting them in `server.env`
+
+The schedule and on-close choice can be set on the server instead: add
+them to `server.env` (or, with launchd, to the plist's
+`EnvironmentVariables`) and restart the server. They then take the
+place of the settings, which show them but can't change them.
+
+```sh
+HARRIER_BACKUP_SCHEDULE="0 3 * * *"   # every day at 03:00
+HARRIER_BACKUP_ON_CLOSE=true          # or false
+```
+
+Quote the schedule: `server.env` is read as a shell script. It is a
+[cron](https://en.wikipedia.org/wiki/Cron) schedule, the form the
+settings show beneath their lists, with five fields separated by spaces:
+
+| Field | Values |
+| --- | --- |
+| Minute | 0–59 |
+| Hour | 0–23 |
+| Day of the month | 1–31 |
+| Month | 1–12, or `jan`–`dec` |
+| Day of the week | 0–7 (0 and 7 are Sunday), or `sun`–`sat` |
+
+Each field is `*` (any), a value, a range (`1-5`), any of those with a
+step (`*/15`, every 15), or a list of them separated by commas
+(`0,6`). `@hourly`, `@daily`, `@weekly`, `@monthly` and `@yearly` work
+too. For example, `30 2 * * 1-5` is 02:30 on weekdays and `0 */6 * * *`
+every six hours. A schedule that doesn't read stops the server from
+starting, and says why in its log.
+
+### Limiting the folders
+
+By default any folder on the server's Mac can be chosen, and listed.
+To allow only some, set `HARRIER_BACKUP_ROOTS` in `server.env` (or
+`--backup-root` once for each folder), with full paths separated by
+commas, and restart the server:
+
+```sh
+HARRIER_BACKUP_ROOTS=/Users/you/Backups/Harrier,/Volumes/Backup/Harrier
+```
+
+Then the settings page lists only those folders and the folders in them,
+a backup folder elsewhere is refused, and each backup checks again, so a
+folder chosen before the limit was set is refused too. Neither `..` nor
+a symbolic link leads out of them. The Harrier app on the server's own
+Mac, with the server stopped, can still choose any folder.
 
 ## Garmin Connect sync
 
@@ -236,6 +317,15 @@ settings.
   Harrier itself.
 - **A blank window after connecting, under `just dev`**: the restart
   stopped the development server. Use `just dev-restartable`.
+- **"Backup failed: no backup folder is set"**, or **Last** in the
+  settings saying so after a scheduled or on-close backup: choose a
+  [backup folder](#choosing-the-backup-folder) on the server.
+- **"…is not in a folder this server allows"**: the backup folder is
+  outside `HARRIER_BACKUP_ROOTS`, perhaps chosen before they were set.
+  Choose one inside them, or add its folder to them.
+- **The server stops at once with "backup schedule …"** in its log:
+  `HARRIER_BACKUP_SCHEDULE` doesn't read as cron (see
+  [above](#setting-them-in-serverenv)); check that it is quoted.
 - **The server can't read the library** ("operation not permitted" in the
   log), for example on an external drive: macOS keeps background
   processes out of some places without asking. Give `harrier-server` Full

@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use harrier_service::DuplicatePolicy;
 use harrier_service::auto_import::AutoImport;
+use harrier_service::backup::{BACKUP_FOLDER_SETTING, BackupOptions, BackupStatus};
+use harrier_service::folder_roots::FolderChoices;
 use harrier_service::food_tracker::{FoodTracker, FoodTrackerUser};
 use harrier_service::jobs::Job;
 use harrier_service::matching::MatchOptions;
@@ -44,7 +46,15 @@ commands! {
         Ok(state.lib.setting(&key)?)
     }
 
+    /// Sets a setting. The backup folder is checked as by
+    /// `set_backup_folder`.
     fn settings_set(state: &Host, key: String, value: Value) -> AppResult<()> {
+        if key == BACKUP_FOLDER_SETTING {
+            let folder = value.as_str().map(PathBuf::from);
+            return Ok(state
+                .lib
+                .set_backup_folder(folder.as_deref(), state.backup_roots())?);
+        }
         Ok(state.lib.set_setting(&key, &value)?)
     }
 
@@ -121,9 +131,70 @@ commands! {
         Ok(state.lib.root().display().to_string())
     }
 
-    /// Writes a backup folder: the database, original files, plugins and chart
-    /// scripts.
-    fn export_library(state: &Host, folder: PathBuf) -> AppResult<()> {
-        Ok(state.lib.export_library(&folder)?)
+    /// Queues a backup into `folder`, which must be empty: the database,
+    /// original files, plugins and chart scripts. Returns the job id; the
+    /// finished job's `detail` is the folder. Only the app answers: a
+    /// server's pages back up into the backup folder.
+    fn export_library(state: &Host, folder: PathBuf) -> AppResult<u32> {
+        Ok(state.jobs.submit(Job::Backup {
+            folder,
+            dated: false,
+        }) as u32)
+    }
+
+    /// The folder backups go into, a path on the library's computer, or
+    /// `null` when Harrier asks each time.
+    fn backup_folder(state: &Host) -> AppResult<Option<String>> {
+        Ok(state
+            .lib
+            .backup_folder()?
+            .map(|f| f.display().to_string()))
+    }
+
+    /// Sets the backup folder, or with `null`, asks each time. On a
+    /// server given `--backup-root`s, it must be in one of them.
+    fn set_backup_folder(state: &Host, folder: Option<PathBuf>) -> AppResult<()> {
+        Ok(state
+            .lib
+            .set_backup_folder(folder.as_deref(), state.backup_roots())?)
+    }
+
+    /// Queues a backup into a new dated folder in the backup folder.
+    /// Returns the job id; the finished job's `detail` is where it went.
+    fn back_up_library(state: &Host) -> AppResult<u32> {
+        Ok(state.back_up()? as u32)
+    }
+
+    /// The backup options, with any the host fixes in their place, and
+    /// how backups have gone.
+    fn backup_status(state: &Host) -> AppResult<BackupStatus> {
+        Ok(state.lib.backup_status(state.backup_config())?)
+    }
+
+    /// Saves when backups are made on their own (on a schedule, when a
+    /// client closes) and schedules them. Returns the status.
+    fn set_backup_options(
+        state: &Host,
+        backup_options: BackupOptions,
+    ) -> AppResult<BackupStatus> {
+        state.lib.set_backup_options(&backup_options)?;
+        state.schedule_backups()?;
+        Ok(state.lib.backup_status(state.backup_config())?)
+    }
+
+    /// A client is closing: queues a backup into the backup folder if
+    /// backups are made then. Returns the job id.
+    fn back_up_on_close(state: &Host) -> AppResult<Option<u32>> {
+        Ok(state.back_up_on_close()?.map(|id| id as u32))
+    }
+
+    /// The folders in `folder` the backup folder may be, or with `null`,
+    /// where to start: the allowed folders, or the home folder.
+    fn backup_folder_choices(
+        state: &Host,
+        folder: Option<PathBuf>,
+    ) -> AppResult<FolderChoices> {
+        let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
+        Ok(state.backup_roots().choices(folder.as_deref(), &home)?)
     }
 }

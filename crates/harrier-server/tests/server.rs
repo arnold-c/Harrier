@@ -16,6 +16,28 @@ struct Running {
 }
 
 fn start() -> Running {
+    start_with(|_| {})
+}
+
+fn start_with_backup_roots(backup_roots: Vec<std::path::PathBuf>) -> Running {
+    start_with(|c| c.backup_roots = backup_roots)
+}
+
+/// A server for `library`, without a UI.
+fn config(library: &std::path::Path) -> Config {
+    Config {
+        library: library.to_path_buf(),
+        listen: "127.0.0.1:0".parse().unwrap(),
+        origins: vec![ORIGIN.to_string()],
+        ui: None,
+        backup_roots: Vec::new(),
+        backup_schedule: None,
+        backup_on_close: None,
+    }
+}
+
+/// A server with a UI, its config changed by `change`.
+fn start_with(change: impl FnOnce(&mut Config)) -> Running {
     let library = tempfile::tempdir().unwrap();
     let ui = tempfile::tempdir().unwrap();
     std::fs::write(
@@ -23,13 +45,12 @@ fn start() -> Running {
         "<html><head></head><body></body></html>",
     )
     .unwrap();
-    let server = Server::start(Config {
-        library: library.path().to_path_buf(),
-        listen: "127.0.0.1:0".parse().unwrap(),
-        origins: vec![ORIGIN.to_string()],
+    let mut config = Config {
         ui: Some(Ui::Folder(ui.path().to_path_buf())),
-    })
-    .unwrap();
+        ..config(library.path())
+    };
+    change(&mut config);
+    let server = Server::start(config).unwrap();
     Running {
         server,
         _library: library,
@@ -308,13 +329,8 @@ fn what_commands_write_is_downloaded() {
     let batch = made.json()["batch"].as_str().unwrap().to_string();
     let folder = made.json()["folder"].as_str().unwrap().to_string();
 
-    let backup = invoke(addr, "export_library", json!({ "folder": folder }));
-    assert_eq!(
-        backup.status,
-        200,
-        "{}",
-        String::from_utf8_lossy(&backup.body)
-    );
+    // What a command wrote, such as FIT workouts.
+    std::fs::write(format!("{folder}/a.fit"), "ride").unwrap();
     let zip = request(addr, &format!("GET /api/downloads/{batch} HTTP/1.1"), b"");
     assert_eq!(zip.status, 200);
     assert!(zip.body.starts_with(b"PK"), "a zip");
@@ -338,14 +354,211 @@ fn what_commands_write_is_downloaded() {
 }
 
 #[test]
+fn a_page_sets_the_server_backup_folder_and_backs_up_into_it() {
+    let s = start();
+    let addr = s.server.addr();
+    let backups = tempfile::tempdir().unwrap();
+    let folder = backups.path().join("harrier");
+
+    assert_eq!(invoke(addr, "backup_folder", json!({})).json(), Value::Null);
+    let set = invoke(addr, "set_backup_folder", json!({ "folder": folder }));
+    assert_eq!(set.status, 200);
+    assert_eq!(
+        invoke(addr, "backup_folder", json!({})).json(),
+        json!(folder.display().to_string())
+    );
+
+    let backup = invoke(addr, "back_up_library", json!({}));
+    assert_eq!(
+        backup.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&backup.body)
+    );
+    let last = last_backup(addr);
+    let path = std::path::PathBuf::from(last["path"].as_str().unwrap());
+    assert_eq!(path.parent(), Some(folder.as_path()));
+    assert!(path.join("harrier.db").is_file(), "written on the server");
+}
+
+/// The last backup the server records, once there is one.
+fn last_backup(addr: SocketAddr) -> Value {
+    for _ in 0..200 {
+        let last = invoke(addr, "backup_status", json!({})).json()["last"].clone();
+        if !last.is_null() {
+            return last;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("no backup was made");
+}
+
+#[test]
+fn backups_are_never_downloaded() {
+    let s = start();
+    let addr = s.server.addr();
+    let made = request(
+        addr,
+        &format!("POST /api/downloads HTTP/1.1\r\nOrigin: {ORIGIN}"),
+        b"",
+    );
+    let folder = made.json()["folder"].as_str().unwrap().to_string();
+    let export = invoke(addr, "export_library", json!({ "folder": folder }));
+    assert_eq!(export.status, 400);
+    assert!(
+        export.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains("stay on the server")
+    );
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+
+    let without_folder = invoke(addr, "back_up_library", json!({}));
+    assert_eq!(without_folder.status, 400, "needs a backup folder");
+}
+
+#[test]
+fn the_server_can_fix_the_backup_options() {
+    let s = start_with(|c| {
+        c.backup_schedule = Some("0 3 * * *".into());
+        c.backup_on_close = Some(true);
+    });
+    let addr = s.server.addr();
+    let status = invoke(addr, "backup_status", json!({})).json();
+    assert_eq!(status["fixed_schedule"], "0 3 * * *");
+    assert_eq!(status["fixed_on_close"], true);
+    assert!(status["next"].is_string());
+
+    let backups = tempfile::tempdir().unwrap();
+    invoke(
+        addr,
+        "set_backup_folder",
+        json!({ "folder": backups.path() }),
+    );
+    let closed = invoke(addr, "back_up_on_close", json!({}));
+    assert_eq!(closed.status, 200);
+    assert!(closed.json().is_number(), "a backup was queued");
+    assert!(last_backup(addr)["path"].is_string());
+
+    let bad = Server::start(Config {
+        backup_schedule: Some("every day".into()),
+        ..config(tempfile::tempdir().unwrap().path())
+    });
+    assert!(bad.err().unwrap().contains("backup schedule"));
+}
+
+#[test]
+fn the_app_tells_the_server_it_is_closing() {
+    // A known port, so the server expects its own address as the origin,
+    // as harrier-server's loopback origins are.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let origin = format!("http://127.0.0.1:{port}");
+    let s = start_with(|c| {
+        c.listen = format!("127.0.0.1:{port}").parse().unwrap();
+        c.origins.push(origin.clone());
+        c.backup_on_close = Some(true);
+    });
+    let addr = s.server.addr();
+    let backups = tempfile::tempdir().unwrap();
+    invoke(
+        addr,
+        "set_backup_folder",
+        json!({ "folder": backups.path() }),
+    );
+
+    harrier_api::tell_server_closing(&origin).unwrap();
+    assert!(last_backup(addr)["path"].is_string());
+}
+
+#[test]
+fn backups_on_close_follow_the_library_setting() {
+    let s = start();
+    let addr = s.server.addr();
+    assert_eq!(
+        invoke(addr, "back_up_on_close", json!({})).json(),
+        Value::Null
+    );
+    let set = invoke(
+        addr,
+        "set_backup_options",
+        json!({ "backupOptions": { "on_close": true, "schedule": "@daily" } }),
+    );
+    assert_eq!(set.status, 200);
+    assert_eq!(set.json()["options"]["schedule"], "@daily");
+    let refused = invoke(addr, "back_up_on_close", json!({}));
+    assert_eq!(refused.status, 400, "on, but no backup folder");
+    let bad = invoke(
+        addr,
+        "set_backup_options",
+        json!({ "backupOptions": { "on_close": false, "schedule": "61 * * * *" } }),
+    );
+    assert_eq!(bad.status, 400);
+}
+
+#[test]
+fn backup_roots_limit_where_a_page_puts_backups() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("allowed/harrier")).unwrap();
+    // As the server reports them, links resolved (macOS's /var is one).
+    let allowed = dir.path().join("allowed").canonicalize().unwrap();
+    let outside = dir.path().join("outside");
+    let s = start_with_backup_roots(vec![allowed.clone()]);
+    let addr = s.server.addr();
+
+    let top = invoke(addr, "backup_folder_choices", json!({ "folder": null }));
+    assert_eq!(top.status, 200);
+    assert_eq!(
+        top.json()["folders"],
+        json!([allowed.display().to_string()])
+    );
+    let inside = invoke(addr, "backup_folder_choices", json!({ "folder": allowed }));
+    assert_eq!(
+        inside.json()["folders"],
+        json!([allowed.join("harrier").display().to_string()])
+    );
+    let above = invoke(
+        addr,
+        "backup_folder_choices",
+        json!({ "folder": dir.path() }),
+    );
+    assert_eq!(above.status, 400, "no looking outside");
+
+    for refused in [
+        invoke(addr, "set_backup_folder", json!({ "folder": outside })),
+        invoke(
+            addr,
+            "settings_set",
+            json!({ "key": "backup_folder", "value": outside }),
+        ),
+    ] {
+        assert_eq!(refused.status, 400);
+        assert!(
+            refused.json()["message"]
+                .as_str()
+                .unwrap()
+                .contains("not in a folder this server allows")
+        );
+    }
+    assert!(!outside.exists(), "nothing written outside");
+
+    let set = invoke(
+        addr,
+        "set_backup_folder",
+        json!({ "folder": allowed.join("harrier") }),
+    );
+    assert_eq!(set.status, 200);
+    assert_eq!(invoke(addr, "back_up_library", json!({})).status, 200);
+    assert!(last_backup(addr)["path"].is_string());
+}
+
+#[test]
 fn a_library_is_served_by_one_server_at_a_time() {
     let s = start();
-    let second = Server::start(Config {
-        library: s._library.path().to_path_buf(),
-        listen: "127.0.0.1:0".parse().unwrap(),
-        origins: vec![ORIGIN.to_string()],
-        ui: None,
-    });
+    let second = Server::start(config(s._library.path()));
     let error = second.err().expect("the library is locked");
     assert!(error.contains("another Harrier"), "{error}");
 }

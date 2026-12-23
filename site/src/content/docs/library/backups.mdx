@@ -1,0 +1,89 @@
+---
+title: Backups
+description: Back the library up into a folder, on demand, on a schedule or each time Harrier closes, and restore a backup.
+sidebar:
+  order: 4
+---
+
+import { Aside, Steps } from "@astrojs/starlight/components";
+
+A backup is a plain folder holding a copy of the library: the database
+(activities, streams, metrics, settings), the original files (those left
+in [watched folders](../../importing/watched-folders/) too), plugins and
+chart scripts. It never holds a Garmin Connect key. Everything about
+backups is in **Settings → Library → Backups**.
+
+## The backup folder
+
+Set a **Backup folder** with **Choose…** and each backup goes into it, in
+a folder of its own named by when it was made, such as
+`harrier-backup-2026-03-04-050607`. **Back up now** makes one. **Clear**
+forgets the folder; backups already in it stay.
+
+Without a backup folder, **Export library…** asks for an empty folder
+each time, and scheduled and on-close backups don't run.
+
+A backup runs in the background. Its progress, and where it went or why
+it failed, show at the bottom right of the window, over Settings too.
+**Last** shows how the last backup into the backup folder went, whether
+you asked for it or it ran on its own.
+
+## Backing up on its own
+
+With a backup folder set, Harrier can also back up:
+
+- **On close**: tick **Back up each time Harrier quits**. Harrier waits
+  for the backup before it goes, which for a large library takes a while.
+- **On a schedule**: tick **Back up on a schedule**, then pick each part
+  from its list:
+
+  | List | Choices |
+  | --- | --- |
+  | Minute | every 5, 10, 15 or 30 minutes, or a minute past the hour (:00–:59) |
+  | Hour | every hour, every 2, 3, 4, 6 or 12 hours, or one hour of the day (00–23) |
+  | Day of the month | every day, or the 1st to the 31st |
+  | Month | every month, or one month |
+  | Day of the week | any day, weekdays, weekends, or one day |
+
+  Beneath the lists, Harrier says what they come to, such as *On
+  weekdays at 03:00*, and shows the same schedule in
+  [cron](https://en.wikipedia.org/wiki/Cron) form (`0 3 * * 1-5`), the
+  form a [server's settings file](../../server/running-a-server/#backups-on-the-server)
+  takes. When both a day of the month and a day of the week are chosen,
+  a day matching either runs, as cron does. **Next** shows when the next
+  backup is.
+
+  Your Mac's library is backed up on schedule while Harrier is open; a
+  time missed while the Mac slept runs once it wakes. A
+  [server](../../server/running-a-server/) runs its schedule whether or
+  not anyone has the library open.
+
+<Aside type="caution">
+  Each backup is a whole copy of the library, original files included. A
+  frequent schedule, or backing up on every close, fills the folder
+  quickly: delete old backups from time to time.
+</Aside>
+
+## Restoring a backup
+
+<Steps>
+
+1. Open **Settings → Library → Backups** and click **Restore from
+   backup…**.
+2. Choose the backup's folder (the one holding `harrier.db`).
+3. Confirm. The backup replaces the library and Harrier restarts on it.
+
+</Steps>
+
+Chart scripts are restored into the library's own `charts` folder, so a
+restore never writes outside the library.
+
+## On a server
+
+A server's library is backed up on the server, into a backup folder
+there, chosen by looking through the server's folders. A backup is never
+downloaded to the computer you are using, and without a backup folder
+the server's library isn't backed up. The server can limit which folders
+may be chosen, and fix the schedule and on-close choice in its settings
+file; restoring is done on the server's Mac. See
+[Backups on the server](../../server/running-a-server/#backups-on-the-server).

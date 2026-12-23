@@ -1,8 +1,9 @@
 //! Files that move with requests. A page served by the server picks files
 //! on its own computer: they are uploaded into the library's `uploads/`
-//! folder and the commands read them there. Files commands write (backups,
-//! FIT workouts, page bundles) go into a fresh folder under `downloads/`,
-//! which the page then downloads, a folder as a zip. Both are emptied of
+//! folder and the commands read them there. Files commands write (FIT
+//! workouts, page bundles) go into a fresh folder under `downloads/`,
+//! which the page then downloads, a folder as a zip. Backups never do:
+//! they stay in the backup folder on the server. Both are emptied of
 //! batches older than a day when the server starts.
 
 use std::fs::File;

@@ -36,6 +36,29 @@ struct Args {
     /// place of the one built into this binary.
     #[arg(long, env = "HARRIER_UI")]
     ui: Option<PathBuf>,
+
+    /// A folder pages may put backups in, given in full: the backup folder
+    /// set in Settings -> Library must be in one. Repeat for each;
+    /// HARRIER_BACKUP_ROOTS takes a comma-separated list. Without any, any
+    /// folder may be set.
+    #[arg(
+        long = "backup-root",
+        env = "HARRIER_BACKUP_ROOTS",
+        value_delimiter = ','
+    )]
+    backup_roots: Vec<PathBuf>,
+
+    /// When to back up into the backup folder, as a cron schedule in this
+    /// computer's time, such as "0 3 * * *" for every day at 3:00. Takes
+    /// the place of the schedule set in Settings -> Library.
+    #[arg(long, env = "HARRIER_BACKUP_SCHEDULE")]
+    backup_schedule: Option<String>,
+
+    /// Whether to back up into the backup folder each time a client (the
+    /// app, or a browser tab) closes: true or false. Takes the place of
+    /// the choice in Settings -> Library.
+    #[arg(long, env = "HARRIER_BACKUP_ON_CLOSE")]
+    backup_on_close: Option<bool>,
 }
 
 fn main() -> ExitCode {
@@ -73,6 +96,14 @@ fn run(args: Args) -> Result<(), String> {
         listen: args.listen,
         origins: origins.clone(),
         ui,
+        backup_roots: args
+            .backup_roots
+            .iter()
+            .map(|r| PathBuf::from(r.to_string_lossy().trim()))
+            .filter(|r| !r.as_os_str().is_empty())
+            .collect(),
+        backup_schedule: args.backup_schedule,
+        backup_on_close: args.backup_on_close,
     })?;
     eprintln!(
         "harrier-server {}: serving {} on http://{} for {}",

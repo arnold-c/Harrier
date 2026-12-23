@@ -16,7 +16,7 @@ mod lock;
 mod origin;
 pub mod rpc;
 
-pub use connect::check_server;
+pub use connect::{check_server, tell_server_closing};
 pub use error::{AppError, AppResult};
 pub use host::{Events, Host};
 pub use lock::LOCK_FILE;

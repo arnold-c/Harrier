@@ -59,6 +59,18 @@ class HarrierServer < Formula
       # prints or your Caddy site. Several are separated by commas.
       # http://127.0.0.1:3100 (this Mac) is always allowed.
       # HARRIER_ORIGIN=https://your-mac.your-tailnet.ts.net
+
+      # The folders the backup folder set in Settings -> Library may be in,
+      # in full. Several are separated by commas. Without any, any folder
+      # may be set from the web.
+      # HARRIER_BACKUP_ROOTS=/Users/you/Backups/Harrier
+
+      # When to back up into the backup folder, as a cron schedule in this
+      # Mac's time (minute hour day month weekday), and whether to back up
+      # each time a client closes. Each takes the place of its setting in
+      # Settings -> Library. Keep the quotes: the file is read by sh.
+      # HARRIER_BACKUP_SCHEDULE="0 3 * * *"
+      # HARRIER_BACKUP_ON_CLOSE=true
     EOS
   end
 

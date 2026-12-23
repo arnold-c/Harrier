@@ -174,8 +174,31 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Harrier");
+        .build(tauri::generate_context!())
+        .expect("error while building Harrier")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                back_up_on_close(app);
+            }
+        });
+}
+
+/// Backs up as the app quits, if the library's settings say to: this
+/// computer's library at once, before the app goes, or a server's by
+/// telling the server, which backs up itself.
+fn back_up_on_close(app: &AppHandle) {
+    let result = match (app.try_state::<AppState>(), state::saved_server(app)) {
+        (Some(state), _) => state
+            .host
+            .back_up_now_on_close()
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        (None, Some(origin)) => harrier_api::tell_server_closing(&origin),
+        (None, None) => Ok(()),
+    };
+    if let Err(e) = result {
+        eprintln!("Harrier: backing up on close: {e}");
+    }
 }
 
 #[cfg(test)]

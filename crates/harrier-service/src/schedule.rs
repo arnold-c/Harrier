@@ -1,9 +1,18 @@
 //! Running something every so often while Harrier is open, such as
-//! syncing an account.
+//! syncing an account, or at the times a cron schedule gives, such as
+//! backing up.
 
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
+
+use chrono::Local;
+
+use crate::cron::CronSchedule;
+
+/// How long a cron timer sleeps before looking at the clock again, so a
+/// computer that slept or a changed clock delays a run by at most this.
+const CLOCK_CHECK: Duration = Duration::from_secs(30);
 
 /// Calls a function every `interval` on a thread of its own, until
 /// dropped. The first call comes one interval after starting.
@@ -13,7 +22,7 @@ pub struct Every {
 }
 
 impl Every {
-    pub fn start(interval: Duration, tick: impl Fn() + Send + 'static) -> Self {
+    pub fn start(interval: Duration, mut tick: impl FnMut() + Send + 'static) -> Self {
         let (stop, stopped) = channel::<()>();
         let thread = std::thread::Builder::new()
             .name("harrier-every".into())
@@ -37,6 +46,27 @@ impl Drop for Every {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+    }
+}
+
+/// Calls a function at each time `schedule` gives, on a thread of its
+/// own, until dropped. A run missed while the computer slept comes once
+/// it wakes.
+pub struct Cron {
+    _every: Every,
+}
+
+impl Cron {
+    pub fn start(schedule: CronSchedule, tick: impl Fn() + Send + 'static) -> Self {
+        let mut next = schedule.next_after(Local::now());
+        let every = Every::start(CLOCK_CHECK, move || {
+            let now = Local::now();
+            if next.is_some_and(|at| at <= now) {
+                tick();
+                next = schedule.next_after(now);
+            }
+        });
+        Self { _every: every }
     }
 }
 

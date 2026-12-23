@@ -18,6 +18,11 @@
 //!
 //! Every other `GET` is the UI. Requests that change state must carry an
 //! `Origin` the server was told to expect.
+//!
+//! Backups stay on the server, in the backup folder; a page cannot have
+//! one written elsewhere to download. Given backup roots, a page may only
+//! list and choose a backup folder in them. A backup schedule or on-close
+//! choice given here takes the place of the library's settings.
 
 mod desktop_only;
 mod events;
@@ -31,6 +36,8 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use harrier_api::Host;
+use harrier_service::backup::BackupConfig;
+use harrier_service::folder_roots::FolderRoots;
 
 pub use ui::Ui;
 
@@ -46,6 +53,33 @@ pub struct Config {
     pub origins: Vec<String>,
     /// Where the UI comes from, if this server serves one.
     pub ui: Option<Ui>,
+    /// The folders a page may put backups in; anywhere when empty.
+    pub backup_roots: Vec<PathBuf>,
+    /// A cron schedule for backups, in place of the library's.
+    pub backup_schedule: Option<String>,
+    /// Whether to back up when a client closes, in place of the library's
+    /// choice.
+    pub backup_on_close: Option<bool>,
+}
+
+impl Config {
+    /// What the server fixes about backups.
+    fn backup(&self) -> Result<BackupConfig, String> {
+        let roots =
+            FolderRoots::within(&self.backup_roots).map_err(|e| format!("backup roots: {e}"))?;
+        let schedule = self
+            .backup_schedule
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.parse().map_err(|e| format!("backup schedule {s:?}: {e}")))
+            .transpose()?;
+        Ok(BackupConfig {
+            roots,
+            schedule,
+            on_close: self.backup_on_close,
+        })
+    }
 }
 
 /// What every request needs.
@@ -66,8 +100,9 @@ pub struct Server {
 impl Server {
     /// Opens the library and starts serving it.
     pub fn start(config: Config) -> Result<Self, String> {
+        let backup = config.backup()?;
         let events = Arc::new(events::Broadcaster::default());
-        let host = Host::open(&config.library, events.clone())?;
+        let host = Host::open(&config.library, events.clone())?.with_backup_config(backup);
         // The first origin is the one given first with --origin, else the
         // loopback one: where links back to the library point.
         if let Some(origin) = config.origins.first() {

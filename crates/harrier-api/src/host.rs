@@ -7,13 +7,15 @@ use std::sync::{Arc, Mutex};
 
 use harrier_service::Library;
 use harrier_service::auto_import::AutoImport;
+use harrier_service::backup::{BackupConfig, BackupOptions};
 use harrier_service::bike_link::{HttpLink, Syncer};
 use harrier_service::chart_scripts::{ChartScriptChange, ScriptWatcher};
+use harrier_service::folder_roots::FolderRoots;
 use harrier_service::food_tracker::FoodTracker;
 use harrier_service::garmin::{GarminAccount, GarminSync};
 use harrier_service::ics::{CalendarFeed, CalendarFeedStatus, FEED_FILE, FeedServer};
 use harrier_service::jobs::{Job, JobProgress, Jobs, ProgressSink};
-use harrier_service::schedule::Every;
+use harrier_service::schedule::{Cron, Every};
 use harrier_service::watch::{FileWatcher, FolderWatcher};
 use specta::Types;
 use specta::datatype::DataType;
@@ -53,6 +55,11 @@ pub struct Host {
     garmin: Mutex<Option<Every>>,
     /// Syncs the bike maintenance link while it is on.
     bike_link: Mutex<Option<Syncer>>,
+    /// What the host fixes about backups: nothing in the app;
+    /// harrier-server's backup roots, schedule and on-close choice.
+    backup: BackupConfig,
+    /// Backs up on the backup schedule while there is one.
+    backup_timer: Mutex<Option<Cron>>,
     /// Held while the host is open; dropped last.
     _lock: LibraryLock,
 }
@@ -87,10 +94,86 @@ impl Host {
             feed: Mutex::new(None),
             garmin: Mutex::new(None),
             bike_link: Mutex::new(None),
+            backup: BackupConfig::default(),
+            backup_timer: Mutex::new(None),
             _lock: lock,
         };
         host.start();
         Ok(host)
+    }
+
+    /// Fixes what `config` says about backups, in place of the library's
+    /// settings, and backs up on the schedule that results.
+    pub fn with_backup_config(mut self, config: BackupConfig) -> Self {
+        self.backup = config;
+        let _ = self.schedule_backups();
+        self
+    }
+
+    /// What the host fixes about backups.
+    pub fn backup_config(&self) -> &BackupConfig {
+        &self.backup
+    }
+
+    /// The folders the backup folder may be in.
+    pub fn backup_roots(&self) -> &FolderRoots {
+        &self.backup.roots
+    }
+
+    /// The backup options in effect: the library's, with the host's in
+    /// their place.
+    pub fn backup_options(&self) -> harrier_service::Result<BackupOptions> {
+        Ok(self.backup.apply(self.lib.backup_options()?))
+    }
+
+    /// Backs up on the schedule in effect, or stops when there is none.
+    pub fn schedule_backups(&self) -> harrier_service::Result<()> {
+        let mut timer = self.backup_timer.lock().unwrap_or_else(|p| p.into_inner());
+        *timer = None;
+        if let Some(schedule) = self.backup_options()?.cron()? {
+            let (lib, jobs, roots) = (
+                self.lib.clone(),
+                self.jobs.clone(),
+                self.backup.roots.clone(),
+            );
+            *timer = Some(Cron::start(schedule, move || {
+                // Without a folder to back up into, the try is recorded.
+                if let Err(e) = submit_backup(&lib, &jobs, &roots) {
+                    let _ = lib.record_backup(Err(&e.to_string()));
+                }
+            }));
+        }
+        Ok(())
+    }
+
+    /// Queues a backup into the backup folder. Returns the job id.
+    pub fn back_up(&self) -> harrier_service::Result<u64> {
+        submit_backup(&self.lib, &self.jobs, &self.backup.roots)
+    }
+
+    /// Queues a backup into the backup folder if backups are made when a
+    /// client closes. Returns the job id.
+    pub fn back_up_on_close(&self) -> harrier_service::Result<Option<u64>> {
+        if !self.backup_options()?.on_close {
+            return Ok(None);
+        }
+        self.back_up().map(Some)
+    }
+
+    /// Backs up into the backup folder at once, before the app quits, if
+    /// backups are made when a client closes. Returns where it went.
+    pub fn back_up_now_on_close(&self) -> harrier_service::Result<Option<PathBuf>> {
+        if !self.backup_options()?.on_close {
+            return Ok(None);
+        }
+        let made = self
+            .lib
+            .checked_backup_folder(&self.backup.roots)
+            .and_then(|folder| self.lib.back_up_into(&folder, &mut |_, _| {}));
+        let why = made.as_ref().map_err(ToString::to_string);
+        self.lib
+            .record_backup(why.as_deref().map(PathBuf::as_path).map_err(String::as_str))?;
+        made.map(Some)
     }
 
     fn start(&self) {
@@ -112,6 +195,8 @@ impl Host {
             let _ = self.watch_food(&options);
             self.sync_food(&options);
         }
+        // A schedule that doesn't read only stops scheduled backups.
+        let _ = self.schedule_backups();
         // Without a key or the network, Garmin Connect just isn't
         // synced.
         if let Ok(options) = self.lib.garmin_options() {
@@ -252,6 +337,16 @@ impl Host {
     pub fn scan(&self, options: &AutoImport) -> Option<u64> {
         self.lib.scan_job(options).map(|job| self.jobs.submit(job))
     }
+}
+
+/// Queues a backup into the backup folder, which must be set and in
+/// `roots`. Returns the job id.
+fn submit_backup(lib: &Library, jobs: &Jobs, roots: &FolderRoots) -> harrier_service::Result<u64> {
+    let folder = lib.checked_backup_folder(roots)?;
+    Ok(jobs.submit(Job::Backup {
+        folder,
+        dated: true,
+    }))
 }
 
 /// Queues a Garmin Connect sync if there is a key to sync with.

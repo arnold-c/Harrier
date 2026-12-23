@@ -58,8 +58,14 @@ and ADR 0013 (`arnold-c/macrotracker`).
   into the library's `uploads/` folder first, and files it writes
   (backups, FIT workouts, page bundles) are written under `downloads/`
   and then downloaded. Settings that name paths (watched folders, the
-  chart scripts folder, the food tracker database, the calendar feed
-  file) are paths on the server.
+  backup folder, the chart scripts folder, the food tracker database,
+  the calendar feed file) are paths on the server. Backups are never
+  downloaded: the server refuses `export_library`, and backs up only
+  into the backup folder, on request, on a cron schedule and when a
+  client closes. A page chooses the backup folder by listing the
+  server's folders, which `--backup-root` (`HARRIER_BACKUP_ROOTS`) can
+  limit; `HARRIER_BACKUP_SCHEDULE` and `HARRIER_BACKUP_ON_CLOSE` fix the
+  rest in place of the library's settings.
 - **Some things stay in the desktop app.** Changing the library folder,
   restoring and resetting the library, and the menu bar. The server
   answers those commands with a message. (Garmin Connect's sign-in

@@ -75,6 +75,10 @@ pub enum Job {
     },
     /// Refit one capacity model (or all capacities when `capacity` is `None`).
     ModelRefit { capacity: Option<String> },
+    /// Back the library up: with `dated`, into a new dated folder in
+    /// `folder` (the backup folder, recording how it went), else into
+    /// `folder` itself, which must be empty.
+    Backup { folder: PathBuf, dated: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -87,6 +91,8 @@ pub struct JobProgress {
     pub error: Option<String>,
     /// Per-file outcomes, on the final event of an import.
     pub reports: Vec<ImportReport>,
+    /// What a finished job made, such as the folder a backup went into.
+    pub detail: Option<String>,
 }
 
 pub trait ProgressSink: Send + Sync {
@@ -148,8 +154,10 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             finished: false,
             error: None,
             reports: vec![],
+            detail: None,
         })
     };
+    let mut detail = None;
     // Metrics (staged activities' too, for their pages), then segments
     // for activities that joined the library.
     let after_import = |reports: Vec<ImportReport>| -> crate::Result<Vec<ImportReport>> {
@@ -287,6 +295,20 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             emit("Fitting capacity model", 1, 1);
             Ok(vec![])
         }
+        Job::Backup { folder, dated } => {
+            let progress = &mut |d, t| emit("Backing up", d, t);
+            let made = if *dated {
+                let made = lib.back_up_into(folder, progress);
+                let why = made.as_ref().map_err(ToString::to_string);
+                lib.record_backup(why.as_deref().map(PathBuf::as_path).map_err(String::as_str))?;
+                made
+            } else {
+                lib.export_library_with(folder, progress)
+                    .map(|()| folder.clone())
+            };
+            detail = Some(made?.display().to_string());
+            Ok(vec![])
+        }
     })();
     let label = match job {
         Job::Import { .. } => "Import",
@@ -302,6 +324,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
         Job::RematchSegment { .. } => "Segment",
         Job::PlanSolve { .. } => "Plan",
         Job::ModelRefit { .. } => "Model refit",
+        Job::Backup { .. } => "Backup",
     };
     let (error, reports) = match result {
         Ok(r) => (None, r),
@@ -315,6 +338,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
         finished: true,
         error,
         reports,
+        detail,
     });
 }
 
@@ -390,5 +414,42 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(done.label, "Folder scan");
         assert!(done.reports.is_empty() && done.error.is_none());
+    }
+
+    #[test]
+    fn backups_report_progress_and_where_they_went() {
+        let dir = tempfile::tempdir().unwrap();
+        let backups = tempfile::tempdir().unwrap();
+        let lib = Arc::new(Library::open(dir.path()).unwrap());
+        let sink = Arc::new(Collect::default());
+        let jobs = Jobs::start(lib.clone(), sink.clone());
+        let dated = jobs.submit(Job::Backup {
+            folder: backups.path().to_path_buf(),
+            dated: true,
+        });
+        let chosen = backups.path().join("chosen");
+        let plain = jobs.submit(Job::Backup {
+            folder: chosen.clone(),
+            dated: false,
+        });
+        drop(jobs);
+        let events = sink.0.lock().unwrap();
+        let finished = |id| {
+            events
+                .iter()
+                .find(|e| e.job_id == id && e.finished)
+                .unwrap()
+        };
+        let made = finished(dated);
+        assert_eq!(made.label, "Backup");
+        let path = PathBuf::from(made.detail.as_deref().unwrap());
+        assert_eq!(path.parent(), Some(backups.path()));
+        assert!(events.iter().any(|e| e.label == "Backing up"));
+        let last = lib.backup_status(&Default::default()).unwrap().last;
+        assert_eq!(last.unwrap().path, made.detail, "recorded");
+        assert_eq!(
+            finished(plain).detail.as_deref(),
+            Some(chosen.display().to_string().as_str())
+        );
     }
 }

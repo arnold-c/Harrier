@@ -1,5 +1,5 @@
 //! Checking that an address is a Harrier server before the app connects
-//! to it.
+//! to it, and telling it when the app closes.
 
 use std::time::Duration;
 
@@ -24,12 +24,7 @@ fn tls() -> ureq::tls::TlsConfig {
 /// version, which it returns, failing when it cannot be reached or is not
 /// a Harrier server.
 pub fn check_server(origin: &str) -> Result<String, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .tls_config(tls())
-        .http_status_as_error(false)
-        .timeout_global(Some(TIMEOUT))
-        .build()
-        .into();
+    let agent = agent();
     let url = format!("{origin}/api/version");
     let mut response = agent
         .get(&url)
@@ -48,4 +43,29 @@ pub fn check_server(origin: &str) -> Result<String, String> {
         return Err(not_harrier());
     }
     Ok(version["version"].as_str().unwrap_or_default().to_string())
+}
+
+/// Tells the server at `origin` that the app showing its pages is
+/// closing, so it backs up if its settings say to. Sent as the pages
+/// would send it, from `origin`, which the server expects.
+pub fn tell_server_closing(origin: &str) -> Result<(), String> {
+    let response = agent()
+        .post(&format!("{origin}/api/invoke/back_up_on_close"))
+        .header("Origin", origin)
+        .header("Content-Type", "application/json")
+        .send("{}")
+        .map_err(|e| format!("Could not reach {origin}: {e}"))?;
+    match response.status().as_u16() {
+        200 => Ok(()),
+        status => Err(format!("{origin} answered {status}")),
+    }
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .tls_config(tls())
+        .http_status_as_error(false)
+        .timeout_global(Some(TIMEOUT))
+        .build()
+        .into()
 }

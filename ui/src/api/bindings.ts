@@ -40,6 +40,10 @@ export const commands = {
 	recomputeMetrics: (options?: InvokeOptions) => __TAURI_INVOKE<number>("recompute_metrics", undefined, options),
 	staleCount: (options?: InvokeOptions) => __TAURI_INVOKE<number>("stale_count", undefined, options),
 	settingsGet: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<Value | null>("settings_get", { key }, options),
+	/**
+	 *  Sets a setting. The backup folder is checked as by
+	 *  `set_backup_folder`.
+	 */
 	settingsSet: (key: string, value: Value, options?: InvokeOptions) => __TAURI_INVOKE<null>("settings_set", { key, value }, options),
 	autoImportGet: (options?: InvokeOptions) => __TAURI_INVOKE<AutoImport>("auto_import_get", undefined, options),
 	/**
@@ -70,10 +74,47 @@ export const commands = {
 	/**  The open library's folder. */
 	libraryLocation: (options?: InvokeOptions) => __TAURI_INVOKE<string>("library_location", undefined, options),
 	/**
-	 *  Writes a backup folder: the database, original files, plugins and chart
-	 *  scripts.
+	 *  Queues a backup into `folder`, which must be empty: the database,
+	 *  original files, plugins and chart scripts. Returns the job id; the
+	 *  finished job's `detail` is the folder. Only the app answers: a
+	 *  server's pages back up into the backup folder.
 	 */
-	exportLibrary: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("export_library", { folder }, options),
+	exportLibrary: (folder: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("export_library", { folder }, options),
+	/**
+	 *  The folder backups go into, a path on the library's computer, or
+	 *  `null` when Harrier asks each time.
+	 */
+	backupFolder: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("backup_folder", undefined, options),
+	/**
+	 *  Sets the backup folder, or with `null`, asks each time. On a
+	 *  server given `--backup-root`s, it must be in one of them.
+	 */
+	setBackupFolder: (folder: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_backup_folder", { folder }, options),
+	/**
+	 *  Queues a backup into a new dated folder in the backup folder.
+	 *  Returns the job id; the finished job's `detail` is where it went.
+	 */
+	backUpLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<number>("back_up_library", undefined, options),
+	/**
+	 *  The backup options, with any the host fixes in their place, and
+	 *  how backups have gone.
+	 */
+	backupStatus: (options?: InvokeOptions) => __TAURI_INVOKE<BackupStatus>("backup_status", undefined, options),
+	/**
+	 *  Saves when backups are made on their own (on a schedule, when a
+	 *  client closes) and schedules them. Returns the status.
+	 */
+	setBackupOptions: (backupOptions: BackupOptions, options?: InvokeOptions) => __TAURI_INVOKE<BackupStatus>("set_backup_options", { backupOptions }, options),
+	/**
+	 *  A client is closing: queues a backup into the backup folder if
+	 *  backups are made then. Returns the job id.
+	 */
+	backUpOnClose: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("back_up_on_close", undefined, options),
+	/**
+	 *  The folders in `folder` the backup folder may be, or with `null`,
+	 *  where to start: the allowed folders, or the home folder.
+	 */
+	backupFolderChoices: (folder: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FolderChoices>("backup_folder_choices", { folder }, options),
 	/**
 	 *  Whether Harrier has a Garmin Connect Personal API key, and how the
 	 *  last sync went.
@@ -807,6 +848,36 @@ export type BacktestReport = {
 	summary: string,
 };
 
+/**  When backups go into the backup folder on their own. */
+export type BackupOptions = {
+	/**
+	 *  Back up each time a client closes: the app, or a browser tab on a
+	 *  server's pages.
+	 */
+	on_close?: boolean,
+	/**
+	 *  A cron schedule (see [`crate::cron`]), such as `0 3 * * *` for
+	 *  every day at 3:00, or none.
+	 */
+	schedule?: string | null,
+};
+
+/**  Backups as the settings show them. */
+export type BackupStatus = {
+	/**  The library's own options. */
+	options: BackupOptions,
+	/**  A schedule the host sets in place of the library's. */
+	fixed_schedule: string | null,
+	/**
+	 *  Whether the host backs up when a client closes, in place of the
+	 *  library's choice.
+	 */
+	fixed_on_close: boolean | null,
+	/**  When the next scheduled backup is, as an RFC 3339 local time. */
+	next: string | null,
+	last: LastBackup | null,
+};
+
 /**  A bike the rider keeps. */
 export type Bike = {
 	id: number,
@@ -1496,6 +1567,21 @@ export type FieldInfo = {
 	unit: string,
 };
 
+/**
+ *  A folder's subfolders, for choosing one on the computer with the
+ *  library.
+ */
+export type FolderChoices = {
+	/**  The folder listed; `null` for the top: the allowed folders. */
+	folder: string | null,
+	/**  The folder above it, when that may be listed too. */
+	parent: string | null,
+	/**  Its subfolders, or at the top the allowed folders, as full paths. */
+	folders: string[],
+	/**  Whether only some folders may be chosen; then the top lists them. */
+	restricted: boolean,
+};
+
 /**  Food tracker options. */
 export type FoodTracker = {
 	enabled?: boolean,
@@ -1740,6 +1826,8 @@ export type JobProgress = {
 	error: string | null,
 	/**  Per-file outcomes, on the final event of an import. */
 	reports: ImportReport[],
+	/**  What a finished job made, such as the folder a backup went into. */
+	detail: string | null,
 };
 
 /**  Job progress, emitted for every step and once when a job finishes. */
@@ -1786,6 +1874,16 @@ export type LapSource =
 { kind: "part"; activity: number } | 
 /**  Each part's own laps in turn (Join). */
 { kind: "each" };
+
+/**  The last backup into the backup folder, or the last try. */
+export type LastBackup = {
+	/**  When, as an RFC 3339 local time. */
+	at: string,
+	/**  Where it went, when it was made. */
+	path: string | null,
+	/**  Why it was not, when it failed. */
+	error: string | null,
+};
 
 /**  What a PMC sums per day. */
 export type Lens = {

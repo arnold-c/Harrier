@@ -3,23 +3,83 @@
   // over; and the Harrier server whose library the app shows instead of
   // its own, which can be switched for another without going back to the
   // Mac's first. A page served by a server can't move, restore or reset
-  // the library: that is done on the server's computer.
+  // the library: that is done on the server's computer. Its backup folder
+  // is a folder there, chosen by looking through the server's folders
+  // (only those its backup roots allow, when it has some), and its
+  // backups stay there. Backups go into the backup folder on request, on
+  // a cron schedule and when a client closes; a server's environment can
+  // fix the last two in place of these settings.
   import { onMount } from "svelte";
-  import { api, connectApp, disconnectApp, inAppShell, inTauri, servedByServer, serverVersion } from "../../api/client";
+  import { api, connectApp, disconnectApp, inAppShell, inTauri, onJobProgress, servedByServer, serverVersion } from "../../api/client";
+  import type { BackupStatus } from "../../api/client";
   import { exportLibraryDialog } from "../../app/library";
+  import { describe } from "../../lib/backup-schedule";
   import { askConfirm } from "../../lib/ask";
   import { chooseLocation } from "../../lib/dialog";
   import { Feedback } from "./feedback.svelte";
+  import BackupSchedule from "./BackupSchedule.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
+  import FolderBrowser from "./FolderBrowser.svelte";
 
   const feedback = new Feedback();
+  const backupFeedback = new Feedback();
   const served = servedByServer();
   let location = $state("");
+  let backupFolder = $state<string | null>(null);
+  let browsing = $state(false);
+  let backups = $state<BackupStatus | null>(null);
   let serverAddress = $state("");
 
-  onMount(async () => {
-    if (inTauri()) location = await api.libraryLocation();
+  onMount(() => {
+    if (!inTauri()) return;
+    void (async () => {
+      location = await api.libraryLocation();
+      backupFolder = await api.backupFolder();
+      showBackups(await api.backupStatus());
+    })();
+    // A backup made meanwhile, on request, on schedule or on close.
+    const unlisten = onJobProgress(async (p) => {
+      if (p.finished && p.label === "Backup") showBackups(await api.backupStatus());
+    });
+    return () => void unlisten.then((f) => f());
   });
+
+  function showBackups(status: BackupStatus) {
+    backups = status;
+  }
+
+  /** Saves the library's own backup options, as changed by `change`. */
+  async function setBackupOptions(change: { on_close?: boolean; schedule?: string | null }) {
+    if (!backups) return;
+    const current = backups;
+    await backupFeedback.run(async () => showBackups(await api.setBackupOptions({ ...current.options, ...change })));
+  }
+
+  function when(iso: string): string {
+    return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  }
+
+  /** Sets the folder backups go into, or with null, asks each time. */
+  async function setBackupFolder(folder: string | null) {
+    await backupFeedback.run(async () => {
+      await api.setBackupFolder(folder);
+      backupFolder = folder;
+    });
+  }
+
+  async function chooseBackupFolder() {
+    if (served) {
+      browsing = true;
+      return;
+    }
+    const f = await chooseLocation("folder", "Folder for backups");
+    if (f) await setBackupFolder(f);
+  }
+
+  async function browsed(folder: string) {
+    browsing = false;
+    await setBackupFolder(folder);
+  }
 
   async function moveLibrary() {
     const f = await chooseLocation("folder", "Choose the library folder (an existing library or an empty folder)");
@@ -62,12 +122,6 @@
     <label>Location <span class="row"><code class="grow">{location}</code><button onclick={moveLibrary}>Change…</button></span></label>
   {/if}
   <label>Metrics <span class="row"><button onclick={() => feedback.run(() => api.recomputeMetrics(), "Recomputing in the background.")}>Recompute stale metrics</button></span></label>
-  <label>Backup
-    <span class="row">
-      <button onclick={exportLibraryDialog}>Export library…</button>
-      {#if !served}<button onclick={restore}>Restore from backup…</button>{/if}
-    </span>
-  </label>
   {#if !served}
     <label>Start over
       <span class="row">
@@ -76,6 +130,78 @@
     </label>
   {/if}
 </div>
+
+<h3>Backups</h3>
+<FeedbackLine feedback={backupFeedback} />
+<p class="muted">
+  A backup is a folder holding the database, the original files, plugins and chart scripts. With a backup folder set, each goes into a folder of its own there, named by its date and time.
+  {#if served}A server's backups stay on the server: without a backup folder there is no backup.{/if}
+</p>
+<div class="fields">
+  <label>Backup folder
+    <span class="row">
+      {#if backupFolder}
+        <code class="grow">{backupFolder}</code>{#if served}<span class="muted">on the server</span>{/if}
+      {:else}
+        <span class="grow muted">{served ? "None: backups are off" : "None: Harrier asks where each time"}</span>
+      {/if}
+      <button onclick={chooseBackupFolder}>Choose…</button>
+      {#if backupFolder}<button onclick={() => setBackupFolder(null)} title={served ? "Stop backing up" : "Ask where to save each backup"}>Clear</button>{/if}
+    </span>
+  </label>
+  <label>Back up
+    <span class="row">
+      <button onclick={exportLibraryDialog} disabled={served && !backupFolder}>{backupFolder ? "Back up now" : "Export library…"}</button>
+      {#if !served}<button onclick={restore}>Restore from backup…</button>{/if}
+    </span>
+  </label>
+  {#if backups}
+    <label>On close
+      <span class="row">
+        <input
+          type="checkbox"
+          checked={backups.fixed_on_close ?? backups.options.on_close ?? false}
+          disabled={backups.fixed_on_close !== null}
+          onchange={(e) => setBackupOptions({ on_close: e.currentTarget.checked })}
+        />
+        <span class="grow">
+          {served ? "Back up each time the Harrier app or a browser tab showing this library closes" : "Back up each time Harrier quits (it waits for the backup)"}
+          {#if backups.fixed_on_close !== null}<span class="muted">— set on the server (HARRIER_BACKUP_ON_CLOSE)</span>{/if}
+        </span>
+      </span>
+    </label>
+    <div class="field">Schedule
+      {#if backups.fixed_schedule !== null}
+        <span class="row">
+          <span class="grow">{describe(backups.fixed_schedule) ?? "A custom schedule"} (cron <code>{backups.fixed_schedule}</code>)</span>
+          <span class="muted">set on the server (HARRIER_BACKUP_SCHEDULE)</span>
+        </span>
+      {:else}
+        <BackupSchedule
+          value={backups.options.schedule ?? null}
+          clock={served ? "the server's time" : "this Mac's time"}
+          onchange={(cron) => setBackupOptions({ schedule: cron })}
+        />
+      {/if}
+    </div>
+    <div class="field">Next
+      <span class="row muted">
+        {#if backups.next}{when(backups.next)}{:else}No scheduled backup{/if}
+      </span>
+    </div>
+    <div class="field">Last
+      <span class="row">
+        {#if !backups.last}<span class="muted">None yet</span>
+        {:else if backups.last.error}<span class="error">{when(backups.last.at)}: {backups.last.error}</span>
+        {:else}<span>{when(backups.last.at)}: <code>{backups.last.path}</code></span>{/if}
+      </span>
+    </div>
+  {/if}
+</div>
+
+{#if browsing}
+  <FolderBrowser title="Folder for backups" start={backupFolder} onchoose={browsed} onclose={() => (browsing = false)} />
+{/if}
 
 <h3>Server</h3>
 {#if served}

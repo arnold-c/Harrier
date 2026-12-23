@@ -1,6 +1,7 @@
 //! Commands only the desktop app answers, and what the server says
 //! instead. Some are shared commands the server refuses, as they would
-//! let a page run programs on the server's computer.
+//! let a page run programs on the server's computer, or write backups
+//! where the page says, to download.
 
 /// The server's answer to a desktop-only command: `Ok` for those that
 /// have nothing to do here, `Err` with why for the rest. `None` when
@@ -19,6 +20,8 @@ pub fn answer(name: &str) -> Option<Result<(), &'static str>> {
         "connect_server" | "disconnect_server" => {
             Err("Connect to a server from the Harrier app's settings on this computer.")
         }
+        "export_library" => Err("Backups of a server's library stay on the server: set a \
+             backup folder there in Settings → Library, then export again."),
         "garmin_set_key_command" => Err("A page cannot make the server run a command. Set it on \
              the server's computer with `harrier garmin set-key-command`, or enter the key itself."),
         _ => return None,

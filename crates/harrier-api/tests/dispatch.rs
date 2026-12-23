@@ -30,6 +30,35 @@ fn call(host: &Host, name: &str, args: Value) -> Reply {
 }
 
 #[test]
+fn the_app_backs_up_at_once_as_it_quits_when_asked_to() {
+    let (_dir, host) = host();
+    assert_eq!(host.back_up_now_on_close().unwrap(), None, "off");
+
+    let backups = tempfile::tempdir().unwrap();
+    call(
+        &host,
+        "set_backup_folder",
+        json!({ "folder": backups.path() }),
+    );
+    call(
+        &host,
+        "set_backup_options",
+        json!({ "backupOptions": { "on_close": true } }),
+    );
+    let made = host.back_up_now_on_close().unwrap().unwrap();
+    assert_eq!(made.parent(), Some(backups.path()));
+    assert!(made.join("harrier.db").is_file());
+    let Reply::Json(status) = call(&host, "backup_status", json!({})) else {
+        panic!("json");
+    };
+    assert_eq!(
+        status["last"]["path"],
+        json!(made.display().to_string()),
+        "recorded"
+    );
+}
+
+#[test]
 fn commands_take_their_arguments_by_name() {
     let (_dir, host) = host();
     let set = call(

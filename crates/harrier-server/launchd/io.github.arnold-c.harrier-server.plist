@@ -34,6 +34,20 @@
          browser shows it. Several are separated by commas. -->
     <key>HARRIER_ORIGIN</key>
     <string>https://mac-mini.your-tailnet.ts.net</string>
+    <!-- Optional: the folders the backup folder set in Settings → Library
+         may be in. Several are separated by commas. Without it, any
+         folder may be set from the web.
+    <key>HARRIER_BACKUP_ROOTS</key>
+    <string>/Users/YOU/Backups/Harrier</string>
+    -->
+    <!-- Optional: when to back up into the backup folder (a cron schedule
+         in this Mac's time), and whether to back up each time a client
+         closes, in place of the settings.
+    <key>HARRIER_BACKUP_SCHEDULE</key>
+    <string>0 3 * * *</string>
+    <key>HARRIER_BACKUP_ON_CLOSE</key>
+    <string>true</string>
+    -->
   </dict>
 
   <!-- Start at login (or boot, as a LaunchDaemon) and restart if it stops. -->

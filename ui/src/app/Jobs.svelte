@@ -1,7 +1,9 @@
 <script lang="ts">
   // Background job progress, import summaries and the duplicate prompt.
+  // The toasts sit above every view and dialog, Settings included, so
+  // progress and messages show wherever they were started from.
   import { onMount } from "svelte";
-  import { onJobProgress } from "../api/client";
+  import { onJobProgress, servedByServer } from "../api/client";
   import type { ImportReport, JobProgress } from "../api/client";
   import { notices, tell } from "../lib/ask";
   import { escapeClose } from "../lib/escape";
@@ -29,6 +31,7 @@
       running = rest;
       bumpData();
       if (p.error) note(`${p.label} failed: ${p.error}`, true);
+      else if (p.label === "Backup") note(`Saved the backup to ${p.detail}${servedByServer() ? " on the server" : ""}.`);
       else if (p.label === "Re-read") note("Read again from the original files.");
       else if (p.label === "Folder scan" && !autoImportNews(p.reports)) {
         tell("No new files to import", nothingNewDetail(p.reports));
@@ -120,7 +123,10 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    z-index: 50;
+    /* Above Settings (90), modals (100) and asks (110). */
+    z-index: 120;
+    /* The column lets clicks through to what is beside the toasts. */
+    pointer-events: none;
   }
   .toast {
     background: var(--panel);
@@ -129,6 +135,8 @@
     padding: 6px 10px;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.15);
     max-width: 420px;
+    overflow-wrap: anywhere;
+    pointer-events: auto;
   }
   .toast.error {
     border-color: var(--danger);

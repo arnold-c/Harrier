@@ -1,9 +1,13 @@
 //! FIT reader built on `fitparser`.
 //!
-//! Reads `record`, `lap`, `session`, `sport`, `file_id`, `activity` and `set`
-//! messages. Everything else is ignored. Numeric `record` fields with no
-//! channel, native (running dynamics) or developer (Connect IQ, such as
-//! Stryd's), are kept as fields under the file's names.
+//! Reads `record`, `lap`, `length`, `session`, `sport`, `file_id`,
+//! `activity` and `set` messages. Everything else is ignored. Numeric
+//! `record` fields with no channel, native (running dynamics) or developer
+//! (Connect IQ, such as Stryd's), are kept as fields under the file's names.
+//!
+//! A pool swim's records hold distance and speed only as each length ends,
+//! so its speed and distance come from its `length` messages instead: each
+//! length at its own steady speed, rests at none.
 
 use std::collections::{HashMap, HashSet};
 
@@ -84,7 +88,10 @@ fn from_file(records: &[FitDataRecord]) -> Result<Vec<RawActivity>> {
 /// The session a timed message belongs to: the first that ends at or
 /// after it, or the last. `None` for messages that belong to the file.
 fn session_of(r: &FitDataRecord, ends: &[Option<DateTime<Utc>>]) -> Option<usize> {
-    if !matches!(r.kind(), MesgNum::Record | MesgNum::Lap | MesgNum::Set) {
+    if !matches!(
+        r.kind(),
+        MesgNum::Record | MesgNum::Lap | MesgNum::Length | MesgNum::Set
+    ) {
         return None;
     }
     let t = time(r, "timestamp")?;
@@ -140,6 +147,11 @@ fn read(
         .map(|(t, r)| sample(start, *t, r, &stand_ins))
         .collect();
     raw.fields = fields(start, &points, &stand_ins);
+    if sport == Sport::Swim {
+        let pool_m = session.and_then(|s| num(s, "pool_length"));
+        let lengths = pool_lengths(start, of(MesgNum::Length), pool_m);
+        apply_pool_lengths(&mut raw.samples, &lengths);
+    }
     raw.laps = of(MesgNum::Lap).filter_map(|l| lap(start, l)).collect();
     if sport == Sport::Strength {
         raw.sets = of(MesgNum::Set)
@@ -265,6 +277,94 @@ fn lap(start: DateTime<Utc>, l: &FitDataRecord) -> Option<RawLap> {
         end_s: start_s + elapsed,
         trigger: text(l, "lap_trigger"),
     })
+}
+
+/// One length of a pool swim, in seconds after the start.
+#[derive(Debug, Clone, PartialEq)]
+struct PoolLength {
+    start_s: f64,
+    end_s: f64,
+    /// Metres a second; none for a rest at the wall (an idle length).
+    speed: f64,
+    /// Metres swum before it.
+    before_m: f64,
+}
+
+/// A pool swim's lengths, in order, from its `length` messages. An active
+/// length covers `pool_m` (or its average speed's worth when the pool
+/// length is unknown); an idle one, none.
+fn pool_lengths<'a>(
+    start: DateTime<Utc>,
+    messages: impl Iterator<Item = &'a FitDataRecord>,
+    pool_m: Option<f64>,
+) -> Vec<PoolLength> {
+    let mut before_m = 0.0;
+    let mut out: Vec<PoolLength> = messages
+        .filter_map(|l| {
+            let (begin, end) = span(l)?;
+            let (start_s, end_s) = (offset_s(start, begin), offset_s(start, end));
+            let elapsed = end_s - start_s;
+            if elapsed <= 0.0 {
+                return None;
+            }
+            let active = text(l, "length_type").as_deref() != Some("idle");
+            let metres = match (active, pool_m.filter(|m| *m > 0.0)) {
+                (false, _) => 0.0,
+                (true, Some(m)) => m,
+                (true, None) => num(l, "avg_speed").unwrap_or(0.0) * elapsed,
+            };
+            let length = PoolLength {
+                start_s,
+                end_s,
+                speed: metres / elapsed,
+                before_m,
+            };
+            before_m += metres;
+            Some(length)
+        })
+        .collect();
+    out.sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
+    out
+}
+
+/// Speed and distance `t` seconds in, from the length then under way;
+/// none between lengths, as while the timer is paused.
+fn pool_reading(lengths: &[PoolLength], t: f64) -> Option<(f64, f64)> {
+    let i = lengths.partition_point(|l| l.start_s <= t).checked_sub(1)?;
+    let l = &lengths[i];
+    (t <= l.end_s).then(|| (l.speed, l.before_m + l.speed * (t - l.start_s)))
+}
+
+/// Gives the samples the lengths' speed and distance, adding a sample for
+/// each second of a length the records skip, so each length reads as a
+/// steady speed rather than a spike as it ends. Without lengths (an open
+/// water swim) the samples are left as they are.
+fn apply_pool_lengths(samples: &mut Vec<RawSample>, lengths: &[PoolLength]) {
+    if lengths.is_empty() {
+        return;
+    }
+    for s in samples.iter_mut() {
+        let reading = pool_reading(lengths, s.t);
+        s.speed = reading.map(|r| r.0);
+        s.distance = reading.map(|r| r.1);
+    }
+    let have: HashSet<i64> = samples.iter().map(|s| s.t.round() as i64).collect();
+    let first = lengths[0].start_s.ceil() as i64;
+    let last = lengths.iter().map(|l| l.end_s).fold(0.0, f64::max).floor() as i64;
+    let missing: Vec<RawSample> = (first..=last)
+        .filter(|t| !have.contains(t))
+        .filter_map(|t| {
+            let (speed, distance) = pool_reading(lengths, t as f64)?;
+            Some(RawSample {
+                t: t as f64,
+                speed: Some(speed),
+                distance: Some(distance),
+                ..RawSample::default()
+            })
+        })
+        .collect();
+    samples.extend(missing);
+    samples.sort_by(|a, b| a.t.total_cmp(&b.t));
 }
 
 /// Start times later than the elapsed time allows by more than this were
@@ -411,12 +511,20 @@ mod tests {
     }
 
     fn record(t: DateTime<Utc>, fields: &[(&str, &str, Value)]) -> FitDataRecord {
-        let mut r = FitDataRecord::new(MesgNum::Record);
+        message(MesgNum::Record, t, fields)
+    }
+
+    fn stamp(t: DateTime<Utc>) -> Value {
+        Value::Timestamp(t.with_timezone(&Local))
+    }
+
+    fn message(kind: MesgNum, t: DateTime<Utc>, fields: &[(&str, &str, Value)]) -> FitDataRecord {
+        let mut r = FitDataRecord::new(kind);
         r.push(fitparser::FitDataField::new(
             "timestamp".into(),
             253,
             None,
-            Value::Timestamp(t.with_timezone(&Local)),
+            stamp(t),
             "s".into(),
         ));
         for (name, unit, v) in fields {
@@ -479,6 +587,104 @@ mod tests {
         assert_eq!(raw.samples[1].power, None);
         let stryd = raw.fields.iter().find(|f| f.key == "Power").unwrap();
         assert_eq!(stryd.points, vec![(0.0, 280.0), (1.0, 282.0)]);
+    }
+
+    /// A length message for `from..to` seconds after `t0`.
+    fn length(t0: DateTime<Utc>, from: i64, to: i64, kind: &str, avg_speed: f64) -> FitDataRecord {
+        let at = |s: i64| t0 + chrono::Duration::seconds(s);
+        message(
+            MesgNum::Length,
+            at(to),
+            &[
+                ("start_time", "", stamp(at(from))),
+                (
+                    "total_elapsed_time",
+                    "s",
+                    Value::Float64((to - from) as f64),
+                ),
+                ("avg_speed", "m/s", Value::Float64(avg_speed)),
+                ("length_type", "", Value::String(kind.into())),
+            ],
+        )
+    }
+
+    #[test]
+    fn pool_swims_hold_each_lengths_speed() {
+        let t0 = Utc.with_ymd_and_hms(2025, 5, 1, 7, 0, 0).unwrap();
+        let at = |s: i64| t0 + chrono::Duration::seconds(s);
+        // 25 m in 30 s, 10 s at the wall, 25 m in 20 s. The records hold
+        // heart rate every 5 s, and speed and distance only as a length ends.
+        let mut records = vec![message(
+            MesgNum::Session,
+            at(60),
+            &[
+                ("start_time", "", stamp(t0)),
+                ("total_elapsed_time", "s", Value::Float64(60.0)),
+                ("sport", "", Value::String("swimming".into())),
+                ("sub_sport", "", Value::String("lap_swimming".into())),
+                ("pool_length", "m", Value::Float64(25.0)),
+            ],
+        )];
+        records.extend((0..=60).step_by(5).map(|s| {
+            let mut fields = vec![("heart_rate", "bpm", Value::UInt8(120))];
+            if s == 30 || s == 60 {
+                fields.push(("speed", "m/s", Value::Float64(1.0)));
+                fields.push((
+                    "distance",
+                    "m",
+                    Value::Float64(if s == 30 { 25.0 } else { 50.0 }),
+                ));
+            }
+            record(at(s), &fields)
+        }));
+        records.push(length(t0, 0, 30, "active", 0.8));
+        records.push(length(t0, 30, 40, "idle", 0.0));
+        records.push(length(t0, 40, 60, "active", 1.2));
+
+        let raw = from_records(&records).unwrap();
+        let at_s = |t: f64| raw.samples.iter().find(|s| s.t == t).unwrap();
+        // A sample every second, the records' heart rate kept.
+        assert_eq!(raw.samples.len(), 61);
+        assert_eq!(at_s(10.0).hr, Some(120.0));
+        assert!((at_s(12.0).speed.unwrap() - 25.0 / 30.0).abs() < 1e-9);
+        assert!((at_s(12.0).distance.unwrap() - 10.0).abs() < 1e-9);
+        assert_eq!(at_s(35.0).speed, Some(0.0));
+        assert_eq!(at_s(35.0).distance, Some(25.0));
+        assert!((at_s(50.0).speed.unwrap() - 1.25).abs() < 1e-9);
+        assert!((at_s(50.0).distance.unwrap() - 37.5).abs() < 1e-9);
+        assert!((at_s(60.0).distance.unwrap() - 50.0).abs() < 1e-9);
+
+        // The stream holds steady over each length; the rest is not moving.
+        let n = crate::normalise::normalise(&raw);
+        let speed = n.streams.get(harrier_core::Channel::Speed).unwrap();
+        assert!(speed[1..30].iter().all(|v| (v - 25.0 / 30.0).abs() < 1e-6));
+        assert!(speed[31..40].iter().all(|v| *v == 0.0));
+        let moving = n.streams.get(harrier_core::Channel::Moving).unwrap();
+        assert_eq!((moving[20], moving[35]), (1.0, 0.0));
+    }
+
+    #[test]
+    fn pool_lengths_fall_back_on_average_speed() {
+        let t0 = Utc.with_ymd_and_hms(2025, 5, 1, 7, 0, 0).unwrap();
+        let messages = [
+            length(t0, 0, 20, "active", 1.1),
+            length(t0, 20, 50, "active", 0.9),
+        ];
+        let lengths = pool_lengths(t0, messages.iter(), None);
+        assert!((lengths[0].speed - 1.1).abs() < 1e-9);
+        assert!((lengths[1].before_m - 22.0).abs() < 1e-9);
+        assert_eq!(pool_reading(&lengths, 51.0), None);
+    }
+
+    #[test]
+    fn swims_without_lengths_keep_their_records() {
+        let mut samples = vec![RawSample {
+            t: 0.0,
+            speed: Some(1.0),
+            ..RawSample::default()
+        }];
+        apply_pool_lengths(&mut samples, &[]);
+        assert_eq!(samples[0].speed, Some(1.0));
     }
 
     #[test]

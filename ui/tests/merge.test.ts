@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Activity, MergeFieldProposal, MergePlan } from "../src/api/bindings";
+import type { Activity, MergeFieldProposal, MergePlan, MergeStream } from "../src/api/bindings";
 import {
   alignmentText,
   fieldDiffKind,
@@ -18,6 +18,7 @@ import {
   relativeOffsets,
   setJoinGap,
   setRelativeOffset,
+  streamSourcesText,
   suggestGroups,
   tidyLabel,
   traceMeans,
@@ -50,6 +51,35 @@ function activity(id: number, start: string, duration_s: number): Activity {
     is_test: false,
   };
 }
+
+describe("stream sources", () => {
+  const plan = (sources: Record<string, number>): MergePlan => ({
+    mode: "combine",
+    parts: [
+      { activity: 1, offset_s: 0, alignment: { by: "first" } },
+      { activity: 2, offset_s: 0, alignment: { by: "clock" } },
+    ],
+    sources,
+    laps: { kind: "each" },
+    field_choices: {},
+  });
+  const streams: MergeStream[] = [
+    { key: "hr", unit: "", parts: [1, 2] },
+    { key: "power", unit: "", parts: [1, 2] },
+    { key: "lat", unit: "", parts: [1, 2] },
+  ];
+  const label = (id: number) => (id === 1 ? "Existing (GC)" : "Incoming #2 (FIT)");
+
+  it("names the part every stream comes from", () => {
+    // The FIT recording is preferred for every shared stream, though the GC one is the base.
+    expect(streamSourcesText(plan({ hr: 2, power: 2, lat: 2 }), streams, label)).toBe("all from Incoming #2 (FIT)");
+    expect(streamSourcesText(plan({}), streams, label)).toBe("all from Existing (GC)");
+  });
+
+  it("counts the streams from each part, in plan order", () => {
+    expect(streamSourcesText(plan({ hr: 2 }), streams, label)).toBe("2 from Existing (GC), 1 from Incoming #2 (FIT)");
+  });
+});
 
 describe("merge labels", () => {
   it("reads labels like A1", () => {

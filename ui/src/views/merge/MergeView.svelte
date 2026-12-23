@@ -24,6 +24,7 @@
     relativeOffsets,
     setJoinGap,
     setRelativeOffset,
+    streamSourcesText,
   } from "../../lib/merge";
   import SplitView from "../../layout/SplitView.svelte";
   import { bumpData, selectedActivity } from "../../state/context";
@@ -618,7 +619,9 @@
                 <summary>
                   <strong>Streams</strong>
                   {#if hasGcPart && !incomingAddsStreams}
-                    <span class="muted"> — keeping {partShortLabels.get(order[0])} streams (click to inspect)</span>
+                    <span class="muted">
+                      — {streamSourcesText(plan, setup.streams, (id) => partShortLabels.get(id) ?? "a part")} (click to inspect)
+                    </span>
                   {/if}
                 </summary>
                 <table>

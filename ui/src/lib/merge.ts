@@ -5,7 +5,7 @@
 // calls Combine "Stack" (it deepens an activity) and Join "Extend" (it
 // lengthens one).
 
-import type { Activity, Alignment, LapRule, LapSource, MergeFieldChoice, MergeFieldProposal, MergeMode, MergePlan, PartLaps } from "../api/bindings";
+import type { Activity, Alignment, LapRule, LapSource, MergeFieldChoice, MergeFieldProposal, MergeMode, MergePlan, MergeStream, PartLaps } from "../api/bindings";
 import { duration } from "./format";
 
 export type MergeLabel = { group: string; order: number | null };
@@ -159,6 +159,20 @@ export function alignmentText(a: Alignment): string {
     case "manual":
       return "moved by hand";
   }
+}
+
+/**
+ * Where a Stack's streams come from, in words: "all from X", or how many
+ * from each part in plan order. A stream not chosen comes from the first
+ * part that has it.
+ */
+export function streamSourcesText(plan: MergePlan, streams: MergeStream[], label: (id: number) => string): string {
+  const sources = streams.map((s) => plan.sources[String(s.key)] ?? s.parts[0]);
+  const counts = plan.parts
+    .map((p) => ({ id: p.activity, count: sources.filter((id) => id === p.activity).length }))
+    .filter((c) => c.count > 0);
+  if (counts.length === 1) return `all from ${label(counts[0].id)}`;
+  return counts.map((c) => `${c.count} from ${label(c.id)}`).join(", ");
 }
 
 /** Seconds from the first part's start to each part's start. */

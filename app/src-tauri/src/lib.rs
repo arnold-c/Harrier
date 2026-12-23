@@ -182,7 +182,9 @@ pub fn run() {
         .run(|app, event| match event {
             // A restart (connecting to a server, moving the library) is
             // not a close: it goes ahead without a backup.
-            tauri::RunEvent::ExitRequested { code, .. } if code == Some(tauri::RESTART_EXIT_CODE) => {
+            tauri::RunEvent::ExitRequested { code, .. }
+                if code == Some(tauri::RESTART_EXIT_CODE) =>
+            {
                 QUITTING.store(DONE, SeqCst);
             }
             tauri::RunEvent::ExitRequested { api, .. } => {

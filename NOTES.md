@@ -117,7 +117,8 @@ cannot be finished from the sandbox.
      (Cmd+, opens Settings), and File → Import Files… asks "Choose…"
      before the picker (no user activation from a menu item);
      Use this Mac's library… goes back; stopping the server and
-     relaunching shows the Try Again dialog.
+     relaunching shows the Try Again dialog, whose Quit button closes
+     Harrier.
    - jj: `yqllzvsy` and `ztxuqtky` are empty revisions left by `jj new`
      racing a describe: `jj abandon yqllzvsy ztxuqtky`.
 12. **Check bikes and the bike maintenance link on macOS**

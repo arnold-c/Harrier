@@ -6,7 +6,9 @@
 //! place of the pages' HTTP transport, but not into frames.
 
 use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder, Wry};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_dialog::{
+    DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
+};
 
 use crate::error::AppResult;
 use crate::state::{launched_with_library, set_server};
@@ -30,8 +32,14 @@ pub fn open_local(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The unreachable-server dialog's buttons.
+const TRY_AGAIN: &str = "Try Again";
+const USE_LOCAL: &str = "Use This Mac's Library";
+const QUIT: &str = "Quit";
+
 /// Opens the server's pages in the main window once it answers. Until it
-/// does, offers to try again or to go back to this computer's library.
+/// does, offers to try again, to go back to this computer's library, or to
+/// quit.
 pub fn open_server(app: &AppHandle, origin: String) {
     let app = app.clone();
     std::thread::spawn(move || {
@@ -43,7 +51,7 @@ pub fn open_server(app: &AppHandle, origin: String) {
                 },
                 Err(e) => e,
             };
-            let retry = app
+            let choice = app
                 .dialog()
                 .message(format!(
                     "{error}\n\nIs harrier-server running, and is this Mac on its \
@@ -51,13 +59,20 @@ pub fn open_server(app: &AppHandle, origin: String) {
                 ))
                 .title("Harrier server unreachable")
                 .kind(MessageDialogKind::Warning)
-                .buttons(MessageDialogButtons::OkCancelCustom(
-                    "Try Again".into(),
-                    "Use This Mac's Library".into(),
+                // Quit is the cancel button, so Escape quits too.
+                .buttons(MessageDialogButtons::YesNoCancelCustom(
+                    TRY_AGAIN.into(),
+                    USE_LOCAL.into(),
+                    QUIT.into(),
                 ))
-                .blocking_show();
-            if !retry {
-                forget_server(&app);
+                .blocking_show_with_result();
+            match choice {
+                MessageDialogResult::Custom(label) if label == TRY_AGAIN => {}
+                MessageDialogResult::Custom(label) if label == USE_LOCAL => forget_server(&app),
+                _ => {
+                    app.exit(0);
+                    return;
+                }
             }
         }
     });

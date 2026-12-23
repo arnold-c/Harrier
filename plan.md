@@ -573,7 +573,7 @@ bike maintenance's ADR 0002. One jj revision per step.
 - [x] service: bike maintenance link client and syncer (a thread that
   polls each minute and is nudged by changes, rather than a job, so the
   jobs panel is not filled every minute)
-- [ ] api, ui: Settings → Bikes and → Bike maintenance, bike picker
+- [x] api, ui: Settings → Bikes and → Bike maintenance, bike picker
   in the activity pane and bulk edit, bikes to review, Bike review view,
   `?activity=<id>`
 

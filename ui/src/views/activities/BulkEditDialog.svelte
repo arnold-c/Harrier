@@ -1,6 +1,7 @@
 <script lang="ts">
   // Edits the activities picked in the list at once: sport and sub-sport,
-  // workout code and zone, RPE, weight and keywords. Only the fields ticked
+  // the bike (of the bike rides among them), workout code and zone, RPE,
+  // weight and keywords. Only the fields ticked
   // change; each activity keeps the rest.
   import { onMount, untrack } from "svelte";
   import { api, errorMessage } from "../../api/client";
@@ -11,12 +12,16 @@
   import { WORKOUT_ZONES, subSportKey, subSportLabel, toKg } from "../../lib/format";
   import { notify } from "../../lib/ask";
   import { activitySportKey, pickableSports, sports, subSportsOf } from "../../lib/sports.svelte";
+  import { bikes } from "../../lib/bikes.svelte";
   import { bumpData, units } from "../../state/context";
 
   let { activities, onclose }: { activities: Activity[]; onclose: () => void } = $props();
 
   // Which fields change, and to what.
-  let on = $state({ sport: false, sub: false, code: false, zone: false, rpe: false, weight: false, keywords: false });
+  let on = $state({ sport: false, sub: false, bike: false, code: false, zone: false, rpe: false, weight: false, keywords: false });
+  let bike = $state("");
+  /** The picked activities that are bike rides, which the bike applies to. */
+  const rides = $derived(activities.filter((a) => a.sport === "bike"));
   /** The sport all the activities share, if they do. */
   const shared = $derived.by(() => {
     const keys = [...new Set(activities.map(activitySportKey))];
@@ -79,19 +84,28 @@
     const e = edit();
     busy = true;
     error = null;
-    let changed = 0;
+    const touched = new Set<number>();
     const failed: string[] = [];
+    if (on.bike && rides.length > 0) {
+      try {
+        await api.setActivityBike(rides.map((a) => a.id), bike ? Number(bike) : null);
+        for (const a of rides) touched.add(a.id);
+      } catch (err) {
+        failed.push(`Bike: ${errorMessage(err)}`);
+      }
+    }
     for (const a of activities) {
       const patch = bulkPatch(a, e, sports.all);
       if (!patch) continue;
       try {
         await api.updateActivity(a.id, patch);
-        changed++;
+        touched.add(a.id);
       } catch (err) {
         failed.push(`${a.name}: ${errorMessage(err)}`);
       }
     }
     busy = false;
+    const changed = touched.size;
     if (changed > 0) bumpData();
     if (failed.length > 0) {
       error = `${failed.length} could not be changed. ${failed.join("; ")}`;
@@ -123,6 +137,12 @@
           <input aria-label="Other sub-sport" placeholder="e.g. commuting" bind:value={otherSub} />
         {/if}
       </span>
+
+      <label class="tick" title="For the bike rides among them"><input type="checkbox" bind:checked={on.bike} disabled={rides.length === 0} /> Bike</label>
+      <select bind:value={bike} disabled={!on.bike} aria-label="Bike">
+        <option value="">None</option>
+        {#each bikes.all as b (b.id)}<option value={String(b.id)}>{b.name}</option>{/each}
+      </select>
 
       <label class="tick"><input type="checkbox" bind:checked={on.code} /> Workout code</label>
       <input list="bulk-codes" bind:value={code} disabled={!on.code} placeholder="e.g. 5x10min Z4" aria-label="Workout code" />

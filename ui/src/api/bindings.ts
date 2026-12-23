@@ -878,52 +878,6 @@ export type BikeRuleValues = {
 	sub_sports: string[],
 };
 
-/**  Changes flow one way when the sender sends and the receiver receives. */
-export type Direction = {
-	/**  `harrier` or `bikemaintenance`. */
-	from: string,
-	to: string,
-	/**  `None` until the other app has reported its settings. */
-	sends: boolean | null,
-	receives: boolean | null,
-	batch_minutes: number | null,
-	flows: boolean,
-	/**  Which setting stops it, such as `bikemaintenance does not receive`. */
-	stopped_by: string[],
-};
-
-/**  Which app's bike a resolved conflict keeps. */
-export type Keep = "harrier" | "bikemaintenance";
-
-/**  Bikes waiting for review and activities in conflict. */
-export type LinkCounts = {
-	bikes_to_review: number,
-	conflicts: number,
-};
-
-/**  One app's side of the link. */
-export type LinkSettings = {
-	/**  Offer this app's changes to the other. */
-	send: boolean,
-	/**  Apply the other app's changes. */
-	receive: boolean,
-	/**  Send changes at once (0), or gathered every so many minutes. */
-	batch_minutes: number,
-};
-
-/**  What a rule claims, and when. */
-export type RuleInput = {
-	kind: RuleKind,
-	value: string,
-	valid_from: string | null,
-	valid_until: string | null,
-};
-
-/**  What a bike rule matches an activity by. */
-export type RuleKind = 
-/**  The recording device, as the activity names it. */
-"device" | "sub_sport";
-
 export type BodyCsvMapping = {
 	/**  Column with the date (or a combined date and time). */
 	date_column: number,
@@ -1344,6 +1298,20 @@ export type Diagnostics = {
 	sample_value: number | null,
 };
 
+/**  Changes flow one way when the sender sends and the receiver receives. */
+export type Direction = {
+	/**  `harrier` or `bikemaintenance`. */
+	from: string,
+	to: string,
+	/**  `None` until the other app has reported its settings. */
+	sends: boolean | null,
+	receives: boolean | null,
+	batch_minutes: number | null,
+	flows: boolean,
+	/**  Which setting stops it, such as `bikemaintenance does not receive`. */
+	stopped_by: string[],
+};
+
 /**  Drift over a stretch of an activity, with the first half's averages. */
 export type Drift = {
 	/**  First half's output per beat minus the second's, over the first's, %. */
@@ -1741,6 +1709,9 @@ export type KalmanCpPoint = {
 	raw_cp: number | null,
 };
 
+/**  Which app's bike a resolved conflict keeps. */
+export type Keep = "harrier" | "bikemaintenance";
+
 /**  A lap of a stored activity, in seconds after its start. */
 export type Lap = {
 	idx: number,
@@ -1815,6 +1786,22 @@ export type LiftingExport = {
 	sessions: number,
 	/**  What the app could not take as Harrier planned it. */
 	notes: string[],
+};
+
+/**  Bikes waiting for review and activities in conflict. */
+export type LinkCounts = {
+	bikes_to_review: number,
+	conflicts: number,
+};
+
+/**  One app's side of the link. */
+export type LinkSettings = {
+	/**  Offer this app's changes to the other. */
+	send: boolean,
+	/**  Apply the other app's changes. */
+	receive: boolean,
+	/**  Send changes at once (0), or gathered every so many minutes. */
+	batch_minutes: number,
 };
 
 /**  Qualitative load level tagged on each template per physiological system. */
@@ -2652,6 +2639,19 @@ export type RpeTableKind =
 "tuchscherer_rts" | 
 /**  Helms et al. (2016) / Zourdos et al. (2016) RIR-based RPE chart. */
 "helms_zourdos";
+
+/**  What a rule claims, and when. */
+export type RuleInput = {
+	kind: RuleKind,
+	value: string,
+	valid_from: string | null,
+	valid_until: string | null,
+};
+
+/**  What a bike rule matches an activity by. */
+export type RuleKind = 
+/**  The recording device, as the activity names it. */
+"device" | "sub_sport";
 
 export type SavedCpFit = {
 	id: number,

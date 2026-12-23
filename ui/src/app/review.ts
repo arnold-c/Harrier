@@ -32,6 +32,8 @@ export type MergeRequest = { ids: number[]; mode: MergeMode; label: string | nul
 
 export type FullScreen =
   | { kind: "review"; ids: number[] }
+  /** Activities whose bike differs from bike maintenance's. */
+  | { kind: "bikes" }
   /** Merges in turn; `from` is where to go back to after the last. */
   | { kind: "merge"; queue: MergeRequest[]; from: "review" | "library" };
 

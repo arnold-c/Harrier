@@ -10,6 +10,8 @@
   import AppearanceSettings from "./AppearanceSettings.svelte";
   import ColourThemes from "./ColourThemes.svelte";
   import AutoImportSettings from "./AutoImportSettings.svelte";
+  import BikeLinkSettings from "./BikeLinkSettings.svelte";
+  import BikeSettings from "./BikeSettings.svelte";
   import ChartScripts from "./ChartScripts.svelte";
   import CustomMetrics from "./CustomMetrics.svelte";
   import FoodTrackerSettings from "./FoodTrackerSettings.svelte";
@@ -34,6 +36,7 @@
     general: [GeneralSettings, UnitSettings],
     appearance: [AppearanceSettings, ColourThemes],
     sports: [SportSettings],
+    bikes: [BikeSettings, BikeLinkSettings],
     library: [LibrarySettings],
     import: [AutoImportSettings, GarminSettings, FoodTrackerSettings, MatchSettings, MergeSettings],
     maps: [MapSettings],

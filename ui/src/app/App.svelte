@@ -44,6 +44,7 @@
   import { loadTileDefaults } from "../layout/tile-defaults";
   import { restoreAppearance } from "../lib/appearance";
   import { restoreSports } from "../lib/sports.svelte";
+  import { restoreBikes } from "../lib/bikes.svelte";
   import { FONT_STEPS, fontScale, restoreDisplay, restoreUnits, setFontScale, setUnits, setZoom, stepFrom, zoom } from "../lib/display";
   import { get } from "svelte/store";
   import type { Tab } from "../state/context";
@@ -52,9 +53,10 @@
   import Jobs from "./Jobs.svelte";
   import ReviewDialog from "./ReviewDialog.svelte";
   import ReviewView from "./ReviewView.svelte";
+  import BikeReviewView from "./BikeReviewView.svelte";
   import ScanDialog from "./ScanDialog.svelte";
   import SegmentReviewDialog from "./SegmentReviewDialog.svelte";
-  import { fullScreen, openReview, scanOpen, staged } from "./review";
+  import { fullScreen, openReview, scanOpen, showFullScreen, staged } from "./review";
   import { closeSettings, openSettings, settingsTab } from "./settings";
   import { athleteSettingsOpen, bodyImportOpen, showOnAthleteTab, thresholdProposal } from "./athlete";
   import MergeScreen from "../views/merge/MergeScreen.svelte";
@@ -88,6 +90,8 @@
   let allSegments = $state<SegmentInfo[]>([]);
   let segmentReviewOpen = $state(false);
   const unconfirmedSegments = $derived(allSegments.filter((s) => s.confirmed === false));
+  /** Activities whose bike differs from bike maintenance's. */
+  let bikeConflicts = $state(0);
 
   function openActivity(id: number) {
     selectedActivity.set(id);
@@ -154,7 +158,24 @@
     if (inTauri()) {
       api.metricInfos().then((m) => metricInfos.set(m));
       api.segmentsList().then((s) => (allSegments = s)).catch(() => {});
+      api.bikeLinkStatus().then((s) => (bikeConflicts = s.counts.conflicts)).catch(() => {});
+      restoreBikes().catch(() => {});
     }
+  });
+
+  // The bike maintenance link syncs in the background: pick up what it
+  // brought every minute.
+  onMount(() => {
+    if (!inTauri()) return;
+    const timer = setInterval(() => {
+      api
+        .bikeLinkStatus()
+        .then((s) => {
+          if (s.counts.conflicts !== bikeConflicts) bikeConflicts = s.counts.conflicts;
+        })
+        .catch(() => {});
+    }, 60_000);
+    return () => clearInterval(timer);
   });
 
   onMount(() => {
@@ -183,7 +204,11 @@
     restoreDisplay().catch(() => {});
     restoreAppearance().catch(() => {});
     restoreSports().catch(() => {});
+    restoreBikes().catch(() => {});
     loadTileDefaults().catch(() => {});
+    // `?activity=<id>` (as bike maintenance links to an activity) opens it.
+    const linked = Number(new URLSearchParams(location.search).get("activity"));
+    if (Number.isInteger(linked) && linked > 0) openActivity(linked);
     loadBindings().catch(() => {});
     loadPlannerPrefs().catch(() => {});
     // Activities left waiting for review by an earlier session.
@@ -213,6 +238,8 @@
 
 {#if $fullScreen?.kind === "review"}
   <ReviewView ids={$fullScreen.ids} />
+{:else if $fullScreen?.kind === "bikes"}
+  <BikeReviewView />
 {:else if $fullScreen?.kind === "merge"}
   <MergeScreen queue={$fullScreen.queue} />
 {:else}
@@ -240,6 +267,11 @@
       <span class="grow"></span>
       {#if $staged.length > 0}
         <button onclick={openReview} title="New activities from the watched folders wait for review">Review ({$staged.length})</button>
+      {/if}
+      {#if bikeConflicts > 0}
+        <button onclick={() => showFullScreen({ kind: "bikes" })} title="Activities given different bikes here and in bike maintenance">
+          Bike review ({bikeConflicts})
+        </button>
       {/if}
       {#if unconfirmedSegments.length > 0}
         <button

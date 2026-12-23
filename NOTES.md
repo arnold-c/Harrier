@@ -120,6 +120,23 @@ cannot be finished from the sandbox.
      relaunching shows the Try Again dialog.
    - jj: `yqllzvsy` and `ztxuqtky` are empty revisions left by `jj new`
      racing a describe: `jj abandon yqllzvsy ztxuqtky`.
+12. **Check bikes and the bike maintenance link on macOS**
+   (`docs/adr/0002-bike-maintenance-link.md`). The commands and Rust
+   were tested in the sandbox, but the UI was not: `svelte-check`,
+   vitest and vite need rolldown's native binding, which the sandbox's
+   macOS `node_modules` lacks. `tsc` passed on the `.ts` files (with
+   `bindings.ts` patched by hand from the `ipc_types` export).
+   - `just bindings` (should leave `bindings.ts` as patched, apart from
+     the order of the new types), then `yarn test`
+     (`tests/bikes.test.ts` is new; the `.svelte` files are unchecked).
+   - In the app: Settings → Bikes (add, rename onto another bike's name
+     to see it refused, rules, Apply rules), a bike ride's bike picker,
+     Edit… on several activities, then Settings → Bikes → Bike
+     maintenance against a bike maintenance server (its overview has
+     the address and token): bikes appear on both sides, a bike chosen
+     in either reaches the other within a minute, and different choices
+     land in Bike review in both. On a server page,
+     `?activity=<id>` should open that activity.
 
 ## Layout and naming
 

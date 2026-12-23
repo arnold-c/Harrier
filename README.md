@@ -6,7 +6,9 @@ auto-import from watched folders with a review step, Garmin Connect sync,
 merging recordings
 of a session, linked activity plots and maps, dated thresholds and zones, PMC, mean-max
 and CP fitting, seasons and events, a calendar, body metrics, strength
-progression, segments, custom Rhai metrics, and user-editable pages with
+progression, segments, bikes with dated device and sub-sport rules (kept
+in step with [bike maintenance](https://github.com/arnold-c/bikemaintenance)
+if you link it), custom Rhai metrics, and user-editable pages with
 sandboxed chart plugins.
 
 Install it with `brew install --cask arnold-c/tap/harrier`, or download

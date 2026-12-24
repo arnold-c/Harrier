@@ -36,14 +36,42 @@ pub fn for_activity(conn: &Connection, id: ActivityId) -> Result<BTreeMap<String
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Activities whose cache is missing or from another registry, oldest first.
-pub fn stale(conn: &Connection, athlete: AthleteId, sig: &str) -> Result<Vec<ActivityId>> {
+/// An activity's metric cache, with the activity's sport, which the
+/// signature it should have depends on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cache {
+    pub id: ActivityId,
+    pub sport: Sport,
+    pub sub_sport: Option<String>,
+    /// What the metrics were computed under; none when they were not, or
+    /// were marked stale.
+    pub sig: Option<String>,
+}
+
+/// Every activity's metric cache, oldest first.
+pub fn caches(conn: &Connection, athlete: AthleteId) -> Result<Vec<Cache>> {
     let mut stmt = conn.prepare(
-        "SELECT id FROM activity WHERE athlete_id = ?1 AND (metrics_sig IS NULL OR metrics_sig != ?2)
+        "SELECT id, sport, sub_sport, metrics_sig FROM activity WHERE athlete_id = ?1
          ORDER BY start_utc",
     )?;
-    let rows = stmt.query_map(params![athlete, sig], |r| r.get(0))?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    let rows = stmt.query_map([athlete], |r| {
+        Ok((
+            r.get::<_, ActivityId>(0)?,
+            r.get::<_, String>(1)?,
+            r.get(2)?,
+            r.get(3)?,
+        ))
+    })?;
+    rows.map(|row| {
+        let (id, sport, sub_sport, sig) = row?;
+        Ok(Cache {
+            id,
+            sport: sport.parse()?,
+            sub_sport,
+            sig,
+        })
+    })
+    .collect()
 }
 
 /// Marks activities on or after `from` (all when `None`) as stale. Returns
@@ -204,11 +232,18 @@ mod tests {
         let conn = crate::open_in_memory().unwrap();
         let start = Utc.with_ymd_and_hms(2025, 3, 10, 8, 0, 0).unwrap();
         let id = activities::insert(&conn, &activities::tests::sample(start, Sport::Bike)).unwrap();
-        assert_eq!(stale(&conn, 1, "v1").unwrap(), vec![id]);
+        let sig = || -> Vec<Option<String>> {
+            caches(&conn, 1)
+                .unwrap()
+                .into_iter()
+                .map(|c| c.sig)
+                .collect()
+        };
+        assert_eq!(sig(), vec![None]);
+        assert_eq!(caches(&conn, 1).unwrap()[0].sport, Sport::Bike);
 
         save(&conn, id, &[("tss".into(), 80.0, 1)], "v1").unwrap();
-        assert!(stale(&conn, 1, "v1").unwrap().is_empty());
-        assert_eq!(stale(&conn, 1, "v2").unwrap(), vec![id]);
+        assert_eq!(sig(), vec![Some("v1".to_string())]);
         assert_eq!(for_activity(&conn, id).unwrap()["tss"], 80.0);
 
         let d = |day| NaiveDate::from_ymd_opt(2025, 3, day).unwrap();
@@ -224,7 +259,7 @@ mod tests {
 
         assert_eq!(mark_stale(&conn, 1, Some(d(11))).unwrap(), 0);
         assert_eq!(mark_stale(&conn, 1, Some(d(10))).unwrap(), 1);
-        assert_eq!(stale(&conn, 1, "v1").unwrap(), vec![id]);
+        assert_eq!(sig(), vec![None]);
 
         save_curves(&conn, id, &[(Channel::Power, vec![500.0, 400.0])]).unwrap();
         let c = curves(&conn, 1, Channel::Power, None, None, Some(id)).unwrap();

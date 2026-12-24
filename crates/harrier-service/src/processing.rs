@@ -1,6 +1,8 @@
 //! The user's processing rules (see [`harrier_metrics::processing`]),
 //! kept as the `processing` setting and applied to streams as they load.
 
+use std::collections::BTreeSet;
+
 use harrier_core::{ActivityId, Channel, Sport, StreamKey, Streams};
 use harrier_metrics::anomalies::{self, Anomaly};
 use harrier_metrics::processing::{Pinned, ProcessingOptions, process};
@@ -61,8 +63,9 @@ impl Library {
         })
     }
 
-    /// Saves the rules. Activities whose streams they change have their
-    /// metrics computed again, as the cache's signature follows them.
+    /// Saves the rules. Activities whose streams now come out differently
+    /// have stale metrics, as their cache's signature follows what the
+    /// rules do to them.
     pub fn set_processing_options(&self, options: &ProcessingOptions) -> Result<()> {
         if let Some(problem) = options.problem() {
             return Err(ServiceError::Invalid(problem));
@@ -70,18 +73,6 @@ impl Library {
         let value =
             serde_json::to_value(options).map_err(|e| ServiceError::Invalid(e.to_string()))?;
         self.set_setting(SETTING, &value)
-    }
-
-    /// A short hash of the rules, or none for the defaults (which change no
-    /// stream), for the metric cache's signature.
-    pub(crate) fn processing_signature(&self) -> Result<Option<String>> {
-        let options = self.processing_options()?;
-        if options.is_default() {
-            return Ok(None);
-        }
-        let json =
-            serde_json::to_string(&options).map_err(|e| ServiceError::Invalid(e.to_string()))?;
-        Ok(Some(hex::encode(&Sha256::digest(json.as_bytes())[..8])))
     }
 
     /// The rules `how` names.
@@ -134,6 +125,27 @@ impl Library {
         found.sort_by_key(|x| (x.start, x.end));
         Ok(found)
     }
+}
+
+/// A short hash of what `options` do to the `channels` of a `sport`
+/// (`sub_sport`) activity, for its metric cache's signature; none when
+/// they leave its streams as they are. Rules that do the same to an
+/// activity give it the same hash, so a rule for other sports or streams
+/// leaves its metrics current. The sport is in the hash, as anomalies
+/// are found by sport.
+pub(crate) fn rules_signature(
+    options: &ProcessingOptions,
+    sport: Sport,
+    sub_sport: Option<&str>,
+    channels: &BTreeSet<Channel>,
+) -> Option<String> {
+    let effects = options.effects(sport, sub_sport, channels.iter().copied());
+    if effects.is_empty() {
+        return None;
+    }
+    let effects: Vec<_> = effects.into_iter().collect();
+    let json = serde_json::to_string(&(sport, sub_sport, effects)).unwrap_or_default();
+    Some(hex::encode(&Sha256::digest(json.as_bytes())[..8]))
 }
 
 /// The rules and an activity's sport and sub-sport, when they change its
@@ -240,7 +252,6 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path()).unwrap();
         assert!(lib.processing_options().unwrap().is_default());
-        assert_eq!(lib.processing_signature().unwrap(), None);
         let mut bad = ProcessingOptions::default();
         bad.global.fix = Some(FixMode::Fill);
         bad.global.sensitivity = Some(100.0);
@@ -248,7 +259,29 @@ mod tests {
         let good = smoothing_speed(Sport::Bike);
         lib.set_processing_options(&good).unwrap();
         assert_eq!(lib.processing_options().unwrap(), good);
-        assert!(lib.processing_signature().unwrap().is_some());
+    }
+
+    #[test]
+    fn the_rules_signature_follows_what_they_do_to_an_activity() {
+        let speed = BTreeSet::from([Channel::Speed, Channel::Hr]);
+        let sig = |o: &ProcessingOptions, sport, channels: &BTreeSet<Channel>| {
+            rules_signature(o, sport, None, channels)
+        };
+        let bike = smoothing_speed(Sport::Bike);
+        assert!(sig(&bike, Sport::Bike, &speed).is_some());
+        // Rules for other sports or streams do nothing to it.
+        assert_eq!(sig(&bike, Sport::Run, &speed), None);
+        assert_eq!(sig(&bike, Sport::Bike, &BTreeSet::from([Channel::Hr])), None);
+        // Nor does a sensitivity anomalies are only flagged at.
+        let mut flagged = bike.clone();
+        flagged.global.sensitivity = Some(2.0);
+        assert_eq!(sig(&flagged, Sport::Bike, &speed), sig(&bike, Sport::Bike, &speed));
+        let mut longer = bike.clone();
+        longer.rules[0].params.smoothing = Some(Smoothing {
+            method: SmoothMethod::Mean,
+            window_s: 61,
+        });
+        assert_ne!(sig(&longer, Sport::Bike, &speed), sig(&bike, Sport::Bike, &speed));
     }
 
     #[test]
@@ -274,7 +307,7 @@ mod tests {
 
         // Gaps are NaN, so compare bit for bit.
         let bits = |v: Option<&[f32]>| v.unwrap().iter().map(|x| x.to_bits()).collect::<Vec<_>>();
-        // A rule for another sport changes nothing.
+        // A rule for another sport changes nothing, so the metrics stay.
         lib.set_processing_options(&smoothing_speed(Sport::Run))
             .unwrap();
         let other = lib.streams(id, &[Channel::Speed]).unwrap();
@@ -282,6 +315,7 @@ mod tests {
             bits(other.get(Channel::Speed)),
             bits(raw.get(Channel::Speed))
         );
+        assert_eq!(lib.stale_count().unwrap(), 0);
 
         lib.set_processing_options(&smoothing_speed(Sport::Bike))
             .unwrap();
@@ -300,7 +334,9 @@ mod tests {
             bits(stored.get(Channel::Speed)),
             bits(raw.get(Channel::Speed))
         );
-        // The rules are part of the metric cache's signature.
-        assert!(lib.stale_count().unwrap() > 0);
+        // What the rules do to the ride is part of its cache's signature.
+        assert_eq!(lib.stale_count().unwrap(), 1);
+        lib.recompute_stale(&mut |_, _| ()).unwrap();
+        assert_eq!(lib.stale_count().unwrap(), 0);
     }
 }

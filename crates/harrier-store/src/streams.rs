@@ -1,6 +1,8 @@
 //! Per-stream blobs: one row per channel, and one per field named
 //! `field:<key>` with the file's unit.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use harrier_core::{ActivityId, AthleteId, Channel, FieldInfo, StreamKey, Streams};
 use rusqlite::{Connection, params};
 
@@ -136,6 +138,35 @@ pub fn catalog(conn: &Connection, athlete: AthleteId) -> Result<Vec<StreamUse>> 
     Ok(out)
 }
 
+/// The channels each of an athlete's activities has, stored or added by
+/// hand in its saved edits; only activity `only`'s when given.
+pub fn channels_by_activity(
+    conn: &Connection,
+    athlete: AthleteId,
+    only: Option<ActivityId>,
+) -> Result<BTreeMap<ActivityId, BTreeSet<Channel>>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.activity_id, s.channel FROM stream s
+         JOIN activity a ON a.id = s.activity_id
+         WHERE a.athlete_id = ?1 AND (?2 IS NULL OR a.id = ?2)
+         UNION
+         SELECT e.activity_id, e.channel FROM stream_edit e
+         JOIN activity a ON a.id = e.activity_id
+         WHERE a.athlete_id = ?1 AND (?2 IS NULL OR a.id = ?2) AND e.draft = 0",
+    )?;
+    let rows = stmt.query_map(params![athlete, only], |r| {
+        Ok((r.get::<_, ActivityId>(0)?, r.get::<_, String>(1)?))
+    })?;
+    let mut out: BTreeMap<ActivityId, BTreeSet<Channel>> = BTreeMap::new();
+    for row in rows {
+        let (id, name) = row?;
+        if let StreamKey::Channel(c) = parse_row_name(&name)? {
+            out.entry(id).or_default().insert(c);
+        }
+    }
+    Ok(out)
+}
+
 /// Loads only the requested channels; missing ones are left out. An empty
 /// `channels` loads everything, fields included.
 pub fn load(conn: &Connection, id: ActivityId, channels: &[Channel]) -> Result<Streams> {
@@ -265,6 +296,12 @@ mod tests {
         t.insert(Channel::Hr, vec![140.0]);
         t.insert_field("stance_time", "ms", vec![240.0]);
         save(&conn, other, &t).unwrap();
+        // Channels by activity leave fields out.
+        let by_activity = channels_by_activity(&conn, 1, None).unwrap();
+        assert_eq!(by_activity[&id], BTreeSet::from([Channel::Power]));
+        assert_eq!(by_activity[&other], BTreeSet::from([Channel::Hr]));
+        let only = channels_by_activity(&conn, 1, Some(other)).unwrap();
+        assert_eq!(only.keys().copied().collect::<Vec<_>>(), vec![other]);
         let uses: Vec<(String, Option<String>, u32)> = catalog(&conn, 1)
             .unwrap()
             .into_iter()

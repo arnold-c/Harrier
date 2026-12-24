@@ -1,13 +1,14 @@
 //! Metric computation and the cache of per-activity values and curves.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use harrier_core::{ActivityId, Profile};
+use harrier_core::{Activity, ActivityId, Profile};
 use harrier_metrics::{ActivityCtx, MetricInfo, Registry, curves};
 use harrier_store::metrics as repo;
 use sha2::{Digest, Sha256};
 
+use crate::processing::rules_signature;
 use crate::{Library, Result};
 
 /// Identifies a registry's keys and versions; a change makes caches stale.
@@ -34,14 +35,56 @@ impl Library {
         *self.registry.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(registry);
     }
 
-    /// The metric cache's signature: the registry's, and the processing
-    /// rules' when they are not the defaults. A change makes caches stale.
-    fn cache_signature(&self) -> Result<String> {
+    /// The signature activity `a`'s metrics are computed under now.
+    fn cache_signature_of(&self, a: &Activity) -> Result<String> {
+        let channels = harrier_store::streams::channels_by_activity(
+            &self.conn(),
+            self.athlete(),
+            Some(a.id),
+        )?
+        .remove(&a.id)
+        .unwrap_or_default();
+        let rules = rules_signature(
+            &self.processing_options()?,
+            a.fields.sport,
+            a.fields.sub_sport.as_deref(),
+            &channels,
+        );
+        Ok(CacheSignature {
+            registry: signature(&self.registry()),
+            rules,
+        }
+        .to_string())
+    }
+
+    /// Each activity and whether its cached metrics are current, oldest
+    /// first.
+    fn freshness(&self) -> Result<Vec<(ActivityId, Freshness)>> {
         let registry = signature(&self.registry());
-        Ok(match self.processing_signature()? {
-            Some(rules) => format!("{registry}+{rules}"),
-            None => registry,
-        })
+        let options = self.processing_options()?;
+        let (caches, channels) = {
+            let conn = self.conn();
+            (
+                repo::caches(&conn, self.athlete())?,
+                harrier_store::streams::channels_by_activity(&conn, self.athlete(), None)?,
+            )
+        };
+        let none = BTreeSet::new();
+        Ok(caches
+            .into_iter()
+            .map(|c| {
+                let now = CacheSignature {
+                    registry: registry.clone(),
+                    rules: rules_signature(
+                        &options,
+                        c.sport,
+                        c.sub_sport.as_deref(),
+                        channels.get(&c.id).unwrap_or(&none),
+                    ),
+                };
+                (c.id, now.freshness_of(c.sig.as_deref()))
+            })
+            .collect())
     }
 
     pub fn metric_infos(&self) -> Vec<MetricInfo> {
@@ -74,7 +117,7 @@ impl Library {
             .iter()
             .filter_map(|c| Some((*c, curves::mean_max(streams.get(*c)?, *c))))
             .collect();
-        let signature = self.cache_signature()?;
+        let signature = self.cache_signature_of(&activity)?;
         {
             let conn = self.conn();
             let tx = conn.unchecked_transaction()?;
@@ -90,8 +133,7 @@ impl Library {
     /// Recomputes every stale activity, oldest first, reporting progress as
     /// (done, total). Returns how many were computed.
     pub fn recompute_stale(&self, progress: &mut dyn FnMut(usize, usize)) -> Result<usize> {
-        let sig = self.cache_signature()?;
-        let ids = repo::stale(&self.conn(), self.athlete(), &sig)?;
+        let ids = self.stale()?;
         let profile = self.profile()?;
         for (i, id) in ids.iter().enumerate() {
             self.compute_metrics(*id, &profile)?;
@@ -102,8 +144,69 @@ impl Library {
 
     /// Number of activities waiting for metrics.
     pub fn stale_count(&self) -> Result<usize> {
-        let sig = self.cache_signature()?;
-        Ok(repo::stale(&self.conn(), self.athlete(), &sig)?.len())
+        Ok(self.stale()?.len())
+    }
+
+    /// Activities whose metrics are not current, oldest first.
+    fn stale(&self) -> Result<Vec<ActivityId>> {
+        Ok(self
+            .freshness()?
+            .into_iter()
+            .filter(|(_, f)| *f != Freshness::Current)
+            .map(|(id, _)| id)
+            .collect())
+    }
+}
+
+/// Whether an activity's cached metrics are current.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Freshness {
+    Current,
+    /// Never computed, marked stale (by edits, profile changes), or from
+    /// another registry.
+    Stale,
+    /// Computed under rules that now do something else to its streams.
+    RulesChanged,
+}
+
+/// What an activity's metrics are computed under: the registry, and what
+/// the processing rules do to its streams. Stored as `registry` or
+/// `registry+rules`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CacheSignature {
+    registry: String,
+    rules: Option<String>,
+}
+
+impl CacheSignature {
+    fn parse(saved: &str) -> Self {
+        let (registry, rules) = match saved.split_once('+') {
+            Some((r, p)) => (r, Some(p.to_string())),
+            None => (saved, None),
+        };
+        Self {
+            registry: registry.to_string(),
+            rules,
+        }
+    }
+
+    /// How metrics computed under `saved` stand against `self`.
+    fn freshness_of(&self, saved: Option<&str>) -> Freshness {
+        match saved.map(Self::parse) {
+            None => Freshness::Stale,
+            Some(s) if s.registry != self.registry => Freshness::Stale,
+            Some(s) if s.rules != self.rules => Freshness::RulesChanged,
+            Some(_) => Freshness::Current,
+        }
+    }
+}
+
+impl std::fmt::Display for CacheSignature {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.rules {
+            Some(rules) => write!(f, "{}+{rules}", self.registry),
+            None => f.write_str(&self.registry),
+        }
     }
 }
 
@@ -113,6 +216,22 @@ mod tests {
     use crate::DuplicatePolicy;
     use chrono::NaiveDate;
     use harrier_core::{Sport, Threshold, ThresholdKind};
+
+    #[test]
+    fn signatures_tell_rule_changes_from_stale_caches() {
+        let now = |rules: Option<&str>| CacheSignature {
+            registry: "reg".into(),
+            rules: rules.map(str::to_string),
+        };
+        assert_eq!(now(None).to_string(), "reg");
+        assert_eq!(now(Some("abc")).to_string(), "reg+abc");
+        assert_eq!(now(Some("abc")).freshness_of(Some("reg+abc")), Freshness::Current);
+        assert_eq!(now(None).freshness_of(Some("reg")), Freshness::Current);
+        assert_eq!(now(None).freshness_of(None), Freshness::Stale);
+        assert_eq!(now(None).freshness_of(Some("old+abc")), Freshness::Stale);
+        assert_eq!(now(Some("abc")).freshness_of(Some("reg")), Freshness::RulesChanged);
+        assert_eq!(now(None).freshness_of(Some("reg+abc")), Freshness::RulesChanged);
+    }
 
     #[test]
     fn imported_activities_get_metrics_and_follow_threshold_changes() {

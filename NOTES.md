@@ -7,9 +7,6 @@ decision or a check, and take items out once they are settled.
 
 ## For review
 
-- **Processing rule changes recompute every activity.** Simple and
-  correct, but slow on a big library; per-activity invalidation (only
-  sports and sub-sports a rule covers) is the next step if it bites.
 - **Not done yet:** GC `PTEST` intervals as test intervals; GC's extra
   series and TCX extensions; multi-athlete UI (the schema is ready);
   page bundles carrying chart scripts; WebdriverIO end-to-end tests.
@@ -50,8 +47,17 @@ in one place are documented beside their code.
   years take about 1 ms, so a stored daily series was not worth its
   invalidation.
 - **Metric caches** are invalidated by a signature of the registry's
-  keys and versions (and of non-default processing rules), and by
-  profile edits from their date on.
+  keys and versions and of what the processing rules do to the
+  activity's own channels for its sport (so a rule for other sports or
+  streams, or one that only flags, leaves it current), and by profile
+  edits from their date on. The signature is worked out from the
+  current state, not marked on save, so backups, reverts and sport
+  edits need no bookkeeping. If processing ever reads more than the
+  sport, sub-sport and channels, that belongs in the hash too.
+- **Rule changes can wait** (`processing_recompute`): activities only
+  a rule change outdated are told apart from stale ones by the
+  signature's rules part, so imports and other recomputes skip them
+  until a recompute is asked for.
 - **Backups are a folder**, not a zip (database via `VACUUM INTO`,
   originals, plugins, chart scripts). Preferences live in the database so
   backups carry them; localStorage only caches them for start-up, apart

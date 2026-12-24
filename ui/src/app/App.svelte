@@ -129,8 +129,8 @@
       "export-library": exportLibraryDialog,
       "recompute-metrics": () =>
         api
-          .recomputeMetrics()
-          .then(() => notify("Recomputing stale metrics in the background."))
+          .recomputeMetrics("out_of_date")
+          .then(() => notify("Recomputing out-of-date metrics in the background."))
           .catch((e) => notify(errorMessage(e))),
       "zoom-in": () => setZoom(stepFrom(get(zoom), 1)),
       "zoom-out": () => setZoom(stepFrom(get(zoom), -1)),

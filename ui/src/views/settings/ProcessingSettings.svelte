@@ -8,18 +8,22 @@
   import { onMount } from "svelte";
   import * as d3 from "d3";
   import { api, errorMessage, inTauri, resolve } from "../../api/client";
-  import type { Activity, Anomaly, FixMode, ProcessingOptions, ProcessingParams, ProcessingRule, SmoothMethod, Sport, StreamChannel } from "../../api/client";
+  import type { Activity, Anomaly, FixMode, ProcessingOptions, ProcessingParams, ProcessingRule, RulesRecompute, SmoothMethod, Sport, StreamChannel } from "../../api/client";
   import type { DecodedSeries } from "../../api/raw";
   import { SPORT_LABELS } from "../../lib/format";
   import { DEFAULTS, FIX_LABELS, RULE_STREAMS, RULE_STREAM_LABELS, SMOOTH_LABELS, cleanOptions, newRule } from "../../lib/processing";
   import { selectedActivity } from "../../state/context";
   import { Feedback } from "./feedback.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
+  import MetricsRecompute from "./MetricsRecompute.svelte";
 
   const feedback = new Feedback();
   let options = $state<ProcessingOptions>({ global: {}, rules: [] });
   let saved = $state("");
   const dirty = $derived(JSON.stringify(cleanOptions(options)) !== saved);
+  let recompute = $state<RulesRecompute>("immediately");
+  /** Bumped when saved rules may have put metrics out of date. */
+  let savedVersion = $state(0);
 
   let recent = $state<Activity[]>([]);
   let previewId = $state<number | null>(null);
@@ -35,6 +39,7 @@
       const o = await api.processingOptionsGet();
       options = { global: o.global ?? {}, rules: o.rules ?? [] };
       saved = JSON.stringify(cleanOptions(options));
+      recompute = await api.processingRecomputeGet();
       recent = await api.listActivities({ limit: 30 });
       previewId = $selectedActivity ?? recent[0]?.id ?? null;
     });
@@ -42,10 +47,22 @@
 
   function save() {
     const next = cleanOptions(options);
+    const ok =
+      recompute === "immediately"
+        ? "Saved; the metrics of the activities the change affects are being worked out again."
+        : "Saved; the metrics of the activities the change affects are out of date until you recompute them.";
     feedback.run(async () => {
       await api.processingOptionsSet(next);
       saved = JSON.stringify(next);
-    }, "Saved; metrics are being worked out again with the new rules.");
+      savedVersion += 1;
+    }, ok);
+  }
+
+  function setRecompute(when: RulesRecompute) {
+    feedback.run(async () => {
+      await api.processingRecomputeSet(when);
+      recompute = when;
+    });
   }
 
   function setGlobal(change: ProcessingParams) {
@@ -145,8 +162,8 @@
 <h3>Processing</h3>
 <p class="muted">
   How streams are checked and cleaned as they load. Stored streams stay as read from the file, so changing a rule
-  changes every activity it covers, and metrics are worked out again. By default anomalies are only flagged, for review
-  in an activity's Edit data, and nothing is smoothed.
+  changes every activity it covers, and their metrics are worked out again, at once or when you ask. By default
+  anomalies are only flagged, for review in an activity's Edit data, and nothing is smoothed.
 </p>
 <FeedbackLine {feedback} />
 
@@ -242,6 +259,20 @@
   {#if dirty}<span class="muted">Not saved</span>{/if}
   <button class="primary" disabled={!dirty} onclick={save}>Save rules</button>
 </div>
+<div class="fields">
+  <label>When rules change
+    <select value={recompute} onchange={(e) => setRecompute((e.target as HTMLSelectElement).value as RulesRecompute)}>
+      <option value="immediately">Recompute metrics at once</option>
+      <option value="on_request">Wait until I recompute</option>
+    </select>
+  </label>
+  <div class="field">Metrics <MetricsRecompute version={savedVersion} /></div>
+</div>
+<p class="muted">
+  Only activities whose streams a change affects are out of date: those of the sports, sub-sports and streams the
+  changed rules cover. A rule that only flags anomalies changes no metric. Charts show the rules as saved at once,
+  whether or not metrics wait.
+</p>
 <p class="muted">
   A rule naming a stream beats one naming only a sport; within those, one naming a sub-sport beats one naming only its
   sport. Smoothing lowers peaks, so it also lowers best efforts and critical power.

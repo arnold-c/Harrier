@@ -42,7 +42,7 @@ export const ACTIONS = [
   action("garmin-sync", "Sync Garmin Connect", "File", [], true),
   action("duplicates-scan", "Scan library for duplicates…", "File", [], true),
   action("export-library", "Export library…", "File", [], true),
-  action("recompute-metrics", "Recompute stale metrics", "File"),
+  action("recompute-metrics", "Recompute out-of-date metrics", "File"),
   action("import-review", "Review new activities…", "File"),
 
   action("zoom-in", "Zoom in", "View", ["Cmd+Equal", "Shift+Cmd+Equal"]),

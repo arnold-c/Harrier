@@ -16,6 +16,7 @@ use harrier_core::ActivityId;
 use crate::auto_import::{ReadMode, modified_since as modified_since_at};
 use crate::garmin::GarminAccount;
 use crate::import::collect_files;
+use crate::metrics::RecomputeScope;
 use crate::{DuplicatePolicy, ImportOutcome, ImportReport, Library};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -61,6 +62,10 @@ pub enum Job {
     /// compute metrics for every stale activity, and look up the places of
     /// activities stored before places were recorded.
     Recompute,
+    /// As `Recompute`, computing metrics for the activities `scope` covers:
+    /// a recompute asked for, which includes those whose processing rules
+    /// changed while set to recompute on request.
+    RecomputeMetrics { scope: RecomputeScope },
     /// Read activities again from their original files, replacing what was
     /// read before (see [`Library::reread_activities`]), then compute their
     /// metrics and match their segments again.
@@ -251,14 +256,8 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             lib.write_stream_catalog()?;
             Ok(reports)
         }
-        Job::Recompute => {
-            lib.reread_outdated(&mut |d, t| emit("Re-reading files", d, t))?;
-            lib.rebuild_outdated_groups()?;
-            lib.recompute_stale(&mut |d, t| emit("Computing metrics", d, t))?;
-            lib.place_unplaced(&mut |d, t| emit("Finding places", d, t))?;
-            lib.write_stream_catalog()?;
-            Ok(vec![])
-        }
+        Job::Recompute => recompute(lib, None, &emit),
+        Job::RecomputeMetrics { scope } => recompute(lib, Some(*scope), &emit),
         Job::Reread { activities } => {
             let failed =
                 lib.reread_activities(activities, &mut |d, t| emit("Re-reading files", d, t))?;
@@ -346,7 +345,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
         Job::SyncGarmin { .. } => "Garmin Connect",
         Job::MatchSegments { .. } => "Segments",
         Job::ScanDuplicates => "Duplicate scan",
-        Job::Recompute => "Metrics",
+        Job::Recompute | Job::RecomputeMetrics { .. } => "Metrics",
         Job::Reread { .. } => "Re-read",
         Job::RematchSegment { .. } => "Segment",
         Job::PlanSolve { .. } => "Plan",
@@ -367,6 +366,26 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
         reports,
         detail,
     });
+}
+
+/// Re-reads activities an older importer read, rebuilds outdated groups,
+/// computes metrics (for the activities `scope` covers, else the stale
+/// ones) and looks up missing places.
+fn recompute(
+    lib: &Library,
+    scope: Option<RecomputeScope>,
+    emit: &dyn Fn(&str, usize, usize),
+) -> crate::Result<Vec<ImportReport>> {
+    lib.reread_outdated(&mut |d, t| emit("Re-reading files", d, t))?;
+    lib.rebuild_outdated_groups()?;
+    let progress = &mut |d, t| emit("Computing metrics", d, t);
+    match scope {
+        Some(scope) => lib.recompute(scope, progress)?,
+        None => lib.recompute_stale(progress)?,
+    };
+    lib.place_unplaced(&mut |d, t| emit("Finding places", d, t))?;
+    lib.write_stream_catalog()?;
+    Ok(vec![])
 }
 
 fn match_segments(

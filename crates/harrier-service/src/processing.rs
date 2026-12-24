@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use harrier_core::{ActivityId, Channel, Sport, StreamKey, Streams};
 use harrier_metrics::anomalies::{self, Anomaly};
 use harrier_metrics::processing::{Pinned, ProcessingOptions, process};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use specta::Type;
@@ -43,6 +44,21 @@ pub enum StreamProcessing {
 /// Setting holding the [`ProcessingOptions`].
 pub const SETTING: &str = "processing";
 
+/// Setting holding the [`RulesRecompute`].
+pub const RECOMPUTE_SETTING: &str = "processing_recompute";
+
+/// When metrics follow a change of the rules.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum RulesRecompute {
+    /// At once, for the activities whose streams the change affects.
+    #[default]
+    Immediately,
+    /// When asked: until then those activities keep the metrics the
+    /// rules before made, and other recomputes leave them alone.
+    OnRequest,
+}
+
 /// Channels the detectors read besides the one they check, loaded with any
 /// stream that processing changes.
 pub const DETECTOR_SOURCES: &[Channel] = &[
@@ -55,11 +71,16 @@ pub const DETECTOR_SOURCES: &[Channel] = &[
 
 impl Library {
     pub fn processing_options(&self) -> Result<ProcessingOptions> {
-        Ok(match self.setting(SETTING)? {
+        self.setting_or_default(SETTING)
+    }
+
+    /// Setting `key` as a `T`, or `T`'s default when it is not set.
+    fn setting_or_default<T: DeserializeOwned + Default>(&self, key: &str) -> Result<T> {
+        Ok(match self.setting(key)? {
             Some(v) => {
                 serde_json::from_value(v).map_err(|e| ServiceError::Invalid(e.to_string()))?
             }
-            None => ProcessingOptions::default(),
+            None => T::default(),
         })
     }
 
@@ -73,6 +94,16 @@ impl Library {
         let value =
             serde_json::to_value(options).map_err(|e| ServiceError::Invalid(e.to_string()))?;
         self.set_setting(SETTING, &value)
+    }
+
+    /// When metrics follow a change of the rules.
+    pub fn rules_recompute(&self) -> Result<RulesRecompute> {
+        self.setting_or_default(RECOMPUTE_SETTING)
+    }
+
+    pub fn set_rules_recompute(&self, when: RulesRecompute) -> Result<()> {
+        let value = serde_json::to_value(when).map_err(|e| ServiceError::Invalid(e.to_string()))?;
+        self.set_setting(RECOMPUTE_SETTING, &value)
     }
 
     /// The rules `how` names.
@@ -271,17 +302,26 @@ mod tests {
         assert!(sig(&bike, Sport::Bike, &speed).is_some());
         // Rules for other sports or streams do nothing to it.
         assert_eq!(sig(&bike, Sport::Run, &speed), None);
-        assert_eq!(sig(&bike, Sport::Bike, &BTreeSet::from([Channel::Hr])), None);
+        assert_eq!(
+            sig(&bike, Sport::Bike, &BTreeSet::from([Channel::Hr])),
+            None
+        );
         // Nor does a sensitivity anomalies are only flagged at.
         let mut flagged = bike.clone();
         flagged.global.sensitivity = Some(2.0);
-        assert_eq!(sig(&flagged, Sport::Bike, &speed), sig(&bike, Sport::Bike, &speed));
+        assert_eq!(
+            sig(&flagged, Sport::Bike, &speed),
+            sig(&bike, Sport::Bike, &speed)
+        );
         let mut longer = bike.clone();
         longer.rules[0].params.smoothing = Some(Smoothing {
             method: SmoothMethod::Mean,
             window_s: 61,
         });
-        assert_ne!(sig(&longer, Sport::Bike, &speed), sig(&bike, Sport::Bike, &speed));
+        assert_ne!(
+            sig(&longer, Sport::Bike, &speed),
+            sig(&bike, Sport::Bike, &speed)
+        );
     }
 
     #[test]
@@ -338,5 +378,42 @@ mod tests {
         assert_eq!(lib.stale_count().unwrap(), 1);
         lib.recompute_stale(&mut |_, _| ()).unwrap();
         assert_eq!(lib.stale_count().unwrap(), 0);
+    }
+
+    #[test]
+    fn rule_changes_can_wait_for_a_recompute_asked_for() {
+        use crate::metrics::{MetricsStatus, RecomputeScope};
+        harrier_fixtures::require!(RIDE);
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        lib.import_file(&harrier_fixtures::path(RIDE), crate::DuplicatePolicy::Ask);
+        lib.recompute_stale(&mut |_, _| ()).unwrap();
+        assert_eq!(lib.rules_recompute().unwrap(), RulesRecompute::Immediately);
+
+        lib.set_rules_recompute(RulesRecompute::OnRequest).unwrap();
+        lib.set_processing_options(&smoothing_speed(Sport::Bike))
+            .unwrap();
+        let status = |stale, rules_changed| MetricsStatus {
+            stale,
+            rules_changed,
+            activities: 1,
+        };
+        assert_eq!(lib.metrics_status().unwrap(), status(0, 1));
+        // Recomputes for other reasons leave it alone.
+        assert_eq!(lib.stale_count().unwrap(), 0);
+        assert_eq!(lib.recompute_stale(&mut |_, _| ()).unwrap(), 0);
+
+        let rules_changed = lib.recompute(RecomputeScope::OutOfDate, &mut |_, _| ());
+        assert_eq!(rules_changed.unwrap(), 1);
+        assert_eq!(lib.metrics_status().unwrap(), status(0, 0));
+        assert_eq!(
+            lib.recompute(RecomputeScope::OutOfDate, &mut |_, _| ())
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            lib.recompute(RecomputeScope::All, &mut |_, _| ()).unwrap(),
+            1
+        );
     }
 }

@@ -266,7 +266,10 @@ fn events_reach_open_streams() {
             break;
         }
     }
-    assert_eq!(invoke(addr, "recompute_metrics", json!({})).status, 200);
+    assert_eq!(
+        invoke(addr, "recompute_metrics", json!({ "scope": "out_of_date" })).status,
+        200
+    );
     let event = loop {
         line.clear();
         lines.read_line(&mut line).unwrap();

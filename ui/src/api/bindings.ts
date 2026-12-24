@@ -65,8 +65,14 @@ export const commands = {
 	 *  dated thresholds/zones, seasons, activities and unconfirmed segments).
 	 */
 	importGcAthlete: (folder: string, policy: DuplicatePolicy, options?: InvokeOptions) => __TAURI_INVOKE<number>("import_gc_athlete", { folder, policy }, options),
-	recomputeMetrics: (options?: InvokeOptions) => __TAURI_INVOKE<number>("recompute_metrics", undefined, options),
+	/**
+	 *  Queues a recompute of the activities `scope` covers. Returns the
+	 *  job id.
+	 */
+	recomputeMetrics: (scope: RecomputeScope, options?: InvokeOptions) => __TAURI_INVOKE<number>("recompute_metrics", { scope }, options),
 	staleCount: (options?: InvokeOptions) => __TAURI_INVOKE<number>("stale_count", undefined, options),
+	/**  How many activities' metrics are out of date, and why. */
+	metricsStatus: (options?: InvokeOptions) => __TAURI_INVOKE<MetricsStatus>("metrics_status", undefined, options),
 	settingsGet: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<Value | null>("settings_get", { key }, options),
 	/**
 	 *  Sets a setting. The backup folder is checked as by
@@ -100,8 +106,19 @@ export const commands = {
 	 *  streams of which sports.
 	 */
 	processingOptionsGet: (options?: InvokeOptions) => __TAURI_INVOKE<ProcessingOptions>("processing_options_get", undefined, options),
-	/**  Saves the processing rules and computes metrics again with them. */
+	/**
+	 *  Saves the processing rules. The metrics of activities whose streams
+	 *  they change are computed again at once, or wait to be asked for, as
+	 *  `processing_recompute_get` says.
+	 */
 	processingOptionsSet: (processingOptions: ProcessingOptions, options?: InvokeOptions) => __TAURI_INVOKE<null>("processing_options_set", { processingOptions }, options),
+	/**  When metrics follow a change of the processing rules. */
+	processingRecomputeGet: (options?: InvokeOptions) => __TAURI_INVOKE<RulesRecompute>("processing_recompute_get", undefined, options),
+	/**
+	 *  Sets when metrics follow a change of the processing rules. Set to
+	 *  recompute at once, metrics waiting on a change are computed now.
+	 */
+	processingRecomputeSet: (processingRecompute: RulesRecompute, options?: InvokeOptions) => __TAURI_INVOKE<null>("processing_recompute_set", { processingRecompute }, options),
 	/**  Sets how files read from now on become 1 Hz streams. */
 	normaliseOptionsSet: (normaliseOptions: NormaliseOptions, options?: InvokeOptions) => __TAURI_INVOKE<null>("normalise_options_set", { normaliseOptions }, options),
 	/**
@@ -2468,6 +2485,22 @@ export type MetricPoint = {
 	sport: Sport | null,
 };
 
+/**  How many activities' metrics are out of date, and why. */
+export type MetricsStatus = {
+	/**
+	 *  Never computed, or changed since: edits, thresholds, metric
+	 *  definitions.
+	 */
+	stale: number,
+	/**
+	 *  Computed under processing rules that now do something else to
+	 *  their streams.
+	 */
+	rules_changed: number,
+	/**  Every activity. */
+	activities: number,
+};
+
 /**  Summary metrics for one model evaluated on walk-forward out-of-sample tests. */
 export type ModelScore = {
 	model_name: string,
@@ -2984,6 +3017,13 @@ export type ReadinessStatus = {
 	fatigue_z: number | null,
 };
 
+/**  Which activities a recompute asked for covers. */
+export type RecomputeScope = 
+/**  Those whose metrics are out of date, a change of the rules included. */
+"out_of_date" | 
+/**  Every activity, out of date or not. */
+"all";
+
 /**  What renaming a chart did. */
 export type RenamedChartScript = {
 	/**  The script under its new name. */
@@ -3106,6 +3146,16 @@ export type RuleInput = {
 export type RuleKind = 
 /**  The recording device, as the activity names it. */
 "device" | "sub_sport";
+
+/**  When metrics follow a change of the rules. */
+export type RulesRecompute = 
+/**  At once, for the activities whose streams the change affects. */
+"immediately" | 
+/**
+ *  When asked: until then those activities keep the metrics the
+ *  rules before made, and other recomputes leave them alone.
+ */
+"on_request";
 
 export type SavedCpFit = {
 	id: number,

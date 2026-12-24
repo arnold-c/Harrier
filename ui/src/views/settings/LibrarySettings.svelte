@@ -20,6 +20,7 @@
   import { Feedback } from "./feedback.svelte";
   import BackupSchedule from "./BackupSchedule.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
+  import MetricsRecompute from "./MetricsRecompute.svelte";
 
   const feedback = new Feedback();
   const backupFeedback = new Feedback();
@@ -131,7 +132,7 @@
   {:else}
     <label>Location <span class="row"><code class="grow">{location}</code><button onclick={moveLibrary}>Change…</button></span></label>
   {/if}
-  <label>Metrics <span class="row"><button onclick={() => feedback.run(() => api.recomputeMetrics(), "Recomputing in the background.")}>Recompute stale metrics</button></span></label>
+  <div class="field">Metrics <MetricsRecompute /></div>
   <label>Duplicates
     <span class="row">
       <button onclick={scanDuplicatesDialog} title="Look for sessions recorded twice, by the matching tolerances in Settings → Import (also in the File menu)">

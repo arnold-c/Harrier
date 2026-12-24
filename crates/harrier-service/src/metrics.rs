@@ -8,7 +8,10 @@ use harrier_metrics::{ActivityCtx, MetricInfo, Registry, curves};
 use harrier_store::metrics as repo;
 use sha2::{Digest, Sha256};
 
-use crate::processing::rules_signature;
+use serde::{Deserialize, Serialize};
+use specta::Type;
+
+use crate::processing::{RulesRecompute, rules_signature};
 use crate::{Library, Result};
 
 /// Identifies a registry's keys and versions; a change makes caches stale.
@@ -37,13 +40,10 @@ impl Library {
 
     /// The signature activity `a`'s metrics are computed under now.
     fn cache_signature_of(&self, a: &Activity) -> Result<String> {
-        let channels = harrier_store::streams::channels_by_activity(
-            &self.conn(),
-            self.athlete(),
-            Some(a.id),
-        )?
-        .remove(&a.id)
-        .unwrap_or_default();
+        let channels =
+            harrier_store::streams::channels_by_activity(&self.conn(), self.athlete(), Some(a.id))?
+                .remove(&a.id)
+                .unwrap_or_default();
         let rules = rules_signature(
             &self.processing_options()?,
             a.fields.sport,
@@ -131,9 +131,34 @@ impl Library {
     }
 
     /// Recomputes every stale activity, oldest first, reporting progress as
-    /// (done, total). Returns how many were computed.
+    /// (done, total). Returns how many were computed. Activities only a
+    /// change of the rules made stale wait for [`Library::recompute`]
+    /// when the rules recompute on request.
     pub fn recompute_stale(&self, progress: &mut dyn FnMut(usize, usize)) -> Result<usize> {
-        let ids = self.stale()?;
+        self.compute_all(&self.stale()?, progress)
+    }
+
+    /// Recomputes the activities `scope` covers, oldest first, reporting
+    /// progress as (done, total). Returns how many were computed.
+    pub fn recompute(
+        &self,
+        scope: RecomputeScope,
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<usize> {
+        let ids: Vec<ActivityId> = self
+            .freshness()?
+            .into_iter()
+            .filter(|(_, f)| scope == RecomputeScope::All || *f != Freshness::Current)
+            .map(|(id, _)| id)
+            .collect();
+        self.compute_all(&ids, progress)
+    }
+
+    fn compute_all(
+        &self,
+        ids: &[ActivityId],
+        progress: &mut dyn FnMut(usize, usize),
+    ) -> Result<usize> {
         let profile = self.profile()?;
         for (i, id) in ids.iter().enumerate() {
             self.compute_metrics(*id, &profile)?;
@@ -142,20 +167,59 @@ impl Library {
         Ok(ids.len())
     }
 
-    /// Number of activities waiting for metrics.
+    /// Number of activities [`Library::recompute_stale`] would compute.
     pub fn stale_count(&self) -> Result<usize> {
         Ok(self.stale()?.len())
     }
 
-    /// Activities whose metrics are not current, oldest first.
+    /// How many activities' metrics are out of date, and why.
+    pub fn metrics_status(&self) -> Result<MetricsStatus> {
+        let freshness = self.freshness()?;
+        let count = |f: Freshness| freshness.iter().filter(|(_, g)| *g == f).count() as u32;
+        Ok(MetricsStatus {
+            stale: count(Freshness::Stale),
+            rules_changed: count(Freshness::RulesChanged),
+            activities: freshness.len() as u32,
+        })
+    }
+
+    /// Activities [`Library::recompute_stale`] computes, oldest first.
     fn stale(&self) -> Result<Vec<ActivityId>> {
+        let rules_too = self.rules_recompute()? == RulesRecompute::Immediately;
         Ok(self
             .freshness()?
             .into_iter()
-            .filter(|(_, f)| *f != Freshness::Current)
+            .filter(|(_, f)| match f {
+                Freshness::Current => false,
+                Freshness::Stale => true,
+                Freshness::RulesChanged => rules_too,
+            })
             .map(|(id, _)| id)
             .collect())
     }
+}
+
+/// Which activities a recompute asked for covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum RecomputeScope {
+    /// Those whose metrics are out of date, a change of the rules included.
+    OutOfDate,
+    /// Every activity, out of date or not.
+    All,
+}
+
+/// How many activities' metrics are out of date, and why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct MetricsStatus {
+    /// Never computed, or changed since: edits, thresholds, metric
+    /// definitions.
+    pub stale: u32,
+    /// Computed under processing rules that now do something else to
+    /// their streams.
+    pub rules_changed: u32,
+    /// Every activity.
+    pub activities: u32,
 }
 
 /// Whether an activity's cached metrics are current.
@@ -225,12 +289,21 @@ mod tests {
         };
         assert_eq!(now(None).to_string(), "reg");
         assert_eq!(now(Some("abc")).to_string(), "reg+abc");
-        assert_eq!(now(Some("abc")).freshness_of(Some("reg+abc")), Freshness::Current);
+        assert_eq!(
+            now(Some("abc")).freshness_of(Some("reg+abc")),
+            Freshness::Current
+        );
         assert_eq!(now(None).freshness_of(Some("reg")), Freshness::Current);
         assert_eq!(now(None).freshness_of(None), Freshness::Stale);
         assert_eq!(now(None).freshness_of(Some("old+abc")), Freshness::Stale);
-        assert_eq!(now(Some("abc")).freshness_of(Some("reg")), Freshness::RulesChanged);
-        assert_eq!(now(None).freshness_of(Some("reg+abc")), Freshness::RulesChanged);
+        assert_eq!(
+            now(Some("abc")).freshness_of(Some("reg")),
+            Freshness::RulesChanged
+        );
+        assert_eq!(
+            now(None).freshness_of(Some("reg+abc")),
+            Freshness::RulesChanged
+        );
     }
 
     #[test]

@@ -11,6 +11,8 @@ use harrier_service::folder_roots::{Files, FolderRoots, PathChoices};
 use harrier_service::food_tracker::{FoodTracker, FoodTrackerUser};
 use harrier_service::jobs::Job;
 use harrier_service::matching::MatchOptions;
+use harrier_service::metrics::{MetricsStatus, RecomputeScope};
+use harrier_service::processing::RulesRecompute;
 use serde_json::Value;
 
 use crate::{AppResult, Host};
@@ -36,12 +38,19 @@ commands! {
         Ok(state.jobs.submit(Job::ImportGcAthlete { folder, policy }) as u32)
     }
 
-    fn recompute_metrics(state: &Host) -> AppResult<u32> {
-        Ok(state.jobs.submit(Job::Recompute) as u32)
+    /// Queues a recompute of the activities `scope` covers. Returns the
+    /// job id.
+    fn recompute_metrics(state: &Host, scope: RecomputeScope) -> AppResult<u32> {
+        Ok(state.jobs.submit(Job::RecomputeMetrics { scope }) as u32)
     }
 
     fn stale_count(state: &Host) -> AppResult<u32> {
         Ok(state.lib.stale_count()? as u32)
+    }
+
+    /// How many activities' metrics are out of date, and why.
+    fn metrics_status(state: &Host) -> AppResult<MetricsStatus> {
+        Ok(state.lib.metrics_status()?)
     }
 
     fn settings_get(state: &Host, key: String) -> AppResult<Option<Value>> {
@@ -128,13 +137,35 @@ commands! {
         Ok(state.lib.processing_options()?)
     }
 
-    /// Saves the processing rules and computes metrics again with them.
+    /// Saves the processing rules. The metrics of activities whose streams
+    /// they change are computed again at once, or wait to be asked for, as
+    /// `processing_recompute_get` says.
     fn processing_options_set(
         state: &Host,
         processing_options: ProcessingOptions,
     ) -> AppResult<()> {
         state.lib.set_processing_options(&processing_options)?;
-        state.jobs.submit(Job::Recompute);
+        if state.lib.rules_recompute()? == RulesRecompute::Immediately {
+            state.jobs.submit(Job::Recompute);
+        }
+        Ok(())
+    }
+
+    /// When metrics follow a change of the processing rules.
+    fn processing_recompute_get(state: &Host) -> AppResult<RulesRecompute> {
+        Ok(state.lib.rules_recompute()?)
+    }
+
+    /// Sets when metrics follow a change of the processing rules. Set to
+    /// recompute at once, metrics waiting on a change are computed now.
+    fn processing_recompute_set(
+        state: &Host,
+        processing_recompute: RulesRecompute,
+    ) -> AppResult<()> {
+        state.lib.set_rules_recompute(processing_recompute)?;
+        if processing_recompute == RulesRecompute::Immediately {
+            state.jobs.submit(Job::Recompute);
+        }
         Ok(())
     }
 

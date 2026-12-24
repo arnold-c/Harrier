@@ -121,6 +121,22 @@ impl PoolSwim {
         })
     }
 
+    /// The swim with length `i` swum (`active`) or a rest at the wall.
+    pub fn with_active(&self, i: usize, active: bool) -> Option<PoolSwim> {
+        let mut swim = self.clone();
+        let l = swim.lengths.get_mut(i)?;
+        l.active = active;
+        Some(swim)
+    }
+
+    /// The swim in a pool `metres` long.
+    pub fn with_pool(&self, metres: f64) -> Option<PoolSwim> {
+        (metres.is_finite() && metres > 0.0).then(|| PoolSwim {
+            pool_m: Some(metres),
+            ..self.clone()
+        })
+    }
+
     /// The swim with lengths `i` and `i + 1` made one, their time and
     /// strokes together: a turn the watch counted that was not.
     pub fn merge_next(&self, i: usize) -> Option<PoolSwim> {
@@ -209,6 +225,13 @@ mod tests {
         assert_eq!(merged.lengths[2].strokes, Some(12.0));
         assert_eq!(merged.lengths[2].stroke_rate, Some(60.0 * 12.0 / 50.0));
         assert!(swim().merge_next(2).is_none());
+    }
+
+    #[test]
+    fn rests_and_the_pools_length_can_change() {
+        assert_eq!(swim().with_active(1, true).unwrap().distance_m(), 75.0);
+        assert_eq!(swim().with_pool(50.0).unwrap().distance_m(), 100.0);
+        assert!(swim().with_pool(0.0).is_none() && swim().with_active(9, true).is_none());
     }
 
     #[test]

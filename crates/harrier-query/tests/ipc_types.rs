@@ -88,6 +88,7 @@ fn ipc_types() -> Types {
         .register::<harrier_service::processing::StreamView>()
         .register::<harrier_service::edits::EditOp>()
         .register::<harrier_service::edits::EditSummary>()
+        .register::<harrier_service::edits::PoolSwimView>()
         .register::<harrier_service::sources::CopyCleanup>()
         .register::<harrier_service::merge::MergeMode>()
         .register::<harrier_service::merge::MergePlan>()

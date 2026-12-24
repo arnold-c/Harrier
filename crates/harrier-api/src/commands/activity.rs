@@ -8,7 +8,7 @@ use harrier_core::{Activity, ActivityId, Channel, Lap};
 use harrier_metrics::anomalies::Anomaly;
 use harrier_query::RangeStats;
 use harrier_service::calendar::ManualActivity;
-use harrier_service::edits::{EditOp, EditSummary};
+use harrier_service::edits::{EditOp, EditSummary, EditsView, PoolSwimView};
 use harrier_service::processing::StreamView;
 use harrier_store::activities::{ActivityFilter, ActivityPatch};
 use harrier_store::calendar::SearchHit;
@@ -144,6 +144,17 @@ commands! {
         state.lib.save_edits(id)?;
         state.jobs.submit(harrier_service::jobs::Job::Recompute);
         Ok(())
+    }
+
+    /// A pool swim's lengths, with the edits `edits` names (the saved ones
+    /// by default), and those that look miscounted; `null` for an activity
+    /// without lengths.
+    fn activity_pool_swim(
+        state: &Host,
+        id: ActivityId,
+        edits: Option<EditsView>,
+    ) -> AppResult<Option<PoolSwimView>> {
+        Ok(state.lib.pool_swim_view(id, edits.unwrap_or_default())?)
     }
 
     /// Drops an activity's draft, keeping its saved edits.

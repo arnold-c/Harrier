@@ -38,6 +38,12 @@ export const commands = {
 	 *  again.
 	 */
 	activityEditsSave: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("activity_edits_save", { id }, options),
+	/**
+	 *  A pool swim's lengths, with the edits `edits` names (the saved ones
+	 *  by default), and those that look miscounted; `null` for an activity
+	 *  without lengths.
+	 */
+	activityPoolSwim: (id: number, edits: EditsView | null, options?: InvokeOptions) => __TAURI_INVOKE<PoolSwimView | null>("activity_pool_swim", { id, edits }, options),
 	/**  Drops an activity's draft, keeping its saved edits. */
 	activityEditsDiscard: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("activity_edits_discard", { id }, options),
 	rangeStats: (id: number, startS: number, endS: number, options?: InvokeOptions) => __TAURI_INVOKE<RangeStats>("range_stats", { id, startS, endS }, options),
@@ -1575,7 +1581,23 @@ export type EditOp =
  *  carrying on from the distance before it, and moves the distance
  *  after it by as much, so it keeps adding up.
  */
-{ op: "distance_from_speed"; start: number; end: number };
+{ op: "distance_from_speed"; start: number; end: number } | 
+/**
+ *  Makes `swim` a pool swim's lengths, and its speed, distance, stroke
+ *  rate and strokes per length follow them.
+ */
+{ op: "lengths"; swim: PoolSwim } | 
+/**  Splits length `index` in two of half its time: a missed turn. */
+{ op: "split_length"; index: number } | 
+/**
+ *  Makes lengths `index` and `index + 1` one: a turn counted that was
+ *  not.
+ */
+{ op: "merge_lengths"; index: number } | 
+/**  Makes length `index` swum or a rest at the wall. */
+{ op: "length_active"; index: number; active: boolean } | 
+/**  Sets the pool's length, in metres. */
+{ op: "pool_length"; metres: number };
 
 /**  Where an edit to a planned workout goes. */
 export type EditScope = 
@@ -2025,6 +2047,20 @@ export type LastBackup = {
 	 */
 	removed?: number,
 };
+
+export type LengthFlag = {
+	index: number,
+	kind: LengthFlagKind,
+	/**  Its time over its neighbours' median. */
+	ratio: number,
+};
+
+/**  How a length looks miscounted. */
+export type LengthFlagKind = 
+/**  About twice as long as its neighbours: two lengths, to split. */
+"missed_turn" | 
+/**  About half as long: part of a length, to merge with a neighbour. */
+"extra_turn";
 
 /**  What a PMC sums per day. */
 export type Lens = {
@@ -2770,6 +2806,20 @@ export type PmcPoint = {
 	projected?: boolean,
 };
 
+export type PoolSwim = {
+	/**  Metres; none when the file does not say. */
+	pool_m: number | null,
+	lengths: SwimLength[],
+};
+
+/**  A pool swim's lengths in effect, with those that look miscounted. */
+export type PoolSwimView = {
+	swim: PoolSwim,
+	flags: LengthFlag[],
+	/**  Whether these are not the lengths read from the file. */
+	edited: boolean,
+};
+
 export type PowerUnits = "watts" | "watts_per_kg";
 
 /**  Forecast-vs-actual record from `prediction`. */
@@ -3318,6 +3368,24 @@ export type StrengthSet = {
 	rir: number | null,
 	warmup: boolean,
 	duration_s: number | null,
+};
+
+export type SwimLength = {
+	start_s: number,
+	duration_s: number,
+	/**  Swum, rather than a rest at the wall (an idle length). */
+	active: boolean,
+	/**  The stroke the watch saw (freestyle, backstroke, ...); none at rest. */
+	stroke: string | null,
+	/**  Strokes over the length, when the watch counted them. */
+	strokes: number | null,
+	/**  Strokes a minute, when the watch counted them. */
+	stroke_rate: number | null,
+	/**
+	 *  The watch's average speed over it, m/s: the distance of a length
+	 *  when the pool's length is unknown.
+	 */
+	speed: number | null,
 };
 
 /**  System-level load tags attached to a session template. */

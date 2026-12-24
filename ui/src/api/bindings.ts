@@ -2048,6 +2048,7 @@ export type LastBackup = {
 	removed?: number,
 };
 
+/**  A length that looks miscounted, by its place in the swim. */
 export type LengthFlag = {
 	index: number,
 	kind: LengthFlagKind,
@@ -2806,6 +2807,7 @@ export type PmcPoint = {
 	projected?: boolean,
 };
 
+/**  A pool swim's lengths, in order, and the pool's length. */
 export type PoolSwim = {
 	/**  Metres; none when the file does not say. */
 	pool_m: number | null,
@@ -3370,6 +3372,7 @@ export type StrengthSet = {
 	duration_s: number | null,
 };
 
+/**  One length of a pool swim, in seconds after the activity start. */
 export type SwimLength = {
 	start_s: number,
 	duration_s: number,

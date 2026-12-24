@@ -254,7 +254,7 @@ impl Library {
     pub(crate) fn load_part(&self, id: ActivityId) -> Result<Part> {
         Ok(Part {
             activity: self.activity(id)?,
-            streams: self.streams(id, &[])?,
+            streams: self.stored_streams(id)?,
             laps: self.laps(id)?,
             sets: self.sets(id)?,
             test_intervals: self.test_intervals(id)?,

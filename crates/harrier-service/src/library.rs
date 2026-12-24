@@ -286,11 +286,19 @@ impl Library {
         Ok(activities::laps(&self.conn(), id)?)
     }
 
+    /// Every stream of an activity as stored, before the processing rules:
+    /// for building other activities from it, which store what they get.
+    pub fn stored_streams(&self, id: ActivityId) -> Result<Streams> {
+        Ok(harrier_store::streams::load(&self.conn(), id, &[])?)
+    }
+
     /// Loads the requested channels (all stored ones when empty), working
-    /// out derived ones from their sources.
+    /// out derived ones from their sources, as the processing rules make
+    /// them.
     pub fn streams(&self, id: ActivityId, channels: &[Channel]) -> Result<Streams> {
         if channels.is_empty() {
-            return Ok(harrier_store::streams::load(&self.conn(), id, channels)?);
+            let all = harrier_store::streams::load(&self.conn(), id, channels)?;
+            return Ok(self.processing_of(id)?.apply(all));
         }
         let keys: Vec<StreamKey> = channels.iter().map(|c| (*c).into()).collect();
         self.streams_by_key(id, &keys)
@@ -305,7 +313,7 @@ impl Library {
     }
 
     /// Loads the requested channels and fields, working out derived
-    /// channels from their sources.
+    /// channels from their sources, as the processing rules make them.
     pub fn streams_by_key(&self, id: ActivityId, keys: &[StreamKey]) -> Result<Streams> {
         let derived: Vec<Channel> = keys
             .iter()
@@ -314,14 +322,21 @@ impl Library {
                 _ => None,
             })
             .collect();
-        let sources: Vec<StreamKey> = derived
+        let mut sources: Vec<StreamKey> = derived
             .iter()
             .flat_map(|c| c.sources().unwrap_or_default())
             .map(|c| StreamKey::from(*c))
             .filter(|k| !keys.contains(k))
             .collect();
-        let mut s =
+        let processing = self.processing_of(id)?;
+        for k in processing.sources(keys) {
+            if !sources.contains(&k) {
+                sources.push(k);
+            }
+        }
+        let loaded =
             harrier_store::streams::load_keys(&self.conn(), id, &[keys, &sources].concat())?;
+        let mut s = processing.apply(loaded);
         harrier_metrics::derived::add_derived(&mut s, &derived);
         for k in &sources {
             if let StreamKey::Channel(c) = k {

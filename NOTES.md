@@ -747,6 +747,19 @@ cannot be finished from the sandbox.
 - **Smoothing** (`harrier_metrics::smoothing`): centred mean, centred
   median, or an EWMA run forwards then backwards (no lag), never across
   a gap; pinned (edited) samples keep their values.
+- **Processing rules** (Review; `harrier_metrics::processing`, setting
+  `processing`, `harrier_service::processing`): global parameters plus
+  rules by sport, sub-sport and stream, resolved field by field from
+  the most specific (sport + sub-sport + stream, sport + stream, stream,
+  sport + sub-sport, sport, global); longitude follows latitude's rules.
+  Defaults flag anomalies and change nothing. They apply on load in
+  `Library::streams`/`streams_by_key` (before derived channels), so
+  every chart, metric, curve and segment sees them while the store
+  keeps what was read; merges and stacking read `stored_streams`, so
+  they never store processed values. Non-default rules join the metric
+  cache's signature, so any change recomputes every activity (simple
+  rather than per activity; revisit if it is slow on a big library).
+  Moving, grade and derived channels are never processed.
 - **Pace in activity plots**: the panels' `pace` and `gap_pace` keys are
   fetched as `speed` and `gap_speed` and turned into pace in the UI
   (`lib/pace.ts`), after smoothing, on a reversed axis with pace zones.

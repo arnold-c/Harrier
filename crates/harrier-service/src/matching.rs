@@ -637,7 +637,10 @@ impl Library {
     ) -> Result<ImportOutcome> {
         let existing = m.existing;
         let (kept, other) = (self.activity(existing)?, self.activity(incoming)?);
-        let (have, from) = (self.streams(existing, &[])?, self.streams(incoming, &[])?);
+        let (have, from) = (
+            self.stored_streams(existing)?,
+            self.stored_streams(incoming)?,
+        );
         let (channels, fields) = missing_streams(&have, &from);
         let filled = filled_fields(&kept, &other.fields);
         let plan = stacking_plan(existing, incoming, m.offset_s, &have, &from, &filled);

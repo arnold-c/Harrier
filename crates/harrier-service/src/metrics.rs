@@ -34,6 +34,16 @@ impl Library {
         *self.registry.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(registry);
     }
 
+    /// The metric cache's signature: the registry's, and the processing
+    /// rules' when they are not the defaults. A change makes caches stale.
+    fn cache_signature(&self) -> Result<String> {
+        let registry = signature(&self.registry());
+        Ok(match self.processing_signature()? {
+            Some(rules) => format!("{registry}+{rules}"),
+            None => registry,
+        })
+    }
+
     pub fn metric_infos(&self) -> Vec<MetricInfo> {
         self.registry().infos().cloned().collect()
     }
@@ -64,10 +74,11 @@ impl Library {
             .iter()
             .filter_map(|c| Some((*c, curves::mean_max(streams.get(*c)?, *c))))
             .collect();
+        let signature = self.cache_signature()?;
         {
             let conn = self.conn();
             let tx = conn.unchecked_transaction()?;
-            repo::save(&tx, id, &rows, &signature(&registry))?;
+            repo::save(&tx, id, &rows, &signature)?;
             repo::save_curves(&tx, id, &curves)?;
             tx.commit()?;
         }
@@ -79,7 +90,7 @@ impl Library {
     /// Recomputes every stale activity, oldest first, reporting progress as
     /// (done, total). Returns how many were computed.
     pub fn recompute_stale(&self, progress: &mut dyn FnMut(usize, usize)) -> Result<usize> {
-        let sig = signature(&self.registry());
+        let sig = self.cache_signature()?;
         let ids = repo::stale(&self.conn(), self.athlete(), &sig)?;
         let profile = self.profile()?;
         for (i, id) in ids.iter().enumerate() {
@@ -91,7 +102,8 @@ impl Library {
 
     /// Number of activities waiting for metrics.
     pub fn stale_count(&self) -> Result<usize> {
-        Ok(repo::stale(&self.conn(), self.athlete(), &signature(&self.registry()))?.len())
+        let sig = self.cache_signature()?;
+        Ok(repo::stale(&self.conn(), self.athlete(), &sig)?.len())
     }
 }
 

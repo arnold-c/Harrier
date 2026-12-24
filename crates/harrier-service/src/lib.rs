@@ -39,6 +39,7 @@ pub mod planned;
 pub mod planner;
 pub mod plans;
 pub mod plugins;
+pub mod processing;
 mod profile;
 pub mod races;
 mod recordings;

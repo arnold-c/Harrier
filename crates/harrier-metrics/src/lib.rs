@@ -14,6 +14,7 @@ pub mod derived;
 pub mod drift;
 pub mod formulas;
 pub mod pmc;
+pub mod processing;
 pub mod series;
 pub mod smoothing;
 pub mod zones;

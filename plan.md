@@ -622,7 +622,7 @@ One jj revision per step:
   (a Forerunner 945 writes them in batches; reader version 3)
 - [x] import, settings: longest interpolated gap as a setting, 25 s
 - [x] metrics: detectors and smoothers over streams (pure functions)
-- [ ] service: processing rules, their resolution, and applying them on
+- [x] service: processing rules, their resolution, and applying them on
   load, with the metric cache following them
 - [ ] service, api: anomalies of an activity, and the `processing` option
   on stream requests

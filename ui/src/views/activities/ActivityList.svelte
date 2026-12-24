@@ -25,7 +25,7 @@
     type FilterClause,
   } from "../../lib/activity-query";
   import { activitySportColour, activitySportKey, sportDef, sports } from "../../lib/sports.svelte";
-  import { OTHER_SPORT_FILTER, equipmentChoices, equipmentFilter, itemFilter, missingFilter } from "../../lib/equipment";
+  import { OTHER_SPORT_FILTER, equipmentChoices, equipmentFilter, heldNames, itemFilter, missingFilter } from "../../lib/equipment";
   import { equipment } from "../../lib/equipment.svelte";
   import {
     SPORT_COLOURS,
@@ -57,6 +57,7 @@
     dataVersion,
     pickedActivities,
     selectedActivity,
+    showEquipmentInList,
     sportUnits,
   } from "../../state/context";
   import { askConfirm, notify } from "../../lib/ask";
@@ -1221,6 +1222,9 @@
         if (v === "all") activityListLimit.set(null);
         else if (typeof v === "number" && v > 0) activityListLimit.set(Math.round(v));
       });
+      void api.settingsGet("activity_list_equipment").then((v) => {
+        if (typeof v === "boolean") showEquipmentInList.set(v);
+      });
     }
     return onActions({
       "activity-next": () => step(1),
@@ -1789,6 +1793,9 @@
           </div>
           <div class="muted row">
             <span class="grow">{activityTime(a.start_utc, a.tz_offset_s)}</span>
+            {#if $showEquipmentInList && (a.equipment_ids?.length ?? 0) > 0}
+              <span class="gear" title="Equipment">{heldNames(equipment.all, a.equipment_ids).join(", ")}</span>
+            {/if}
             <span>{duration(a.duration_s)}</span>
             {#if a.distance_m}<span>{distance(a.distance_m, $sportUnits(a.sport, a.sub_sport))}</span>{/if}
           </div>
@@ -2358,6 +2365,12 @@
   }
   .sub {
     white-space: nowrap;
+  }
+  .gear {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
   }
   .empty {
     cursor: default;

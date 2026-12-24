@@ -10,7 +10,6 @@
   import AppearanceSettings from "./AppearanceSettings.svelte";
   import ColourThemes from "./ColourThemes.svelte";
   import AutoImportSettings from "./AutoImportSettings.svelte";
-  import BikeLinkSettings from "./BikeLinkSettings.svelte";
   import ChartScripts from "./ChartScripts.svelte";
   import CustomMetrics from "./CustomMetrics.svelte";
   import EquipmentSettings from "./EquipmentSettings.svelte";
@@ -38,7 +37,8 @@
     general: [GeneralSettings, UnitSettings],
     appearance: [AppearanceSettings, ColourThemes],
     sports: [SportSettings],
-    equipment: [EquipmentSettings, BikeLinkSettings],
+    // Bike maintenance's link sits under the bikes (EquipmentSettings).
+    equipment: [EquipmentSettings],
     library: [LibrarySettings],
     import: [AutoImportSettings, GarminSettings, FoodTrackerSettings, MatchSettings],
     // How recordings become an activity's data, wherever they came from:

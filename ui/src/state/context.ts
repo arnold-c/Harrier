@@ -317,6 +317,21 @@ activityListLimit.subscribe((v) => {
   }
 });
 
+const LIST_EQUIPMENT_KEY = "harrier.activityListEquipment.v1";
+
+/** Whether the Activities list shows each activity's equipment (off by default). */
+export const showEquipmentInList: Writable<boolean> = writable(
+  typeof localStorage !== "undefined" && localStorage.getItem(LIST_EQUIPMENT_KEY) === "1",
+);
+showEquipmentInList.subscribe((v) => {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(LIST_EQUIPMENT_KEY, v ? "1" : "0");
+  } catch {
+    // Ignore storage errors.
+  }
+});
+
 export type CpAnchor = "start" | "end";
 const CP_ANCHOR_KEY = "harrier.cpDefaultAnchor.v1";
 

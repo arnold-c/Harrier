@@ -68,6 +68,24 @@ export function slotsFor(items: readonly Equipment[], activity: Holder): Slot[] 
   });
 }
 
+/** Categories to suggest for a sport's equipment, before those in use. */
+const CATEGORY_SUGGESTIONS: Record<Sport, string[]> = {
+  bike: ["bike", "shoes", "helmet", "power meter", "trainer"],
+  run: ["shoes", "insoles"],
+  swim: ["wetsuit", "goggles"],
+  walk: ["shoes", "boots", "poles"],
+  hike: ["boots", "poles", "pack"],
+  row: ["boat", "erg", "oars"],
+  ski: ["skis", "boots", "poles", "bindings"],
+  strength: ["shoes", "belt"],
+  other: [],
+};
+
+/** The categories to offer for a sport's equipment: those in use, then the usual ones. */
+export function categorySuggestions(items: readonly Equipment[], sport: Sport): string[] {
+  return [...new Set([...categoriesOf(items, sport), ...CATEGORY_SUGGESTIONS[sport]])];
+}
+
 /** The categories of a sport's equipment, bikes first. */
 export function categoriesOf(items: readonly Equipment[], sport: Sport): string[] {
   return [...new Set(items.filter((e) => e.sport === sport).map((e) => e.category))].sort(bikeFirst);

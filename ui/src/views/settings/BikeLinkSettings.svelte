@@ -72,7 +72,7 @@
   const read = (e: Event) => (e.target as HTMLInputElement).value;
 </script>
 
-<h3>Bike maintenance</h3>
+<h4>Bike maintenance</h4>
 <FeedbackLine {feedback} />
 <p class="muted">
   Keeps your bikes and each activity's bike in step with a bike maintenance server. Harrier checks it every minute, and sends

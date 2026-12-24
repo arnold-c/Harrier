@@ -21,7 +21,9 @@ import {
   relativeOffsets,
   setJoinGap,
   setRelativeOffset,
+  allStreamsFrom,
   streamSourcesText,
+  streamsFrom,
   suggestGroups,
   tidyLabel,
   traceMeans,
@@ -82,6 +84,19 @@ describe("stream sources", () => {
 
   it("counts the streams from each part, in plan order", () => {
     expect(streamSourcesText(plan({ hr: 2 }), streams, label)).toBe("2 from Existing (GC), 1 from Incoming #2 (FIT)");
+  });
+
+  it("takes every stream a part has from it, leaving those it lacks", () => {
+    const withCadence: MergeStream[] = [...streams, { key: "cadence", unit: "", parts: [1] }];
+    expect(streamsFrom({ hr: 1, cadence: 1 }, withCadence, 2)).toEqual({ hr: 2, power: 2, lat: 2, cadence: 1 });
+    expect(streamsFrom({ hr: 2, power: 2 }, withCadence, 1)).toEqual({ hr: 1, power: 1, lat: 1, cadence: 1 });
+  });
+
+  it("tells when every shared stream already comes from a part", () => {
+    expect(allStreamsFrom(plan({}), streams, 1)).toBe(true);
+    expect(allStreamsFrom(plan({}), streams, 2)).toBe(false);
+    expect(allStreamsFrom(plan({ hr: 2, power: 2, lat: 2 }), streams, 2)).toBe(true);
+    expect(allStreamsFrom(plan({ hr: 2 }), streams, 1)).toBe(false);
   });
 });
 

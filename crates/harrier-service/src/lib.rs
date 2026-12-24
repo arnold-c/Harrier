@@ -55,6 +55,7 @@ pub use import::{DuplicatePolicy, ImportOutcome, ImportReport};
 pub use library::{
     BUNDLE_ID, DATABASE_FILE, Library, adopt_file, app_dir, default_library_dir, library_override,
 };
+pub use recordings::IgnoreList;
 
 /// Errors from service operations.
 #[derive(Debug, thiserror::Error)]

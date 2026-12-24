@@ -213,6 +213,22 @@ export function streamSourcesText(plan: MergePlan, streams: MergeStream[], label
   return counts.map((c) => `${c.count} from ${label(c.id)}`).join(", ");
 }
 
+/**
+ * A Stack's stream sources with every stream part `id` has taken from it;
+ * streams it lacks keep their source.
+ */
+export function streamsFrom(sources: MergePlan["sources"], streams: MergeStream[], id: number): MergePlan["sources"] {
+  const taken = streams.filter((s) => s.parts.includes(id)).map((s) => [String(s.key), id] as const);
+  return { ...sources, ...Object.fromEntries(taken) };
+}
+
+/** Whether every stream part `id` has, and some other part has too, is taken from it. */
+export function allStreamsFrom(plan: MergePlan, streams: MergeStream[], id: number): boolean {
+  return streams
+    .filter((s) => s.parts.length > 1 && s.parts.includes(id))
+    .every((s) => (plan.sources[String(s.key)] ?? s.parts[0]) === id);
+}
+
 /** A Stack's span in seconds, from the earliest part's start to the latest part's end. */
 export function mergedSpan(plan: MergePlan, lengths: number[]): number {
   if (plan.parts.length === 0) return 0;

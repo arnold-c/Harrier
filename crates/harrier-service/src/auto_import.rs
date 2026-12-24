@@ -13,14 +13,14 @@ use harrier_core::{Activity, ActivityId};
 use harrier_import::normalise;
 use harrier_store::activities::{self, Stage};
 use harrier_store::imports::{self, IgnoreReason, IgnoredActivity, IgnoredFile, ImportMatch};
-use harrier_store::{Connection, streams};
+use harrier_store::{Connection, recordings, streams};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::import::insert;
 use crate::jobs::Job;
 use crate::matching::{Resolution, compare, match_by_time, near};
-use crate::recordings::ReadOriginals;
+use crate::recordings::{IgnoreList, Seen};
 use crate::{
     DuplicatePolicy, ImportOutcome, ImportReport, Library, Result, ServiceError, originals,
 };
@@ -291,13 +291,19 @@ impl Library {
             drop(conn);
             let keep = !mode.leave_originals;
             let read = if mode.review {
-                self.stage_bytes(bytes, Some(shown), keep, true)
+                self.stage_bytes(bytes, Some(shown), keep, true, IgnoreList::Applies)
             } else {
-                self.import_bytes_keeping(bytes, Some(shown), DuplicatePolicy::Ask, keep)
-                    .and_then(|reports| match origin {
-                        Origin::Fetched => self.stage_likely_duplicates(bytes, shown, reports),
-                        Origin::Folder => Ok(reports),
-                    })
+                self.import_bytes_keeping(
+                    bytes,
+                    Some(shown),
+                    DuplicatePolicy::Ask,
+                    keep,
+                    IgnoreList::Applies,
+                )
+                .and_then(|reports| match origin {
+                    Origin::Fetched => self.stage_likely_duplicates(bytes, shown, reports),
+                    Origin::Folder => Ok(reports),
+                })
             };
             let unreadable = match &read {
                 Err(ServiceError::Import(_)) => true,
@@ -332,7 +338,7 @@ impl Library {
             return Ok(reports);
         }
         // Activities imported a moment ago are recognised as such.
-        let staged = self.stage_bytes(bytes, Some(shown), true, true)?;
+        let staged = self.stage_bytes(bytes, Some(shown), true, true, IgnoreList::Applies)?;
         Ok(reports
             .into_iter()
             .zip(staged)
@@ -362,19 +368,22 @@ impl Library {
     /// Stores every activity in `bytes` for review, copying the file into
     /// the library when `keep_original`. With `fold`, an activity matching
     /// a library one within the tolerances is folded into it instead.
+    /// Sessions the ignore list holds are left alone where `ignore_list`
+    /// applies.
     pub fn stage_bytes(
         &self,
         bytes: &[u8],
         source_path: Option<&str>,
         keep_original: bool,
         fold: bool,
+        ignore_list: IgnoreList,
     ) -> Result<Vec<ImportReport>> {
         let file = self.read_bytes(bytes, source_path)?;
         let mut reports = Vec::with_capacity(file.activities.len());
-        let mut read = ReadOriginals::default();
+        let mut seen = Seen::new(ignore_list);
         for (i, n) in file.activities.iter().enumerate() {
-            let outcome = match self.stored_file(n, &mut read)? {
-                Some(existing) => ImportOutcome::Duplicate { existing },
+            let outcome = match self.known(n, &mut seen)? {
+                Some(outcome) => outcome,
                 None => self.stage(n, fold)?,
             };
             reports.push(ImportReport {
@@ -537,11 +546,13 @@ impl Library {
     }
 
     /// Puts the file an activity came from in the ignore list, if it has
-    /// one, with what it holds.
+    /// one, with what it holds, and the session it recorded, so a file
+    /// repeating it (a later backup of a lifting app) leaves it alone too.
     pub(crate) fn ignore_file_of(&self, id: ActivityId, reason: IgnoreReason) -> Result<()> {
         let a = self.activity(id)?.fields;
         if let Some(hash) = a.file_hash.as_deref() {
             let hash = originals::whole_file(hash);
+            let recording = self.recording_of(id, &a)?;
             let conn = self.conn();
             imports::ignore(
                 &conn,
@@ -551,6 +562,9 @@ impl Library {
                 reason,
             )?;
             imports::describe(&conn, self.athlete(), hash, Some(&ignored_activity(&a)))?;
+            if let Some(recording) = recording {
+                recordings::ignore(&conn, self.athlete(), &recording, hash)?;
+            }
         }
         Ok(())
     }
@@ -590,7 +604,14 @@ impl Library {
                     entry.path.as_deref().unwrap_or("a known place")
                 ))
             })?;
-        let reports = self.stage_bytes(&bytes, entry.path.as_deref(), false, false)?;
+        // Asked for by hand, so the ignore list does not stop it.
+        let reports = self.stage_bytes(
+            &bytes,
+            entry.path.as_deref(),
+            false,
+            false,
+            IgnoreList::Overlooked,
+        )?;
         self.unignore_file(file_hash)?;
         Ok(reports)
     }
@@ -835,7 +856,13 @@ mod tests {
         let stored = insert(&mut lib.conn(), &n, Stage::Library).unwrap();
 
         let r = lib
-            .stage_bytes(&bytes, Some("edge.fit"), true, false)
+            .stage_bytes(
+                &bytes,
+                Some("edge.fit"),
+                true,
+                false,
+                IgnoreList::Overlooked,
+            )
             .unwrap();
         assert!(
             matches!(r[0].outcome, ImportOutcome::Staged { likely_duplicate: Some(d), .. } if d == stored),

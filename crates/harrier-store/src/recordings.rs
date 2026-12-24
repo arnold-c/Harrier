@@ -1,5 +1,6 @@
 //! What each activity read from a file recorded, as a hash of the activity
-//! as read, so the same session in another file is known.
+//! as read, so the same session in another file is known, and the sessions
+//! the ignore list leaves alone.
 
 use chrono::{DateTime, Utc};
 use harrier_core::{ActivityId, AthleteId};
@@ -27,6 +28,45 @@ pub fn save(conn: &Connection, id: ActivityId, recording: &str, reader_version: 
         params![id, recording, reader_version],
     )?;
     Ok(())
+}
+
+/// What activity `id` recorded, if known.
+pub fn get(conn: &Connection, id: ActivityId) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT recording FROM activity_recording WHERE activity_id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Leaves the session that recorded `recording` alone in any file, as the
+/// ignore list's entry for `file_hash` (which must exist) says.
+pub fn ignore(
+    conn: &Connection,
+    athlete: AthleteId,
+    recording: &str,
+    file_hash: &str,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO ignored_recording (athlete_id, recording, file_hash) VALUES (?1, ?2, ?3)
+         ON CONFLICT (athlete_id, recording) DO UPDATE SET file_hash = excluded.file_hash",
+        params![athlete, recording, file_hash],
+    )?;
+    Ok(())
+}
+
+/// Whether the session that recorded `recording` is left alone.
+pub fn is_ignored(conn: &Connection, athlete: AthleteId, recording: &str) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM ignored_recording WHERE athlete_id = ?1 AND recording = ?2",
+            params![athlete, recording],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
 }
 
 /// An activity in the library, the review list or a merge that recorded

@@ -18,7 +18,9 @@ A session Harrier has read before, exactly as read, is never offered
 again — whether it comes in the same file or another one. A lifting
 app's backup that repeats your whole history each time only brings in
 the sessions that are new or changed. Sessions waiting for review or
-hidden in a merge count as held too.
+hidden in a merge count as held too, and a session you skipped for good
+or deleted stays out of later files the auto-import reads, until you
+allow its file again under **Settings → Import → Ignored files**.
 
 ## Matching by time
 

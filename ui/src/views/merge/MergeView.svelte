@@ -31,6 +31,8 @@
     setJoinGap,
     setRelativeOffset,
     streamSourcesText,
+    streamsFrom,
+    allStreamsFrom,
     unionBounds,
   } from "../../lib/merge";
   import SplitView from "../../layout/SplitView.svelte";
@@ -237,6 +239,16 @@
     if (plan) plan = { ...plan, sources: { ...plan.sources, [key]: id } };
   }
 
+  /** Takes every stream part `id` has from it. */
+  function takeAllStreams(id: number) {
+    if (plan && setup) plan = { ...plan, sources: streamsFrom(plan.sources, setup.streams, id) };
+  }
+
+  /** The parts sharing a stream with another, which the Streams section can take every stream from. */
+  const streamChoices = $derived(
+    setup?.activities.filter((a) => setup?.streams.some((s) => s.parts.length > 1 && s.parts.includes(a.id))) ?? [],
+  );
+
   function choiceKey(c: MergeFieldChoice | undefined, fallbackId: number): string {
     if (!c) return `part:${fallbackId}`;
     return c.kind === "combine" ? "combine" : `part:${c.activity}`;
@@ -261,12 +273,7 @@
     for (const f of setup.fields ?? []) {
       field_choices[f.field] = { kind: "part", activity: partId };
     }
-    const sources = { ...plan.sources };
-    if (mode === "combine") {
-      for (const s of setup.streams) {
-        if (s.parts.includes(partId)) sources[String(s.key)] = partId;
-      }
-    }
+    const sources = mode === "combine" ? streamsFrom(plan.sources, setup.streams, partId) : plan.sources;
     const lapOpt = laps.find((o) => o.source.kind === "part" && o.source.activity === partId);
     plan = {
       ...plan,
@@ -683,6 +690,19 @@
                     — {streamSourcesText(plan, setup.streams, (id) => partShortLabels.get(id) ?? "a part")}
                   </span>
                 </summary>
+                {#if streamChoices.length > 1}
+                  <div class="row whole-file">
+                    {#each streamChoices as a (a.id)}
+                      <button
+                        disabled={busy || allStreamsFrom(plan, setup.streams, a.id)}
+                        onclick={() => takeAllStreams(a.id)}
+                        title={`Take every stream ${partShortLabels.get(a.id)} has from it`}
+                      >
+                        All from {partShortLabels.get(a.id)}
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
                 <table>
                   <tbody>
                     {#each setup.streams as s (s.key)}

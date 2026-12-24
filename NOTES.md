@@ -380,10 +380,14 @@ cannot be finished from the sandbox.
   or whose recording an older reader made, get theirs from the original
   (`<hash>#<index>` picks the activity) when a new one starts in the
   same second; each original is parsed once per import
-  (`ReadOriginals`). Re-reading an activity updates its recording. Not
-  yet: a session whose activity was deleted or skipped for good is
-  offered again by a later backup (the ignore list holds the old
-  backup's whole-file hash).
+  (`Seen`). Re-reading an activity updates its recording.
+  `ignore_file_of` also puts the activity's recording in
+  `ignored_recording`, tied to its file's ignore-list entry (removed with
+  it when the file is allowed again), so a session skipped for good,
+  merged and deleted, or deleted is `ignored` in any later file. Only
+  where the ignore list applies (`IgnoreList::Applies`: the auto-import
+  and the GoldenCheetah import); imports by hand and "Review again" pass
+  `Overlooked`.
 - **Auto-import** (Review): Settings → Import watches any number of
   folders (recursively; setting `auto_import`). With review on (the
   default) new files are **staged**: stored as activities with
@@ -592,7 +596,8 @@ cannot be finished from the sandbox.
   and the map can check them; the side panel edits offsets (Combine:
   start relative to the base; Join: gap before each part) with nudges,
   draws the shared stream of the base and the focused part where they
-  are placed, and picks each stream's source. Rebuilding a preview keeps
+  are placed, and picks each stream's source (or every stream from one
+  part at once: "All from …", `streamsFrom`). Rebuilding a preview keeps
   edits made on it. Previews are discarded on cancel and at start-up.
   Switching mode (action `merge-mode-toggle`, Tab by default, not while
   typing in a field) suggests a new plan and previews it at once.

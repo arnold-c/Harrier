@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use harrier_core::{ActivityId, Channel, RawPart, Streams};
-use harrier_import::{Normalised, normalise};
+use harrier_import::{NormaliseOptions, Normalised, normalise_with};
 use harrier_store::activities::Stage;
 use harrier_store::imports::{self, MatchKind};
 use harrier_store::{Connection, activities, streams};
@@ -14,6 +14,9 @@ use specta::Type;
 use crate::matching::Resolution;
 use crate::recordings::{IgnoreList, Seen};
 use crate::{Library, Result, ServiceError, originals};
+
+/// Setting holding the [`NormaliseOptions`].
+pub const NORMALISE_SETTING: &str = "normalise";
 
 /// What to do when an activity is a recording of the same session as one
 /// already stored (see [`crate::matching`]) but not close enough to fold
@@ -322,16 +325,27 @@ impl Library {
         }
     }
 
+    /// How samples become 1 Hz streams, as set.
+    pub fn normalise_options(&self) -> Result<NormaliseOptions> {
+        Ok(match self.setting(NORMALISE_SETTING)? {
+            Some(v) => {
+                serde_json::from_value(v).map_err(|e| ServiceError::Invalid(e.to_string()))?
+            }
+            None => NormaliseOptions::default(),
+        })
+    }
+
     /// Parses and normalises every activity in `bytes`, ready to store.
     pub(crate) fn read_bytes(&self, bytes: &[u8], source_path: Option<&str>) -> Result<ReadFile> {
         let file_hash = originals::hash(bytes);
         let (format, raws) = harrier_import::parse(bytes)?;
         let many = raws.len() > 1;
+        let options = self.normalise_options()?;
         let activities = raws
             .iter()
             .enumerate()
             .map(|(i, raw)| {
-                let mut n = normalise(raw);
+                let mut n = normalise_with(raw, &options);
                 n.activity.athlete_id = self.athlete();
                 n.activity.file_hash = Some(if many {
                     format!("{file_hash}#{i}")
@@ -538,6 +552,7 @@ pub fn collect_files(paths: &[impl AsRef<Path>]) -> Result<Vec<std::path::PathBu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use harrier_import::normalise;
     use harrier_store::activities::ActivityFilter;
     use std::path::PathBuf;
 

@@ -1,16 +1,37 @@
 //! Turns a [`RawActivity`] into 1 Hz streams and a summary row.
 //!
-//! Gaps longer than [`MAX_GAP_S`] (timer pauses, dropouts) become `NaN` and a
-//! zero in the `moving` mask, never zeros in the data.
+//! Gaps longer than [`NormaliseOptions::max_gap_s`] (timer pauses,
+//! dropouts) become `NaN` and a zero in the `moving` mask, never zeros in
+//! the data.
 
 use chrono::{Duration, Local, Offset, Timelike};
 use harrier_core::geo::{ascent_with_hysteresis, haversine_m};
 use harrier_core::{
     Channel, Lap, NewActivity, RawActivity, RawField, RawSample, RawSet, Sport, Streams,
 };
+use serde::{Deserialize, Serialize};
+use specta::Type;
 
-/// Longest gap between samples that is interpolated across, in seconds.
-pub const MAX_GAP_S: f64 = 15.0;
+/// Longest gap between samples that is interpolated across by default, in
+/// seconds.
+pub const DEFAULT_MAX_GAP_S: f64 = 15.0;
+
+/// How samples become 1 Hz streams.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[serde(default)]
+pub struct NormaliseOptions {
+    /// Longest gap between samples that is interpolated across, in
+    /// seconds; longer gaps are left as gaps.
+    pub max_gap_s: f64,
+}
+
+impl Default for NormaliseOptions {
+    fn default() -> Self {
+        Self {
+            max_gap_s: DEFAULT_MAX_GAP_S,
+        }
+    }
+}
 /// Hysteresis for ascent when the file gives no total, in metres.
 pub const ASCENT_HYSTERESIS_M: f64 = 3.0;
 
@@ -40,7 +61,12 @@ pub fn recording(raw: &RawActivity) -> String {
     hex::encode(hasher.finalize())
 }
 
+/// Normalises with the default options.
 pub fn normalise(raw: &RawActivity) -> Normalised {
+    normalise_with(raw, &NormaliseOptions::default())
+}
+
+pub fn normalise_with(raw: &RawActivity, options: &NormaliseOptions) -> Normalised {
     let mut samples: Vec<RawSample> = raw.samples.clone();
     samples.sort_by(|a, b| a.t.total_cmp(&b.t));
     // Some files log a few samples before the session start; move the start
@@ -49,8 +75,8 @@ pub fn normalise(raw: &RawActivity) -> Normalised {
     samples.iter_mut().for_each(|s| s.t -= shift);
     let start_utc = raw.start_utc + Duration::milliseconds((shift * 1000.0) as i64);
 
-    let mut streams = build_streams(&samples, raw.sport);
-    add_fields(&mut streams, &raw.fields, shift);
+    let mut streams = build_streams(&samples, raw.sport, options.max_gap_s);
+    add_fields(&mut streams, &raw.fields, shift, options.max_gap_s);
     let len = streams.len();
     let tz_offset_s = raw.tz_offset_s.unwrap_or_else(|| {
         start_utc
@@ -182,7 +208,7 @@ fn points(
         .collect()
 }
 
-fn build_streams(samples: &[RawSample], sport: Sport) -> Streams {
+fn build_streams(samples: &[RawSample], sport: Sport, max_gap_s: f64) -> Streams {
     let Some(last) = samples.last() else {
         return Streams::new(0);
     };
@@ -226,7 +252,7 @@ fn build_streams(samples: &[RawSample], sport: Sport) -> Streams {
     let mut streams = Streams::new(len);
     let mut present = vec![false; len];
     for (channel, pts) in raw_channels.into_iter().filter(|(_, p)| !p.is_empty()) {
-        let values = resample(&pts, len);
+        let values = resample(&pts, len, max_gap_s);
         for (p, v) in present.iter_mut().zip(&values) {
             *p |= v.is_finite();
         }
@@ -250,7 +276,7 @@ fn build_streams(samples: &[RawSample], sport: Sport) -> Streams {
 /// Resamples each field like a channel. Fields outside the samples' span
 /// are cut to it; a field named like a channel gets a `(file)` suffix so
 /// the two stay apart.
-fn add_fields(streams: &mut Streams, fields: &[RawField], shift: f64) {
+fn add_fields(streams: &mut Streams, fields: &[RawField], shift: f64, max_gap_s: f64) {
     let len = streams.len();
     for f in fields {
         let mut pts: Points = f
@@ -260,7 +286,7 @@ fn add_fields(streams: &mut Streams, fields: &[RawField], shift: f64) {
             .filter(|(_, v)| v.is_finite())
             .collect();
         pts.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let values = resample(&pts, len);
+        let values = resample(&pts, len, max_gap_s);
         if !values.iter().any(|v| v.is_finite()) {
             continue;
         }
@@ -299,8 +325,8 @@ fn gps_points(samples: &[RawSample], max_speed: f64) -> (Points, Points) {
 }
 
 /// Linear interpolation onto whole seconds `0..len`, with `NaN` across gaps
-/// longer than [`MAX_GAP_S`].
-pub fn resample(points: &[(f64, f64)], len: usize) -> Vec<f32> {
+/// longer than `max_gap_s`.
+pub fn resample(points: &[(f64, f64)], len: usize, max_gap_s: f64) -> Vec<f32> {
     let mut out = vec![f32::NAN; len];
     let mut k = 0;
     for (i, slot) in out.iter_mut().enumerate() {
@@ -315,7 +341,7 @@ pub fn resample(points: &[(f64, f64)], len: usize) -> Vec<f32> {
             *slot = va as f32;
         } else if ta < t {
             if let Some(&(tb, vb)) = points.get(k + 1) {
-                if tb - ta <= MAX_GAP_S {
+                if tb - ta <= max_gap_s {
                     *slot = (va + (vb - va) * (t - ta) / (tb - ta)) as f32;
                 }
             } else if t - ta < 1.0 {
@@ -474,7 +500,7 @@ mod tests {
     #[test]
     fn resamples_and_breaks_long_gaps() {
         let pts = [(0.0, 100.0), (2.0, 120.0), (40.0, 150.0)];
-        let v = resample(&pts, 41);
+        let v = resample(&pts, 41, DEFAULT_MAX_GAP_S);
         assert_eq!(&v[..3], &[100.0, 110.0, 120.0]);
         assert!(v[3].is_nan() && v[39].is_nan());
         assert_eq!(v[40], 150.0);

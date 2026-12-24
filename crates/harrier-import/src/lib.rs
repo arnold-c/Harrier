@@ -20,7 +20,7 @@ mod xml;
 use harrier_core::RawActivity;
 
 pub use detect::{Format, detect, unwrap_gzip};
-pub use normalise::{Normalised, normalise, recording};
+pub use normalise::{NormaliseOptions, Normalised, normalise, normalise_with, recording};
 
 /// A file written for another app, and what it could not carry over.
 #[derive(Debug, Clone, PartialEq)]

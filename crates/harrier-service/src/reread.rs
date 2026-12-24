@@ -7,7 +7,7 @@
 //! watched folders are read where they are, if still there.
 
 use harrier_core::{Activity, ActivityId, Sport};
-use harrier_import::{Normalised, POOL_LENGTH_TIMES, READER_VERSION, normalise};
+use harrier_import::{Normalised, POOL_LENGTH_TIMES, READER_VERSION, normalise_with};
 use harrier_store::{activities, merges, streams};
 
 use crate::import::merge_streams;
@@ -144,7 +144,8 @@ impl Library {
         let index = crate::originals::index_in_file(stored)?;
         let bytes = self.original_bytes(stored, a.fields.source_path.as_deref())?;
         let (_, raws) = harrier_import::parse(&bytes).ok()?;
-        Some(normalise(raws.get(index)?))
+        let options = self.normalise_options().ok()?;
+        Some(normalise_with(raws.get(index)?, &options))
     }
 }
 

@@ -18,6 +18,11 @@ export const commands = {
 	 */
 	activitiesReread: (ids: number[], options?: InvokeOptions) => __TAURI_INVOKE<number>("activities_reread", { ids }, options),
 	createManualActivity: (activity: ManualActivity, options?: InvokeOptions) => __TAURI_INVOKE<number>("create_manual_activity", { activity }, options),
+	/**
+	 *  The stretches of an activity's streams that look wrong, under the
+	 *  processing rules as set, or `processing`'s.
+	 */
+	activityAnomalies: (id: number, processing: StreamProcessing | null, options?: InvokeOptions) => __TAURI_INVOKE<Anomaly[]>("activity_anomalies", { id, processing }, options),
 	rangeStats: (id: number, startS: number, endS: number, options?: InvokeOptions) => __TAURI_INVOKE<RangeStats>("range_stats", { id, startS, endS }, options),
 	testIntervalAddRange: (id: number, startS: number, endS: number, options?: InvokeOptions) => __TAURI_INVOKE<TestInterval>("test_interval_add_range", { id, startS, endS }, options),
 	testIntervalAddLap: (id: number, lap: number, options?: InvokeOptions) => __TAURI_INVOKE<TestInterval>("test_interval_add_lap", { id, lap }, options),
@@ -65,6 +70,13 @@ export const commands = {
 	/**  How imported activities are matched to library activities. */
 	matchOptionsGet: (options?: InvokeOptions) => __TAURI_INVOKE<MatchOptions>("match_options_get", undefined, options),
 	matchOptionsSet: (matchOptions: MatchOptions, options?: InvokeOptions) => __TAURI_INVOKE<null>("match_options_set", { matchOptions }, options),
+	/**
+	 *  The processing rules: what is flagged, filled and smoothed in which
+	 *  streams of which sports.
+	 */
+	processingOptionsGet: (options?: InvokeOptions) => __TAURI_INVOKE<ProcessingOptions>("processing_options_get", undefined, options),
+	/**  Saves the processing rules and computes metrics again with them. */
+	processingOptionsSet: (processingOptions: ProcessingOptions, options?: InvokeOptions) => __TAURI_INVOKE<null>("processing_options_set", { processingOptions }, options),
 	/**  How files' samples become 1 Hz streams: the longest gap filled. */
 	normaliseOptionsGet: (options?: InvokeOptions) => __TAURI_INVOKE<NormaliseOptions>("normalise_options_get", undefined, options),
 	/**  Sets how files read from now on become 1 Hz streams. */
@@ -784,6 +796,37 @@ export type AppError = {
 	message: string,
 };
 
+/**  A stretch of one stream that looks wrong: seconds `start..end`. */
+export type Anomaly = {
+	channel: StreamChannel,
+	start: number,
+	/**  The second after the last flagged one. */
+	end: number,
+	kind: AnomalyKind,
+};
+
+/**  Why a stretch of samples looks wrong. */
+export type AnomalyKind = 
+/**  Outside what the sport makes possible. */
+"out_of_range" | 
+/**  Far from the median of the samples around it. */
+"spike" | 
+/**
+ *  Changed faster than a body or a device can, or a position far from
+ *  the fixes either side of it.
+ */
+"jump" | 
+/**  The same value for longer than the stream holds one. */
+"stuck" | 
+/**  A drop to zero between values, as when a sensor drops out. */
+"dropout" | 
+/**  Distance going backwards. */
+"backwards" | 
+/**  Speed that disagrees with the change in distance. */
+"speed_distance" | 
+/**  Heart rate following cadence, as optical sensors can lock onto it. */
+"cadence_lock";
+
 /**  Athlete settings. */
 export type Athlete = {
 	id: number,
@@ -1337,7 +1380,12 @@ export type DataRequest =
  *  1 Hz channels and fields, optionally windowed on the x axis and
  *  downsampled. `channels` takes channel names and field keys alike.
  */
-{ kind: "streams"; activity: number; channels: StreamKey[]; x_axis?: XAxis; window?: [number, number] | null; max_points?: number | null; units?: PowerUnits } | { kind: "metric-series"; metric: string; aggregation?: Aggregation; stat?: Stat; sports?: Sport[]; from?: string | null; to?: string | null } | { kind: "activities"; filter?: ActivityFilter; metrics?: string[] } | { kind: "pmc"; 
+{ kind: "streams"; activity: number; channels: StreamKey[]; x_axis?: XAxis; window?: [number, number] | null; max_points?: number | null; units?: PowerUnits; 
+/**
+ *  The processing rules as set (the default), none, or rules to
+ *  preview.
+ */
+processing?: StreamProcessing } | { kind: "metric-series"; metric: string; aggregation?: Aggregation; stat?: Stat; sports?: Sport[]; from?: string | null; to?: string | null } | { kind: "activities"; filter?: ActivityFilter; metrics?: string[] } | { kind: "pmc"; 
 /**  "bike", "run", "lift", "combined", or a custom lens. */
 lens: LensSpec; from: string; to: string; constants?: PmcConstants | null; 
 /**  Scale for session-RPE in built-in lenses; default 1. */
@@ -1600,6 +1648,13 @@ export type FieldInfo = {
 	key: string,
 	unit: string,
 };
+
+/**  What is done with anomalies found. */
+export type FixMode = 
+/**  Flagged for review only. */
+"flag" | 
+/**  Filled in with a straight line between the samples either side. */
+"fill";
 
 /**  Food tracker options. */
 export type FoodTracker = {
@@ -2705,6 +2760,37 @@ export type PreviewStep = {
 
 export type Priority = "A" | "B" | "C";
 
+/**  The global settings and the rules over them. */
+export type ProcessingOptions = {
+	global?: ProcessingParams,
+	rules?: ProcessingRule[],
+};
+
+/**  What a rule sets. Unset fields come from less specific rules. */
+export type ProcessingParams = {
+	/**  Whether anomalies are looked for. */
+	detect?: boolean | null,
+	/**
+	 *  Robust standard deviations from the local median before a sample
+	 *  is a spike; lower finds more.
+	 */
+	sensitivity?: number | null,
+	fix?: FixMode | null,
+	smoothing?: Smoothing | null,
+};
+
+/**
+ *  A rule for activities of a sport (and sub-sport), a stream, or both.
+ *  A rule naming neither is not allowed: the global settings are that.
+ */
+export type ProcessingRule = {
+	sport: Sport | null,
+	/**  Only with a sport. */
+	sub_sport: string | null,
+	channel: StreamChannel | null,
+	params: ProcessingParams,
+};
+
 export type RangeStats = {
 	start_s: number,
 	end_s: number,
@@ -3003,6 +3089,27 @@ export type SetRow = {
 
 export type Severity = "info" | "warning";
 
+/**  How a stream is smoothed. */
+export type SmoothMethod = 
+/**  Left as it is. */
+"none" | 
+/**  The mean of a centred window. */
+"mean" | 
+/**  The median of a centred window, which keeps steps sharp. */
+"median" | 
+/**
+ *  An exponentially weighted mean run forwards then backwards, so it
+ *  lags neither way. The window is its time constant.
+ */
+"ewma";
+
+/**  A smoothing method and its window. */
+export type Smoothing = {
+	method: SmoothMethod,
+	/**  Seconds the window spans (the time constant, for `ewma`). */
+	window_s: number,
+};
+
 /**  Solver backend selection. */
 export type SolverMode = "milp" | "beam_search";
 
@@ -3105,6 +3212,15 @@ export type StreamDiff = {
  *  is also a list of stream keys.
  */
 export type StreamKey = StreamChannel | string;
+
+/**  Which rules shape streams as they load. */
+export type StreamProcessing = 
+/**  The rules as set. */
+{ type: "processed" } | 
+/**  None: the streams as stored. */
+{ type: "unprocessed" } | 
+/**  These rules instead of those set, to preview them. */
+{ type: "trial"; options: ProcessingOptions };
 
 export type StrengthMeasure = 
 /**  Best Epley e1RM of the session. */

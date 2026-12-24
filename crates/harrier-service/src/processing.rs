@@ -2,10 +2,26 @@
 //! kept as the `processing` setting and applied to streams as they load.
 
 use harrier_core::{ActivityId, Channel, Sport, StreamKey, Streams};
+use harrier_metrics::anomalies::{self, Anomaly};
 use harrier_metrics::processing::{Pinned, ProcessingOptions, process};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use specta::Type;
 
 use crate::{Library, Result, ServiceError};
+
+/// Which rules shape streams as they load.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum StreamProcessing {
+    /// The rules as set.
+    #[default]
+    Processed,
+    /// None: the streams as stored.
+    Unprocessed,
+    /// These rules instead of those set, to preview them.
+    Trial { options: ProcessingOptions },
+}
 
 /// Setting holding the [`ProcessingOptions`].
 pub const SETTING: &str = "processing";
@@ -53,10 +69,23 @@ impl Library {
         Ok(Some(hex::encode(&Sha256::digest(json.as_bytes())[..8])))
     }
 
-    /// What processing does to activity `id`: nothing when the rules
+    /// The rules `how` names.
+    fn rules(&self, how: &StreamProcessing) -> Result<ProcessingOptions> {
+        Ok(match how {
+            StreamProcessing::Processed => self.processing_options()?,
+            StreamProcessing::Unprocessed => ProcessingOptions::default(),
+            StreamProcessing::Trial { options } => options.clone(),
+        })
+    }
+
+    /// What processing `how` does to activity `id`: nothing when the rules
     /// change none of its streams.
-    pub(crate) fn processing_of(&self, id: ActivityId) -> Result<Processing> {
-        let options = self.processing_options()?;
+    pub(crate) fn processing_of(
+        &self,
+        id: ActivityId,
+        how: &StreamProcessing,
+    ) -> Result<Processing> {
+        let options = self.rules(how)?;
         if options.is_default() {
             return Ok(Processing(None));
         }
@@ -68,6 +97,26 @@ impl Library {
                 a.sub_sport,
             )),
         ))
+    }
+
+    /// The anomalies of activity `id` its streams as stored show, for the
+    /// streams whose rules (`how`'s) look for them, in order of time.
+    pub fn anomalies(&self, id: ActivityId, how: &StreamProcessing) -> Result<Vec<Anomaly>> {
+        let options = self.rules(how)?;
+        let a = self.activity(id)?.fields;
+        let s = self.stored_streams(id)?;
+        let mut found: Vec<Anomaly> = anomalies::DETECTED
+            .iter()
+            .flat_map(|c| {
+                let r = options.resolve(a.sport, a.sub_sport.as_deref(), *c);
+                match r.detect {
+                    true => anomalies::detect(&s, a.sport, *c, r.sensitivity),
+                    false => Vec::new(),
+                }
+            })
+            .collect();
+        found.sort_by_key(|x| (x.start, x.end));
+        Ok(found)
     }
 }
 
@@ -123,6 +172,49 @@ mod tests {
             }],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn anomalies_follow_the_rules_that_look_for_them() {
+        harrier_fixtures::require!(RIDE);
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let path = harrier_fixtures::path(RIDE);
+        let crate::ImportOutcome::Imported { id } =
+            lib.import_file(&path, crate::DuplicatePolicy::Ask)[0].outcome
+        else {
+            panic!()
+        };
+        let found = lib.anomalies(id, &StreamProcessing::Processed).unwrap();
+        assert!(
+            found.iter().any(|a| a.channel == Channel::Speed),
+            "{found:?}"
+        );
+        assert!(found.windows(2).all(|w| w[0].start <= w[1].start));
+
+        let trial = |options| StreamProcessing::Trial { options };
+        let no_speed = ProcessingOptions {
+            rules: vec![ProcessingRule {
+                sport: None,
+                sub_sport: None,
+                channel: Some(Channel::Speed),
+                params: ProcessingParams {
+                    detect: Some(false),
+                    ..Default::default()
+                },
+            }],
+            ..Default::default()
+        };
+        let without = lib.anomalies(id, &trial(no_speed)).unwrap();
+        assert!(!without.is_empty() && without.iter().all(|a| a.channel != Channel::Speed));
+        let none = ProcessingOptions {
+            global: ProcessingParams {
+                detect: Some(false),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!(lib.anomalies(id, &trial(none)).unwrap().is_empty());
     }
 
     #[test]

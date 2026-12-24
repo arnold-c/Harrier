@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use harrier_import::NormaliseOptions;
+use harrier_metrics::processing::ProcessingOptions;
 use harrier_service::DuplicatePolicy;
 use harrier_service::auto_import::AutoImport;
 use harrier_service::backup::{BACKUP_FOLDER_SETTING, BackupOptions, BackupStatus};
@@ -119,6 +120,22 @@ commands! {
     /// How files' samples become 1 Hz streams: the longest gap filled.
     fn normalise_options_get(state: &Host) -> AppResult<NormaliseOptions> {
         Ok(state.lib.normalise_options()?)
+    }
+
+    /// The processing rules: what is flagged, filled and smoothed in which
+    /// streams of which sports.
+    fn processing_options_get(state: &Host) -> AppResult<ProcessingOptions> {
+        Ok(state.lib.processing_options()?)
+    }
+
+    /// Saves the processing rules and computes metrics again with them.
+    fn processing_options_set(
+        state: &Host,
+        processing_options: ProcessingOptions,
+    ) -> AppResult<()> {
+        state.lib.set_processing_options(&processing_options)?;
+        state.jobs.submit(Job::Recompute);
+        Ok(())
     }
 
     /// Sets how files read from now on become 1 Hz streams.

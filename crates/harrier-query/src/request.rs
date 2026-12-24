@@ -13,6 +13,7 @@ use harrier_metrics::cp::CpFit;
 use harrier_metrics::pmc::{Lens, LoadModel, PmcConstants, PmcPoint};
 use harrier_service::load::{CpFitSpan, KalmanCpPoint, MeanMaxCurve};
 use harrier_service::planner::{CapacitySeries, PlanVsActualDay};
+use harrier_service::processing::StreamProcessing;
 use harrier_service::segments::SegmentInfo;
 use harrier_service::strength::{StrengthMeasure, StrengthPoint};
 use harrier_store::activities::ActivityFilter;
@@ -94,6 +95,10 @@ pub enum DataRequest {
         max_points: Option<u32>,
         #[serde(default)]
         units: PowerUnits,
+        /// The processing rules as set (the default), none, or rules to
+        /// preview.
+        #[serde(default)]
+        processing: StreamProcessing,
     },
     MetricSeries {
         metric: String,

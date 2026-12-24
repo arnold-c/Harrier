@@ -5,8 +5,10 @@ use std::collections::BTreeMap;
 
 use harrier_core::strength::StrengthSet;
 use harrier_core::{Activity, ActivityId, Channel, Lap};
+use harrier_metrics::anomalies::Anomaly;
 use harrier_query::RangeStats;
 use harrier_service::calendar::ManualActivity;
+use harrier_service::processing::StreamProcessing;
 use harrier_store::activities::{ActivityFilter, ActivityPatch};
 use harrier_store::calendar::SearchHit;
 use harrier_store::cp::TestInterval;
@@ -107,6 +109,16 @@ commands! {
         activity: ManualActivity,
     ) -> AppResult<ActivityId> {
         Ok(state.lib.create_manual_activity(&activity)?)
+    }
+
+    /// The stretches of an activity's streams that look wrong, under the
+    /// processing rules as set, or `processing`'s.
+    fn activity_anomalies(
+        state: &Host,
+        id: ActivityId,
+        processing: Option<StreamProcessing>,
+    ) -> AppResult<Vec<Anomaly>> {
+        Ok(state.lib.anomalies(id, &processing.unwrap_or_default())?)
     }
 
     fn range_stats(

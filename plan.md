@@ -624,7 +624,7 @@ One jj revision per step:
 - [x] metrics: detectors and smoothers over streams (pure functions)
 - [x] service: processing rules, their resolution, and applying them on
   load, with the metric cache following them
-- [ ] service, api: anomalies of an activity, and the `processing` option
+- [x] service, api: anomalies of an activity, and the `processing` option
   on stream requests
 - [ ] store, service: edit overlay with draft, save and revert
 - [ ] ui: processing settings with preview

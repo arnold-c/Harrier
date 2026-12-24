@@ -164,14 +164,16 @@ cannot be finished from the sandbox.
    processing and editing). The Rust was tested in the sandbox; the UI
    was not (no rolldown native binding), and `bindings.ts` was patched
    by hand from the `ipc_types` export (`NormaliseOptions`,
-   `normaliseOptionsGet`/`Set`).
+   `normaliseOptionsGet`/`Set`; then `ProcessingOptions` and its types,
+   `Anomaly`, `StreamProcessing`, `activityAnomalies`,
+   `processingOptionsGet`/`Set`, and `processing` on streams requests).
    - `just bindings` (should leave `bindings.ts` as patched, apart from
      ordering), then `yarn test`.
    - Settings → Import → Reading files: the gap reads 25 s, saves, and
      refuses 0. Pool swims read before reader version 3 are re-read at
      start-up; a Forerunner 945 swim should now show its real pace.
-   - jj: `xozunsmn` is an empty revision left by a `jj new` that raced
-     a describe: `jj abandon xozunsmn`.
+   - jj: `xozunsmn` and `wrqwopyu` are empty revisions left by `jj new`
+     racing a describe: `jj abandon xozunsmn wrqwopyu`.
 
 ## Layout and naming
 
@@ -760,6 +762,11 @@ cannot be finished from the sandbox.
   cache's signature, so any change recomputes every activity (simple
   rather than per activity; revisit if it is slow on a big library).
   Moving, grade and derived channels are never processed.
+  `streams` data requests take `processing`: `processed` (default),
+  `unprocessed`, or `trial` with options to preview, so any chart can
+  show before and after. `activity_anomalies` lists an activity's
+  anomalies from its stored streams under the rules set or a trial;
+  `processing_options_set` queues a recompute.
 - **Pace in activity plots**: the panels' `pace` and `gap_pace` keys are
   fetched as `speed` and `gap_speed` and turned into pace in the UI
   (`lib/pace.ts`), after smoothing, on a reversed axis with pace zones.

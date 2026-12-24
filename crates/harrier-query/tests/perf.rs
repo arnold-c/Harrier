@@ -83,6 +83,7 @@ fn opening_a_six_hour_ride() {
             window: None,
             max_points: Some(3000),
             units: Default::default(),
+            processing: Default::default(),
         },
     };
     let bytes = harrier_query::binary::encode(harrier_query::resolve_all(&lib, &[req]));

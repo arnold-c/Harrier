@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use chrono::{Datelike, Days, NaiveDate};
 use harrier_core::{Channel, StreamKey};
 use harrier_metrics::pmc::Lens;
+use harrier_service::processing::StreamProcessing;
 use harrier_service::{Library, ServiceError};
 
 use crate::lttb;
@@ -44,14 +45,18 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
             window,
             max_points,
             units,
+            processing,
         } => streams(
             lib,
             *activity,
             channels,
-            *x_axis,
-            *window,
-            max_points.unwrap_or(DEFAULT_MAX_POINTS),
-            *units,
+            StreamShape {
+                x_axis: *x_axis,
+                window: *window,
+                max_points: max_points.unwrap_or(DEFAULT_MAX_POINTS),
+                units: *units,
+            },
+            processing,
         )?,
         DataRequest::MetricSeries {
             metric,
@@ -340,20 +345,32 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
     })
 }
 
-fn streams(
-    lib: &Library,
-    activity: i64,
-    channels: &[StreamKey],
+/// How a streams request lays its series out.
+struct StreamShape {
     x_axis: XAxis,
     window: Option<[f64; 2]>,
     max_points: u32,
     units: PowerUnits,
+}
+
+fn streams(
+    lib: &Library,
+    activity: i64,
+    channels: &[StreamKey],
+    shape: StreamShape,
+    processing: &StreamProcessing,
 ) -> Result<DataResult> {
+    let StreamShape {
+        x_axis,
+        window,
+        max_points,
+        units,
+    } = shape;
     let mut wanted = channels.to_vec();
     if x_axis == XAxis::Distance {
         wanted.push(Channel::Distance.into());
     }
-    let s = lib.streams_by_key(activity, &wanted)?;
+    let s = lib.streams_by_key_as(activity, &wanted, processing)?;
     let x: Vec<f64> = match (x_axis, s.get(Channel::Distance)) {
         (XAxis::Distance, Some(d)) => d.iter().map(|v| *v as f64).collect(),
         _ => (0..s.len()).map(|i| i as f64).collect(),

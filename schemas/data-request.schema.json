@@ -35,7 +35,16 @@
             "x_axis": { "enum": ["time", "distance"], "default": "time" },
             "window": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
             "max_points": { "type": ["integer", "null"], "minimum": 3 },
-            "units": { "$ref": "#/$defs/units" }
+            "units": { "$ref": "#/$defs/units" },
+            "processing": {
+              "description": "The processing rules as set (processed, the default), none (unprocessed), or rules to preview (trial, with options as the processing settings hold them).",
+              "type": "object",
+              "properties": {
+                "type": { "enum": ["processed", "unprocessed", "trial"] },
+                "options": { "type": "object" }
+              },
+              "required": ["type"]
+            }
           },
           "required": ["kind", "activity", "channels"]
         },

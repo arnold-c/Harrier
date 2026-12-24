@@ -8,6 +8,7 @@ use harrier_metrics::Registry;
 use harrier_store::activities::{self, ActivityFilter, ActivityPatch};
 use harrier_store::{Connection, DEFAULT_ATHLETE};
 
+use crate::processing::StreamProcessing;
 use crate::{Result, ServiceError};
 
 /// File name of the database inside a library folder.
@@ -298,7 +299,9 @@ impl Library {
     pub fn streams(&self, id: ActivityId, channels: &[Channel]) -> Result<Streams> {
         if channels.is_empty() {
             let all = harrier_store::streams::load(&self.conn(), id, channels)?;
-            return Ok(self.processing_of(id)?.apply(all));
+            return Ok(self
+                .processing_of(id, &StreamProcessing::Processed)?
+                .apply(all));
         }
         let keys: Vec<StreamKey> = channels.iter().map(|c| (*c).into()).collect();
         self.streams_by_key(id, &keys)
@@ -315,6 +318,17 @@ impl Library {
     /// Loads the requested channels and fields, working out derived
     /// channels from their sources, as the processing rules make them.
     pub fn streams_by_key(&self, id: ActivityId, keys: &[StreamKey]) -> Result<Streams> {
+        self.streams_by_key_as(id, keys, &StreamProcessing::Processed)
+    }
+
+    /// Loads the requested channels and fields, working out derived
+    /// channels from their sources, as the rules `how` names make them.
+    pub fn streams_by_key_as(
+        &self,
+        id: ActivityId,
+        keys: &[StreamKey],
+        how: &StreamProcessing,
+    ) -> Result<Streams> {
         let derived: Vec<Channel> = keys
             .iter()
             .filter_map(|k| match k {
@@ -328,7 +342,7 @@ impl Library {
             .map(|c| StreamKey::from(*c))
             .filter(|k| !keys.contains(k))
             .collect();
-        let processing = self.processing_of(id)?;
+        let processing = self.processing_of(id, how)?;
         for k in processing.sources(keys) {
             if !sources.contains(&k) {
                 sources.push(k);

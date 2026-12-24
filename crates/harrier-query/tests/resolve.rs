@@ -238,6 +238,53 @@ fn scale_and_trend_weights_come_together() {
 }
 
 #[test]
+fn streams_can_preview_processing_rules() {
+    use harrier_metrics::processing::{ProcessingOptions, ProcessingParams};
+    use harrier_metrics::smoothing::{SmoothMethod, Smoothing};
+    use harrier_service::processing::StreamProcessing;
+    harrier_fixtures::require!("activities");
+    let (_dir, lib, ride) = library();
+    let hr = |processing: StreamProcessing| {
+        let req = DataRequest::Streams {
+            activity: ride,
+            channels: vec![Channel::Hr.into()],
+            x_axis: XAxis::Time,
+            window: Some([600.0, 900.0]),
+            max_points: Some(100_000),
+            units: PowerUnits::Watts,
+            processing,
+        };
+        let res = resolve_all(
+            &lib,
+            &[RequestEnvelope {
+                schema: 1,
+                id: "s".into(),
+                request: req,
+            }],
+        );
+        let DataResult::Streams { series, .. } = &res[0].result else {
+            panic!("{:?}", res[0].result)
+        };
+        series[0].y.clone()
+    };
+    let trial = ProcessingOptions {
+        global: ProcessingParams {
+            smoothing: Some(Smoothing {
+                method: SmoothMethod::Mean,
+                window_s: 61,
+            }),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let raw = hr(StreamProcessing::Unprocessed);
+    assert_eq!(hr(StreamProcessing::Processed), raw, "no rules set");
+    let smooth = hr(StreamProcessing::Trial { options: trial });
+    assert_eq!(smooth.len(), raw.len());
+    assert_ne!(smooth, raw);
+}
+
+#[test]
 fn watts_per_kg_and_range_stats() {
     harrier_fixtures::require!("activities");
     let (_dir, lib, ride) = library();
@@ -248,6 +295,7 @@ fn watts_per_kg_and_range_stats() {
         window: Some([0.0, 10.0]),
         max_points: None,
         units: PowerUnits::WattsPerKg,
+        processing: Default::default(),
     };
     let res = resolve_all(
         &lib,

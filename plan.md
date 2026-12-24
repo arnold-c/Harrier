@@ -577,6 +577,61 @@ bike maintenance's ADR 0002. One jj revision per step.
   in the activity pane and bulk edit, bikes to review, Bike review view,
   `?activity=<id>`
 
+## Data processing and editing
+
+Stored streams stay as read from the file. What charts and metrics see
+is built in layers on load, so any setting can change later without
+reading files again:
+
+```text
+stored (as read) → edits (pinned) → processing (rules) → derived → charts, metrics
+```
+
+- **Edits** come first and are the last word: processing never changes
+  an edited sample. They are kept per channel as a mask and values beside
+  the stored stream, so "revert to imported" and re-reading the file
+  keep working.
+- **Processing rules** are chosen by sport, sub-sport and stream; the most
+  specific rule wins and inherits what it leaves unset from the next one
+  down (sport + sub-sport + stream, sport + stream, stream, sport + sub-sport,
+  sport, global). A rule sets detection (on, sensitivity), fixing and
+  smoothing (method, window). Defaults: detection on, **no fixing, no
+  smoothing**; anomalies are flagged for review only.
+- **Detectors:** physical limits per sport, rate of change, rolling-median
+  spikes (Hampel), stuck values, dropouts, GPS jumps, distance going
+  backwards, speed against distance, and optical HR locked onto cadence.
+  Pool swims are checked by length (time against nearby lengths of the
+  same stroke: about 2× a missed turn, about ½ an extra one).
+- **Gaps:** the longest gap the normaliser interpolates across is a
+  setting, 25 s by default (GoldenCheetah's smart-recording limit).
+- **Preview:** a `processing` option on `streams` requests (stored,
+  processed, or trial rules) so any chart shows before and after; the
+  settings page previews rules on a chosen activity with the change to
+  its totals.
+- **Editor:** a "Data" page of the activity: a virtualised grid of the
+  1 Hz samples with selection, paste of tab-separated text, a fill handle
+  (one value copies, two or more continue a series, ⌥ switches), undo,
+  "set constant", "scale range to distance" and distance recomputed from
+  edited speed. Edits go into a draft that the page's charts show at once;
+  Save commits and recomputes metrics, Cancel discards. "Detect" colours
+  flagged cells and lists them to jump to.
+
+One jj revision per step:
+
+- [x] import: pool lengths timed by their own start and elapsed time
+  (a Forerunner 945 writes them in batches; reader version 3)
+- [ ] import, settings: longest interpolated gap as a setting, 25 s
+- [ ] metrics: detectors and smoothers over streams (pure functions)
+- [ ] service: processing rules, their resolution, and applying them on
+  load, with the metric cache following them
+- [ ] service, api: anomalies of an activity, and the `processing` option
+  on stream requests
+- [ ] store, service: edit overlay with draft, save and revert
+- [ ] ui: processing settings with preview
+- [ ] ui: the Data page's grid editor, fill handle, paste and undo
+- [ ] ui: anomalies in the editor
+- [ ] import, ui: stored swim lengths and a length editor
+
 ## Testing
 
 Most bugs will come from real-world files, so a fixture library of your own files is the most valuable test asset. Start collecting it before writing the parsers.

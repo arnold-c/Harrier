@@ -399,8 +399,10 @@ impl Library {
     /// undone, or dropping waiting ones and keeping or deleting library
     /// ones. Files of dropped parts are not offered again. The parts and
     /// the merged activity are decided about together, so a duplicate scan
-    /// does not pair any two of them, such as a merge and the parts it kept.
-    /// Segment efforts of the merged activity are still to be matched.
+    /// does not pair any two of them, such as a merge and the parts it kept;
+    /// the merged activity also takes on what each part was decided about
+    /// with others. Segment efforts of the merged activity are still to be
+    /// matched.
     pub fn commit_merge(
         &self,
         preview: ActivityId,
@@ -413,11 +415,7 @@ impl Library {
             .map(|id| Ok((*id, activities::stage(&self.conn(), *id)?)))
             .collect::<Result<Vec<_>>>()?;
         activities::set_stage(&self.conn(), preview, Stage::Library)?;
-        // Before parts are deleted, which forgets their pairs with them.
-        let decided: Vec<ActivityId> = std::iter::once(preview)
-            .chain(sources.iter().copied())
-            .collect();
-        imports::decide(&self.conn(), &decided)?;
+        self.decide_merged(preview, sources)?;
         let mut hidden = Vec::new();
         for (id, stage) in stages {
             if !matches!(stage, Stage::Library | Stage::Review) {
@@ -440,6 +438,27 @@ impl Library {
         }
         merges::add_parts(&self.conn(), preview, &hidden)?;
         self.apply_bike_rules(Some(&[preview]))?;
+        Ok(())
+    }
+
+    /// Decides about the merged activity `merged` with its parts, and with
+    /// every activity a part was decided about with. Done before parts are
+    /// deleted, which forgets their pairs with them.
+    fn decide_merged(&self, merged: ActivityId, parts: &[ActivityId]) -> Result<()> {
+        let conn = self.conn();
+        let decided = imports::decided(&conn)?;
+        let inherited: Vec<ActivityId> = parts
+            .iter()
+            .flat_map(|p| decided.partners(*p))
+            .filter(|other| !parts.contains(other) && *other != merged)
+            .collect();
+        let together: Vec<ActivityId> = std::iter::once(merged)
+            .chain(parts.iter().copied())
+            .collect();
+        imports::decide(&conn, &together)?;
+        for other in inherited {
+            imports::decide(&conn, &[merged, other])?;
+        }
         Ok(())
     }
 
@@ -735,6 +754,7 @@ pub(crate) fn assemble(
         laps,
         sets,
         test_intervals: Vec::new(),
+        recording: None,
     }
 }
 
@@ -1729,6 +1749,7 @@ mod tests {
         n.streams = Streams::new(hr.len());
         n.streams.insert(Channel::Hr, hr);
         n.activity.file_hash = Some("strap".into());
+        n.recording = None;
         n.activity.start_utc += chrono::Duration::seconds(320);
         n.laps.clear();
         let strap = insert(&mut lib.conn(), &n, Stage::Review).unwrap();

@@ -360,9 +360,30 @@ cannot be finished from the sandbox.
     parts are deleted, so a merge and parts it kept are not offered),
     `accept_staged` (each accepted activity with the library activity it
     matches by time, as the review list offered it) and "Keep separate"
-    (every pair of parts). A new recording matching either activity of a
-    decided pair is still offered: only the pair itself is left alone.
-    Undoing a merge keeps the parts' pairs.
+    (every pair of parts). The merged activity also takes on each
+    part's pairs with activities outside the merge
+    (`DecidedPairs::partners`), so merging C into A, kept separate from
+    B, leaves the merge and B alone. A new recording matching either
+    activity of a decided pair is still offered: only the pair itself is
+    left alone. Undoing a merge keeps the parts' pairs.
+- **Recordings** (`harrier_import::recording`, table
+  `activity_recording`, `service/recordings.rs`): every activity read
+  from a file keeps a SHA-256 of its `RawActivity` as JSON (before
+  normalising; `Normalised.recording`, none for merges) with the reader
+  version. `stored_file` finds an activity holding a new one by file
+  hash, else by recording among library, review and merged-hidden
+  activities, so the same session in another file is a `duplicate`:
+  openGym's (and Liftosaur's) backups repeat the whole history, and
+  their sessions get new `<hash>#<index>` hashes each time. A session
+  changed since (a set added, an exercise renamed) has another
+  recording and is matched by time as usual. Activities imported before,
+  or whose recording an older reader made, get theirs from the original
+  (`<hash>#<index>` picks the activity) when a new one starts in the
+  same second; each original is parsed once per import
+  (`ReadOriginals`). Re-reading an activity updates its recording. Not
+  yet: a session whose activity was deleted or skipped for good is
+  offered again by a later backup (the ignore list holds the old
+  backup's whole-file hash).
 - **Auto-import** (Review): Settings → Import watches any number of
   folders (recursively; setting `auto_import`). With review on (the
   default) new files are **staged**: stored as activities with

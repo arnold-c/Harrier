@@ -199,6 +199,7 @@ mod tests {
             .activities
             .remove(0);
         n.activity.file_hash = Some(hash.into());
+        n.recording = None;
         edit(&mut n);
         insert(&mut lib.conn(), &n, Stage::Library).unwrap()
     }
@@ -383,6 +384,23 @@ mod tests {
                 .len(),
             3
         );
+        assert!(lib.scan_duplicates(&mut |_, _| {}).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_merge_takes_on_what_its_parts_were_decided_about() {
+        harrier_fixtures::require!("activities");
+        let (_dir, lib, first, second) = twice_in_conflict();
+        lib.keep_separate(&[first, second]).unwrap();
+        // A third recording merged into the first is not offered with the
+        // second, which the first was kept separate from.
+        let third = recorded_again(&lib, "third-device", |n| n.activity.rpe = Some(9.0));
+        let setup = lib
+            .suggest_merge(MergeMode::Combine, &[first, third])
+            .unwrap();
+        let merged = lib.preview_merge(&setup.plan, None).unwrap();
+        lib.commit_merge(merged, &[first, third], MergeSources::Hide)
+            .unwrap();
         assert!(lib.scan_duplicates(&mut |_, _| {}).unwrap().is_empty());
     }
 

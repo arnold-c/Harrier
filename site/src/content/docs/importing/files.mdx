@@ -56,7 +56,9 @@ unwraps `.gz` first (Strava bulk exports gzip their files).
     - **Liftosaur** — the CSV export (one row per set) or the full JSON
       export. Only completed sets are kept, with their RPE.
     - **openGym** — the CSV export or the JSON backup, with RPE, RIR,
-      drop sets and unilateral sets.
+      drop sets and unilateral sets. Each backup holds your whole history,
+      so only sessions that are new or changed since are imported; those
+      already in the library are left alone without asking.
 
     When a lifting app's log and your watch both recorded a session, the
     one that records more (rated sets, loads) wins and the other's ratings
@@ -77,8 +79,11 @@ unwraps `.gz` first (Strava bulk exports gzip their files).
    than zeros. Heart-rate spikes and GPS jumps are dropped, and missing
    channels are filled in (distance from GPS, speed from distance, grade
    from altitude).
-2. **Match.** The new activity is compared with your library by time to
-   catch [duplicates and continuations](../../library/deduplication/).
+2. **Match.** A session already in the library exactly as read — the
+   same file, or another file repeating it, like a lifting app's backup —
+   is left alone. Otherwise the new activity is compared with your
+   library by time to catch
+   [duplicates and continuations](../../library/deduplication/).
 3. **Store.** The activity, its streams, laps and sets are saved, and the
    original file is copied into `originals/`.
 4. **Compute.** Metrics, curves and segment matches are worked out in the

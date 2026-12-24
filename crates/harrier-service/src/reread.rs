@@ -114,6 +114,9 @@ impl Library {
         activities::insert_laps(&tx, id, &n.laps)?;
         activities::set_recorded(&tx, id, &recorded)?;
         activities::set_reader_version(&tx, id, READER_VERSION)?;
+        if let Some(recording) = &n.recording {
+            harrier_store::recordings::save(&tx, id, recording, READER_VERSION)?;
+        }
         fill_efforts(&tx, id, &n.sets)?;
         harrier_store::metrics::mark_activity_stale(&tx, id)?;
         tx.commit()?;
@@ -124,11 +127,7 @@ impl Library {
     /// it is stored or still where it was left, and still reads.
     fn original(&self, a: &Activity) -> Option<Normalised> {
         let stored = a.fields.file_hash.as_deref()?;
-        // Files with several activities have `<hash>#<index>`.
-        let index = match stored.split_once('#') {
-            Some((_, i)) => i.parse::<usize>().ok()?,
-            None => 0,
-        };
+        let index = crate::originals::index_in_file(stored)?;
         let bytes = self.original_bytes(stored, a.fields.source_path.as_deref())?;
         let (_, raws) = harrier_import::parse(&bytes).ok()?;
         Some(normalise(raws.get(index)?))

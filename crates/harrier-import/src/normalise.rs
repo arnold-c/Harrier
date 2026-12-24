@@ -25,6 +25,19 @@ pub struct Normalised {
     pub sets: Vec<RawSet>,
     /// Shifted test intervals `(start_s, end_s)` in seconds after start.
     pub test_intervals: Vec<(f64, f64)>,
+    /// What the file recorded, as [`recording`]; none for an activity not
+    /// read from a file, such as a merge.
+    pub recording: Option<String>,
+}
+
+/// A hash of the activity as read, before normalising: the same for the
+/// same session in any file, such as a lifting app's backup that repeats
+/// its whole history each time. It changes when anything read changes.
+pub fn recording(raw: &RawActivity) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    serde_json::to_writer(&mut hasher, raw).expect("a raw activity serialises");
+    hex::encode(hasher.finalize())
 }
 
 pub fn normalise(raw: &RawActivity) -> Normalised {
@@ -130,6 +143,7 @@ pub fn normalise(raw: &RawActivity) -> Normalised {
         laps,
         sets: raw.sets.clone(),
         test_intervals,
+        recording: Some(recording(raw)),
     }
 }
 

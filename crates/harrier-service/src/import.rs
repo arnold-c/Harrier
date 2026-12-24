@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::matching::Resolution;
+use crate::recordings::ReadOriginals;
 use crate::{Library, Result, ServiceError, originals};
 
 /// What to do when an activity is a recording of the same session as one
@@ -144,6 +145,7 @@ impl Library {
     ) -> Result<Vec<ImportReport>> {
         let file = self.read_bytes(bytes, source_path)?;
         let parts = file.parts;
+        let mut read = ReadOriginals::default();
         let reports: Vec<ImportReport> = file
             .activities
             .into_iter()
@@ -151,11 +153,11 @@ impl Library {
             .map(|(i, n)| ImportReport {
                 path: source_path.unwrap_or_default().to_string(),
                 index: i as u32,
-                outcome: self
-                    .store(n, policy)
-                    .unwrap_or_else(|e| ImportOutcome::Failed {
+                outcome: self.store(n, policy, &mut read).unwrap_or_else(|e| {
+                    ImportOutcome::Failed {
                         error: e.to_string(),
-                    }),
+                    }
+                }),
             })
             .collect();
         if keep_original
@@ -218,12 +220,13 @@ impl Library {
         };
         let mut reports = Vec::with_capacity(file.activities.len());
         let mut keep_orig = false;
+        let mut read = ReadOriginals::default();
         for (i, n) in file.activities.into_iter().enumerate() {
-            let outcome =
-                self.store_gc_activity(n, policy)
-                    .unwrap_or_else(|e| ImportOutcome::Failed {
-                        error: e.to_string(),
-                    });
+            let outcome = self
+                .store_gc_activity(n, policy, &mut read)
+                .unwrap_or_else(|e| ImportOutcome::Failed {
+                    error: e.to_string(),
+                });
             if matches!(
                 outcome,
                 ImportOutcome::Imported { .. }
@@ -248,8 +251,13 @@ impl Library {
 
     /// Stores a GoldenCheetah activity. One that continues a library
     /// activity is staged with `Ask`, and imported otherwise.
-    fn store_gc_activity(&self, n: Normalised, policy: DuplicatePolicy) -> Result<ImportOutcome> {
-        if let Some(existing) = self.stored_file(&n)? {
+    fn store_gc_activity(
+        &self,
+        n: Normalised,
+        policy: DuplicatePolicy,
+        read: &mut ReadOriginals,
+    ) -> Result<ImportOutcome> {
+        if let Some(existing) = self.stored_file(&n, read)? {
             return Ok(ImportOutcome::Duplicate { existing });
         }
         let m = match self.resolve(&n, true)? {
@@ -339,21 +347,32 @@ impl Library {
         })
     }
 
-    /// The library activity read from the same file, if any.
-    pub(crate) fn stored_file(&self, n: &Normalised) -> Result<Option<ActivityId>> {
+    /// The activity already holding `n`: read from the same file, or the
+    /// same session read from another file, such as an earlier backup of
+    /// the app that wrote it.
+    pub(crate) fn stored_file(
+        &self,
+        n: &Normalised,
+        read: &mut ReadOriginals,
+    ) -> Result<Option<ActivityId>> {
         let hash = n.activity.file_hash.as_deref().unwrap_or_default();
-        Ok(activities::find_by_hash(
-            &self.conn(),
-            self.athlete(),
-            hash,
-        )?)
+        let same_file = activities::find_by_hash(&self.conn(), self.athlete(), hash)?;
+        match same_file {
+            Some(existing) => Ok(Some(existing)),
+            None => self.same_recording(n, read),
+        }
     }
 
     /// Stores an activity, folding it into a library activity it matches
     /// within the tolerances. One of the same session that does not match
     /// closely follows `policy`; one that continues another is imported.
-    fn store(&self, n: Normalised, policy: DuplicatePolicy) -> Result<ImportOutcome> {
-        if let Some(existing) = self.stored_file(&n)? {
+    fn store(
+        &self,
+        n: Normalised,
+        policy: DuplicatePolicy,
+        read: &mut ReadOriginals,
+    ) -> Result<ImportOutcome> {
+        if let Some(existing) = self.stored_file(&n, read)? {
             return Ok(ImportOutcome::Duplicate { existing });
         }
         let m = match self.resolve(&n, true)? {
@@ -401,6 +420,9 @@ pub(crate) fn insert(conn: &mut Connection, n: &Normalised, stage: Stage) -> Res
     let id = activities::insert(&tx, &n.activity)?;
     activities::set_stage(&tx, id, stage)?;
     activities::set_reader_version(&tx, id, harrier_import::READER_VERSION)?;
+    if let Some(recording) = &n.recording {
+        harrier_store::recordings::save(&tx, id, recording, harrier_import::READER_VERSION)?;
+    }
     activities::insert_laps(&tx, id, &n.laps)?;
     streams::save(&tx, id, &n.streams)?;
     harrier_store::strength::save_sets(&tx, id, &n.sets)?;
@@ -595,27 +617,32 @@ mod tests {
         let (_, raws) = harrier_import::parse(&bytes).unwrap();
         let mut n = normalise(&raws[0]);
         n.activity.file_hash = Some("other-device".into());
+        n.recording = None;
         let len = n.streams.len();
         n.streams.insert(Channel::Power, vec![200.0; len]);
         n.streams
             .insert_field("stance_time", "ms", vec![250.0; len]);
 
         // Folding close matches in is tested below; here, every one asks.
+        let mut read = ReadOriginals::default();
         lib.set_match_options(&crate::matching::MatchOptions {
             auto: false,
             ..Default::default()
         })
         .unwrap();
         assert_eq!(
-            lib.store(n.clone(), DuplicatePolicy::Ask).unwrap(),
+            lib.store(n.clone(), DuplicatePolicy::Ask, &mut read)
+                .unwrap(),
             ImportOutcome::LikelyDuplicate { existing: id }
         );
         assert_eq!(
-            lib.store(n.clone(), DuplicatePolicy::Skip).unwrap(),
+            lib.store(n.clone(), DuplicatePolicy::Skip, &mut read)
+                .unwrap(),
             ImportOutcome::Skipped { existing: id }
         );
         assert_eq!(
-            lib.store(n.clone(), DuplicatePolicy::Merge).unwrap(),
+            lib.store(n.clone(), DuplicatePolicy::Merge, &mut read)
+                .unwrap(),
             ImportOutcome::Merged {
                 existing: id,
                 channels: vec![Channel::Power]
@@ -635,7 +662,7 @@ mod tests {
         let ImportOutcome::Replaced {
             id: new_id,
             replaced,
-        } = lib.store(n, DuplicatePolicy::Replace).unwrap()
+        } = lib.store(n, DuplicatePolicy::Replace, &mut read).unwrap()
         else {
             panic!()
         };
@@ -659,13 +686,17 @@ mod tests {
         let (_, raws) = harrier_import::parse(&bytes).unwrap();
         let mut n = normalise(&raws[0]);
         n.activity.file_hash = Some("other-device".into());
+        n.recording = None;
         n.activity.rpe = Some(6.0);
         n.streams
             .insert_field("stance_time", "ms", vec![250.0; n.streams.len()]);
+        let mut read = ReadOriginals::default();
         let ImportOutcome::Matched {
             existing: merged,
             added,
-        } = lib.store(n.clone(), DuplicatePolicy::Keep).unwrap()
+        } = lib
+            .store(n.clone(), DuplicatePolicy::Keep, &mut read)
+            .unwrap()
         else {
             panic!()
         };
@@ -691,7 +722,7 @@ mod tests {
         n.activity.rpe = Some(9.0);
         n.activity.file_hash = Some("third-device".into());
         assert_eq!(
-            lib.store(n, DuplicatePolicy::Ask).unwrap(),
+            lib.store(n, DuplicatePolicy::Ask, &mut read).unwrap(),
             ImportOutcome::LikelyDuplicate { existing: merged }
         );
     }

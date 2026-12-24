@@ -356,6 +356,19 @@ impl DecidedPairs {
     pub fn contains(&self, a: ActivityId, b: ActivityId) -> bool {
         self.0.contains(&ordered(a, b))
     }
+
+    /// The activities `id` was decided about with.
+    pub fn partners(&self, id: ActivityId) -> impl Iterator<Item = ActivityId> + '_ {
+        self.0.iter().filter_map(move |&(a, b)| {
+            if a == id {
+                Some(b)
+            } else if b == id {
+                Some(a)
+            } else {
+                None
+            }
+        })
+    }
 }
 
 /// Remembers that the user decided about `ids` together: every pair among

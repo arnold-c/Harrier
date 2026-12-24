@@ -20,6 +20,13 @@ pub fn whole_file(hash: &str) -> &str {
     hash.split_once('#').map_or(hash, |(h, _)| h)
 }
 
+/// Which of its file's activities an activity is, from its hash: `<index>`
+/// of `<hash>#<index>`, else the only one.
+pub fn index_in_file(hash: &str) -> Option<usize> {
+    hash.split_once('#')
+        .map_or(Some(0), |(_, i)| i.parse().ok())
+}
+
 /// The extension a file is kept under: the format's, plus `.gz` when the
 /// file is gzipped.
 pub fn extension(format_extension: &str, bytes: &[u8]) -> String {

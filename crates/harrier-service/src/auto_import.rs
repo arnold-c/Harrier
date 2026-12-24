@@ -20,6 +20,7 @@ use specta::Type;
 use crate::import::insert;
 use crate::jobs::Job;
 use crate::matching::{Resolution, compare, match_by_time, near};
+use crate::recordings::ReadOriginals;
 use crate::{
     DuplicatePolicy, ImportOutcome, ImportReport, Library, Result, ServiceError, originals,
 };
@@ -370,8 +371,9 @@ impl Library {
     ) -> Result<Vec<ImportReport>> {
         let file = self.read_bytes(bytes, source_path)?;
         let mut reports = Vec::with_capacity(file.activities.len());
+        let mut read = ReadOriginals::default();
         for (i, n) in file.activities.iter().enumerate() {
-            let outcome = match self.stored_file(n)? {
+            let outcome = match self.stored_file(n, &mut read)? {
                 Some(existing) => ImportOutcome::Duplicate { existing },
                 None => self.stage(n, fold)?,
             };
@@ -829,6 +831,7 @@ mod tests {
         let bytes = std::fs::read(fixture(RIDE)).unwrap();
         let mut n = lib.read_bytes(&bytes, None).unwrap().activities.remove(0);
         n.activity.file_hash = Some("other-device".into());
+        n.recording = None;
         let stored = insert(&mut lib.conn(), &n, Stage::Library).unwrap();
 
         let r = lib
@@ -862,6 +865,7 @@ mod tests {
         let bytes = std::fs::read(fixture(RIDE)).unwrap();
         let mut n = lib.read_bytes(&bytes, None).unwrap().activities.remove(0);
         n.activity.file_hash = Some("other-device".into());
+        n.recording = None;
         let dropped = [Channel::Temp, Channel::Cadence, Channel::Power]
             .into_iter()
             .find(|c| n.streams.has(*c))

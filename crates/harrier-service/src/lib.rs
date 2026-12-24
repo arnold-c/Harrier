@@ -41,6 +41,7 @@ pub mod plans;
 pub mod plugins;
 mod profile;
 pub mod races;
+mod recordings;
 mod reread;
 pub mod schedule;
 pub mod segments;

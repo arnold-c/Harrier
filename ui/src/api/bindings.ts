@@ -87,6 +87,8 @@ export const commands = {
 	/**  How imported activities are matched to library activities. */
 	matchOptionsGet: (options?: InvokeOptions) => __TAURI_INVOKE<MatchOptions>("match_options_get", undefined, options),
 	matchOptionsSet: (matchOptions: MatchOptions, options?: InvokeOptions) => __TAURI_INVOKE<null>("match_options_set", { matchOptions }, options),
+	/**  How files' samples become 1 Hz streams: the longest gap filled. */
+	normaliseOptionsGet: (options?: InvokeOptions) => __TAURI_INVOKE<NormaliseOptions>("normalise_options_get", undefined, options),
 	/**
 	 *  The processing rules: what is flagged, filled and smoothed in which
 	 *  streams of which sports.
@@ -94,8 +96,6 @@ export const commands = {
 	processingOptionsGet: (options?: InvokeOptions) => __TAURI_INVOKE<ProcessingOptions>("processing_options_get", undefined, options),
 	/**  Saves the processing rules and computes metrics again with them. */
 	processingOptionsSet: (processingOptions: ProcessingOptions, options?: InvokeOptions) => __TAURI_INVOKE<null>("processing_options_set", { processingOptions }, options),
-	/**  How files' samples become 1 Hz streams: the longest gap filled. */
-	normaliseOptionsGet: (options?: InvokeOptions) => __TAURI_INVOKE<NormaliseOptions>("normalise_options_get", undefined, options),
 	/**  Sets how files read from now on become 1 Hz streams. */
 	normaliseOptionsSet: (normaliseOptions: NormaliseOptions, options?: InvokeOptions) => __TAURI_INVOKE<null>("normalise_options_set", { normaliseOptions }, options),
 	/**
@@ -808,11 +808,6 @@ export type Alignment =
 /**  Set by hand. */
 { by: "manual" };
 
-/**  The error every command returns. The UI shows `message`. */
-export type AppError = {
-	message: string,
-};
-
 /**  A stretch of one stream that looks wrong: seconds `start..end`. */
 export type Anomaly = {
 	channel: StreamChannel,
@@ -843,6 +838,11 @@ export type AnomalyKind =
 "speed_distance" | 
 /**  Heart rate following cadence, as optical sensors can lock onto it. */
 "cadence_lock";
+
+/**  The error every command returns. The UI shows `message`. */
+export type AppError = {
+	message: string,
+};
 
 /**  Athlete settings. */
 export type Athlete = {
@@ -3284,6 +3284,7 @@ export type StreamProcessing =
 /**  These rules instead of those set, to preview them. */
 { type: "trial"; options: ProcessingOptions };
 
+/**  How streams load: with which edits, then which rules. */
 export type StreamView = {
 	processing: StreamProcessing,
 	edits: EditsView,

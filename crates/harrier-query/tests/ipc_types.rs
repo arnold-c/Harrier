@@ -81,6 +81,7 @@ fn ipc_types() -> Types {
         .register::<harrier_service::auto_import::StagedActivity>()
         .register::<harrier_store::imports::IgnoredFile>()
         .register::<harrier_service::matching::MatchOptions>()
+        .register::<harrier_import::NormaliseOptions>()
         .register::<harrier_service::sources::CopyCleanup>()
         .register::<harrier_service::merge::MergeMode>()
         .register::<harrier_service::merge::MergePlan>()

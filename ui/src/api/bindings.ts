@@ -65,6 +65,10 @@ export const commands = {
 	/**  How imported activities are matched to library activities. */
 	matchOptionsGet: (options?: InvokeOptions) => __TAURI_INVOKE<MatchOptions>("match_options_get", undefined, options),
 	matchOptionsSet: (matchOptions: MatchOptions, options?: InvokeOptions) => __TAURI_INVOKE<null>("match_options_set", { matchOptions }, options),
+	/**  How files' samples become 1 Hz streams: the longest gap filled. */
+	normaliseOptionsGet: (options?: InvokeOptions) => __TAURI_INVOKE<NormaliseOptions>("normalise_options_get", undefined, options),
+	/**  Sets how files read from now on become 1 Hz streams. */
+	normaliseOptionsSet: (normaliseOptions: NormaliseOptions, options?: InvokeOptions) => __TAURI_INVOKE<null>("normalise_options_set", { normaliseOptions }, options),
 	/**
 	 *  Reads the watched folders now for files not yet seen, only those
 	 *  modified within `days` (all when `null`). Returns the job id, or
@@ -2344,6 +2348,15 @@ export type NewActivity = {
 	 *  "notes_md", "rpe"), used so existing edits take precedence on merge.
 	 */
 	edited_fields?: string[],
+};
+
+/**  How samples become 1 Hz streams. */
+export type NormaliseOptions = {
+	/**
+	 *  Longest gap between samples that is interpolated across, in
+	 *  seconds; longer gaps are left as gaps.
+	 */
+	max_gap_s?: number,
 };
 
 /**  Kind of observation used by response models, likelihood, and backtests. */

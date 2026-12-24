@@ -620,7 +620,7 @@ One jj revision per step:
 
 - [x] import: pool lengths timed by their own start and elapsed time
   (a Forerunner 945 writes them in batches; reader version 3)
-- [ ] import, settings: longest interpolated gap as a setting, 25 s
+- [x] import, settings: longest interpolated gap as a setting, 25 s
 - [ ] metrics: detectors and smoothers over streams (pure functions)
 - [ ] service: processing rules, their resolution, and applying them on
   load, with the metric cache following them

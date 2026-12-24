@@ -335,6 +335,16 @@ impl Library {
         })
     }
 
+    /// Sets how samples become 1 Hz streams, for files read from now on.
+    pub fn set_normalise_options(&self, options: &NormaliseOptions) -> Result<()> {
+        if let Some(problem) = options.problem() {
+            return Err(ServiceError::Invalid(problem));
+        }
+        let value =
+            serde_json::to_value(options).map_err(|e| ServiceError::Invalid(e.to_string()))?;
+        self.set_setting(NORMALISE_SETTING, &value)
+    }
+
     /// Parses and normalises every activity in `bytes`, ready to store.
     pub(crate) fn read_bytes(&self, bytes: &[u8], source_path: Option<&str>) -> Result<ReadFile> {
         let file_hash = originals::hash(bytes);
@@ -601,6 +611,20 @@ mod tests {
                 .len(),
             1
         );
+    }
+
+    #[test]
+    fn the_longest_gap_filled_is_a_setting() {
+        let (_dir, lib) = library();
+        assert_eq!(lib.normalise_options().unwrap().max_gap_s, 25.0);
+        let strict = NormaliseOptions { max_gap_s: 10.0 };
+        lib.set_normalise_options(&strict).unwrap();
+        assert_eq!(lib.normalise_options().unwrap(), strict);
+        assert!(
+            lib.set_normalise_options(&NormaliseOptions { max_gap_s: 0.0 })
+                .is_err()
+        );
+        assert_eq!(lib.normalise_options().unwrap(), strict);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use harrier_import::NormaliseOptions;
 use harrier_service::DuplicatePolicy;
 use harrier_service::auto_import::AutoImport;
 use harrier_service::backup::{BACKUP_FOLDER_SETTING, BackupOptions, BackupStatus};
@@ -113,6 +114,19 @@ commands! {
 
     fn match_options_set(state: &Host, match_options: MatchOptions) -> AppResult<()> {
         Ok(state.lib.set_match_options(&match_options)?)
+    }
+
+    /// How files' samples become 1 Hz streams: the longest gap filled.
+    fn normalise_options_get(state: &Host) -> AppResult<NormaliseOptions> {
+        Ok(state.lib.normalise_options()?)
+    }
+
+    /// Sets how files read from now on become 1 Hz streams.
+    fn normalise_options_set(
+        state: &Host,
+        normalise_options: NormaliseOptions,
+    ) -> AppResult<()> {
+        Ok(state.lib.set_normalise_options(&normalise_options)?)
     }
 
     /// Reads the watched folders now for files not yet seen, only those

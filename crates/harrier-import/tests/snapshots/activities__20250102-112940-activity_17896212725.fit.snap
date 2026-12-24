@@ -55,6 +55,6 @@ expression: summarise(&path)
       mean: 232126.88
       max: 454054
     enhanced_respiration_rate (Breaths/min):
-      finite: 7084
-      mean: 23.46
+      finite: 7134
+      mean: 23.47
       max: 39.04

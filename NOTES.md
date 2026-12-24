@@ -160,6 +160,19 @@ cannot be finished from the sandbox.
    - `just dev`: each Choose… opens the Mac's dialog at the current
      folder or file.
 
+14. **Check data processing and editing on macOS** (`plan.md`, Data
+   processing and editing). The Rust was tested in the sandbox; the UI
+   was not (no rolldown native binding), and `bindings.ts` was patched
+   by hand from the `ipc_types` export (`NormaliseOptions`,
+   `normaliseOptionsGet`/`Set`).
+   - `just bindings` (should leave `bindings.ts` as patched, apart from
+     ordering), then `yarn test`.
+   - Settings → Import → Reading files: the gap reads 25 s, saves, and
+     refuses 0. Pool swims read before reader version 3 are re-read at
+     start-up; a Forerunner 945 swim should now show its real pace.
+   - jj: `xozunsmn` is an empty revision left by a `jj new` that raced
+     a describe: `jj abandon xozunsmn`.
+
 ## Layout and naming
 
 - The repo root is the Cargo workspace and a yarn workspace (`ui/`).
@@ -206,9 +219,12 @@ cannot be finished from the sandbox.
   `set_type`, ...), openGym backup JSON (`workouts` and `customEx` keys),
   GoldenCheetah `RIDE` JSON;
   gzip is unwrapped first.
-- Resampling to 1 Hz interpolates across gaps up to **15 s**; longer gaps
+- Resampling to 1 Hz interpolates across gaps up to **25 s**
+  (GoldenCheetah's limit for Garmin's smart recording; it was 15 s), set
+  in Settings → Import → Reading files (`normalise` setting,
+  `NormaliseOptions`, 1–300 s) for files read from then on; longer gaps
   (pauses, dropouts) become `NaN` and `moving = 0`. Distance is carried
-  across gaps. (Review the 15 s.)
+  across gaps. Activities already stored keep their gaps until re-read.
 - Spike limits: HR 25–250 bpm, power ≤ 3000 W, cadence ≤ 300, GPS jumps
   faster than 1.5× a per-sport maximum speed are dropped.
 - Moving time comes from the speed channel (sport thresholds: bike 1 m/s,

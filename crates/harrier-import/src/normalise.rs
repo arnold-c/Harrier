@@ -13,8 +13,11 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 /// Longest gap between samples that is interpolated across by default, in
-/// seconds.
-pub const DEFAULT_MAX_GAP_S: f64 = 15.0;
+/// seconds: GoldenCheetah's limit for filling Garmin's smart recording.
+pub const DEFAULT_MAX_GAP_S: f64 = 25.0;
+
+/// The range [`NormaliseOptions::max_gap_s`] may be set in, in seconds.
+pub const MAX_GAP_RANGE_S: std::ops::RangeInclusive<f64> = 1.0..=300.0;
 
 /// How samples become 1 Hz streams.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
@@ -30,6 +33,19 @@ impl Default for NormaliseOptions {
         Self {
             max_gap_s: DEFAULT_MAX_GAP_S,
         }
+    }
+}
+
+impl NormaliseOptions {
+    /// Why the options cannot be used, if they cannot.
+    pub fn problem(&self) -> Option<String> {
+        (!MAX_GAP_RANGE_S.contains(&self.max_gap_s)).then(|| {
+            format!(
+                "the longest gap filled must be {} to {} seconds",
+                MAX_GAP_RANGE_S.start(),
+                MAX_GAP_RANGE_S.end()
+            )
+        })
     }
 }
 /// Hysteresis for ascent when the file gives no total, in metres.
@@ -504,6 +520,26 @@ mod tests {
         assert_eq!(&v[..3], &[100.0, 110.0, 120.0]);
         assert!(v[3].is_nan() && v[39].is_nan());
         assert_eq!(v[40], 150.0);
+    }
+
+    #[test]
+    fn the_longest_gap_filled_is_an_option() {
+        // A 20 s gap, as Garmin's smart recording leaves on a steady ride.
+        let samples: Vec<_> = [0.0, 20.0]
+            .iter()
+            .map(|&t| RawSample {
+                hr: Some(120.0),
+                ..at(t)
+            })
+            .collect();
+        let raw = raw_with(samples);
+        let hr = |n: &Normalised| n.streams.get(Channel::Hr).unwrap()[10];
+        assert_eq!(hr(&normalise(&raw)), 120.0);
+        let strict = NormaliseOptions { max_gap_s: 15.0 };
+        assert!(hr(&normalise_with(&raw, &strict)).is_nan());
+
+        assert_eq!(NormaliseOptions::default().problem(), None);
+        assert!(NormaliseOptions { max_gap_s: 0.0 }.problem().is_some());
     }
 
     #[test]

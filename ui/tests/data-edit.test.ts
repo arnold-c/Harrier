@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Anomaly } from "../src/api/client";
 import {
   applyWrite,
+  cellAfterKey,
   columnFor,
   dense,
   fillValues,
@@ -60,6 +61,35 @@ describe("fill handle", () => {
 
   it("orders a range dragged up and left", () => {
     expect(ordered({ r0: 5, c0: 2, r1: 1, c1: 0 })).toEqual({ r0: 1, c0: 0, r1: 5, c1: 2 });
+  });
+});
+
+describe("moving through the grid", () => {
+  const size = { rows: 100, cols: 4, page: 10 };
+  const plain = { meta: false, shift: false };
+  const at = { row: 5, col: 1 };
+
+  it("steps with the arrows and stays within the grid", () => {
+    expect(cellAfterKey("ArrowDown", at, size, plain)).toEqual({ row: 6, col: 1 });
+    expect(cellAfterKey("ArrowLeft", at, size, plain)).toEqual({ row: 5, col: 0 });
+    expect(cellAfterKey("ArrowLeft", { row: 5, col: 0 }, size, plain)).toEqual({ row: 5, col: 0 });
+    expect(cellAfterKey("ArrowUp", { row: 0, col: 1 }, size, plain)).toEqual({ row: 0, col: 1 });
+  });
+
+  it("jumps to the edges, by pages, and along a row", () => {
+    const meta = { meta: true, shift: false };
+    expect(cellAfterKey("ArrowDown", at, size, meta)).toEqual({ row: 99, col: 1 });
+    expect(cellAfterKey("ArrowRight", at, size, meta)).toEqual({ row: 5, col: 3 });
+    expect(cellAfterKey("PageDown", at, size, plain)).toEqual({ row: 15, col: 1 });
+    expect(cellAfterKey("End", at, size, plain)).toEqual({ row: 5, col: 3 });
+    expect(cellAfterKey("Home", at, size, meta)).toEqual({ row: 0, col: 0 });
+    expect(cellAfterKey("Tab", at, size, plain)).toEqual({ row: 5, col: 2 });
+    expect(cellAfterKey("Tab", at, size, { meta: false, shift: true })).toEqual({ row: 5, col: 0 });
+  });
+
+  it("leaves other keys alone", () => {
+    expect(cellAfterKey("a", at, size, plain)).toBeNull();
+    expect(cellAfterKey("Enter", at, size, plain)).toBeNull();
   });
 });
 

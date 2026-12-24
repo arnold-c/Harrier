@@ -2,7 +2,8 @@
   // Edits an activity's samples in a grid, one row a second, below its
   // pages: every chart there loads the editor's draft (layout/context.ts),
   // so it follows each edit. Select cells by clicking and dragging (Shift
-  // extends); double-click a cell (or press Enter or F2) to type a value,
+  // extends) or with the arrow keys (Shift extends, ⌘ jumps to an edge;
+  // Tab, Home, End, Page Up and Down too); double-click a cell (or press Enter or F2) to type a value,
   // which Enter keeps (moving down), Tab keeps (moving right), ⌘Enter
   // puts in every selected cell and Escape drops; clicking elsewhere
   // keeps it. Delete makes a gap, copy and paste
@@ -18,10 +19,12 @@
   import type { DecodedResult } from "../../api/raw";
   import { askConfirm, askText, notify } from "../../lib/ask";
   import { duration } from "../../lib/format";
+  import { isTextEntry } from "../../lib/keys";
   import { speedShow } from "../../lib/pace";
   import { unitsFor } from "../../lib/units";
   import {
     ANOMALY_LABELS,
+    cellAfterKey,
     EDITABLE,
     applyWrite,
     columnFor,
@@ -77,6 +80,7 @@
   let redoStack = $state<Step[]>([]);
 
   let scroller = $state<HTMLDivElement>();
+  let editorEl = $state<HTMLElement>();
   let scrollTop = $state(0);
   let viewH = $state(300);
   const first = $derived(Math.max(0, Math.floor(scrollTop / ROW_H) - OVERSCAN));
@@ -358,11 +362,24 @@
     row = Math.max(0, Math.min(length - 1, row));
     col = Math.max(0, Math.min(columns.length - 1, col));
     showSelection(extend && sel ? { ...sel, r1: row, c1: col } : { r0: row, c0: col, r1: row, c1: col });
-    if (scroller) {
-      const y = row * ROW_H;
-      if (y < scroller.scrollTop) scroller.scrollTop = y;
-      else if (y + ROW_H * 2 > scroller.scrollTop + scroller.clientHeight) scroller.scrollTop = y + ROW_H * 2 - scroller.clientHeight;
-    }
+    reveal(row, col);
+  }
+
+  /** Scrolls the grid so a cell shows, below the sticky header and beside the time column. */
+  function reveal(row: number, col: number) {
+    if (!scroller) return;
+    const top = row * ROW_H;
+    const view = scroller.clientHeight - ROW_H;
+    if (top < scroller.scrollTop) scroller.scrollTop = top;
+    else if (top + ROW_H > scroller.scrollTop + view) scroller.scrollTop = top + ROW_H - view;
+    const head = scroller.querySelector(".head");
+    const timeCol = head?.children[0] as HTMLElement | undefined;
+    const cell = head?.children[col + 1] as HTMLElement | undefined;
+    if (!cell) return;
+    const left = cell.offsetLeft - (timeCol?.offsetWidth ?? 0);
+    const right = cell.offsetLeft + cell.offsetWidth;
+    if (left < scroller.scrollLeft) scroller.scrollLeft = left;
+    else if (right > scroller.scrollLeft + scroller.clientWidth) scroller.scrollLeft = right - scroller.clientWidth;
   }
 
   function keyDown(e: KeyboardEvent) {
@@ -377,22 +394,39 @@
     }
     if (!sel) return;
     const focus = { row: sel.r1, col: sel.c1 };
-    const moves: Record<string, [number, number]> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
-    if (e.key in moves) {
+    const size = { rows: length, cols: columns.length, page: Math.max(1, Math.floor(viewH / ROW_H) - 1) };
+    const to = cellAfterKey(e.key, focus, size, { meta, shift: e.shiftKey });
+    if (to) {
       e.preventDefault();
-      const [dr, dc] = moves[e.key];
-      const step = meta ? length : 1;
-      moveTo(focus.row + dr * step, focus.col + dc, e.shiftKey);
-    } else if (e.key === "PageDown" || e.key === "PageUp") {
-      e.preventDefault();
-      const page = Math.floor(viewH / ROW_H) * (e.key === "PageDown" ? 1 : -1);
-      moveTo(focus.row + page, focus.col, e.shiftKey);
+      e.stopPropagation();
+      // Shift extends the selection, but Shift+Tab steps left.
+      moveTo(to.row, to.col, e.shiftKey && e.key !== "Tab");
+      scroller?.focus();
     } else if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
       void setSelection(null);
     } else if (e.key === "Enter" || e.key === "F2") {
       e.preventDefault();
       startEditing(focus.row, focus.col);
+    }
+  }
+
+  /**
+   * Keys pressed while focus has left the grid (a chart or a toolbar
+   * button was clicked, or nothing has focus) still move through the
+   * cells, unless something else takes them: a text field, the activity
+   * list, or a handler that already used the key.
+   */
+  function windowKey(e: KeyboardEvent) {
+    if (e.defaultPrevented || editing || !sel || !scroller) return;
+    const active = document.activeElement;
+    const free = !active || active === document.body || (editorEl?.contains(active) && !isTextEntry(active));
+    if (!free || active === scroller) return;
+    const meta = e.metaKey || e.ctrlKey;
+    const size = { rows: length, cols: columns.length, page: Math.max(1, Math.floor(viewH / ROW_H) - 1) };
+    if (e.key !== "Tab" && cellAfterKey(e.key, { row: sel.r1, col: sel.c1 }, size, { meta, shift: e.shiftKey })) {
+      scroller.focus();
+      keyDown(e);
     }
   }
 
@@ -580,9 +614,9 @@
   });
 </script>
 
-<svelte:window onmouseup={mouseUp} />
+<svelte:window onmouseup={mouseUp} onkeydown={windowKey} />
 
-<section class="editor">
+<section class="editor" bind:this={editorEl}>
   <div class="toolbar row">
     <strong>Edit data</strong>
     {#if summary.draft}<span class="chip draft" title="Edits not saved yet: the charts above show them; the rest of the library does not">Draft</span>{/if}

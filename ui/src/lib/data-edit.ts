@@ -149,6 +149,63 @@ export function fillValues(seed: number[], count: number, copy = false): number[
   return Array.from({ length: count }, (_, k) => my + slope * (seed.length + k - mx));
 }
 
+/** A cell of the grid, by row (second) and column. */
+export type Cell = { row: number; col: number };
+
+/**
+ * Where a key moves the grid's active cell from `at`, kept within
+ * `rows` × `cols`; null for a key that moves nothing. Arrows step one
+ * cell (with ⌘, to the edge), Page Up and Down a screen of `page` rows,
+ * Home and End to the row's first and last column (with ⌘, the grid's
+ * first and last cell), and Tab right (with Shift, left).
+ */
+export function cellAfterKey(
+  key: string,
+  at: Cell,
+  size: { rows: number; cols: number; page: number },
+  mods: { meta: boolean; shift: boolean },
+): Cell | null {
+  const edge = (n: number) => (mods.meta ? n * Math.max(size.rows, size.cols) : n);
+  let { row, col } = at;
+  switch (key) {
+    case "ArrowUp":
+      row -= edge(1);
+      break;
+    case "ArrowDown":
+      row += edge(1);
+      break;
+    case "ArrowLeft":
+      col -= edge(1);
+      break;
+    case "ArrowRight":
+      col += edge(1);
+      break;
+    case "PageUp":
+      row -= size.page;
+      break;
+    case "PageDown":
+      row += size.page;
+      break;
+    case "Home":
+      col = 0;
+      if (mods.meta) row = 0;
+      break;
+    case "End":
+      col = size.cols - 1;
+      if (mods.meta) row = size.rows - 1;
+      break;
+    case "Tab":
+      col += mods.shift ? -1 : 1;
+      break;
+    default:
+      return null;
+  }
+  return {
+    row: Math.max(0, Math.min(size.rows - 1, row)),
+    col: Math.max(0, Math.min(size.cols - 1, col)),
+  };
+}
+
 /** Rows of tab-separated text, as a spreadsheet copies cells. */
 export function toTsv(rows: string[][]): string {
   return rows.map((r) => r.join("\t")).join("\n");

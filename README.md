@@ -21,8 +21,8 @@ each app to it; see
 and `docs/adr/0001-optional-library-server.md`.
 
 See the [documentation](https://harrier.callumarnold.com) (source in
-`site/`) for how to use it, `plan.md` for the design and `NOTES.md` for
-implementation decisions and what still needs doing on a Mac.
+`site/`) for how to use it, and `NOTES.md` for why things were built
+as they are and what is open for review.
 
 ## Layout
 

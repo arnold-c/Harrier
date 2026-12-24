@@ -175,6 +175,20 @@ cannot be finished from the sandbox.
    - Settings → Import → Reading files: the gap reads 25 s, saves, and
      refuses 0. Pool swims read before reader version 3 are re-read at
      start-up; a Forerunner 945 swim should now show its real pace.
+   - Settings → Import → Processing (`ProcessingSettings.svelte`, never
+     compiled): add a rule (Run, treadmill, Speed, mean 30 s), watch the
+     preview redraw, Save rules (metrics recompute), and check a
+     treadmill run's plots are smoothed and other runs not.
+   - Edit data (`views/edit/DataEditor.svelte`, never compiled) in an
+     activity's header: the grid scrolls smoothly over a long ride;
+     select, type, Delete, drag the fill handle down and up (with and
+     without ⌥), copy to and paste from Numbers, Set to…, Revert, Scale
+     to distance… and Distance from speed on a treadmill run, Find
+     anomalies and click one, ⌘Z/⇧⌘Z inside the grid (and that the
+     page's own undo is untouched). The plots above should change with
+     each edit (`withDraft` in the page context, `draftVersion`), the
+     Draft chip show until Save or Discard, and Close with a draft ask
+     first. Then check the summary distance after Scale to distance.
    - jj: `xozunsmn` and `wrqwopyu` are empty revisions left by `jj new`
      racing a describe: `jj abandon xozunsmn wrqwopyu`.
 
@@ -787,6 +801,30 @@ cannot be finished from the sandbox.
   again. A draft changes no metric. Derived channels cannot be edited.
   `streams` data requests take `edits`; commands `activity_edits`,
   `activity_edits_draft`, `activity_edits_save`, `activity_edits_discard`.
+- **Data editor** (Review; `views/edit/DataEditor.svelte`,
+  `lib/data-edit.ts`): a dock below the activity's pages (Edit data in
+  the header, library activities with streams, not groups), not a page
+  of its own, so whichever page is shown follows the draft: while it is
+  open `draftActivity` makes the page context's `fetch` ask for that
+  activity's streams with `edits: "draft"` (`withDraft`, unless a
+  request names its edits), and `draftVersion` reloads the tiles after
+  each change (the pane's version is `dataVersion + draftVersion`, so
+  lists and the calendar are not reloaded). The grid holds both the
+  values as read and the draft (two streams requests, unprocessed),
+  draws only the rows in view (22 px rows), shows values in the user's
+  units (speed as pace where the sport reads so, typed as m:ss), and
+  sends each change as `write` ops with the cells as they were for
+  undo; ops worked out by the backend (distance from speed) reload the
+  grid. The fill handle continues a least-squares line through the
+  seed (a step for two values), copies one value, or repeats with ⌥.
+  Grid selections set the shared selection on a time axis. Find
+  anomalies asks for the draft's under the rules set and colours cells.
+- **Processing settings** (`ProcessingSettings.svelte`,
+  `lib/processing.ts`): global row and rules table, saved explicitly
+  (each save recomputes every activity); the preview draws the chosen
+  stream of a recent or the selected activity as stored and under the
+  rules being edited (`trial`), with their flags shaded. Docs:
+  `site/src/content/docs/library/cleaning-and-editing-data.mdx`.
 - **Pace in activity plots**: the panels' `pace` and `gap_pace` keys are
   fetched as `speed` and `gap_speed` and turned into pace in the UI
   (`lib/pace.ts`), after smoothing, on a reversed axis with pace zones.

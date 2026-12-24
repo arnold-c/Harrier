@@ -1,0 +1,89 @@
+---
+title: Cleaning and editing data
+description: Flag anomalies, smooth streams by sport and stream, and edit an activity's samples in a grid with the charts following.
+sidebar:
+  order: 5
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+Harrier keeps every activity's streams exactly as they were read from
+its file. Cleaning and editing happen on top of them as the activity
+loads, so any change can be taken back, and changing a setting changes
+every activity it covers without reading files again.
+
+## Gaps
+
+Watches record less often when little changes (Garmin's smart
+recording) and drop out for a moment now and then. Settings → Import →
+**Reading files** sets the longest gap that is filled in with a straight
+line, 25 s by default (as GoldenCheetah does). Longer gaps, such as a
+paused timer, stay gaps and count as not moving. The setting applies to
+files read from then on; right-click activities in the list and choose
+**Re-read from file…** to apply it to them.
+
+## Processing rules
+
+Settings → Import → **Processing** decides, for everything and then for
+sports, sub-sports and streams:
+
+- **Find anomalies**: whether to look for samples that look wrong, and
+  how hard (**sensitivity**: lower finds more).
+- **Anomalies**: only flag them for review (the default), or fill them
+  in with a straight line between the samples either side.
+- **Smoothing**: none (the default), a mean or median over a window, or
+  an exponentially weighted mean run both ways so it does not lag.
+
+The most specific rule wins, setting by setting, and a blank setting
+comes from the rules under it: a rule for a sport, sub-sport and stream
+beats one for a sport and stream, which beats one for a stream, then a
+sport and sub-sport, then a sport, then everything. A rule for speed on
+treadmill runs can smooth over 30 s while everything else is left as it
+is.
+
+The **preview** draws a stream of an activity as stored and as the rules
+being edited would make it, with the stretches they flag. Saving the
+rules works every activity's metrics out again.
+
+<Aside>
+Smoothing lowers peaks, so it also lowers best efforts, mean-max curves
+and critical power fitted from them.
+</Aside>
+
+Anomalies found are: values the sport makes impossible, jumps faster
+than a body or a sensor can change, short spikes away from the samples
+around them (sprints and climbs are efforts, not spikes), values stuck
+for minutes, short dropouts to zero, distance going backwards, GPS
+points thrown off the track, speed that disagrees with distance, and an
+optical heart rate locked onto cadence.
+
+## Pool swims
+
+Pool swims are built from the lengths the watch recorded, each length at
+its own steady speed and rests at none, as GoldenCheetah builds them.
+
+## Editing samples
+
+**Edit data** in an activity's header opens a grid below its pages, one
+row a second, with a column for each stream in your units (speed reads
+as pace for sports that read so). The charts above show your edits as
+you make them; the rest of the library does not until you **Save**.
+
+- Click and drag to select cells; Shift-click extends. Type to replace
+  the selected cells, Delete leaves a gap.
+- Drag the small square at the selection's bottom-right corner down (or
+  up) to fill: one value is copied, several continue their trend, as in
+  a spreadsheet. Hold ⌥ to repeat the cells as they are.
+- Copy and paste tab-separated cells to and from a spreadsheet.
+- **Set to…** sets the selection to one value, and **Revert** takes it
+  back to the file's values.
+- For a treadmill run, **Scale to distance…** scales speed so the
+  distance comes to what the treadmill showed, and **Distance from
+  speed** works distance out again from speed.
+- **Find anomalies** colours the cells the processing rules flag and
+  lists them; click one to go to it.
+- ⌘Z and ⇧⌘Z undo and redo.
+
+Edits wait as a draft until you save or discard them, even if you close
+the editor. Processing never changes a sample you edited, and reading
+the activity's file again keeps your edits.

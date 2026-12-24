@@ -627,9 +627,11 @@ One jj revision per step:
 - [x] service, api: anomalies of an activity, and the `processing` option
   on stream requests
 - [x] store, service: edit overlay with draft, save and revert
-- [ ] ui: processing settings with preview
-- [ ] ui: the Data page's grid editor, fill handle, paste and undo
-- [ ] ui: anomalies in the editor
+- [x] ui: processing settings with preview
+- [x] ui: the data editor's grid, fill handle, paste and undo (a dock
+  below the activity's pages, opened by Edit data, rather than a page,
+  so every page's charts follow the draft)
+- [x] ui: anomalies in the editor
 - [ ] import, ui: stored swim lengths and a length editor
 
 ## Testing

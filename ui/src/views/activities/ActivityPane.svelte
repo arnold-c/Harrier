@@ -18,7 +18,8 @@
   import { askConfirm, askText, notify } from "../../lib/ask";
   import { candidateFor, dropCandidate, routeCandidates, sessionSkippedRouteActivities, skipRouteForNow } from "../../lib/segments";
   import PageView from "../../layout/PageView.svelte";
-  import { activityDetail, bumpData, clearActivitySelection, dataVersion, selectedSegment, tab, unitPrefs, xAxis } from "../../state/context";
+  import { activityDetail, bumpData, clearActivitySelection, dataVersion, draftVersion, selectedSegment, tab, unitPrefs, xAxis } from "../../state/context";
+  import DataEditor from "../edit/DataEditor.svelte";
   import { speedOverrides } from "../../lib/pace";
   import { kindTitle } from "../../lib/groups";
   import { groups } from "../../state/groups";
@@ -175,7 +176,12 @@
     const [id, sport, date, sub_sport, custom_sport] = JSON.parse(info) as [number, Sport, string, string | null, string | null];
     return makeContext({ activity: { id, sport, date, sub_sport, custom_sport }, range: null, season: null });
   });
-  const version = $derived($dataVersion);
+  // The draft's changes reload the charts too, while editing data.
+  const version = $derived($dataVersion + $draftVersion);
+
+  /** The data editor is open below the pages, for the activity shown. */
+  let editingData = $state<number | null>(null);
+  const editorOpen = $derived(activity !== null && editingData === activity.id);
 
   async function rename() {
     if (!activity) return;
@@ -340,6 +346,14 @@
         </select>
       </label>
       {@render actions?.()}
+      {#if deletable && !groupView && ($activityDetail?.channels.length ?? 0) > 0}
+        <button
+          type="button"
+          class:active={editorOpen}
+          title="Edit the activity's samples in a grid, with the charts following"
+          onclick={() => (editingData = editorOpen ? null : activity.id)}
+        >Edit data</button>
+      {/if}
       {#if pendingMerge}
         <button
           type="button"
@@ -397,6 +411,13 @@
       </div>
     {/if}
     <PageView tab="activities" {ctx} {version} banner={routeProposal} />
+    {#if editorOpen && $activityDetail}
+      <div class="editor-dock">
+        {#key activity.id}
+          <DataEditor {activity} channels={$activityDetail.channels} onclose={() => (editingData = null)} />
+        {/key}
+      </div>
+    {/if}
   {/if}
 </section>
 
@@ -465,6 +486,12 @@
     margin: 0;
     font-size: calc(17px * var(--font-scale, 1));
     cursor: text;
+  }
+  .editor-dock {
+    flex: 0 0 40%;
+    min-height: 160px;
+    display: flex;
+    flex-direction: column;
   }
   header {
     padding: 4px 4px 0;

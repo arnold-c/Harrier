@@ -6,12 +6,14 @@ import { createClock } from "../lib/clock";
 import { thresholdProposal } from "../app/athlete";
 import { unitsFor } from "../lib/units";
 import type { ActivityPatch, XAxis } from "../api/client";
+import { withDraft } from "../lib/data-edit";
 import type { ActivityInfo, ChartContext, HostActions, SegmentScope } from "../charts/types";
 import {
   activityDetail,
   bumpData,
   chooseRanges,
   chosenRanges,
+  draftActivity,
   effortChoice,
   hover,
   hoverMarks,
@@ -130,7 +132,10 @@ export function makeContext(scope: ContextScope, opts: { builtin: boolean } = { 
     replay: opts.builtin ? createClock() : undefined,
     range: scope.range,
     season: scope.season,
-    fetch: (requests) => (inTauri() ? resolve(requests) : Promise.resolve(requests.map(() => ({ kind: "error" as const, message: "Not running in the app" })))),
+    fetch: (requests) =>
+      inTauri()
+        ? resolve(withDraft(requests, get(draftActivity)))
+        : Promise.resolve(requests.map(() => ({ kind: "error" as const, message: "Not running in the app" }))),
     actions: opts.builtin && scope.activity ? activityActions(scope.activity.id) : undefined,
   };
 }

@@ -283,6 +283,14 @@ export const selectedPages: Writable<Record<string, string>> = writable({});
 /** Bumped when data changes (import finished, metrics recomputed). */
 export const dataVersion: Writable<number> = writable(0);
 
+/**
+ * The activity whose samples are being edited: its streams load with the
+ * editor's draft on every chart, so they follow the edits as they are
+ * made. `draftVersion` counts the draft's changes, for charts to reload.
+ */
+export const draftActivity: Writable<number | null> = writable(null);
+export const draftVersion: Writable<number> = writable(0);
+
 const ACTIVITY_LIMIT_KEY = "harrier.activityListLimit.v1";
 
 function loadActivityListLimit(): number | null {

@@ -39,9 +39,11 @@
     appearance: [AppearanceSettings, ColourThemes],
     sports: [SportSettings],
     bikes: [BikeSettings, BikeLinkSettings],
-    // Merging applies to library activities, not only imports.
-    library: [LibrarySettings, MergeSettings],
-    import: [AutoImportSettings, GarminSettings, FoodTrackerSettings, MatchSettings, ReadingSettings, ProcessingSettings],
+    library: [LibrarySettings],
+    import: [AutoImportSettings, GarminSettings, FoodTrackerSettings, MatchSettings],
+    // How recordings become an activity's data, wherever they came from:
+    // filling gaps, processing rules, and merging recordings of a session.
+    data: [ReadingSettings, ProcessingSettings, MergeSettings],
     maps: [MapSettings],
     charts: [PageImport, ChartScripts, Plugins],
     metrics: [CustomMetrics],

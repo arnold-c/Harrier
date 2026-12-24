@@ -173,10 +173,14 @@ cannot be finished from the sandbox.
    `LengthFlag(Kind)`, the length ops and `activityPoolSwim`).
    - `just bindings` (should leave `bindings.ts` as patched, apart from
      ordering), then `yarn test`.
-   - Settings → Import → Reading files: the gap reads 25 s, saves, and
+   - Settings → Data handling (Reading files, Processing, Merging; the
+     latter moved from Library) reads well as one tab.
+   - An activity plot's Smoothing setting takes any whole number of
+     seconds (0–600), with 0, 3, 5, 10, 30 and 60 suggested.
+   - Settings → Data handling → Reading files: the gap reads 25 s, saves, and
      refuses 0. Pool swims read before reader version 3 are re-read at
      start-up; a Forerunner 945 swim should now show its real pace.
-   - Settings → Import → Processing (`ProcessingSettings.svelte`, never
+   - Settings → Data handling → Processing (`ProcessingSettings.svelte`, never
      compiled): add a rule (Run, treadmill, Speed, mean 30 s), watch the
      preview redraw, Save rules (metrics recompute), and check a
      treadmill run's plots are smoothed and other runs not.
@@ -245,7 +249,7 @@ cannot be finished from the sandbox.
   gzip is unwrapped first.
 - Resampling to 1 Hz interpolates across gaps up to **25 s**
   (GoldenCheetah's limit for Garmin's smart recording; it was 15 s), set
-  in Settings → Import → Reading files (`normalise` setting,
+  in Settings → Data handling → Reading files (`normalise` setting,
   `NormaliseOptions`, 1–300 s) for files read from then on; longer gaps
   (pauses, dropouts) become `NaN` and `moving = 0`. Distance is carried
   across gaps. Activities already stored keep their gaps until re-read.
@@ -911,7 +915,10 @@ cannot be finished from the sandbox.
 ## Data path and UI
 
 - **Settings dialog** (Review): Settings is a large dialog over the
-  dimmed, inert app (no longer a tab), with a tab per area. Its search
+  dimmed, inert app (no longer a tab), with a tab per area. **Data
+  handling** holds how recordings become an activity's data wherever
+  they came from: Reading files (gaps), Processing and Merging (which
+  was under Library); Import keeps getting files in. Its search
   (`lib/settings-search.ts`) filters the rendered DOM: each section is
   a `[data-section]`, its items the rows of `.form`/`.fields` and
   table bodies, so new settings are searchable without an index. Words

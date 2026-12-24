@@ -9,6 +9,7 @@ export const SETTINGS_TABS = [
   { id: "bikes", label: "Bikes" },
   { id: "library", label: "Library" },
   { id: "import", label: "Import" },
+  { id: "data", label: "Data handling" },
   { id: "maps", label: "Maps" },
   { id: "charts", label: "Pages & charts" },
   { id: "metrics", label: "Metrics" },

@@ -3,7 +3,7 @@
 // spreadsheet's fill handle does, tab-separated copy and paste, and the
 // edits (and their undoing) as the backend's edit operations.
 
-import type { Anomaly, AnomalyKind, DataRequest, EditCell, EditOp, StreamKey } from "../api/bindings";
+import type { Anomaly, AnomalyKind, DataRequest, EditCell, EditOp, LengthFlag, StreamKey, SwimLength } from "../api/bindings";
 import type { DecodedSeries } from "../api/raw";
 import type { Units } from "./format";
 import { duration } from "./format";
@@ -209,6 +209,19 @@ export function scaledToDistance(values: number[], metres: number): number[] {
   if (covered <= 0) return values;
   const k = metres / covered;
   return values.map((v) => (Number.isFinite(v) ? v * k : v));
+}
+
+/** A swum length's pace per 100 m (or 100 yd), seconds; null at rest or without a pool length. */
+export function lengthPace(l: SwimLength, poolM: number | null, units: Units): number | null {
+  if (!l.active || !poolM || poolM <= 0 || l.duration_s <= 0) return null;
+  const per = units === "imperial" ? 91.44 : 100;
+  return (l.duration_s * per) / poolM;
+}
+
+/** What a length's flag says, for its row. */
+export function lengthFlagText(f: LengthFlag): string {
+  const times = `${f.ratio.toFixed(1)}× the time of the lengths around it`;
+  return f.kind === "missed_turn" ? `Looks like two lengths (${times}): split it` : `Looks like part of a length (${times}): merge it`;
 }
 
 export const ANOMALY_LABELS: Readonly<Record<AnomalyKind, string>> = {

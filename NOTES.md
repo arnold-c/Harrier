@@ -169,7 +169,8 @@ cannot be finished from the sandbox.
    `processingOptionsGet`/`Set`, and `processing` on streams requests;
    then `StreamView`, `EditsView`, `EditOp`, `EditCell`, `EditSummary`,
    `EditedRange`, the `activityEdits*` commands, and `edits` on streams
-   requests).
+   requests; then `PoolSwim`, `SwimLength`, `PoolSwimView`,
+   `LengthFlag(Kind)`, the length ops and `activityPoolSwim`).
    - `just bindings` (should leave `bindings.ts` as patched, apart from
      ordering), then `yarn test`.
    - Settings → Import → Reading files: the gap reads 25 s, saves, and
@@ -189,6 +190,10 @@ cannot be finished from the sandbox.
      each edit (`withDraft` in the page context, `draftVersion`), the
      Draft chip show until Save or Discard, and Close with a draft ask
      first. Then check the summary distance after Scale to distance.
+   - On a pool swim, Edit data → Lengths (`LengthsPanel.svelte`, never
+     compiled): Split, Merge ↓, Rest/Swum and the pool length change the
+     plots' speed and distance at once; Undo puts the lengths back;
+     clicking a length selects its seconds; Save updates the distance.
    - jj: `xozunsmn` and `wrqwopyu` are empty revisions left by `jj new`
      racing a describe: `jj abandon xozunsmn wrqwopyu`.
 
@@ -515,6 +520,22 @@ cannot be finished from the sandbox.
   so other activities' recordings are unchanged. Reader version 4 adds
   the lengths of swims read before. `split` halves a length (a missed
   turn), `merge_next` joins two (a turn counted that was not).
+- **Miscounted lengths** (Review; `harrier_metrics::lengths`): each swum
+  length against the median of up to 6 swum lengths either side (same
+  stroke when 3 or more are): 1.7× the time (and 1.5× the strokes, when
+  counted) is a missed turn, 0.6× (and 0.65× the strokes) an extra one;
+  a slow length with its usual strokes is a pause. Nothing is flagged in
+  the Forerunner 945 fixture. Ops `split_length`, `merge_lengths`,
+  `length_active` and `pool_length` change the draft lengths in Rust
+  (so the UI does not repeat the arithmetic) through the `lengths` op,
+  which the UI also sends with the lengths as they were to undo. It saves draft lengths
+  and writes speed, distance (carried through pauses and to the end),
+  cadence and `strokes_per_length` (where stored) from them over every
+  second the old or new lengths cover; saving commits both, so the
+  activity's distance follows. `activity_pool_swim` returns the lengths
+  with their flags. The data editor shows them in a Lengths tab
+  (`LengthsPanel.svelte`) beside Samples, which stays mounted (hidden)
+  so its scroll and selection survive switching.
 
 ## Garmin Connect
 

@@ -7,6 +7,8 @@ import {
   fillValues,
   flagsByCell,
   fromTsv,
+  lengthFlagText,
+  lengthPace,
   ordered,
   parseDuration,
   revertEdits,
@@ -108,6 +110,30 @@ describe("edits", () => {
 
   it("scales a treadmill's speeds to the distance it showed", () => {
     expect(scaledToDistance([2, 2, NaN, 4], 16)).toEqual([4, 4, NaN, 8]);
+  });
+});
+
+describe("pool lengths", () => {
+  const length = (duration_s: number, active = true) => ({
+    start_s: 0,
+    duration_s,
+    active,
+    stroke: active ? "freestyle" : null,
+    strokes: null,
+    stroke_rate: null,
+    speed: null,
+  });
+
+  it("gives a swum length's pace per 100", () => {
+    expect(lengthPace(length(25), 25, "metric")).toBe(100);
+    expect(lengthPace(length(25), 25, "imperial")).toBeCloseTo(91.44);
+    expect(lengthPace(length(25, false), 25, "metric")).toBeNull();
+    expect(lengthPace(length(25), null, "metric")).toBeNull();
+  });
+
+  it("says what a flag suggests", () => {
+    expect(lengthFlagText({ index: 3, kind: "missed_turn", ratio: 2.04 })).toMatch(/two lengths \(2\.0×.*split/);
+    expect(lengthFlagText({ index: 3, kind: "extra_turn", ratio: 0.5 })).toMatch(/merge/);
   });
 });
 

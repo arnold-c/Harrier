@@ -634,9 +634,9 @@ One jj revision per step:
 - [x] ui: anomalies in the editor
 - [x] core, import, store: pool swims keep their lengths (reader
   version 4), as read, saved and drafted
-- [ ] metrics, service, api: lengths flagged as missed or extra turns,
+- [x] metrics, service, api: lengths flagged as missed or extra turns,
   and length edits that rebuild speed, distance and stroke rate
-- [ ] ui: a lengths table in the data editor
+- [x] ui: a lengths table in the data editor
 
 ## Testing
 

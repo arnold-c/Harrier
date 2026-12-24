@@ -10,7 +10,8 @@
   // Nothing reaches the library's charts and metrics until Save.
   import { onMount } from "svelte";
   import { api, errorMessage, resolve } from "../../api/client";
-  import type { Activity, Anomaly, DataRequest, EditOp, EditSummary, EditsView, StreamKey } from "../../api/client";
+  import type { Activity, Anomaly, DataRequest, EditOp, EditSummary, EditsView, PoolSwimView, StreamKey } from "../../api/client";
+  import LengthsPanel from "./LengthsPanel.svelte";
   import type { DecodedResult } from "../../api/raw";
   import { askConfirm, askText, notify } from "../../lib/ask";
   import { duration } from "../../lib/format";
@@ -53,6 +54,10 @@
   let summary = $state<EditSummary>({ draft: false, edited: [] });
   let error = $state<string | null>(null);
   let busy = $state(false);
+
+  /** A pool swim's lengths, with the draft's edits; null for other activities. */
+  let pool = $state<PoolSwimView | null>(null);
+  let showing = $state<"samples" | "lengths">("samples");
 
   let anomalies = $state<Anomaly[]>([]);
   let showFlags = $state(false);
@@ -111,6 +116,7 @@
         if (g) g.edited.fill(1, r.start, r.end);
       }
       streams = next;
+      pool = await api.activityPoolSwim(activity.id, "draft");
       tick++;
       error = null;
       if (showFlags) await findAnomalies();
@@ -458,6 +464,20 @@
     await commit(streams.has("distance") ? distanceStep(start, end, write) : write);
   }
 
+  /** A change to the lengths, undone by setting them back as they are. */
+  async function lengthOp(op: EditOp) {
+    if (!pool) return;
+    const before = $state.snapshot(pool.swim);
+    await commit({ ops: [op], undo: [{ op: "lengths", swim: before }], reload: true });
+  }
+
+  /** Shows a length's seconds on the charts and in the grid. */
+  function pickSeconds(start: number, end: number) {
+    const col = Math.max(0, columns.findIndex((c) => c.stream === "speed"));
+    sel = { r0: start, c0: col, r1: Math.max(start, end - 1), c1: col };
+    if ($xAxis === "time") selection.set([start, end]);
+  }
+
   async function findAnomalies() {
     try {
       anomalies = await api.activityAnomalies(activity.id, { processing: { type: "processed" }, edits: "draft" });
@@ -520,6 +540,14 @@
     <strong>Edit data</strong>
     {#if summary.draft}<span class="chip draft" title="Edits not saved yet: the charts above show them; the rest of the library does not">Draft</span>{/if}
     <span class="muted">{selectionLabel}</span>
+    {#if pool}
+      <span class="tabs">
+        <button class:active={showing === "samples"} onclick={() => (showing = "samples")}>Samples</button>
+        <button class:active={showing === "lengths"} onclick={() => (showing = "lengths")} title="The pool lengths the watch counted">
+          Lengths{#if pool.flags.length} ({pool.flags.length} to check){/if}
+        </button>
+      </span>
+    {/if}
     <span class="grow"></span>
     <button disabled={!sel || busy} onclick={askConstant} title="Set every selected cell to one value">Set to…</button>
     <button disabled={!sel || busy} onclick={revertSelection} title="Take the selected cells back to the values read from the file">Revert</button>
@@ -538,8 +566,12 @@
   </div>
   {#if error}<p class="error">{error}</p>{/if}
   <div class="body">
+    {#if pool && showing === "lengths"}
+      <LengthsPanel view={pool} {units} {busy} onop={lengthOp} onpick={pickSeconds} />
+    {/if}
     <div
       class="grid"
+      class:hidden={pool !== null && showing === "lengths"}
       role="grid"
       tabindex="0"
       bind:this={scroller}
@@ -641,6 +673,17 @@
   .draft {
     background: var(--accent);
     color: var(--bg);
+  }
+  .tabs {
+    display: inline-flex;
+    gap: 2px;
+  }
+  .tabs .active {
+    background: var(--accent);
+    color: var(--bg);
+  }
+  .hidden {
+    display: none;
   }
   .body {
     display: flex;

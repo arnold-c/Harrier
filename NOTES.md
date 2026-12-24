@@ -9,64 +9,14 @@ decision or a check, and take items out once they are settled.
 
 - **Licence file.** There is no `LICENSE`; the metadata says
   GPL-3.0-or-later (`curl -o LICENSE https://www.gnu.org/licenses/gpl-3.0.txt`).
-- **Updater, new in 0.6.0.** Add the `TAURI_SIGNING_PRIVATE_KEY` (and
-  `_PASSWORD`) repository secrets before tagging, or the release fails
-  at its first step. Untried: the release's `latest.json` and
-  `.app.tar.gz` (the bundle path in `release.yml` is Tauri's default),
-  the launch check and Check for Updates… (it first finds a release
-  with 0.6.1), and installing over an ad-hoc signed app in
-  /Applications. `Cargo.lock` was resolved in the sandbox; the Tauri
-  crate has not been compiled with the plugin.
-- **Signing.** Without the Apple secrets the release workflow lists,
-  builds are ad-hoc signed; once they are set, drop the cask's caveats
-  and the docs' first-launch note.
 - **Release polish.** Credit GeoNames (CC BY 4.0) in an About box, and
   check the Stryd zone percentages against Stryd's current guidance.
-- **GoldenCheetah cross-check.** NP, TSS and hrTSS have not been compared
-  with GC's exports for the same files (the ski file matches Garmin's own
-  NP and TSS).
-- **Data processing and editing, new on macOS.** Settings → Data
-  handling (Reading files, Processing, Merging), the Edit data grid
-  (fill handle, paste, undo, Find anomalies, treadmill helpers) and its
-  Lengths tab for pool swims. Watch for: the Mac's Edit → Undo menu item
-  taking ⌘Z before the grid; scrolling on a long ride; the summary
-  distance after Scale to distance or a length split.
-- **Equipment, new on macOS.** Bikes became equipment for every sport
-  (ADR 0003; migrations 049 and 050). Check: Settings → Equipment's
-  sections (Bike first, link under it); adding shoes or skis; an
-  activity header's picker per category; Edit… → Equipment; the filter
-  drawer's Equipment dropdown and its Copy as query; Show equipment in
-  the activity list; and that the bike link still syncs. `bindings.ts`
-  was patched by hand (`Equipment*`, `setActivityEquipment`,
-  `equipmentRuleValues(sport)`, `Activity.equipment_ids`).
-- **Bike link "ask first", new on macOS.** Settings → Equipment → Bike →
-  Bike maintenance → Take bike maintenance's changes: after I approve
-  each one. Changes then wait in Bike review as "to approve" (Accept, Decline,
-  Accept all, Decline all); check the activity pane's actions show the
-  right pair for proposals and conflicts. Migration 048; `bindings.ts`
-  was patched by hand (`ReviewKind`, `review`, `asks`, `proposals`,
-  `resolveBikeProposals`).
 - **Processing rule changes recompute every activity.** Simple and
   correct, but slow on a big library; per-activity invalidation (only
   sports and sub-sports a rule covers) is the next step if it bites.
-- **Plugins.** `srcdoc` frames inherit the app's CSP, so it allows
-  `'unsafe-inline'` and `blob:` scripts. Serve frames from a custom URI
-  scheme before opening plugins to other people.
-- **Untried outside the sandbox:** plan exports opened in Liftosaur and
-  openGym; a Garmin key from `pass-cli` (`item view` printing one line,
-  and its session from the app); a China Garmin account.
 - **Not done yet:** GC `PTEST` intervals as test intervals; GC's extra
   series and TCX extensions; multi-athlete UI (the schema is ready);
   page bundles carrying chart scripts; WebdriverIO end-to-end tests.
-- **jj debris**, if still there: `jj abandon xozunsmn wrqwopyu`, and from
-  earlier work `rsuswlwy zwzmrywt srustlnu 60a653ba 313de026 lllsvlrr
-  zylzrsnq ssytkymw uvzpqzty xyrpktto kyozpwlx wqnnsvlx yqllzvsy
-  ztxuqtky`. The sandbox mount syncs with a delay, so jj there can read a
-  stale operation right after another command.
-- **Working in the sandbox.** The Tauri crate and the UI cannot be built
-  there (no WebKit; `node_modules` hold macOS binaries), so new commands'
-  `bindings.ts` entries are copied by hand from the `ipc_types` export
-  (`target/tmp/ipc-types.ts`); run `just bindings` and `yarn test` after.
 
 ## Decisions
 

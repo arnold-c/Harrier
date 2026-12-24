@@ -9,10 +9,17 @@ decision or a check, and take items out once they are settled.
 
 - **Licence file.** There is no `LICENSE`; the metadata says
   GPL-3.0-or-later (`curl -o LICENSE https://www.gnu.org/licenses/gpl-3.0.txt`).
-- **Updates and signing.** The updater plugin needs your public key in
-  `tauri.conf.json` (`cargo tauri signer generate`). Without the Apple
-  secrets the release workflow lists, builds are ad-hoc signed; once they
-  are set, drop the cask's caveats and the docs' first-launch note.
+- **Updater, new in 0.6.0.** Add the `TAURI_SIGNING_PRIVATE_KEY` (and
+  `_PASSWORD`) repository secrets before tagging, or the release fails
+  at its first step. Untried: the release's `latest.json` and
+  `.app.tar.gz` (the bundle path in `release.yml` is Tauri's default),
+  the launch check and Check for Updates… (it first finds a release
+  with 0.6.1), and installing over an ad-hoc signed app in
+  /Applications. `Cargo.lock` was resolved in the sandbox; the Tauri
+  crate has not been compiled with the plugin.
+- **Signing.** Without the Apple secrets the release workflow lists,
+  builds are ad-hoc signed; once they are set, drop the cask's caveats
+  and the docs' first-launch note.
 - **Release polish.** Credit GeoNames (CC BY 4.0) in an About box, and
   check the Stryd zone percentages against Stryd's current guidance.
 - **GoldenCheetah cross-check.** NP, TSS and hrTSS have not been compared
@@ -92,6 +99,11 @@ decision or a check, and take items out once they are settled.
   originals, plugins, chart scripts). Preferences live in the database so
   backups carry them; localStorage only caches them for start-up, apart
   from per-computer sidebar sizes.
+- **The app updates itself from Rust** (`updater.rs`): native dialogs,
+  no capability or bindings, and it works the same connected to a
+  server. It reads `latest.json` from GitHub's latest release, so
+  prereleases and drafts are never offered. harrier-server is left to
+  Homebrew, and the cask says `auto_updates true`.
 
 ### Reading files
 

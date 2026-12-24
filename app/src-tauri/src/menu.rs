@@ -12,6 +12,7 @@ use tauri::{AppHandle, Runtime, Wry};
 use tauri_specta::Event;
 
 use crate::error::AppResult;
+use crate::updater::{self, CHECK_FOR_UPDATES};
 
 /// A menu item was chosen; the UI runs the action with that id
 /// ("import-files", "import-folder", "import-scan", "garmin-sync",
@@ -36,7 +37,7 @@ pub struct MenuShortcut {
     pub accelerator: Option<String>,
 }
 
-/// Adds Settings… to the app menu, the import, search and export items
+/// Adds Check for Updates… and Settings… to the app menu, the import, search and export items
 /// to the top of the default menu bar's File menu (which holds Close
 /// Window), or to a new File menu if there is none, and the Activity and
 /// Athlete menus.
@@ -90,8 +91,9 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         }
     };
     let settings = item("settings", "Settings…")?;
-    // macOS keeps Settings… in the app menu, after About; elsewhere it
-    // heads the File menu.
+    let check_for_updates = item(CHECK_FOR_UPDATES, "Check for Updates…")?;
+    // macOS keeps Check for Updates… and Settings… in the app menu, after
+    // About; elsewhere they head the File menu.
     let app_menu = menu
         .items()?
         .first()
@@ -99,19 +101,27 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .filter(|_| cfg!(target_os = "macos"));
     match app_menu {
         Some(m) => {
-            m.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?;
+            m.insert_items(
+                &[
+                    &check_for_updates,
+                    &PredefinedMenuItem::separator(app)?,
+                    &settings,
+                    &PredefinedMenuItem::separator(app)?,
+                ],
+                2,
+            )?;
             replace_quit(app, &m)?;
         }
-        None => file.insert(&settings, 0)?,
+        None => file.insert_items(&[&check_for_updates, &settings], 0)?,
     }
     add_activity_menu(app, &menu)?;
     add_athlete_menu(app, &menu)?;
     app.set_menu(menu)?;
-    app.on_menu_event(|app, event| {
-        if event.id().0 == QUIT {
-            app.exit(0);
-        } else {
-            let _ = MenuAction(event.id().0.clone()).emit(app);
+    app.on_menu_event(|app, event| match event.id().0.as_str() {
+        QUIT => app.exit(0),
+        CHECK_FOR_UPDATES => updater::check(app, updater::Asked::FromMenu),
+        id => {
+            let _ = MenuAction(id.to_string()).emit(app);
         }
     });
     Ok(())

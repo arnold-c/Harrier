@@ -16,7 +16,8 @@ runs on macOS 12 (Monterey) or later, on Apple silicon and Intel Macs.
 brew install --cask arnold-c/tap/harrier
 ```
 
-Update it with `brew upgrade --cask harrier`.
+Harrier updates itself (see [Updates](#updates)); `brew upgrade --cask
+--greedy harrier` also works.
 
 `brew uninstall --cask harrier` removes the app and leaves your library
 where it is. `brew uninstall --zap --cask harrier` also deletes the
@@ -35,6 +36,18 @@ open it and drag Harrier to Applications.
   you open it. Open **System Settings → Privacy & Security** and click
   **Open Anyway**.
 </Aside>
+
+### Updates
+
+From version 0.6.0, Harrier checks for a new version each time it opens,
+and when you choose **Harrier → Check for Updates…**. When there is one,
+it asks before installing it and restarting. Older versions do not check:
+update them once with Homebrew or a new disk image.
+
+A [Harrier server](/server/running-a-server/) is updated separately, with
+`brew upgrade harrier-server` and then `brew services restart
+harrier-server`. Connected to one, you see the server's version of
+Harrier's pages, so new features there arrive with the server's update.
 
 ## Build from source
 

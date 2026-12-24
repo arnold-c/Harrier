@@ -1,7 +1,8 @@
 name: Release
 
-# Builds the universal macOS .dmg and harrier-server for a v<version> tag,
-# attaches them to the GitHub release (creating the release if needed) and
+# Builds the universal macOS .dmg, the app's signed update bundle and
+# harrier-server for a v<version> tag, attaches them and the updater's
+# latest.json to the GitHub release (creating the release if needed) and
 # updates the Homebrew cask and formula in the tap (Casks/harrier.rb and
 # Formula/harrier-server.rb in arnold-c/homebrew-tap). Pushing the tag
 # starts it; run it by hand to rebuild an existing tag.
@@ -10,6 +11,10 @@ name: Release
 #   HOMEBREW_TAP_TOKEN    fine-grained token with Contents: read and write
 #                         on the tap; without it the cask is only uploaded
 #                         as a run artifact.
+#   TAURI_SIGNING_PRIVATE_KEY           the updater's private key (from
+#                                       `yarn tauri signer generate`), whose
+#                                       public key is in tauri.conf.json
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password, if it has one
 # Optional, for a signed and notarised build (otherwise it is ad-hoc
 # signed and users must click Open Anyway on first launch):
 #   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD  Developer ID Application (.p12, base64)
@@ -81,8 +86,14 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set, so the update bundle cannot be signed."
+            exit 1
+          fi
           if [ -z "$APPLE_CERTIFICATE" ]; then
             # Ad-hoc signing: an unsigned app downloaded on Apple silicon
             # is reported as damaged, an ad-hoc signed one can be opened.
@@ -101,6 +112,11 @@ jobs:
           mkdir -p release-assets
           cp target/universal-apple-darwin/release/bundle/dmg/*.dmg \
             "release-assets/Harrier-${VERSION}-universal.dmg"
+          # What the app's updater downloads, and its signature, which
+          # goes into latest.json.
+          macos=target/universal-apple-darwin/release/bundle/macos
+          cp "$macos/Harrier.app.tar.gz" "release-assets/Harrier-${VERSION}-universal.app.tar.gz"
+          cp "$macos/Harrier.app.tar.gz.sig" "release-assets/Harrier-${VERSION}-universal.app.tar.gz.sig"
 
       # After the .dmg, whose build left the UI in ui/dist for the server
       # to embed.
@@ -152,7 +168,28 @@ jobs:
           bash scripts/changelog.sh "$RELEASE_TAG" > release-notes.md
           cat release-notes.md
 
-      - name: Attach the .dmg and harrier-server to the release
+      # The updater reads it from the latest release, which GitHub never
+      # takes to be a prerelease or a draft, so those are not offered.
+      # One universal bundle serves both architectures.
+      - name: Write the updater's latest.json
+        run: |
+          set -euo pipefail
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}"
+          bundle="Harrier-${VERSION}-universal.app.tar.gz"
+          jq -n \
+            --arg version "$VERSION" \
+            --arg notes "What's new: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${RELEASE_TAG}" \
+            --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg url "${base}/${bundle}" \
+            --arg signature "$(cat "release-assets/${bundle}.sig")" \
+            '{version: $version, notes: $notes, pub_date: $pub_date,
+              platforms: {
+                "darwin-aarch64": {url: $url, signature: $signature},
+                "darwin-x86_64": {url: $url, signature: $signature}
+              }}' > release-assets/latest.json
+          cat release-assets/latest.json
+
+      - name: Attach the .dmg, update bundle and harrier-server to the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

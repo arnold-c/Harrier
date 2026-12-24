@@ -43,15 +43,19 @@ dev-restartable library="":
     # The app may have restarted as a new process: keep Vite for it.
     wait $vite
 
-# Build a universal macOS app and DMG.
+# Build a universal macOS app and DMG, with the signed update bundle
+# (Harrier.app.tar.gz and .sig) the app's updater downloads. Needs the
+# updater's private key in TAURI_SIGNING_PRIVATE_KEY (and its password
+# in TAURI_SIGNING_PRIVATE_KEY_PASSWORD), as the release workflow sets.
 bundle:
     yarn tauri build --target universal-apple-darwin
 
 # Build the app for this Mac and install it, replacing any older copy
-# (macOS), e.g. `just install` or `just install ~/Applications`.
+# (macOS), e.g. `just install` or `just install ~/Applications`. No
+# update bundle, so the updater's private key is not needed.
 install dest="/Applications":
     yarn install
-    yarn tauri build --bundles app
+    yarn tauri build --bundles app --config '{"bundle": {"createUpdaterArtifacts": false}}'
     mkdir -p "{{dest}}"
     rm -rf "{{dest}}/Harrier.app"
     cp -R target/release/bundle/macos/Harrier.app "{{dest}}/"

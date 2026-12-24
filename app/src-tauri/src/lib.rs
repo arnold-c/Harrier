@@ -8,6 +8,7 @@ mod error;
 mod menu;
 mod server;
 mod state;
+mod updater;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -163,6 +164,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(builder.invoke_handler())
         .setup(move |app| {
             builder.mount_events(app);
@@ -175,6 +177,7 @@ pub fn run() {
                 }
                 None => open_library(app.handle())?,
             }
+            updater::check(app.handle(), updater::Asked::AtLaunch);
             Ok(())
         })
         .build(tauri::generate_context!())

@@ -26,4 +26,5 @@ specta = { workspace = true, features = ["function"] }
 specta-typescript.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2"
 tauri-specta.workspace = true

@@ -19,6 +19,10 @@ cask "harrier" do
   # ">= :monterey" string form.
   depends_on macos: :monterey
 
+  # The app updates itself (Check for Updates…), so `brew upgrade` leaves
+  # it alone unless given --greedy.
+  auto_updates true
+
   app "Harrier.app"
 
   # The first path is the default library: --zap deletes the user's

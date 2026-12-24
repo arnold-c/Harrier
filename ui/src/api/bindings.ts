@@ -239,6 +239,11 @@ export const commands = {
 	bikeConflicts: (options?: InvokeOptions) => __TAURI_INVOKE<BikeConflict[]>("bike_conflicts", undefined, options),
 	/**  Keeps one app's bike for an activity in conflict. */
 	resolveBikeConflict: (activity: number, keep: Keep, options?: InvokeOptions) => __TAURI_INVOKE<null>("resolve_bike_conflict", { activity, keep }, options),
+	/**
+	 *  Accepts (keeping bike maintenance's bikes) or declines every proposal
+	 *  from bike maintenance. Returns how many.
+	 */
+	resolveBikeProposals: (keep: Keep, options?: InvokeOptions) => __TAURI_INVOKE<number>("resolve_bike_proposals", { keep }, options),
 	/**  Keeps a bike from bike maintenance. */
 	acceptBike: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("accept_bike", { id }, options),
 	/**
@@ -999,8 +1004,12 @@ export type Bike = {
 	review: boolean,
 };
 
-/**  An activity whose bike differs from bike maintenance's. */
+/**
+ *  An activity whose bike differs from bike maintenance's: a conflict, or
+ *  bike maintenance's proposal while Harrier asks first.
+ */
 export type BikeConflict = {
+	kind: ReviewKind,
 	activity: Activity,
 	/**
 	 *  Bike maintenance's bike, as a bike here; `None` for no bike or one
@@ -1519,6 +1528,8 @@ export type Direction = {
 	/**  `None` until the other app has reported its settings. */
 	sends: boolean | null,
 	receives: boolean | null,
+	/**  Whether the receiver asks before applying changes. */
+	asks: boolean | null,
 	batch_minutes: number | null,
 	flows: boolean,
 	/**  Which setting stops it, such as `bikemaintenance does not receive`. */
@@ -2113,20 +2124,29 @@ export type LiftingExport = {
 	notes: string[],
 };
 
-/**  Bikes waiting for review and activities in conflict. */
+/**
+ *  Bikes waiting for review, activities in conflict, and bike
+ *  maintenance's proposals.
+ */
 export type LinkCounts = {
 	bikes_to_review: number,
 	conflicts: number,
+	proposals: number,
 };
 
 /**  One app's side of the link. */
 export type LinkSettings = {
 	/**  Offer this app's changes to the other. */
 	send: boolean,
-	/**  Apply the other app's changes. */
+	/**  Take the other app's changes. */
 	receive: boolean,
 	/**  Send changes at once (0), or gathered every so many minutes. */
 	batch_minutes: number,
+	/**
+	 *  While receiving, ask before applying a change: it waits for review
+	 *  as a proposal instead of being written.
+	 */
+	review?: boolean,
 };
 
 /**  Qualitative load level tagged on each template per physiological system. */
@@ -2993,6 +3013,13 @@ export type ResultEnvelope = {
 	id: string,
 	result: DataResult,
 };
+
+/**  Why an activity waits for review. */
+export type ReviewKind = 
+/**  Both apps chose a bike, and they differ. */
+"conflict" | 
+/**  Bike maintenance changed the bike while Harrier asks first. */
+"proposal";
 
 /**
  *  A simplified route. `coordinates` are `[lon, lat]` (GeoJSON order) and

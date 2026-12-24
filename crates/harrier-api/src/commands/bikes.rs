@@ -105,6 +105,14 @@ commands! {
         Ok(())
     }
 
+    /// Accepts (keeping bike maintenance's bikes) or declines every proposal
+    /// from bike maintenance. Returns how many.
+    fn resolve_bike_proposals(state: &Host, keep: Keep) -> AppResult<u32> {
+        let resolved = state.lib.resolve_bike_proposals(keep)?;
+        state.sync_bike_link_now();
+        Ok(resolved as u32)
+    }
+
     /// Keeps a bike from bike maintenance.
     fn accept_bike(state: &Host, id: BikeId) -> AppResult<()> {
         Ok(state.lib.accept_bike(id)?)

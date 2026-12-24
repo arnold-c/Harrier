@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 pub use protocol::{Direction, LinkSettings};
-pub use records::{BikeConflict, Keep, LinkCounts};
+pub use records::{BikeConflict, Keep, LinkCounts, ReviewKind};
 pub use transport::{HttpLink, LinkTransport, Method};
 
 use crate::{Library, Result, ServiceError};
@@ -326,7 +326,13 @@ impl Library {
                 None::<&()>,
             )?;
             if !pull.changes.is_empty() {
-                let results = records::receive(&self.conn(), self.athlete(), &pull.changes, now)?;
+                let results = records::receive(
+                    &self.conn(),
+                    self.athlete(),
+                    &pull.changes,
+                    ours.asks_first(),
+                    now,
+                )?;
                 call::<()>(
                     transport,
                     Method::Post,
@@ -346,9 +352,16 @@ impl Library {
         records::conflicts(&self.conn(), self.athlete())
     }
 
-    /// Settles a conflict with one app's bike.
+    /// Settles a conflict with one app's bike, or accepts (keeping bike
+    /// maintenance's) or declines a proposal.
     pub fn resolve_bike_conflict(&self, activity: ActivityId, keep: Keep) -> Result<()> {
         records::resolve(&self.conn(), activity, keep, Utc::now())
+    }
+
+    /// Accepts (keeping bike maintenance's bikes) or declines every
+    /// proposal; returns how many.
+    pub fn resolve_bike_proposals(&self, keep: Keep) -> Result<usize> {
+        records::resolve_proposals(&self.conn(), self.athlete(), keep, Utc::now())
     }
 
     /// Keeps a bike from bike maintenance.

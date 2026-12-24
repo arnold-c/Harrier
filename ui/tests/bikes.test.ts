@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { Bike, Direction } from "../src/api/bindings";
-import { batchLabel, bikeActiveAt, bikesFor, directionLabel, directionStatus, onOff, ruleCurrent, ruleLabel } from "../src/lib/bikes";
+import {
+  batchLabel,
+  bikeActiveAt,
+  bikesFor,
+  directionLabel,
+  directionStatus,
+  onOff,
+  ruleCurrent,
+  ruleLabel,
+  takeMode,
+  takesLabel,
+  withTakeMode,
+} from "../src/lib/bikes";
 
 const bike = (id: number, purchased_at: string | null, retired_at: string | null = null): Bike => ({
   id,
@@ -20,6 +32,7 @@ const direction = (changes: Partial<Direction>): Direction => ({
   to: "bikemaintenance",
   sends: true,
   receives: true,
+  asks: false,
   batch_minutes: 0,
   flows: true,
   stopped_by: [],
@@ -54,5 +67,15 @@ describe("the bike maintenance link", () => {
     const stopped = direction({ flows: false, receives: false, stopped_by: ["bikemaintenance does not receive"] });
     expect(directionStatus(stopped)).toBe("Stopped: Bike maintenance does not receive");
     expect(onOff(null)).toBe("—");
+    expect(directionStatus(direction({ asks: true }))).toBe("Flowing, at once; Bike maintenance asks first");
+  });
+
+  it("reads and sets how changes are taken", () => {
+    expect(takesLabel({ receives: true, asks: true })).toBe("Asks first");
+    expect(takesLabel({ receives: false, asks: false })).toBe("Off");
+    const settings = { send: true, receive: true, batch_minutes: 0 };
+    expect(takeMode(settings)).toBe("auto");
+    expect(withTakeMode(settings, "ask")).toEqual({ ...settings, review: true });
+    expect(takeMode(withTakeMode(settings, "off"))).toBe("off");
   });
 });

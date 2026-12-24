@@ -36,6 +36,12 @@ in either or both directions, with disagreements reviewed in context.
   an existing bike, or dismiss); **ride conflicts** go to Bike review, a
   full-screen view like the import review: a list beside the whole
   activity, keeping Harrier's bike or bike maintenance's.
+- **Asking first.** Bike maintenance's changes can be taken
+  automatically, after approving each one, or not at all. While asking
+  first, a change that would apply waits in Bike review as a proposal
+  (Accept takes it and confirms it; Decline keeps both apps as they are),
+  and bike maintenance holds the activity until it changes. Migration
+  048 records which reviews are proposals and which bikes are held.
 - **`?activity=<id>`** in a server page's address opens that activity,
   so bike maintenance's review can link to it.
 

@@ -18,10 +18,14 @@ pub const PEER: &str = "bikemaintenance";
 pub struct LinkSettings {
     /// Offer this app's changes to the other.
     pub send: bool,
-    /// Apply the other app's changes.
+    /// Take the other app's changes.
     pub receive: bool,
     /// Send changes at once (0), or gathered every so many minutes.
     pub batch_minutes: u32,
+    /// While receiving, ask before applying a change: it waits for review
+    /// as a proposal instead of being written.
+    #[serde(default)]
+    pub review: bool,
 }
 
 impl Default for LinkSettings {
@@ -30,7 +34,15 @@ impl Default for LinkSettings {
             send: true,
             receive: true,
             batch_minutes: 0,
+            review: false,
         }
+    }
+}
+
+impl LinkSettings {
+    /// Whether received changes wait for review rather than apply.
+    pub fn asks_first(&self) -> bool {
+        self.receive && self.review
     }
 }
 
@@ -141,6 +153,9 @@ pub enum Outcome {
         #[serde(default)]
         set_by: String,
     },
+    /// The receiver asks first: the change waits for review there, and the
+    /// sender holds the activity until the receiver decides.
+    Proposed,
     Unmatched,
     UnknownBike,
 }
@@ -238,6 +253,8 @@ pub struct Direction {
     /// `None` until the other app has reported its settings.
     pub sends: Option<bool>,
     pub receives: Option<bool>,
+    /// Whether the receiver asks before applying changes.
+    pub asks: Option<bool>,
     pub batch_minutes: Option<u32>,
     pub flows: bool,
     /// Which setting stops it, such as `bikemaintenance does not receive`.
@@ -267,6 +284,7 @@ fn direction(
         to: to.into(),
         sends: sender.map(|s| s.send),
         receives: receiver.map(|r| r.receive),
+        asks: receiver.map(LinkSettings::asks_first),
         batch_minutes: sender.map(|s| s.batch_minutes),
         flows: stopped_by.is_empty(),
         stopped_by,
@@ -305,9 +323,11 @@ mod tests {
             send: false,
             receive: true,
             batch_minutes: 0,
+            review: true,
         };
         let [out, back] = directions(&own, Some(&peer));
         assert!(out.flows);
+        assert_eq!(out.asks, Some(true));
         assert_eq!(back.stopped_by, ["bikemaintenance does not send"]);
         let [out, _] = directions(&own, None);
         assert_eq!(out.stopped_by, ["bikemaintenance has not connected"]);

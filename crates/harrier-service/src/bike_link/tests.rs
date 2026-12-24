@@ -564,6 +564,106 @@ fn unmatched_rides_wait_an_hour() {
     assert_eq!(bm.pushed().len(), 1);
 }
 
+fn ask_first(lib: &Library) {
+    let mut options = lib.bike_link_options().unwrap();
+    options.settings.review = true;
+    lib.set_bike_link_options(&options).unwrap();
+}
+
+#[test]
+fn asking_first_turns_bike_maintenances_changes_into_proposals() {
+    let (_dir, lib) = linked();
+    ask_first(&lib);
+    let bm = FakeBikeMaintenance::new();
+    let id = ride(&lib, "hash-1", "2026-01-10T09:00:00Z");
+    *bm.queued.lock().unwrap() = Changes {
+        bikes: vec![bm_bike("b-1", "Boardman")],
+        assignments: vec![bm_assignment(
+            "hash-1",
+            "2026-01-10T09:00:00Z",
+            Some("b-1"),
+            None,
+        )],
+    };
+    lib.sync_bike_link(&bm).unwrap();
+    assert_eq!(
+        lib.activity(id).unwrap().bike_id,
+        None,
+        "nothing written yet"
+    );
+    let ack = bm.acks().pop().unwrap();
+    assert_eq!(ack.assignments[0].outcome, Outcome::Proposed);
+    let review = lib.bike_conflicts().unwrap();
+    assert_eq!(review[0].kind, ReviewKind::Proposal);
+    let status = lib.bike_link_status().unwrap();
+    assert_eq!((status.counts.proposals, status.counts.conflicts), (1, 0));
+    assert_eq!(status.directions[1].asks, Some(true));
+
+    // Accepting takes bike maintenance's bike and confirms it.
+    assert_eq!(
+        lib.resolve_bike_proposals(Keep::Bikemaintenance).unwrap(),
+        1
+    );
+    let boardman = lib.bikes().unwrap().pop().unwrap();
+    assert_eq!(lib.activity(id).unwrap().bike_id, Some(boardman.id));
+    lib.sync_bike_link(&bm).unwrap();
+    let pushed = bm.pushed();
+    let sent = &pushed[0].assignments[0];
+    assert_eq!(
+        (sent.bike.as_deref(), sent.base.as_deref()),
+        (Some("b-1"), Some("b-1"))
+    );
+}
+
+#[test]
+fn declining_a_proposal_leaves_both_apps_as_they_are() {
+    let (_dir, lib) = linked();
+    ask_first(&lib);
+    let bm = FakeBikeMaintenance::new();
+    let id = ride(&lib, "hash-1", "2026-01-10T09:00:00Z");
+    *bm.queued.lock().unwrap() = Changes {
+        bikes: vec![bm_bike("b-1", "Boardman")],
+        assignments: vec![bm_assignment(
+            "hash-1",
+            "2026-01-10T09:00:00Z",
+            Some("b-1"),
+            None,
+        )],
+    };
+    lib.sync_bike_link(&bm).unwrap();
+    bm.pushed();
+    lib.resolve_bike_conflict(id, Keep::Harrier).unwrap();
+    assert_eq!(lib.activity(id).unwrap().bike_id, None);
+    assert!(lib.bike_conflicts().unwrap().is_empty());
+    lib.sync_bike_link(&bm).unwrap();
+    assert!(bm.pushed().iter().all(|c| c.assignments.is_empty()));
+}
+
+#[test]
+fn activities_bike_maintenance_is_deciding_on_are_held_until_they_change() {
+    let (_dir, lib) = linked();
+    let bm = FakeBikeMaintenance::new();
+    let druid = bike(&lib, "Druid");
+    let id = ride(&lib, "hash-1", "2026-01-10T09:00:00Z");
+    lib.set_activity_bike(&[id], Some(druid.id)).unwrap();
+    *bm.answer.lock().unwrap() = Some(Outcome::Proposed);
+    lib.sync_bike_link(&bm).unwrap();
+    assert_eq!(bm.pushed().len(), 1);
+    lib.sync_bike_link(&bm).unwrap();
+    assert!(
+        bm.pushed().is_empty(),
+        "held while bike maintenance decides"
+    );
+    let paddy = bike(&lib, "Paddy");
+    lib.set_activity_bike(&[id], Some(paddy.id)).unwrap();
+    lib.sync_bike_link(&bm).unwrap();
+    let pushed = bm.pushed();
+    assert_eq!(
+        pushed[0].assignments[0].bike.as_deref(),
+        Some(paddy.link_id.as_str())
+    );
+}
+
 #[test]
 fn the_syncer_syncs_when_nudged() {
     let (_dir, lib) = linked();

@@ -6,7 +6,8 @@
   import { onMount } from "svelte";
   import { api, inTauri } from "../../api/client";
   import type { BikeLinkOptions, BikeLinkStatus } from "../../api/client";
-  import { batchLabel, directionLabel, directionStatus, onOff } from "../../lib/bikes";
+  import { batchLabel, directionLabel, directionStatus, onOff, takeMode, takesLabel, withTakeMode } from "../../lib/bikes";
+  import type { TakeMode } from "../../lib/bikes";
   import { restoreBikes } from "../../lib/bikes.svelte";
   import { showFullScreen } from "../../app/review";
   import { closeSettings } from "../../app/settings";
@@ -87,7 +88,7 @@
         <tr class:stopped={!d.flows}>
           <td>{directionLabel(d)}</td>
           <td>{onOff(d.sends)}{#if d.sends} ({batchLabel(d.batch_minutes)}){/if}</td>
-          <td>{onOff(d.receives)}</td>
+          <td>{takesLabel(d)}</td>
           <td>{directionStatus(d)}</td>
         </tr>
       {/each}
@@ -97,10 +98,14 @@
     Last sync: {when(status.last_sync)}.
     {#if status.last_error}<br /><span class="error">Last problem: {status.last_error}</span>{/if}
   </p>
-  {#if status.counts.conflicts || status.counts.bikes_to_review}
+  {#if status.counts.conflicts || status.counts.proposals || status.counts.bikes_to_review}
+    {@const waiting = status.counts.conflicts + status.counts.proposals}
     <div class="row">
-      {#if status.counts.conflicts}
-        <button onclick={review}>Review {status.counts.conflicts} bike {status.counts.conflicts === 1 ? "conflict" : "conflicts"}</button>
+      {#if waiting}
+        <button onclick={review}>
+          Review {waiting} bike {waiting === 1 ? "change" : "changes"}{#if status.counts.proposals}
+            ({status.counts.proposals} to approve){/if}
+        </button>
       {/if}
       {#if status.counts.bikes_to_review}
         <span class="muted">{status.counts.bikes_to_review} {status.counts.bikes_to_review === 1 ? "bike" : "bikes"} from bike maintenance to review in Settings → Bikes.</span>
@@ -136,9 +141,20 @@
       <input type="checkbox" checked={options.settings?.send ?? true} onchange={(e) => changeSettings({ send: (e.target as HTMLInputElement).checked })} />
       Send Harrier's changes to bike maintenance
     </label>
-    <label class="check">
-      <input type="checkbox" checked={options.settings?.receive ?? true} onchange={(e) => changeSettings({ receive: (e.target as HTMLInputElement).checked })} />
+    <label class="check" title="After approval, bike maintenance's changes wait in Bike review instead of being written">
       Take bike maintenance's changes
+      <select
+        value={takeMode({ receive: options.settings?.receive ?? true, review: options.settings?.review ?? false })}
+        onchange={(e) => {
+          const mode = (e.target as HTMLSelectElement).value as TakeMode;
+          const current = { receive: options.settings?.receive ?? true, review: options.settings?.review ?? false };
+          changeSettings(withTakeMode(current, mode));
+        }}
+      >
+        <option value="auto">automatically</option>
+        <option value="ask">after I approve each one</option>
+        <option value="off">no</option>
+      </select>
     </label>
     <label class="check">
       Send

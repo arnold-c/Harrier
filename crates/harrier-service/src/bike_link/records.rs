@@ -31,12 +31,16 @@ struct LinkRow {
     synced_bike: Option<String>,
     force_send: bool,
     unmatched_at: Option<DateTime<Utc>>,
+    /// A bike bike maintenance holds for review: not offered again while
+    /// kept.
+    held: Option<Option<String>>,
 }
 
 fn link_row(conn: &Connection, id: ActivityId) -> Result<LinkRow> {
     Ok(conn
         .query_row(
-            "SELECT peer_id, synced_known, synced_bike, force_send, unmatched_at
+            "SELECT peer_id, synced_known, synced_bike, force_send, unmatched_at, held_known,
+               held_bike
              FROM bike_link_activity WHERE activity_id = ?1",
             [id],
             |r| {
@@ -46,6 +50,10 @@ fn link_row(conn: &Connection, id: ActivityId) -> Result<LinkRow> {
                     synced_bike: r.get(2)?,
                     force_send: r.get(3)?,
                     unmatched_at: r.get::<_, Option<i64>>(4)?.map(time),
+                    held: r
+                        .get::<_, bool>(5)?
+                        .then(|| r.get::<_, Option<String>>(6))
+                        .transpose()?,
                 })
             },
         )
@@ -70,7 +78,7 @@ fn mark_synced(conn: &Connection, id: ActivityId, bike: Option<&str>) -> Result<
     bike_link::ensure(conn, id)?;
     conn.execute(
         "UPDATE bike_link_activity SET synced_known = 1, synced_bike = ?2, force_send = 0,
-           unmatched_at = NULL WHERE activity_id = ?1",
+           unmatched_at = NULL, held_known = 0, held_bike = NULL WHERE activity_id = ?1",
         params![id, bike],
     )?;
     conn.execute(
@@ -80,8 +88,37 @@ fn mark_synced(conn: &Connection, id: ActivityId, bike: Option<&str>) -> Result<
     Ok(())
 }
 
-fn record_conflict(
+/// Why an activity waits for review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ReviewKind {
+    /// Both apps chose a bike, and they differ.
+    Conflict,
+    /// Bike maintenance changed the bike while Harrier asks first.
+    Proposal,
+}
+
+impl ReviewKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            ReviewKind::Conflict => "conflict",
+            ReviewKind::Proposal => "proposal",
+        }
+    }
+
+    fn parse(value: &str) -> ReviewKind {
+        if value == "proposal" {
+            ReviewKind::Proposal
+        } else {
+            ReviewKind::Conflict
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn record_review(
     conn: &Connection,
+    kind: ReviewKind,
     id: ActivityId,
     peer_bike: Option<&str>,
     set_at: DateTime<Utc>,
@@ -89,11 +126,12 @@ fn record_conflict(
     now: DateTime<Utc>,
 ) -> Result<()> {
     conn.execute(
-        "INSERT INTO bike_link_conflict (activity_id, peer_bike, peer_set_at, peer_set_by, detected_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO bike_link_conflict (activity_id, peer_bike, peer_set_at, peer_set_by, detected_at, kind)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT (activity_id) DO UPDATE SET peer_bike = excluded.peer_bike,
-           peer_set_at = excluded.peer_set_at, peer_set_by = excluded.peer_set_by",
-        params![id, peer_bike, set_at.timestamp(), set_by, now.timestamp()],
+           peer_set_at = excluded.peer_set_at, peer_set_by = excluded.peer_set_by,
+           kind = excluded.kind",
+        params![id, peer_bike, set_at.timestamp(), set_by, now.timestamp(), kind.as_str()],
     )?;
     Ok(())
 }
@@ -327,6 +365,7 @@ pub(crate) fn receive_assignment(
     conn: &Connection,
     athlete: AthleteId,
     a: &Assignment,
+    ask_first: bool,
     now: DateTime<Utc>,
 ) -> Result<AssignmentResult> {
     let result = |outcome, summary| AssignmentResult {
@@ -362,6 +401,18 @@ pub(crate) fn receive_assignment(
                 mark_synced(conn, activity.id, local.as_deref())?;
                 result(Outcome::Agreed, ours)
             }
+            Decision::Apply if ask_first => {
+                record_review(
+                    conn,
+                    ReviewKind::Proposal,
+                    activity.id,
+                    a.bike.as_deref(),
+                    a.set_at,
+                    &a.set_by,
+                    now,
+                )?;
+                result(Outcome::Proposed, ours)
+            }
             Decision::Apply => {
                 bikes::set_activity_bike(
                     conn,
@@ -375,8 +426,9 @@ pub(crate) fn receive_assignment(
                 result(Outcome::Applied, ours)
             }
             Decision::Conflict => {
-                record_conflict(
+                record_review(
                     conn,
+                    ReviewKind::Conflict,
                     activity.id,
                     a.bike.as_deref(),
                     a.set_at,
@@ -399,11 +451,13 @@ pub(crate) fn receive_assignment(
     )
 }
 
-/// Takes bike maintenance's changes and says what became of each.
+/// Takes bike maintenance's changes and says what became of each; with
+/// `ask_first`, changes that would apply wait for review as proposals.
 pub(crate) fn receive(
     conn: &Connection,
     athlete: AthleteId,
     incoming: &Changes,
+    ask_first: bool,
     now: DateTime<Utc>,
 ) -> Result<Results> {
     let tx = conn.unchecked_transaction()?;
@@ -415,7 +469,7 @@ pub(crate) fn receive(
     let assignments = incoming
         .assignments
         .iter()
-        .map(|a| receive_assignment(&tx, athlete, a, now))
+        .map(|a| receive_assignment(&tx, athlete, a, ask_first, now))
         .collect::<Result<_>>()?;
     tx.commit()?;
     Ok(Results { bikes, assignments })
@@ -455,7 +509,10 @@ pub(crate) fn changes(
         let retry_due = row
             .unmatched_at
             .is_none_or(|at| now - at >= Duration::hours(UNMATCHED_RETRY_HOURS));
-        if !(row.force_send || (changed && retry_due)) {
+        // Bike maintenance is deciding on this bike; a different one is
+        // sent anew.
+        let held = row.held.as_ref() == Some(&local);
+        if !(row.force_send || (changed && retry_due && !held)) {
             continue;
         }
         let state = bikes::bike_state(conn, id)?;
@@ -511,13 +568,20 @@ pub(crate) fn acknowledge(
                 set_at,
                 set_by,
             } => {
-                record_conflict(
+                record_review(
                     &tx,
+                    ReviewKind::Conflict,
                     a.id,
                     bike.as_deref(),
                     set_at.unwrap_or(now),
                     set_by,
                     now,
+                )?;
+            }
+            Outcome::Proposed => {
+                tx.execute(
+                    "UPDATE bike_link_activity SET held_known = 1, held_bike = ?2 WHERE activity_id = ?1",
+                    params![a.id, r.sent],
                 )?;
             }
             Outcome::Unmatched | Outcome::UnknownBike => {
@@ -532,9 +596,11 @@ pub(crate) fn acknowledge(
     Ok(())
 }
 
-/// An activity whose bike differs from bike maintenance's.
+/// An activity whose bike differs from bike maintenance's: a conflict, or
+/// bike maintenance's proposal while Harrier asks first.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
 pub struct BikeConflict {
+    pub kind: ReviewKind,
     pub activity: Activity,
     /// Bike maintenance's bike, as a bike here; `None` for no bike or one
     /// not here (yet).
@@ -547,19 +613,28 @@ pub struct BikeConflict {
 }
 
 pub(crate) fn conflicts(conn: &Connection, athlete: AthleteId) -> Result<Vec<BikeConflict>> {
-    let rows: Vec<(ActivityId, Option<String>, i64, String, i64)> = conn
+    type Row = (ActivityId, Option<String>, i64, String, i64, String);
+    let rows: Vec<Row> = conn
         .prepare(
-            "SELECT c.activity_id, c.peer_bike, c.peer_set_at, c.peer_set_by, c.detected_at
+            "SELECT c.activity_id, c.peer_bike, c.peer_set_at, c.peer_set_by, c.detected_at, c.kind
              FROM bike_link_conflict c JOIN activity a ON a.id = c.activity_id
              WHERE a.athlete_id = ?1 ORDER BY a.start_utc DESC",
         )?
         .query_map([athlete], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
         })?
         .collect::<rusqlite::Result<_>>()?;
     rows.into_iter()
-        .map(|(id, peer_bike, set_at, set_by, detected_at)| {
+        .map(|(id, peer_bike, set_at, set_by, detected_at, kind)| {
             Ok(BikeConflict {
+                kind: ReviewKind::parse(&kind),
                 activity: activities::get(conn, id)?,
                 bikemaintenance_bike_id: peer_bike
                     .as_deref()
@@ -584,8 +659,9 @@ pub enum Keep {
     Bikemaintenance,
 }
 
-/// Settles a conflict with one app's bike; the next sync tells bike
-/// maintenance, which clears its copy.
+/// Settles a conflict with one app's bike, or accepts (keeping bike
+/// maintenance's) or declines a proposal; the next sync tells bike
+/// maintenance, which clears its copy or stops holding the activity.
 pub(crate) fn resolve(
     conn: &Connection,
     activity: ActivityId,
@@ -593,22 +669,63 @@ pub(crate) fn resolve(
     now: DateTime<Utc>,
 ) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
-    let peer_bike: Option<String> = tx
+    resolve_in(&tx, activity, keep, now)?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Accepts or declines every proposal from bike maintenance; returns how
+/// many.
+pub(crate) fn resolve_proposals(
+    conn: &Connection,
+    athlete: AthleteId,
+    keep: Keep,
+    now: DateTime<Utc>,
+) -> Result<usize> {
+    let tx = conn.unchecked_transaction()?;
+    let ids: Vec<ActivityId> = tx
+        .prepare(
+            "SELECT c.activity_id FROM bike_link_conflict c JOIN activity a ON a.id = c.activity_id
+             WHERE a.athlete_id = ?1 AND c.kind = 'proposal'",
+        )?
+        .query_map([athlete], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in &ids {
+        resolve_in(&tx, *id, keep, now)?;
+    }
+    tx.commit()?;
+    Ok(ids.len())
+}
+
+/// For a conflict, both now take bike maintenance's bike as agreed, so
+/// keeping Harrier's sends it as a change from that, and keeping bike
+/// maintenance's is confirmed to it. Declining a proposal (keeping
+/// Harrier's) leaves both apps as they are: bike maintenance keeps holding
+/// its bike, and either app's next change syncs.
+fn resolve_in(tx: &Connection, activity: ActivityId, keep: Keep, now: DateTime<Utc>) -> Result<()> {
+    let (peer_bike, kind): (Option<String>, String) = tx
         .query_row(
-            "SELECT peer_bike FROM bike_link_conflict WHERE activity_id = ?1",
+            "SELECT peer_bike, kind FROM bike_link_conflict WHERE activity_id = ?1",
             [activity],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?
         .ok_or_else(|| {
             ServiceError::Invalid(format!("activity {activity} has no bike conflict"))
         })?;
-    bike_link::ensure(&tx, activity)?;
+    if ReviewKind::parse(&kind) == ReviewKind::Proposal && keep == Keep::Harrier {
+        tx.execute(
+            "DELETE FROM bike_link_conflict WHERE activity_id = ?1",
+            [activity],
+        )?;
+        return Ok(());
+    }
+    bike_link::ensure(tx, activity)?;
     if keep == Keep::Bikemaintenance {
         let bike = match peer_bike.as_deref() {
             None => None,
             Some(link) => Some(
-                bikes::by_link(&tx, link)?
+                bikes::by_link(tx, link)?
                     .ok_or_else(|| {
                         ServiceError::Invalid(
                             "bike maintenance's bike is not here yet; accept it first".into(),
@@ -617,28 +734,29 @@ pub(crate) fn resolve(
                     .id,
             ),
         };
-        bikes::set_activity_bike(&tx, activity, bike, BikeSetBy::User, now, false)?;
+        bikes::set_activity_bike(tx, activity, bike, BikeSetBy::User, now, false)?;
     }
     tx.execute(
         "UPDATE bike_link_activity SET synced_known = 1, synced_bike = ?2, force_send = ?3,
-           unmatched_at = NULL WHERE activity_id = ?1",
+           unmatched_at = NULL, held_known = 0, held_bike = NULL WHERE activity_id = ?1",
         params![activity, peer_bike, keep == Keep::Bikemaintenance],
     )?;
     tx.execute(
         "DELETE FROM bike_link_conflict WHERE activity_id = ?1",
         [activity],
     )?;
-    tx.commit()?;
     Ok(())
 }
 
-/// Bikes waiting for review and activities in conflict.
+/// Bikes waiting for review, activities in conflict, and bike
+/// maintenance's proposals.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type,
 )]
 pub struct LinkCounts {
     pub bikes_to_review: u32,
     pub conflicts: u32,
+    pub proposals: u32,
 }
 
 pub(crate) fn counts(conn: &Connection, athlete: AthleteId) -> Result<LinkCounts> {
@@ -650,7 +768,13 @@ pub(crate) fn counts(conn: &Connection, athlete: AthleteId) -> Result<LinkCounts
         )?,
         conflicts: conn.query_row(
             "SELECT COUNT(*) FROM bike_link_conflict c JOIN activity a ON a.id = c.activity_id
-             WHERE a.athlete_id = ?1",
+             WHERE a.athlete_id = ?1 AND c.kind = 'conflict'",
+            [athlete],
+            |r| r.get(0),
+        )?,
+        proposals: conn.query_row(
+            "SELECT COUNT(*) FROM bike_link_conflict c JOIN activity a ON a.id = c.activity_id
+             WHERE a.athlete_id = ?1 AND c.kind = 'proposal'",
             [athlete],
             |r| r.get(0),
         )?,

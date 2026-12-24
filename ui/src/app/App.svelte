@@ -158,7 +158,7 @@
     if (inTauri()) {
       api.metricInfos().then((m) => metricInfos.set(m));
       api.segmentsList().then((s) => (allSegments = s)).catch(() => {});
-      api.bikeLinkStatus().then((s) => (bikeConflicts = s.counts.conflicts)).catch(() => {});
+      api.bikeLinkStatus().then((s) => (bikeConflicts = s.counts.conflicts + s.counts.proposals)).catch(() => {});
       restoreBikes().catch(() => {});
     }
   });
@@ -171,7 +171,8 @@
       api
         .bikeLinkStatus()
         .then((s) => {
-          if (s.counts.conflicts !== bikeConflicts) bikeConflicts = s.counts.conflicts;
+          const waiting = s.counts.conflicts + s.counts.proposals;
+          if (waiting !== bikeConflicts) bikeConflicts = waiting;
         })
         .catch(() => {});
     }, 60_000);

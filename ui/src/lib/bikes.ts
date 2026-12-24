@@ -57,9 +57,27 @@ export function directionLabel(d: Direction): string {
 
 /** Whether changes flow, and when, or which setting stops them. */
 export function directionStatus(d: Direction): string {
-  if (d.flows) return `Flowing, ${batchLabel(d.batch_minutes)}`;
+  if (d.flows) return `Flowing, ${batchLabel(d.batch_minutes)}${d.asks ? `; ${APP_NAMES[d.to] ?? d.to} asks first` : ""}`;
   const reasons = d.stopped_by.map((r) => r.replace(/^(harrier|bikemaintenance)\b/, (app) => APP_NAMES[app]));
   return `Stopped: ${reasons.join("; ")}`;
+}
+
+/** How the receiver takes changes: `Automatically`, `Asks first`, or `Off`. */
+export function takesLabel(d: Pick<Direction, "receives" | "asks">): string {
+  if (d.receives === null) return "—";
+  if (!d.receives) return "Off";
+  return d.asks ? "Asks first" : "Automatically";
+}
+
+/** The take setting as one choice. */
+export type TakeMode = "auto" | "ask" | "off";
+
+export function takeMode(settings: { receive: boolean; review?: boolean }): TakeMode {
+  return !settings.receive ? "off" : settings.review ? "ask" : "auto";
+}
+
+export function withTakeMode<T extends { receive: boolean; review?: boolean }>(settings: T, mode: TakeMode): T {
+  return { ...settings, receive: mode !== "off", review: mode === "ask" };
 }
 
 /** A setting's state, `—` when the other app has not reported it. */

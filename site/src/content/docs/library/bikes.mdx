@@ -45,7 +45,8 @@ on. Harrier then checks it every minute, and sends your changes straight
 away unless you choose to send them in batches.
 
 Each app decides for its own side whether it sends its changes and
-whether it takes the other's. A direction flows only when the sender
+whether it takes the other's: automatically, after you approve each one,
+or not at all. A direction flows only when the sender
 sends and the receiver takes; the table at the top shows both
 directions, with both apps' settings, and which setting stops one.
 
@@ -59,6 +60,11 @@ directions, with both apps' settings, and which setting stops one.
   waits in **Bike review** (a button in the tab bar), which shows the
   whole activity beside the list: keep Harrier's bike or bike
   maintenance's, and the other app is told.
+- With **after I approve each one**, bike maintenance's changes are not
+  written: they wait in Bike review marked *to approve*. **Accept** takes
+  bike maintenance's bike; **Decline** keeps yours and leaves bike
+  maintenance's as it is until either app changes it again. **Accept
+  all** and **Decline all** handle a backlog, such as the first sync.
 - Rides are matched by their file, then by start time, so both apps
   should read the same files (such as both syncing Garmin Connect).
 - When Harrier runs as a server, enter its address too, so bike

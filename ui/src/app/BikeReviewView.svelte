@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Full-screen bike review: activities given different bikes here and in
+  // Full-screen bike review: bike maintenance's changes to approve (while
+  // Harrier asks first) and activities given different bikes here and in
   // bike maintenance, in a list beside the regular activity pages, to judge
-  // each in context and keep one bike. Bike maintenance is told on the next
-  // sync, and its copy of the conflict clears too.
+  // each in context. Bike maintenance is told on the next sync.
   import { onMount } from "svelte";
   import { api, errorMessage } from "../api/client";
   import type { BikeConflict, Keep } from "../api/client";
@@ -19,6 +19,7 @@
   let error = $state<string | null>(null);
   let loaded = $state(false);
   const shown = $derived(conflicts.find((c) => c.activity.id === current) ?? null);
+  const proposals = $derived(conflicts.filter((c) => c.kind === "proposal").length);
 
   const SET_BY: Record<string, string> = {
     user: "chosen by hand",
@@ -69,6 +70,17 @@
         ? "a bike not here yet"
         : "No bike";
 
+  /** Accepts (keeping bike maintenance's bikes) or declines every proposal. */
+  async function resolveAll(side: Keep) {
+    try {
+      await api.resolveBikeProposals(side);
+      current = null;
+      await load();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
   /** Keeps one app's bike for the shown activity, then shows the next. */
   async function keep(side: Keep) {
     if (!shown) return;
@@ -87,9 +99,16 @@
 <div class="screen">
   <header class="row">
     <strong>Bike review</strong>
-    <span class="muted">{conflicts.length} {conflicts.length === 1 ? "activity differs" : "activities differ"} from bike maintenance</span>
+    <span class="muted">
+      {conflicts.length - proposals} {conflicts.length - proposals === 1 ? "conflict" : "conflicts"}, {proposals}
+      {proposals === 1 ? "change" : "changes"} from bike maintenance to approve
+    </span>
     {#if error}<span class="error">{error}</span>{/if}
     <span class="grow"></span>
+    {#if proposals > 0}
+      <button onclick={() => resolveAll("bikemaintenance")} title="Take bike maintenance's bike for every change waiting for approval">Accept all</button>
+      <button onclick={() => resolveAll("harrier")} title="Keep Harrier's bikes for every change waiting for approval">Decline all</button>
+    {/if}
     <button onclick={() => step(-1)} title="Previous">‹</button>
     <button onclick={() => step(1)} title="Next">›</button>
     <button onclick={closeFullScreen}>Done</button>
@@ -110,8 +129,9 @@
                   <span>{duration(a.duration_s)}</span>
                 </div>
                 <div class="bikes">
+                  {#if c.kind === "proposal"}<span class="chip">to approve</span>{/if}
                   <span title="Harrier">{harriers(c)}</span>
-                  <span class="muted">vs</span>
+                  <span class="muted">{c.kind === "proposal" ? "→" : "vs"}</span>
                   <span title="Bike maintenance">{theirs(c)}</span>
                 </div>
               </div>
@@ -123,17 +143,26 @@
         {#key shown.activity.id}
           <ActivityPane id={shown.activity.id} deletable={false}>
             {#snippet actions()}
+              {@const missing = shown.bikemaintenance_has_bike && shown.bikemaintenance_bike_id === null}
               <span class="muted" title={new Date(shown.bikemaintenance_set_at).toLocaleString()}>
                 Bike maintenance: {theirs(shown)}, {SET_BY[shown.bikemaintenance_set_by] ?? "set there"}
               </span>
-              <button class="primary" onclick={() => keep("harrier")}>Keep Harrier's: {harriers(shown)}</button>
-              <button
-                onclick={() => keep("bikemaintenance")}
-                disabled={shown.bikemaintenance_has_bike && shown.bikemaintenance_bike_id === null}
-                title={shown.bikemaintenance_has_bike && shown.bikemaintenance_bike_id === null
-                  ? "Accept or merge bike maintenance's bike in Settings → Bikes first"
-                  : "Use bike maintenance's bike here"}
-              >Use bike maintenance's: {theirs(shown)}</button>
+              {#if shown.kind === "proposal"}
+                <button
+                  class="primary"
+                  onclick={() => keep("bikemaintenance")}
+                  disabled={missing}
+                  title={missing ? "Accept or merge bike maintenance's bike in Settings → Bikes first" : "Take bike maintenance's bike here"}
+                >Accept: {theirs(shown)}</button>
+                <button onclick={() => keep("harrier")} title="Keep Harrier's bike and leave bike maintenance's as it is">Decline</button>
+              {:else}
+                <button class="primary" onclick={() => keep("harrier")}>Keep Harrier's: {harriers(shown)}</button>
+                <button
+                  onclick={() => keep("bikemaintenance")}
+                  disabled={missing}
+                  title={missing ? "Accept or merge bike maintenance's bike in Settings → Bikes first" : "Use bike maintenance's bike here"}
+                >Use bike maintenance's: {theirs(shown)}</button>
+              {/if}
             {/snippet}
           </ActivityPane>
         {/key}

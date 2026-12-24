@@ -6,8 +6,8 @@
 //! read before, as when a reader got a recording wrong. Files left in
 //! watched folders are read where they are, if still there.
 
-use harrier_core::{Activity, ActivityId};
-use harrier_import::{Normalised, READER_VERSION, normalise};
+use harrier_core::{Activity, ActivityId, Sport};
+use harrier_import::{Normalised, POOL_LENGTH_TIMES, READER_VERSION, normalise};
 use harrier_store::{activities, merges, streams};
 
 use crate::import::merge_streams;
@@ -27,11 +27,25 @@ impl Library {
     /// (done, total). Returns how many were re-read.
     pub fn reread_outdated(&self, progress: &mut dyn FnMut(usize, usize)) -> Result<usize> {
         let ids = activities::read_before(&self.conn(), self.athlete(), READER_VERSION)?;
+        let mistimed = activities::read_before(&self.conn(), self.athlete(), POOL_LENGTH_TIMES)?;
         for (i, id) in ids.iter().enumerate() {
-            self.reread(*id)?;
+            // A pool swim whose lengths were mistimed is read again
+            // replacing what was read; failing that, as any other.
+            let replaced = mistimed.contains(id)
+                && self.is_pool_swim(*id)?
+                && self.reread_replacing(*id).is_ok();
+            if !replaced {
+                self.reread(*id)?;
+            }
             progress(i + 1, ids.len());
         }
         Ok(ids.len())
+    }
+
+    /// Whether the activity was swum in a pool, so read from its lengths.
+    fn is_pool_swim(&self, id: ActivityId) -> Result<bool> {
+        let a = self.activity(id)?.fields;
+        Ok(a.sport == Sport::Swim && a.sub_sport.as_deref() == Some("lap_swimming"))
     }
 
     /// Adds what the current readers find in the activity's original file.
@@ -230,6 +244,49 @@ mod tests {
         // Power came back, so the metrics are computed again.
         assert_eq!(lib.stale_count().unwrap(), 1);
         assert_eq!(lib.reread_outdated(&mut |_, _| ()).unwrap(), 0);
+    }
+
+    #[test]
+    fn pool_swims_with_mistimed_lengths_are_read_again_replacing_them() {
+        const SWIM: &str = "20210809-191609-activity_7284381182.fit";
+        harrier_fixtures::require!(SWIM);
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let id = imported(&lib, SWIM);
+        lib.update_activity(
+            id,
+            &harrier_store::activities::ActivityPatch {
+                name: Some("Pool".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let speed = |lib: &Library| {
+            let s = lib.streams(id, &[Channel::Speed]).unwrap();
+            finite_mean(s.get(Channel::Speed).unwrap()).unwrap()
+        };
+        let good = speed(&lib);
+
+        // As an older reader stored it: every length far too slow.
+        {
+            let mut old = lib.streams(id, &[]).unwrap();
+            let slow: Vec<f32> = old
+                .get(Channel::Speed)
+                .unwrap()
+                .iter()
+                .map(|v| v / 4.0)
+                .collect();
+            old.insert(Channel::Speed, slow);
+            let conn = lib.conn();
+            harrier_store::streams::save(&conn, id, &old).unwrap();
+            conn.execute("UPDATE activity SET reader_version = 2", [])
+                .unwrap();
+        }
+        assert!(speed(&lib) < good / 2.0);
+
+        assert_eq!(lib.reread_outdated(&mut |_, _| ()).unwrap(), 1);
+        assert!((speed(&lib) - good).abs() < 1e-6);
+        assert_eq!(lib.activity(id).unwrap().fields.name, "Pool");
     }
 
     const RIDE: &str = "activities/20260201-110758-activity_21769983496.fit";

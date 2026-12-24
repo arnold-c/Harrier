@@ -458,6 +458,18 @@ cannot be finished from the sandbox.
   so edits survive; added channels make metrics stale. Only FIT gained
   fields so far; GoldenCheetah's extra series (`RCON`, `RVERT`, ...) and
   TCX extensions are still dropped.
+- **Pool swims** come from their `length` messages: each length at its
+  own steady speed (pool length ÷ elapsed time), idle lengths at none.
+  A length's time is its `start_time` plus `total_elapsed_time`, never
+  its `timestamp`: a Forerunner 945 writes lengths in batches, each
+  stamped as its batch is written, which read as lengths minutes long
+  (a 1:52/100 m swim came out at 4:02/100 m). Reader version 3 re-reads
+  pool swims read before it, replacing their streams and laps.
+  `tests/pool_swim.rs` checks a swim against GoldenCheetah's import of
+  the same file: speed over moving time within 0.5 %, moving time
+  within 1 %. GoldenCheetah lays lengths end to end by their timer time
+  and makes a lap at each change between swimming and resting; Harrier
+  keeps the clock and the watch's laps.
 
 ## Garmin Connect
 

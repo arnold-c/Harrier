@@ -316,9 +316,9 @@ fn pool_lengths<'a>(
     let mut before_m = 0.0;
     let mut out: Vec<PoolLength> = messages
         .filter_map(|l| {
-            let (begin, end) = span(l)?;
-            let (start_s, end_s) = (offset_s(start, begin), offset_s(start, end));
-            let elapsed = end_s - start_s;
+            let (begin, elapsed) = length_span(l)?;
+            let start_s = offset_s(start, begin);
+            let end_s = start_s + elapsed;
             if elapsed <= 0.0 {
                 return None;
             }
@@ -343,6 +343,20 @@ fn pool_lengths<'a>(
         .collect();
     out.sort_by(|a, b| a.start_s.total_cmp(&b.start_s));
     out
+}
+
+/// When a length began, and how long it lasted in seconds. Some watches
+/// write lengths in batches, all stamped as the batch is written, so a
+/// length's timestamp is not its end: its start and elapsed time are
+/// read first.
+fn length_span(l: &FitDataRecord) -> Option<(DateTime<Utc>, f64)> {
+    let elapsed = num(l, "total_elapsed_time").or_else(|| num(l, "total_timer_time"));
+    match (time(l, "start_time"), elapsed, time(l, "timestamp")) {
+        (Some(s), Some(x), _) => Some((s, x)),
+        (None, Some(x), Some(e)) => Some((e - millis(x), x)),
+        (Some(s), None, Some(e)) => Some((s, offset_s(s, e))),
+        _ => None,
+    }
 }
 
 /// What the swim reads `t` seconds in, from the length then under way;
@@ -636,10 +650,23 @@ mod tests {
 
     /// A length message for `from..to` seconds after `t0`.
     fn length(t0: DateTime<Utc>, from: i64, to: i64, kind: &str, avg_speed: f64) -> FitDataRecord {
+        stamped_length(t0, from, to, kind, avg_speed, to)
+    }
+
+    /// A length message for `from..to` seconds after `t0`, stamped
+    /// `stamped` seconds after it.
+    fn stamped_length(
+        t0: DateTime<Utc>,
+        from: i64,
+        to: i64,
+        kind: &str,
+        avg_speed: f64,
+        stamped: i64,
+    ) -> FitDataRecord {
         let at = |s: i64| t0 + chrono::Duration::seconds(s);
         message(
             MesgNum::Length,
-            at(to),
+            at(stamped),
             &[
                 ("start_time", "", stamp(at(from))),
                 (
@@ -740,6 +767,24 @@ mod tests {
         assert!((lengths[0].speed - 1.1).abs() < 1e-9);
         assert!((lengths[1].before_m - 22.0).abs() < 1e-9);
         assert_eq!(pool_reading(&lengths, 51.0), None);
+    }
+
+    #[test]
+    fn pool_lengths_written_in_batches_keep_their_own_times() {
+        // A Forerunner 945 stamps every length of a batch as the batch is
+        // written, minutes after most of them ended.
+        let t0 = Utc.with_ymd_and_hms(2025, 5, 1, 7, 0, 0).unwrap();
+        let batched = |from, to, kind| stamped_length(t0, from, to, kind, 1.0, 240);
+        let messages = [
+            batched(0, 25, "active"),
+            batched(25, 35, "idle"),
+            batched(35, 55, "active"),
+        ];
+        let lengths = pool_lengths(t0, messages.iter(), Some(25.0));
+        let spans: Vec<_> = lengths.iter().map(|l| (l.start_s, l.end_s)).collect();
+        assert_eq!(spans, vec![(0.0, 25.0), (25.0, 35.0), (35.0, 55.0)]);
+        assert!((lengths[0].speed - 1.0).abs() < 1e-9);
+        assert!((lengths[2].speed - 1.25).abs() < 1e-9);
     }
 
     #[test]

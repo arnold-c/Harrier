@@ -56,7 +56,14 @@ pub type Result<T> = std::result::Result<T, ImportError>;
 ///
 /// 1: FIT record fields with no channel, and Stryd's power.
 /// 2: openGym sets taken to failure with no rating are RIR 0.
-pub const READER_VERSION: u32 = 2;
+/// 3: pool lengths keep their own times when a watch writes them in
+///    batches ([`POOL_LENGTH_TIMES`]).
+pub const READER_VERSION: u32 = 3;
+
+/// The reader version from which pool swims' lengths keep their own
+/// times. Pool swims read before it are read again replacing their
+/// streams, since their speed and distance were wrong, not missing.
+pub const POOL_LENGTH_TIMES: u32 = 3;
 
 /// Detects the format of `bytes` (after unwrapping gzip) and parses every
 /// activity in it. Returns the format and the activities.

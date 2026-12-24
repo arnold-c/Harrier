@@ -24,9 +24,17 @@ decision or a check, and take items out once they are settled.
   Lengths tab for pool swims. Watch for: the Mac's Edit → Undo menu item
   taking ⌘Z before the grid; scrolling on a long ride; the summary
   distance after Scale to distance or a length split.
-- **Bike link "ask first", new on macOS.** Settings → Bikes → Bike
-  maintenance → Take bike maintenance's changes: after I approve each
-  one. Changes then wait in Bike review as "to approve" (Accept, Decline,
+- **Equipment, new on macOS.** Bikes became equipment for every sport
+  (ADR 0003; migrations 049 and 050). Check: Settings → Equipment's
+  sections (Bike first, link under it); adding shoes or skis; an
+  activity header's picker per category; Edit… → Equipment; the filter
+  drawer's Equipment dropdown and its Copy as query; Show equipment in
+  the activity list; and that the bike link still syncs. `bindings.ts`
+  was patched by hand (`Equipment*`, `setActivityEquipment`,
+  `equipmentRuleValues(sport)`, `Activity.equipment_ids`).
+- **Bike link "ask first", new on macOS.** Settings → Equipment → Bike →
+  Bike maintenance → Take bike maintenance's changes: after I approve
+  each one. Changes then wait in Bike review as "to approve" (Accept, Decline,
   Accept all, Decline all); check the activity pane's actions show the
   right pair for proposals and conflicts. Migration 048; `bindings.ts`
   was patched by hand (`ReviewKind`, `review`, `asks`, `proposals`,

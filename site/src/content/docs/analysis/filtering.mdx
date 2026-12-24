@@ -42,6 +42,7 @@ also searches day notes.
 | Sport | One sport (or one of your own sports). |
 | Data streams | Activities with Power, HR, Cadence, Speed, Alt or GPS. With several chips, choose **All** or **Any**. |
 | Segment / Route | Activities that pass a segment, or follow a saved route. **Discover routes** lists only activities that could become a new route — see [Segments and routes](../segments-and-routes/#discovering-routes). |
+| Equipment | Activities with an item; those of a sport missing a category, such as **No bike**; or those with another sport's equipment — see [Equipment](../../library/equipment/). Shown once you have equipment. |
 | Workout code | Codes you've used, such as `5x10`. |
 | RPE / Zone | A session RPE or workout zone. |
 | Tests only | Activities marked as tests. |
@@ -78,6 +79,7 @@ so they're safe to paste from anywhere.
     | `keywords` (`tags`) | list | `keywords.includes("Race")` |
     | `workout_code` (`workout`) | text | `workout("5x10")` |
     | `device` | text | `device.includes("Garmin")` |
+    | `bike` | text | `sport == "bike" && !bike.exists` |
     | `rpe` | number | `rpe >= 7` |
     | `zone` (`workout_zone`) | number | `zone == 4` |
     | `weight` | number | `weight.exists` |
@@ -108,6 +110,9 @@ so they're safe to paste from anywhere.
     | `routes` | Saved routes it follows | `route("loop")` |
     | `seasons` | Seasons, blocks and phases covering it, and its year | `season("Base")` |
     | `places` | Places along its route | `place("London")` |
+    | `equipment` (`gear`) | Names of its equipment | `equipment("Druid")` |
+    | `equipment_categories` | Categories of its equipment | `!equipment_categories.includes("shoes")` |
+    | `equipment_sports` | Sports its equipment is for | `equipment_sports.some(s => s != sport)` |
 
     Lists support `.includes()`, `.some()`, `.every()`, `.map()`,
     `.filter()` and `.length`, with arrow functions:
@@ -132,8 +137,8 @@ Anywhere a pattern is accepted you can use a regular expression:
   flags: `segments.some(s => /hill|climb/.test(s))`.
 - **`~=`** — matches the left side against a pattern or regex:
   `name ~= /^(am|pm) commute/`.
-- **Helpers** — `season`, `segment`, `route`, `place`, `workout` and
-  `keyword` treat text containing regex characters (`.*`, `^`, `$`, `|`) as
+- **Helpers** — `season`, `segment`, `route`, `place`, `workout`,
+  `keyword` and `equipment` treat text containing regex characters (`.*`, `^`, `$`, `|`) as
   a regex, and anything else as a plain substring:
   `season("phase.*")`, `workout("^5x")`.
 - **Streams** — `data(/stance|vertical/)` finds activities with any

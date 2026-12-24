@@ -76,7 +76,7 @@
 <FeedbackLine {feedback} />
 <p class="muted">
   Keeps your bikes and each activity's bike in step with a bike maintenance server. Harrier checks it every minute, and sends
-  your changes straight away unless you batch them. Bikes from bike maintenance wait for review in Settings → Bikes;
+  your changes straight away unless you batch them. Bikes from bike maintenance wait for review in Settings → Equipment;
   activities given different bikes in the two apps wait in Bike review, where you keep one, rather than either being
   overwritten.
 </p>

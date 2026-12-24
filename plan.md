@@ -30,23 +30,23 @@ activity, and let the activity list find activities by their equipment
 
 ## Steps
 
-1. [ ] **Structural: rename bikes to equipment.** Core, store
+1. [x] **Structural: rename bikes to equipment.** Core, store
    (migration 049 renames `bike` → `equipment`, `bike_rule` →
    `equipment_rule`), service, API commands, bindings and UI. No
    behaviour change.
-2. [ ] **Behavioural: equipment for every sport, several per activity.**
+2. [x] **Behavioural: equipment for every sport, several per activity.**
    Migration 050 adds `sport`, `category`, and `activity_equipment`
    slots (copied from `bike_id`). `Activity.equipment_ids`. Rules per
    sport and category; the link reads and writes the `bike` slot;
    merges and replacements carry slots. Activity header and Edit…
    pick an item per category for any sport with equipment.
-3. [ ] **Behavioural: find activities by equipment.** Expression fields
-   `equipment` (item names) and `equipment_categories`, with an
-   `equipment(...)` helper; an Equipment dropdown in the filter drawer
-   (None, Missing a category, each item).
-4. [ ] **Behavioural: Settings → Equipment.** A section per sport with
+3. [x] **Behavioural: find activities by equipment.** Expression fields
+   `equipment` (item names), `equipment_categories`, `equipment_sports`
+   and `bike`, with an `equipment(...)` helper; an Equipment dropdown in
+   the filter drawer (an item, a category missing, another sport's).
+4. [x] **Behavioural: Settings → Equipment.** A section per sport with
    equipment (Bike first, then alphabetical); adding asks for sport and
    category; Bike maintenance stays under Bike. An option there shows
    the equipment in activity list rows (off by default).
-5. [ ] **Docs.** `equipment.mdx` (was `bikes.mdx`), `filtering.mdx`,
+5. [x] **Docs.** `equipment.mdx` (was `bikes.mdx`), `filtering.mdx`,
    ADR 0003, NOTES.md for review on macOS (bindings patched by hand).

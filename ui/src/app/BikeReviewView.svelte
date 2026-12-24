@@ -153,7 +153,7 @@
                   class="primary"
                   onclick={() => keep("bikemaintenance")}
                   disabled={missing}
-                  title={missing ? "Accept or merge bike maintenance's bike in Settings → Bikes first" : "Take bike maintenance's bike here"}
+                  title={missing ? "Accept or merge bike maintenance's bike in Settings → Equipment first" : "Take bike maintenance's bike here"}
                 >Accept: {theirs(shown)}</button>
                 <button onclick={() => keep("harrier")} title="Keep Harrier's bike and leave bike maintenance's as it is">Decline</button>
               {:else}
@@ -161,7 +161,7 @@
                 <button
                   onclick={() => keep("bikemaintenance")}
                   disabled={missing}
-                  title={missing ? "Accept or merge bike maintenance's bike in Settings → Bikes first" : "Use bike maintenance's bike here"}
+                  title={missing ? "Accept or merge bike maintenance's bike in Settings → Equipment first" : "Use bike maintenance's bike here"}
                 >Use bike maintenance's: {theirs(shown)}</button>
               {/if}
             {/snippet}

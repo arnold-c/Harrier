@@ -2,6 +2,9 @@
 
 ## Purpose
 
+Bikes have since become equipment for every sport (ADR 0003); the link
+still sees only bikes and activities' bike slots.
+
 Behavioral and structural decision: let Harrier keep a list of bikes,
 assign rides to them by hand or by dated device and subsport rules,
 and keep both in step with bike maintenance (`arnold-c/bikemaintenance`)

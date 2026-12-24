@@ -1,0 +1,92 @@
+---
+title: Equipment
+description: Keep bikes, shoes, skis and other equipment, give activities theirs by hand or by dated rules, find those missing some, and keep bikes in step with bike maintenance.
+sidebar:
+  order: 3
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+Settings → **Equipment** keeps your equipment, in a section for each sport
+that has some: bikes first, then the others alphabetically. Each item has
+a name, a **category** (such as bike, shoes, skis, boots or poles), a type
+(such as road or mountain), and the dates you bought and retired it. Your
+own sports use the equipment of the sport they count as. Two items of a
+sport and category cannot share a name and start (purchase, else when you
+added it) within a month of each other, so the same item is not entered
+twice.
+
+## An activity's equipment
+
+An activity can have one item of each category: a ride its bike, a run its
+shoes, a ski its skis, boots and poles. Its header has a picker for each
+category of its sport's equipment, beside its sub-sport, offering the
+items in use that day. **Edit…** on several picked activities sets one
+category for those of its sport among them at once.
+
+To see each activity's equipment in the Activities list, turn on **Show
+equipment in the activity list** in Settings → Equipment.
+
+## Finding activities by their equipment
+
+The filter drawer's **Equipment** dropdown narrows the list to activities
+with an item, those of a sport missing a category (**No bike** finds rides
+without a bike), or those with another sport's equipment. Combine it with
+the other filters, and **NOT** it to see everything else. In an
+expression, `equipment`, `equipment_categories`, `equipment_sports` and
+`bike` do the same; see [Finding activities](../../analysis/filtering/).
+
+## Rules
+
+**Rules** on an item give it activities of its sport recorded by a device
+(such as an Edge 840) or of a sub-sport (such as indoor cycling) between
+two dates: a trainer for indoor cycling each winter, or a new bike taking
+over a head unit from the day you bought it. Activities get their
+equipment from the rules as they enter the library: imported, accepted
+from review, or merged. Each category is settled on its own, so one rule
+can give a ski its skis and another its boots. An activity two items of a
+category claim is left for you, unless one claims it by both device and
+sub-sport. **Apply rules to activities without equipment** fills the empty
+categories of activities already in the library, and **End today** closes
+a rule when a season ends, keeping the activities it gave the item.
+
+<Aside>
+Garmin Connect does not share the bike chosen there, so rules and your
+own choices fill it in.
+</Aside>
+
+## Bike maintenance
+
+Settings → Equipment → Bike → **Bike maintenance** links Harrier with a
+[bike maintenance](https://github.com/arnold-c/bikemaintenance) server,
+which tracks component wear and services from the rides on each bike.
+Only bikes (sport Bike, category bike) and rides' bikes travel over it.
+Enter its address and the link token from its overview, and turn the link
+on. Harrier then checks it every minute, and sends your changes straight
+away unless you choose to send them in batches.
+
+Each app decides for its own side whether it sends its changes and
+whether it takes the other's: automatically, after you approve each one,
+or not at all. A direction flows only when the sender
+sends and the receiver takes; the table at the top shows both
+directions, with both apps' settings, and which setting stops one.
+
+- **Bikes** created in either app appear in the other. Those from bike
+  maintenance wait in Settings → Equipment with a **To review** tag: accept
+  one, merge it into a bike you already have, or dismiss it. A bike from
+  bike maintenance with the same name as one of yours, starting within a
+  month, is linked to yours instead.
+- **A ride's bike** chosen in either app is taken by the other, unless
+  the other has chosen differently since they last agreed. Then the ride
+  waits in **Bike review** (a button in the tab bar), which shows the
+  whole activity beside the list: keep Harrier's bike or bike
+  maintenance's, and the other app is told.
+- With **after I approve each one**, bike maintenance's changes are not
+  written: they wait in Bike review marked *to approve*. **Accept** takes
+  bike maintenance's bike; **Decline** keeps yours and leaves bike
+  maintenance's as it is until either app changes it again. **Accept
+  all** and **Decline all** handle a backlog, such as the first sync.
+- Rides are matched by their file, then by start time, so both apps
+  should read the same files (such as both syncing Garmin Connect).
+- When Harrier runs as a server, enter its address too, so bike
+  maintenance's own review can link to the activity here.

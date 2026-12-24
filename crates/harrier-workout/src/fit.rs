@@ -152,7 +152,9 @@ fn intensity_code(i: StepIntensity) -> u8 {
     }
 }
 
-/// A target as FIT's type and custom low and high values.
+/// A target as FIT's type and custom low and high values. Absolute power
+/// is written as watts + 1000 and heart rate as bpm + 100: FIT reads
+/// smaller values as percentages of FTP and of maximum heart rate.
 fn target(ctx: &Context, step: &WorkoutStep) -> Option<(u8, u32, u32)> {
     let t = ctx.resolve(step.target.as_ref()?)?;
     let (lo, hi) = (t.range.low, t.range.high);

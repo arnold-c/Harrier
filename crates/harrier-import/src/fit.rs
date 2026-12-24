@@ -43,7 +43,9 @@ const SAMPLE_FIELDS: &[&str] = &[
 ];
 
 /// Developer fields that stand in for a native field the file lacks:
-/// Stryd's Connect IQ field records running power as `Power`.
+/// Stryd's Connect IQ field records running power as `Power`. They stand
+/// in only when no record has the native field, never record by record,
+/// so one channel never mixes two sensors.
 const STAND_INS: &[(&str, &str)] = &[("power", "Power")];
 
 /// Reads every activity in a FIT file: one, or for a multisport file (a

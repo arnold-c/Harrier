@@ -33,8 +33,15 @@ pub struct LengthFlag {
 const NEIGHBOURS: usize = 6;
 /// Fewest neighbours to compare with.
 const MIN_NEIGHBOURS: usize = 3;
+/// A length taking this many times its neighbours' median time (and, when
+/// strokes were counted, [`MISSED_STROKES`] times their strokes) hides a
+/// missed turn. A slow length with its usual strokes is a pause, not two
+/// lengths.
 const MISSED_TIME: f64 = 1.7;
 const MISSED_STROKES: f64 = 1.5;
+/// A length taking this share of its neighbours' median time (and
+/// [`EXTRA_STROKES`] of their strokes, when counted) is part of one split
+/// by a turn that was not there.
 const EXTRA_TIME: f64 = 0.6;
 const EXTRA_STROKES: f64 = 0.65;
 

@@ -44,6 +44,11 @@
                 "options": { "type": "object" }
               },
               "required": ["type"]
+            },
+            "edits": {
+              "description": "Edits by hand: those saved (the default), the editor's draft when there is one, or none (the streams as read).",
+              "enum": ["saved", "draft", "none"],
+              "default": "saved"
             }
           },
           "required": ["kind", "activity", "channels"]

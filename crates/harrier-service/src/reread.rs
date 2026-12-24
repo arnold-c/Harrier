@@ -134,7 +134,9 @@ impl Library {
         fill_efforts(&tx, id, &n.sets)?;
         harrier_store::metrics::mark_activity_stale(&tx, id)?;
         tx.commit()?;
-        Ok(())
+        drop(conn);
+        // Edits by hand outlast reading the file again.
+        self.apply_edited_distance(id)
     }
 
     /// What the current readers make of the activity's original file, if

@@ -8,7 +8,22 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use specta::Type;
 
+use crate::edits::EditsView;
 use crate::{Library, Result, ServiceError};
+
+/// How streams load: with which edits, then which rules.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
+pub struct StreamView {
+    pub processing: StreamProcessing,
+    pub edits: EditsView,
+}
+
+impl StreamView {
+    /// Saved edits under the rules set: what charts and metrics see.
+    pub fn processed() -> Self {
+        Self::default()
+    }
+}
 
 /// Which rules shape streams as they load.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
@@ -99,12 +114,13 @@ impl Library {
         ))
     }
 
-    /// The anomalies of activity `id` its streams as stored show, for the
-    /// streams whose rules (`how`'s) look for them, in order of time.
-    pub fn anomalies(&self, id: ActivityId, how: &StreamProcessing) -> Result<Vec<Anomaly>> {
-        let options = self.rules(how)?;
+    /// The anomalies of activity `id` its streams show with `view`'s
+    /// edits, for the streams whose rules (`view`'s) look for them, in
+    /// order of time. Detection reads the streams before processing.
+    pub fn anomalies(&self, id: ActivityId, view: &StreamView) -> Result<Vec<Anomaly>> {
+        let options = self.rules(&view.processing)?;
         let a = self.activity(id)?.fields;
-        let s = self.stored_streams(id)?;
+        let s = self.edited_streams(id, view.edits)?;
         let mut found: Vec<Anomaly> = anomalies::DETECTED
             .iter()
             .flat_map(|c| {
@@ -125,12 +141,11 @@ impl Library {
 pub(crate) struct Processing(Option<(ProcessingOptions, Sport, Option<String>)>);
 
 impl Processing {
-    /// `s` as the rules make it.
-    pub(crate) fn apply(&self, s: Streams) -> Streams {
+    /// `s` as the rules make it, `pinned` samples (edited by hand) left
+    /// as they are.
+    pub(crate) fn apply(&self, s: Streams, pinned: &Pinned) -> Streams {
         match &self.0 {
-            Some((options, sport, sub)) => {
-                process(&s, options, *sport, sub.as_deref(), &Pinned::new())
-            }
+            Some((options, sport, sub)) => process(&s, options, *sport, sub.as_deref(), pinned),
             None => s,
         }
     }
@@ -185,14 +200,17 @@ mod tests {
         else {
             panic!()
         };
-        let found = lib.anomalies(id, &StreamProcessing::Processed).unwrap();
+        let found = lib.anomalies(id, &StreamView::processed()).unwrap();
         assert!(
             found.iter().any(|a| a.channel == Channel::Speed),
             "{found:?}"
         );
         assert!(found.windows(2).all(|w| w[0].start <= w[1].start));
 
-        let trial = |options| StreamProcessing::Trial { options };
+        let trial = |options| StreamView {
+            processing: StreamProcessing::Trial { options },
+            edits: EditsView::Saved,
+        };
         let no_speed = ProcessingOptions {
             rules: vec![ProcessingRule {
                 sport: None,

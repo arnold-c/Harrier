@@ -19,10 +19,27 @@ export const commands = {
 	activitiesReread: (ids: number[], options?: InvokeOptions) => __TAURI_INVOKE<number>("activities_reread", { ids }, options),
 	createManualActivity: (activity: ManualActivity, options?: InvokeOptions) => __TAURI_INVOKE<number>("create_manual_activity", { activity }, options),
 	/**
-	 *  The stretches of an activity's streams that look wrong, under the
-	 *  processing rules as set, or `processing`'s.
+	 *  The stretches of an activity's streams that look wrong, with the
+	 *  saved edits under the processing rules as set, or as `view` says.
 	 */
-	activityAnomalies: (id: number, processing: StreamProcessing | null, options?: InvokeOptions) => __TAURI_INVOKE<Anomaly[]>("activity_anomalies", { id, processing }, options),
+	activityAnomalies: (id: number, view: StreamView | null, options?: InvokeOptions) => __TAURI_INVOKE<Anomaly[]>("activity_anomalies", { id, view }, options),
+	/**
+	 *  Where an activity's edits by hand stand: a draft waiting, and the
+	 *  stretches edited.
+	 */
+	activityEdits: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<EditSummary>("activity_edits", { id }, options),
+	/**
+	 *  Applies edits to an activity's draft, starting one from its saved
+	 *  edits when there is none.
+	 */
+	activityEditsDraft: (id: number, ops: EditOp[], options?: InvokeOptions) => __TAURI_INVOKE<EditSummary>("activity_edits_draft", { id, ops }, options),
+	/**
+	 *  Saves an activity's draft as its edits and computes its metrics
+	 *  again.
+	 */
+	activityEditsSave: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("activity_edits_save", { id }, options),
+	/**  Drops an activity's draft, keeping its saved edits. */
+	activityEditsDiscard: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("activity_edits_discard", { id }, options),
 	rangeStats: (id: number, startS: number, endS: number, options?: InvokeOptions) => __TAURI_INVOKE<RangeStats>("range_stats", { id, startS, endS }, options),
 	testIntervalAddRange: (id: number, startS: number, endS: number, options?: InvokeOptions) => __TAURI_INVOKE<TestInterval>("test_interval_add_range", { id, startS, endS }, options),
 	testIntervalAddLap: (id: number, lap: number, options?: InvokeOptions) => __TAURI_INVOKE<TestInterval>("test_interval_add_lap", { id, lap }, options),
@@ -1385,7 +1402,9 @@ export type DataRequest =
  *  The processing rules as set (the default), none, or rules to
  *  preview.
  */
-processing?: StreamProcessing } | { kind: "metric-series"; metric: string; aggregation?: Aggregation; stat?: Stat; sports?: Sport[]; from?: string | null; to?: string | null } | { kind: "activities"; filter?: ActivityFilter; metrics?: string[] } | { kind: "pmc"; 
+processing?: StreamProcessing; 
+/**  The saved edits (the default), the draft, or none. */
+edits?: EditsView } | { kind: "metric-series"; metric: string; aggregation?: Aggregation; stat?: Stat; sports?: Sport[]; from?: string | null; to?: string | null } | { kind: "activities"; filter?: ActivityFilter; metrics?: string[] } | { kind: "pmc"; 
 /**  "bike", "run", "lift", "combined", or a custom lens. */
 lens: LensSpec; from: string; to: string; constants?: PmcConstants | null; 
 /**  Scale for session-RPE in built-in lenses; default 1. */
@@ -1539,6 +1558,25 @@ export type DuplicatePolicy =
 /**  Import it as a separate activity. */
 "keep";
 
+/**  One cell written by an edit. */
+export type EditCell = {
+	/**  The value it reads (`null`: a gap), when `edited`. */
+	value: number | null,
+	/**  False takes the cell back to the value read from the file. */
+	edited: boolean,
+};
+
+/**  A change to the draft. */
+export type EditOp = 
+/**  Writes `cells` into a stream from second `start` on. */
+{ op: "write"; stream: StreamKey; start: number; cells: EditCell[] } | 
+/**
+ *  Works distance out again from speed over seconds `start..end`,
+ *  carrying on from the distance before it, and moves the distance
+ *  after it by as much, so it keeps adding up.
+ */
+{ op: "distance_from_speed"; start: number; end: number };
+
 /**  Where an edit to a planned workout goes. */
 export type EditScope = 
 /**  This day keeps its own copy. */
@@ -1550,6 +1588,30 @@ export type EditScope =
 "workout" | 
 /**  A new library workout, which this day then follows. */
 "new_workout";
+
+/**  Where an activity's edits stand. */
+export type EditSummary = {
+	/**  Whether a draft is waiting to be saved or discarded. */
+	draft: boolean,
+	/**  The stretches edited, in the draft when there is one. */
+	edited: EditedRange[],
+};
+
+/**  A stretch of a stream edited by hand: seconds `start..end`. */
+export type EditedRange = {
+	stream: StreamKey,
+	start: number,
+	end: number,
+};
+
+/**  Which edits streams load with. */
+export type EditsView = 
+/**  The saved edits. */
+"saved" | 
+/**  The draft when there is one, else the saved edits. */
+"draft" | 
+/**  None: the streams as read from the file. */
+"none";
 
 /**  One maximal effort: a duration and the average power held for it. */
 export type Effort = {
@@ -3221,6 +3283,11 @@ export type StreamProcessing =
 { type: "unprocessed" } | 
 /**  These rules instead of those set, to preview them. */
 { type: "trial"; options: ProcessingOptions };
+
+export type StreamView = {
+	processing: StreamProcessing,
+	edits: EditsView,
+};
 
 export type StrengthMeasure = 
 /**  Best Epley e1RM of the session. */

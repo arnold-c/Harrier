@@ -626,7 +626,7 @@ One jj revision per step:
   load, with the metric cache following them
 - [x] service, api: anomalies of an activity, and the `processing` option
   on stream requests
-- [ ] store, service: edit overlay with draft, save and revert
+- [x] store, service: edit overlay with draft, save and revert
 - [ ] ui: processing settings with preview
 - [ ] ui: the Data page's grid editor, fill handle, paste and undo
 - [ ] ui: anomalies in the editor

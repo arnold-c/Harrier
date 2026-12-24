@@ -238,13 +238,14 @@ fn scale_and_trend_weights_come_together() {
 }
 
 #[test]
-fn streams_can_preview_processing_rules() {
+fn streams_can_preview_processing_rules_and_draft_edits() {
     use harrier_metrics::processing::{ProcessingOptions, ProcessingParams};
     use harrier_metrics::smoothing::{SmoothMethod, Smoothing};
+    use harrier_service::edits::{EditCell, EditOp, EditsView};
     use harrier_service::processing::StreamProcessing;
     harrier_fixtures::require!("activities");
     let (_dir, lib, ride) = library();
-    let hr = |processing: StreamProcessing| {
+    let hr_with = |processing: StreamProcessing, edits: EditsView| {
         let req = DataRequest::Streams {
             activity: ride,
             channels: vec![Channel::Hr.into()],
@@ -253,6 +254,7 @@ fn streams_can_preview_processing_rules() {
             max_points: Some(100_000),
             units: PowerUnits::Watts,
             processing,
+            edits,
         };
         let res = resolve_all(
             &lib,
@@ -267,6 +269,7 @@ fn streams_can_preview_processing_rules() {
         };
         series[0].y.clone()
     };
+    let hr = |processing| hr_with(processing, EditsView::Saved);
     let trial = ProcessingOptions {
         global: ProcessingParams {
             smoothing: Some(Smoothing {
@@ -282,6 +285,26 @@ fn streams_can_preview_processing_rules() {
     let smooth = hr(StreamProcessing::Trial { options: trial });
     assert_eq!(smooth.len(), raw.len());
     assert_ne!(smooth, raw);
+
+    // The editor's page shows its draft before it is saved.
+    let cell = EditCell {
+        value: Some(222.0),
+        edited: true,
+    };
+    lib.edit_draft(
+        ride,
+        &[EditOp::Write {
+            stream: Channel::Hr.into(),
+            start: 700,
+            cells: vec![cell],
+        }],
+    )
+    .unwrap();
+    assert_eq!(
+        hr_with(StreamProcessing::Unprocessed, EditsView::Draft)[100],
+        222.0
+    );
+    assert_eq!(hr(StreamProcessing::Unprocessed), raw);
 }
 
 #[test]
@@ -296,6 +319,7 @@ fn watts_per_kg_and_range_stats() {
         max_points: None,
         units: PowerUnits::WattsPerKg,
         processing: Default::default(),
+        edits: Default::default(),
     };
     let res = resolve_all(
         &lib,

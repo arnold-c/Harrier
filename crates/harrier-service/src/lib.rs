@@ -15,6 +15,7 @@ pub mod compliance;
 pub mod cron;
 mod custom;
 pub mod duplicates;
+pub mod edits;
 pub mod export;
 pub mod folder_roots;
 pub mod food_tracker;

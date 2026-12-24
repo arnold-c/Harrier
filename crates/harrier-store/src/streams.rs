@@ -9,14 +9,14 @@ use crate::{Result, codec};
 /// Prefix of the row names of fields, which keeps them apart from channels.
 const FIELD_PREFIX: &str = "field:";
 
-fn row_name(key: &StreamKey) -> String {
+pub(crate) fn row_name(key: &StreamKey) -> String {
     match key {
         StreamKey::Channel(c) => c.as_str().to_string(),
         StreamKey::Field(k) => format!("{FIELD_PREFIX}{k}"),
     }
 }
 
-fn parse_row_name(name: &str) -> Result<StreamKey> {
+pub(crate) fn parse_row_name(name: &str) -> Result<StreamKey> {
     Ok(match name.strip_prefix(FIELD_PREFIX) {
         Some(k) => StreamKey::Field(k.to_string()),
         None => StreamKey::Channel(name.parse()?),

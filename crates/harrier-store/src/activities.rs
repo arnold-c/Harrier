@@ -300,6 +300,15 @@ pub fn set_recorded(conn: &Connection, id: ActivityId, a: &NewActivity) -> Resul
     Ok(())
 }
 
+/// Sets the activity's distance, as worked out from streams edited by hand.
+pub fn set_distance(conn: &Connection, id: ActivityId, distance_m: Option<f64>) -> Result<()> {
+    conn.execute(
+        "UPDATE activity SET distance_m = ?2 WHERE id = ?1",
+        params![id, distance_m],
+    )?;
+    Ok(())
+}
+
 pub fn get(conn: &Connection, id: ActivityId) -> Result<Activity> {
     let row = conn
         .query_row(

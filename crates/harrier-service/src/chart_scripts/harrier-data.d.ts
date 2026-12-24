@@ -161,7 +161,9 @@ export type DataRequest =
  *  The processing rules as set (the default), none, or rules to
  *  preview.
  */
-processing?: StreamProcessing } | { kind: "metric-series"; metric: string; aggregation?: Aggregation; stat?: Stat; sports?: Sport[]; from?: string | null; to?: string | null } | { kind: "activities"; filter?: ActivityFilter; metrics?: string[] } | { kind: "pmc"; 
+processing?: StreamProcessing; 
+/**  The saved edits (the default), the draft, or none. */
+edits?: EditsView } | { kind: "metric-series"; metric: string; aggregation?: Aggregation; stat?: Stat; sports?: Sport[]; from?: string | null; to?: string | null } | { kind: "activities"; filter?: ActivityFilter; metrics?: string[] } | { kind: "pmc"; 
 /**  "bike", "run", "lift", "combined", or a custom lens. */
 lens: LensSpec; from: string; to: string; constants?: PmcConstants | null; 
 /**  Scale for session-RPE in built-in lenses; default 1. */
@@ -246,6 +248,15 @@ export type DerivedRef =
  *  anaerobic threshold, where CP itself is the power for ever.
  */
 "cp30";
+
+/**  Which edits streams load with. */
+export type EditsView = 
+/**  The saved edits. */
+"saved" | 
+/**  The draft when there is one, else the saved edits. */
+"draft" | 
+/**  None: the streams as read from the file. */
+"none";
 
 /**  One maximal effort: a duration and the average power held for it. */
 export type Effort = {

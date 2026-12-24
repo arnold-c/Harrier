@@ -8,7 +8,8 @@ use harrier_metrics::Registry;
 use harrier_store::activities::{self, ActivityFilter, ActivityPatch};
 use harrier_store::{Connection, DEFAULT_ATHLETE};
 
-use crate::processing::StreamProcessing;
+use crate::edits::{EditsView, pinned};
+use crate::processing::{StreamProcessing, StreamView};
 use crate::{Result, ServiceError};
 
 /// File name of the database inside a library folder.
@@ -287,21 +288,32 @@ impl Library {
         Ok(activities::laps(&self.conn(), id)?)
     }
 
-    /// Every stream of an activity as stored, before the processing rules:
-    /// for building other activities from it, which store what they get.
+    /// Every stream of an activity as read with its saved edits, before
+    /// the processing rules: for building other activities from it, which
+    /// store what they get.
     pub fn stored_streams(&self, id: ActivityId) -> Result<Streams> {
-        Ok(harrier_store::streams::load(&self.conn(), id, &[])?)
+        self.edited_streams(id, EditsView::Saved)
+    }
+
+    /// Every stream of an activity as read with `edits`, before the
+    /// processing rules.
+    pub fn edited_streams(&self, id: ActivityId, edits: EditsView) -> Result<Streams> {
+        let mut s = harrier_store::streams::load(&self.conn(), id, &[])?;
+        harrier_store::edits::apply(&mut s, &self.overlays(id, edits)?);
+        Ok(s)
     }
 
     /// Loads the requested channels (all stored ones when empty), working
-    /// out derived ones from their sources, as the processing rules make
-    /// them.
+    /// out derived ones from their sources, with the saved edits and as
+    /// the processing rules make them.
     pub fn streams(&self, id: ActivityId, channels: &[Channel]) -> Result<Streams> {
         if channels.is_empty() {
-            let all = harrier_store::streams::load(&self.conn(), id, channels)?;
+            let overlays = self.overlays(id, EditsView::Saved)?;
+            let mut all = harrier_store::streams::load(&self.conn(), id, channels)?;
+            harrier_store::edits::apply(&mut all, &overlays);
             return Ok(self
                 .processing_of(id, &StreamProcessing::Processed)?
-                .apply(all));
+                .apply(all, &pinned(&overlays)));
         }
         let keys: Vec<StreamKey> = channels.iter().map(|c| (*c).into()).collect();
         self.streams_by_key(id, &keys)
@@ -316,18 +328,19 @@ impl Library {
     }
 
     /// Loads the requested channels and fields, working out derived
-    /// channels from their sources, as the processing rules make them.
+    /// channels from their sources, with the saved edits and as the
+    /// processing rules make them.
     pub fn streams_by_key(&self, id: ActivityId, keys: &[StreamKey]) -> Result<Streams> {
-        self.streams_by_key_as(id, keys, &StreamProcessing::Processed)
+        self.streams_by_key_as(id, keys, &StreamView::processed())
     }
 
     /// Loads the requested channels and fields, working out derived
-    /// channels from their sources, as the rules `how` names make them.
+    /// channels from their sources, with the edits and rules `view` names.
     pub fn streams_by_key_as(
         &self,
         id: ActivityId,
         keys: &[StreamKey],
-        how: &StreamProcessing,
+        view: &StreamView,
     ) -> Result<Streams> {
         let derived: Vec<Channel> = keys
             .iter()
@@ -342,15 +355,24 @@ impl Library {
             .map(|c| StreamKey::from(*c))
             .filter(|k| !keys.contains(k))
             .collect();
-        let processing = self.processing_of(id, how)?;
+        let processing = self.processing_of(id, &view.processing)?;
         for k in processing.sources(keys) {
             if !sources.contains(&k) {
                 sources.push(k);
             }
         }
-        let loaded =
-            harrier_store::streams::load_keys(&self.conn(), id, &[keys, &sources].concat())?;
-        let mut s = processing.apply(loaded);
+        let loading = [keys, &sources].concat();
+        let mut overlays = self.overlays(id, view.edits)?;
+        overlays.retain(|k, _| loading.contains(k));
+        let mut loaded = harrier_store::streams::load_keys(&self.conn(), id, &loading)?;
+        if loaded.is_empty()
+            && let Some(o) = overlays.values().find(|o| !o.is_empty())
+        {
+            // Only streams added by hand were asked for.
+            loaded = Streams::new(o.values.len());
+        }
+        harrier_store::edits::apply(&mut loaded, &overlays);
+        let mut s = processing.apply(loaded, &pinned(&overlays));
         harrier_metrics::derived::add_derived(&mut s, &derived);
         for k in &sources {
             if let StreamKey::Channel(c) = k {

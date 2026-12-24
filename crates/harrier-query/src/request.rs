@@ -11,6 +11,7 @@ use harrier_core::{
 use harrier_geo::Route;
 use harrier_metrics::cp::CpFit;
 use harrier_metrics::pmc::{Lens, LoadModel, PmcConstants, PmcPoint};
+use harrier_service::edits::EditsView;
 use harrier_service::load::{CpFitSpan, KalmanCpPoint, MeanMaxCurve};
 use harrier_service::planner::{CapacitySeries, PlanVsActualDay};
 use harrier_service::processing::StreamProcessing;
@@ -99,6 +100,9 @@ pub enum DataRequest {
         /// preview.
         #[serde(default)]
         processing: StreamProcessing,
+        /// The saved edits (the default), the draft, or none.
+        #[serde(default)]
+        edits: EditsView,
     },
     MetricSeries {
         metric: String,

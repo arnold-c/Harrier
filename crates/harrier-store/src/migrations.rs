@@ -51,6 +51,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/043_decided_pairs.sql")),
         M::up(include_str!("migrations/044_activity_recordings.sql")),
         M::up(include_str!("migrations/045_ignored_recordings.sql")),
+        M::up(include_str!("migrations/046_stream_edits.sql")),
     ])
 }
 

@@ -9,6 +9,7 @@ pub mod bikes;
 pub mod calendar;
 pub mod codec;
 pub mod cp;
+pub mod edits;
 pub mod groups;
 pub mod imports;
 pub mod merges;

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use chrono::{Datelike, Days, NaiveDate};
 use harrier_core::{Channel, StreamKey};
 use harrier_metrics::pmc::Lens;
-use harrier_service::processing::StreamProcessing;
+use harrier_service::processing::StreamView;
 use harrier_service::{Library, ServiceError};
 
 use crate::lttb;
@@ -46,6 +46,7 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
             max_points,
             units,
             processing,
+            edits,
         } => streams(
             lib,
             *activity,
@@ -56,7 +57,10 @@ pub fn resolve(lib: &Library, req: &DataRequest) -> Result<DataResult> {
                 max_points: max_points.unwrap_or(DEFAULT_MAX_POINTS),
                 units: *units,
             },
-            processing,
+            &StreamView {
+                processing: processing.clone(),
+                edits: *edits,
+            },
         )?,
         DataRequest::MetricSeries {
             metric,
@@ -358,7 +362,7 @@ fn streams(
     activity: i64,
     channels: &[StreamKey],
     shape: StreamShape,
-    processing: &StreamProcessing,
+    view: &StreamView,
 ) -> Result<DataResult> {
     let StreamShape {
         x_axis,
@@ -370,7 +374,7 @@ fn streams(
     if x_axis == XAxis::Distance {
         wanted.push(Channel::Distance.into());
     }
-    let s = lib.streams_by_key_as(activity, &wanted, processing)?;
+    let s = lib.streams_by_key_as(activity, &wanted, view)?;
     let x: Vec<f64> = match (x_axis, s.get(Channel::Distance)) {
         (XAxis::Distance, Some(d)) => d.iter().map(|v| *v as f64).collect(),
         _ => (0..s.len()).map(|i| i as f64).collect(),

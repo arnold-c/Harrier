@@ -166,7 +166,10 @@ cannot be finished from the sandbox.
    by hand from the `ipc_types` export (`NormaliseOptions`,
    `normaliseOptionsGet`/`Set`; then `ProcessingOptions` and its types,
    `Anomaly`, `StreamProcessing`, `activityAnomalies`,
-   `processingOptionsGet`/`Set`, and `processing` on streams requests).
+   `processingOptionsGet`/`Set`, and `processing` on streams requests;
+   then `StreamView`, `EditsView`, `EditOp`, `EditCell`, `EditSummary`,
+   `EditedRange`, the `activityEdits*` commands, and `edits` on streams
+   requests).
    - `just bindings` (should leave `bindings.ts` as patched, apart from
      ordering), then `yarn test`.
    - Settings → Import → Reading files: the gap reads 25 s, saves, and
@@ -767,6 +770,23 @@ cannot be finished from the sandbox.
   show before and after. `activity_anomalies` lists an activity's
   anomalies from its stored streams under the rules set or a trial;
   `processing_options_set` queues a recompute.
+- **Edits by hand** (Review; table `stream_edit`, `harrier_store::edits`,
+  `harrier_service::edits`): per stream an overlay of a mask and values
+  beside the stream as read, saved (`draft = 0`) or a draft (`draft =
+  1`, complete in itself: started from the saved edits). Streams load
+  as read, then the edits (`EditsView`: saved by default, `draft` for
+  the editor's page, `none` for the values as read), then the rules,
+  which leave edited samples alone (pinned). `stored_streams` (merges,
+  stacking) includes saved edits. Ops: `write` cells (a value, `null`
+  for a gap, or `edited: false` back to the file's value; undo sends
+  the cells as they were) and `distance_from_speed` (cumulative from
+  the distance before, the rest moved by as much). Saving commits the
+  draft, marks metrics stale (the command queues a recompute) and, when
+  distance was edited, sets the activity's distance to the furthest the
+  edited stream reaches; re-reading the file keeps edits and does so
+  again. A draft changes no metric. Derived channels cannot be edited.
+  `streams` data requests take `edits`; commands `activity_edits`,
+  `activity_edits_draft`, `activity_edits_save`, `activity_edits_discard`.
 - **Pace in activity plots**: the panels' `pace` and `gap_pace` keys are
   fetched as `speed` and `gap_speed` and turned into pace in the UI
   (`lib/pace.ts`), after smoothing, on a reversed axis with pace zones.

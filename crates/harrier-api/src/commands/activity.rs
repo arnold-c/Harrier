@@ -8,7 +8,8 @@ use harrier_core::{Activity, ActivityId, Channel, Lap};
 use harrier_metrics::anomalies::Anomaly;
 use harrier_query::RangeStats;
 use harrier_service::calendar::ManualActivity;
-use harrier_service::processing::StreamProcessing;
+use harrier_service::edits::{EditOp, EditSummary};
+use harrier_service::processing::StreamView;
 use harrier_store::activities::{ActivityFilter, ActivityPatch};
 use harrier_store::calendar::SearchHit;
 use harrier_store::cp::TestInterval;
@@ -111,14 +112,43 @@ commands! {
         Ok(state.lib.create_manual_activity(&activity)?)
     }
 
-    /// The stretches of an activity's streams that look wrong, under the
-    /// processing rules as set, or `processing`'s.
+    /// The stretches of an activity's streams that look wrong, with the
+    /// saved edits under the processing rules as set, or as `view` says.
     fn activity_anomalies(
         state: &Host,
         id: ActivityId,
-        processing: Option<StreamProcessing>,
+        view: Option<StreamView>,
     ) -> AppResult<Vec<Anomaly>> {
-        Ok(state.lib.anomalies(id, &processing.unwrap_or_default())?)
+        Ok(state.lib.anomalies(id, &view.unwrap_or_default())?)
+    }
+
+    /// Where an activity's edits by hand stand: a draft waiting, and the
+    /// stretches edited.
+    fn activity_edits(state: &Host, id: ActivityId) -> AppResult<EditSummary> {
+        Ok(state.lib.edit_summary(id)?)
+    }
+
+    /// Applies edits to an activity's draft, starting one from its saved
+    /// edits when there is none.
+    fn activity_edits_draft(
+        state: &Host,
+        id: ActivityId,
+        ops: Vec<EditOp>,
+    ) -> AppResult<EditSummary> {
+        Ok(state.lib.edit_draft(id, &ops)?)
+    }
+
+    /// Saves an activity's draft as its edits and computes its metrics
+    /// again.
+    fn activity_edits_save(state: &Host, id: ActivityId) -> AppResult<()> {
+        state.lib.save_edits(id)?;
+        state.jobs.submit(harrier_service::jobs::Job::Recompute);
+        Ok(())
+    }
+
+    /// Drops an activity's draft, keeping its saved edits.
+    fn activity_edits_discard(state: &Host, id: ActivityId) -> AppResult<()> {
+        Ok(state.lib.discard_edits(id)?)
     }
 
     fn range_stats(

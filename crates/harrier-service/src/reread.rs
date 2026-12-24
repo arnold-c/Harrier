@@ -8,6 +8,7 @@
 
 use harrier_core::{Activity, ActivityId, Sport};
 use harrier_import::{Normalised, POOL_LENGTH_TIMES, READER_VERSION, normalise_with};
+use harrier_store::swims::{self, SwimState};
 use harrier_store::{activities, merges, streams};
 
 use crate::import::merge_streams;
@@ -60,6 +61,12 @@ impl Library {
             let rated = fill_efforts(&conn, id, &n.sets)?;
             if !added.is_empty() || rated {
                 harrier_store::metrics::mark_activity_stale(&conn, id)?;
+            }
+            // Lengths read before readers kept them.
+            if let Some(pool) = &n.pool
+                && swims::load(&conn, id, SwimState::Read)?.is_none()
+            {
+                swims::save(&conn, id, SwimState::Read, pool)?;
             }
         }
         activities::set_reader_version(&conn, id, READER_VERSION)?;
@@ -125,6 +132,10 @@ impl Library {
         let conn = self.conn();
         let tx = conn.unchecked_transaction()?;
         streams::save(&tx, id, &n.streams)?;
+        match &n.pool {
+            Some(pool) => swims::save(&tx, id, SwimState::Read, pool)?,
+            None => swims::delete(&tx, id, SwimState::Read)?,
+        }
         activities::insert_laps(&tx, id, &n.laps)?;
         activities::set_recorded(&tx, id, &recorded)?;
         activities::set_reader_version(&tx, id, READER_VERSION)?;
@@ -290,6 +301,22 @@ mod tests {
         assert_eq!(lib.reread_outdated(&mut |_, _| ()).unwrap(), 1);
         assert!((speed(&lib) - good).abs() < 1e-6);
         assert_eq!(lib.activity(id).unwrap().fields.name, "Pool");
+
+        // Lengths read before readers kept them are added.
+        let lengths = |lib: &Library| {
+            swims::load(&lib.conn(), id, SwimState::Read)
+                .unwrap()
+                .map(|p| p.lengths.len())
+        };
+        assert_eq!(lengths(&lib), Some(80));
+        {
+            let conn = lib.conn();
+            swims::delete(&conn, id, SwimState::Read).unwrap();
+            conn.execute("UPDATE activity SET reader_version = 3", [])
+                .unwrap();
+        }
+        assert_eq!(lib.reread_outdated(&mut |_, _| ()).unwrap(), 1);
+        assert_eq!(lengths(&lib), Some(80));
     }
 
     const RIDE: &str = "activities/20260201-110758-activity_21769983496.fit";

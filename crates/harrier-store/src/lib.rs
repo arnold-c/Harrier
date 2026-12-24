@@ -24,6 +24,7 @@ pub mod remote;
 pub mod segments;
 pub mod streams;
 pub mod strength;
+pub mod swims;
 pub mod workouts;
 
 use std::path::Path;

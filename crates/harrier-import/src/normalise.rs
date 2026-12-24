@@ -7,7 +7,7 @@
 use chrono::{Duration, Local, Offset, Timelike};
 use harrier_core::geo::{ascent_with_hysteresis, haversine_m};
 use harrier_core::{
-    Channel, Lap, NewActivity, RawActivity, RawField, RawSample, RawSet, Sport, Streams,
+    Channel, Lap, NewActivity, PoolSwim, RawActivity, RawField, RawSample, RawSet, Sport, Streams,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -65,6 +65,8 @@ pub struct Normalised {
     /// What the file recorded, as [`recording`]; none for an activity not
     /// read from a file, such as a merge.
     pub recording: Option<String>,
+    /// A pool swim's lengths, in seconds after the (shifted) start.
+    pub pool: Option<PoolSwim>,
 }
 
 /// A hash of the activity as read, before normalising: the same for the
@@ -179,6 +181,13 @@ pub fn normalise_with(raw: &RawActivity, options: &NormaliseOptions) -> Normalis
         })
         .collect();
 
+    let pool = raw.pool.clone().map(|mut p| {
+        for l in &mut p.lengths {
+            l.start_s -= shift;
+        }
+        p
+    });
+
     Normalised {
         activity,
         streams,
@@ -186,6 +195,7 @@ pub fn normalise_with(raw: &RawActivity, options: &NormaliseOptions) -> Normalis
         sets: raw.sets.clone(),
         test_intervals,
         recording: Some(recording(raw)),
+        pool,
     }
 }
 

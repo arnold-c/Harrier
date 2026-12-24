@@ -505,6 +505,16 @@ cannot be finished from the sandbox.
   within 1 %. GoldenCheetah lays lengths end to end by their timer time
   and makes a lap at each change between swimming and resting; Harrier
   keeps the clock and the watch's laps.
+- **Pool swim lengths** (`harrier_core::swim`, table `pool_swim`):
+  `PoolSwim` (pool length and `SwimLength`s: start, duration, swum or
+  rest, stroke, strokes, stroke rate, the watch's speed) is what the
+  FIT reader builds a swim's speed, distance, cadence and
+  `strokes_per_length` from (`reading_at`), and is kept with the
+  activity as read (state 0); edited and saved (1) and draft (2) states
+  hold edited lengths. `RawActivity.pool` serialises only when present,
+  so other activities' recordings are unchanged. Reader version 4 adds
+  the lengths of swims read before. `split` halves a length (a missed
+  turn), `merge_next` joins two (a turn counted that was not).
 
 ## Garmin Connect
 

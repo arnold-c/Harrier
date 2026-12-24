@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::Sport;
+use crate::{PoolSwim, Sport};
 
 /// The file format an activity was read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -130,6 +130,9 @@ pub struct RawActivity {
     /// as a triathlon's legs and transitions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<RawPart>,
+    /// A pool swim's lengths, from which its speed and distance come.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool: Option<PoolSwim>,
 }
 
 /// One part of a multisport recording.
@@ -165,6 +168,7 @@ impl RawActivity {
             sets: Vec::new(),
             totals: RawTotals::default(),
             part: None,
+            pool: None,
         }
     }
 }

@@ -437,6 +437,9 @@ pub(crate) fn insert(conn: &mut Connection, n: &Normalised, stage: Stage) -> Res
     }
     activities::insert_laps(&tx, id, &n.laps)?;
     streams::save(&tx, id, &n.streams)?;
+    if let Some(pool) = &n.pool {
+        harrier_store::swims::save(&tx, id, harrier_store::swims::SwimState::Read, pool)?;
+    }
     harrier_store::strength::save_sets(&tx, id, &n.sets)?;
     for &(start_s, end_s) in &n.test_intervals {
         let range_mean = |c: Channel| {

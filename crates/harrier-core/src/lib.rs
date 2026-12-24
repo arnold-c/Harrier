@@ -15,6 +15,7 @@ pub mod routine;
 pub mod sport;
 pub mod streams;
 pub mod strength;
+pub mod swim;
 pub mod units;
 
 pub use activity::{Activity, ActivityId, AthleteId, Lap, NewActivity};
@@ -28,6 +29,7 @@ pub use profile::{
 pub use raw::{RawActivity, RawField, RawLap, RawPart, RawSample, RawSet, RawTotals, SourceFormat};
 pub use sport::Sport;
 pub use streams::Streams;
+pub use swim::{PoolReading, PoolSwim, SwimLength};
 pub use units::Unit;
 
 /// Error raised when a string does not name a known enum variant.

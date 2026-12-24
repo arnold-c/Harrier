@@ -755,6 +755,9 @@ pub(crate) fn assemble(
         sets,
         test_intervals: Vec::new(),
         recording: None,
+        // A merge's streams come from its parts as they are; lengths are
+        // edited on the activity read from the file.
+        pool: None,
     }
 }
 

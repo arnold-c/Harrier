@@ -632,7 +632,11 @@ One jj revision per step:
   below the activity's pages, opened by Edit data, rather than a page,
   so every page's charts follow the draft)
 - [x] ui: anomalies in the editor
-- [ ] import, ui: stored swim lengths and a length editor
+- [x] core, import, store: pool swims keep their lengths (reader
+  version 4), as read, saved and drafted
+- [ ] metrics, service, api: lengths flagged as missed or extra turns,
+  and length edits that rebuild speed, distance and stroke rate
+- [ ] ui: a lengths table in the data editor
 
 ## Testing
 

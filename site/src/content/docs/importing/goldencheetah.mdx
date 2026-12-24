@@ -48,6 +48,15 @@ history when you switch.
 ## What comes across
 
 - Every activity's streams, with GoldenCheetah's **intervals as laps**.
+- Intervals marked as **performance tests** (`PTEST`) become
+  [test intervals](../../analysis/critical-power/), and the activity is
+  marked as a test.
+- GoldenCheetah's **extra series**, as streams you can chart: pedalling
+  dynamics, running dynamics such as vertical oscillation and ground
+  contact time, muscle oxygen, and the recording's other per-second fields
+  and Connect IQ fields (its `XDATA`). They keep the names Harrier gives
+  the same fields in a FIT file, so stacking a GoldenCheetah export onto
+  its FIT file does not double them.
 - **Notes**, **RPE** and the **Workout Code** tag.
 - Weight recorded on the activity.
 
@@ -62,8 +71,11 @@ history when you switch.
 
 ## Not yet
 
-- GoldenCheetah's `PTEST` intervals are not turned into test intervals.
-- Extra series such as `RCON` and `RVERT` are not read.
+- `XDATA` that is not sampled through the activity is left out: swim
+  lengths, heart rate variability, gear changes, weather, and the lap and
+  session summaries GoldenCheetah can keep from a FIT file.
+- GoldenCheetah's `SLOPE` is left out, as Harrier works out the grade
+  itself.
 
 You can also drop single GoldenCheetah `.json` files, or the athlete
 folder itself, on the window like any other file.

@@ -7,9 +7,15 @@ decision or a check, and take items out once they are settled.
 
 ## For review
 
-- **Not done yet:** GC `PTEST` intervals as test intervals; GC's extra
-  series and TCX extensions; multi-athlete UI (the schema is ready);
-  page bundles carrying chart scripts; WebdriverIO end-to-end tests.
+- **Not done yet:** TCX extensions; GC's swim lengths (`SWIM` XDATA),
+  so a GC-only pool swim has no lengths; multi-athlete UI (the schema is
+  ready, but `Library` holds one athlete for its life and imports write
+  athlete 1, so switching is a structural change); page bundles carrying
+  chart scripts; WebdriverIO end-to-end tests.
+- **Check GC's extra series:** fields the FIT reader leaves unnamed but
+  GC names (`WRISTHR`, `BODYBATTERY`) are kept, so stacking a GC export
+  onto its FIT file adds them; and zeros are read as no reading for
+  fields that are never 0 (GC writes 0 for a value a record lacks).
 
 ## Decisions
 
@@ -85,7 +91,9 @@ in one place are documented beside their code.
   sub-sports match.
 - **Unknown FIT fields are kept** under the file's names, so data with
   no built-in channel (running dynamics, Connect IQ fields) can still be
-  charted.
+  charted. GoldenCheetah's extra series and per-second `XDATA` (`EXTRA`,
+  `DEVELOPER`) are kept under the FIT reader's names for the same
+  fields; its other XDATA are events or summaries, not samples.
 
 ### Processing and editing
 

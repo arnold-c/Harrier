@@ -6,7 +6,8 @@
 //!    zones (`*.zones`), carrying each range forward until the next date.
 //! 4. Seasons and events (`seasons.xml`).
 //! 5. Activities (`activities/*.json`), including notes, weight, RPE, validated
-//!    Objective→zone, workout code, keywords and `PTEST` test intervals.
+//!    Objective→zone, workout code, keywords, `PTEST` test intervals and
+//!    GoldenCheetah's extra series.
 //! 6. Metric & bounds recomputation using the imported historical profile.
 //! 7. Segments (`routes.xml`), imported as unconfirmed suggestions with sport
 //!    inferred from matching activities and initial efforts populated.
@@ -422,6 +423,66 @@ mod tests {
     }
 
     #[test]
+    fn a_stacked_gc_export_brings_its_test_interval_and_extra_series() {
+        let gc_dir = tempfile::tempdir().unwrap();
+        let acts = gc_dir.path().join("activities");
+        std::fs::create_dir_all(&acts).unwrap();
+        let samples = (0..120)
+            .map(|s| {
+                format!(
+                    r#"{{"SECS":{s},"KM":{:.5},"KPH":30.0,"WATTS":{},"HR":{}}}"#,
+                    s as f64 * 0.0083,
+                    240 + (s * 7) % 30,
+                    130 + s % 25
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let device_file = gc_dir.path().join("device.json");
+        std::fs::write(
+            &device_file,
+            format!(
+                r#"{{"RIDE":{{"STARTTIME":"2024/07/10 08:00:00 UTC ","TAGS":{{"Sport":"Bike"}},"SAMPLES":[{samples}]}}}}"#
+            ),
+        )
+        .unwrap();
+        let form_power = (0..120)
+            .map(|s| format!(r#"{{"SECS":{s},"KM":0,"VALUE":{}}}"#, 60 + s % 5))
+            .collect::<Vec<_>>()
+            .join(",");
+        std::fs::write(
+            acts.join("2024_07_10_08_00_00.json"),
+            format!(
+                r#"{{"RIDE":{{"STARTTIME":"2024/07/10 08:00:00 UTC ","TAGS":{{"Sport":"Bike"}},"INTERVALS":[{{"NAME":"1 min test","START":30,"STOP":90,"PTEST":"true"}}],"SAMPLES":[{samples}],"XDATA":[{{"NAME":"DEVELOPER","VALUE":"Form Power","UNIT":"Watts","SAMPLES":[{form_power}]}}]}}}}"#
+            ),
+        )
+        .unwrap();
+
+        let lib_dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(lib_dir.path()).unwrap();
+        let first = lib.import_file(&device_file, DuplicatePolicy::Ask);
+        assert!(
+            matches!(first[0].outcome, ImportOutcome::Imported { .. }),
+            "{first:?}"
+        );
+        let (summary, _) = lib
+            .import_gc_athlete(gc_dir.path(), DuplicatePolicy::Ask, &mut |_, _, _| {})
+            .unwrap();
+        assert_eq!(summary.activities_matched, 1, "{summary:?}");
+
+        let listed = lib.list_activities(&ActivityFilter::default()).unwrap();
+        assert_eq!(listed.len(), 1);
+        let a = &listed[0];
+        assert!(a.fields.is_test);
+        let tests = lib.test_intervals(a.id).unwrap();
+        assert_eq!(tests.len(), 1);
+        assert_eq!((tests[0].start_s, tests[0].end_s), (30.0, 90.0));
+        let streams = lib.stored_streams(a.id).unwrap();
+        let form = streams.field("Form Power").expect("the XDATA series");
+        assert_eq!(form.unit, "Watts");
+    }
+
+    #[test]
     fn imports_real_athlete_gc_folder_when_present() {
         harrier_fixtures::require!("GC/Athlete");
         let gc_dir = harrier_fixtures::path("GC/Athlete");
@@ -628,22 +689,25 @@ mod tests {
             .import_gc_athlete(&gc_dir, DuplicatePolicy::Ask, &mut |_, _, _| {})
             .unwrap();
         assert_eq!(summary.activities_matched, 3, "{summary:?}");
-        assert_eq!(
-            lib.list_activities(&ActivityFilter::default())
-                .unwrap()
-                .len(),
-            3
-        );
+        let listed = lib.list_activities(&ActivityFilter::default()).unwrap();
+        assert_eq!(listed.len(), 3);
         // GoldenCheetah keeps the device's data, so the streams agree, even
         // for the rides whose start slipped by a time zone; its weight is
-        // kept on the FIT activity.
-        for f in lib.ignored_files().unwrap() {
-            let v = f.matched.unwrap();
+        // kept on the FIT activity, and the wrist heart rate it names where
+        // the FIT reader cannot. Its other series are the FIT reader's own.
+        let mut added = Vec::new();
+        for a in &listed {
+            let v = lib.merge_verdict(a.id).unwrap().expect("stacked");
             assert_eq!(v.measured.offset_s, 0, "{v:?}");
             assert!(!v.measured.streams.is_empty(), "{v:?}");
             assert!(v.measured.worst_pct().unwrap() < 0.5, "{v:?}");
-            assert_eq!(v.added, vec!["weight"], "{v:?}");
+            added.push(v.added);
         }
+        added.sort();
+        assert_eq!(
+            added,
+            [vec!["weight"], vec!["weight"], vec!["wrist_hr", "weight"]]
+        );
     }
 
     #[test]

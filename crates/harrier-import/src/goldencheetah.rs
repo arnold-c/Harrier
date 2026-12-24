@@ -1,15 +1,21 @@
 //! GoldenCheetah activity `.json` files, as kept under an athlete's
 //! `activities/` folder. Brings over samples, intervals (as laps and `PTEST`
 //! test intervals), notes, weight, RPE, validated Objective→zone, workout
-//! code, keywords, sport and title.
+//! code, keywords, sport and title, and GoldenCheetah's other series as
+//! fields: the extra `SAMPLES` keys (see [`SAMPLE_SERIES`]) and the
+//! per-second `XDATA` series (see [`xdata_fields`]).
 //!
 //! Layout: `{"RIDE": {"STARTTIME": "2019/01/01 10:00:00 UTC ", "RECINTSECS": 1,
 //! "DEVICETYPE": "...", "TAGS": {"Sport": "Bike", "Notes": "...", "RPE": "6"},
-//! "INTERVALS": [{"NAME", "START", "STOP"}], "SAMPLES": [{"SECS", "KM",
-//! "WATTS", "CAD", "KPH", "HR", "ALT", "LAT", "LON", "TEMP"}]}}`.
+//! "INTERVALS": [{"NAME", "START", "STOP", "PTEST"}], "SAMPLES": [{"SECS",
+//! "KM", "WATTS", "CAD", "KPH", "HR", "ALT", "LAT", "LON", "TEMP", ...}],
+//! "XDATA": [{"NAME", "VALUES" | "VALUE", "UNITS" | "UNIT", "SAMPLES":
+//! [{"SECS", "KM", "VALUES" | "VALUE"}]}]}}`.
+
+use std::collections::HashSet;
 
 use chrono::NaiveDateTime;
-use harrier_core::{RawActivity, RawLap, RawSample, SourceFormat, Sport};
+use harrier_core::{RawActivity, RawField, RawLap, RawSample, SourceFormat, Sport};
 use serde_json::{Map, Value};
 
 use crate::{ImportError, Result};
@@ -29,11 +35,216 @@ fn text<'a>(m: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
 }
 
 fn num(m: &Map<String, Value>, key: &str) -> Option<f64> {
-    match m.get(key)? {
+    as_num(m.get(key)?)
+}
+
+fn as_num(v: &Value) -> Option<f64> {
+    match v {
         Value::Number(n) => n.as_f64(),
         Value::String(s) => s.trim().parse().ok(),
         _ => None,
     }
+}
+
+/// A GoldenCheetah series with no channel, and the field it is kept as.
+#[derive(Clone, Copy)]
+struct Series<'a> {
+    /// GoldenCheetah's name: a `SAMPLES` key or an `XDATA` value name.
+    gc: &'a str,
+    /// The field's key: the FIT reader's name for the same record field
+    /// where it has one, so a GoldenCheetah export stacked onto its FIT
+    /// recording does not add a second copy.
+    key: &'a str,
+    unit: &'a str,
+    /// Our unit per GoldenCheetah's.
+    factor: f64,
+    /// GoldenCheetah writes 0 where there is no reading.
+    zero_is_gap: bool,
+}
+
+impl<'a> Series<'a> {
+    const fn new(gc: &'a str, key: &'a str, unit: &'a str) -> Self {
+        Self {
+            gc,
+            key,
+            unit,
+            factor: 1.0,
+            zero_is_gap: false,
+        }
+    }
+
+    const fn zero_is_gap(self) -> Self {
+        Self {
+            zero_is_gap: true,
+            ..self
+        }
+    }
+
+    fn field(&self, points: impl Iterator<Item = (f64, f64)>) -> RawField {
+        RawField {
+            key: self.key.to_string(),
+            unit: self.unit.to_string(),
+            points: points
+                .filter(|(_, v)| v.is_finite() && !(self.zero_is_gap && *v == 0.0))
+                .map(|(t, v)| (t, v * self.factor))
+                .collect(),
+        }
+    }
+}
+
+/// `SAMPLES` keys with no channel. `SLOPE` is left out, as GoldenCheetah
+/// works it out from altitude as normalising does; `RCAD` is a run's
+/// cadence (see [`parse`]).
+const SAMPLE_SERIES: &[Series<'static>] = &[
+    Series::new("NM", "torque", "Nm"),
+    Series::new("HEADWIND", "headwind", "km/h"),
+    // Left leg's share in percent, unlike FIT's encoded `left_right_balance`.
+    Series::new("LRBALANCE", "left_balance", "percent"),
+    Series::new("LTE", "left_torque_effectiveness", "percent"),
+    Series::new("RTE", "right_torque_effectiveness", "percent"),
+    Series::new("LPS", "left_pedal_smoothness", "percent"),
+    Series::new("RPS", "right_pedal_smoothness", "percent"),
+    Series::new("LPCO", "left_pco", "mm"),
+    Series::new("RPCO", "right_pco", "mm"),
+    Series::new("LPPB", "left_power_phase_start", "degrees"),
+    Series::new("LPPE", "left_power_phase_end", "degrees"),
+    Series::new("RPPB", "right_power_phase_start", "degrees"),
+    Series::new("RPPE", "right_power_phase_end", "degrees"),
+    Series::new("LPPPB", "left_power_phase_peak_start", "degrees"),
+    Series::new("LPPPE", "left_power_phase_peak_end", "degrees"),
+    Series::new("RPPPB", "right_power_phase_peak_start", "degrees"),
+    Series::new("RPPPE", "right_power_phase_peak_end", "degrees"),
+    Series::new("SMO2", "saturated_hemoglobin_percent", "%").zero_is_gap(),
+    Series::new("THB", "total_hemoglobin_conc", "g/dL").zero_is_gap(),
+    Series {
+        factor: 10.0, // GoldenCheetah's are in cm
+        ..Series::new("RVERT", "vertical_oscillation", "mm").zero_is_gap()
+    },
+    Series::new("RCON", "stance_time", "ms").zero_is_gap(),
+];
+
+/// GoldenCheetah's names for the FIT record fields it keeps in `XDATA`'s
+/// `EXTRA` series. In a series of several, a value a record lacks is
+/// written as 0, so readings that are never 0 drop it.
+const EXTRA_SERIES: &[Series<'static>] = &[
+    Series::new("VERTICALSPEED", "vertical_speed", "m/s"),
+    Series::new("STANCETIMEPERCENT", "stance_time_percent", "percent").zero_is_gap(),
+    Series::new("COMBINEDSMOOTHNESS", "combined_pedal_smoothness", "percent"),
+    Series::new("BATTERYSOC", "battery_soc", "percent").zero_is_gap(),
+    Series::new("VERTICALRATIO", "vertical_ratio", "percent").zero_is_gap(),
+    Series::new("STEPLENGTH", "step_length", "mm").zero_is_gap(),
+    Series::new("CYCLELENGTH", "cycle_length16", "m").zero_is_gap(),
+    Series::new("PERFORMANCECONDITION", "performance_condition", ""),
+    Series::new(
+        "RESPIRATIONRATE",
+        "enhanced_respiration_rate",
+        "Breaths/min",
+    )
+    .zero_is_gap(),
+    Series::new("GRIT", "grit", ""),
+    Series::new("FLOW", "flow", ""),
+    Series::new("STRESS", "current_stress", "").zero_is_gap(),
+    Series::new("PULSEOX", "pulse_ox", "%").zero_is_gap(),
+    Series::new("WRISTHR", "wrist_hr", "bpm").zero_is_gap(),
+    Series::new("POTENTIALSTAMINA", "potential_stamina", "%").zero_is_gap(),
+    Series::new("STAMINA", "stamina", "%").zero_is_gap(),
+    Series::new("TCORE", "core_temperature", "C").zero_is_gap(),
+    Series::new("BODYBATTERY", "body_battery", "%").zero_is_gap(),
+    Series::new("EXTERNALHR", "external_hr", "bpm").zero_is_gap(),
+];
+
+fn sample_fields(rows: &[&Map<String, Value>]) -> impl Iterator<Item = RawField> {
+    SAMPLE_SERIES.iter().map(move |s| {
+        s.field(
+            rows.iter()
+                .filter_map(|r| Some((num(r, "SECS")?, num(r, s.gc)?))),
+        )
+    })
+}
+
+/// The per-second series of `XDATA`: `EXTRA`, the recording's record
+/// fields GoldenCheetah has no series for, and `DEVELOPER`, its Connect IQ
+/// fields, kept under their own names as the FIT reader keeps them. The
+/// others (`SWIM`, `HRV`, `GEARS`, `WEATHER`, `POSITION`, and one for each
+/// other FIT message kept, such as `LAP` and `SESSION`) are lengths,
+/// beats, events or summaries rather than samples, so are not read.
+fn xdata_fields(ride: &Map<String, Value>) -> Vec<RawField> {
+    let series = ride
+        .get("XDATA")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    series
+        .iter()
+        .filter_map(Value::as_object)
+        .flat_map(|x| match text(x, "NAME") {
+            Some("EXTRA") => xdata_series(x, extra_series),
+            Some("DEVELOPER") => xdata_series(x, |name, unit| Some(Series::new(name, name, unit))),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+/// How an `EXTRA` value is kept: under the FIT reader's name if known,
+/// else under GoldenCheetah's. Unnamed (`FIELD_n`) fields are skipped, as
+/// the FIT reader skips them, and so is the activity type, an enum.
+fn extra_series<'a>(name: &'a str, unit: &'a str) -> Option<Series<'a>> {
+    if name.starts_with("FIELD_") || name == "ACTIVITYTYPE" {
+        return None;
+    }
+    Some(match EXTRA_SERIES.iter().find(|s| s.gc == name) {
+        Some(s) => *s,
+        None => Series::new(name, name, unit),
+    })
+}
+
+/// One `XDATA` series' values as fields, each named by `series`.
+fn xdata_series<'a>(
+    x: &'a Map<String, Value>,
+    series: impl Fn(&'a str, &'a str) -> Option<Series<'a>>,
+) -> Vec<RawField> {
+    let names = strings(x, "VALUES", "VALUE");
+    let units = strings(x, "UNITS", "UNIT");
+    let rows: Vec<(f64, Vec<f64>)> = x
+        .get("SAMPLES")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+        .filter_map(|s| {
+            let values = match s.get("VALUES") {
+                Some(Value::Array(vs)) => {
+                    vs.iter().map(|v| as_num(v).unwrap_or(f64::NAN)).collect()
+                }
+                _ => vec![num(s, "VALUE")?],
+            };
+            Some((num(s, "SECS")?, values))
+        })
+        .collect();
+    names
+        .iter()
+        .enumerate()
+        .filter_map(|(i, name)| {
+            let s = series(name, units.get(i).copied().unwrap_or(""))?;
+            Some(s.field(rows.iter().filter_map(|(t, vs)| Some((*t, *vs.get(i)?)))))
+        })
+        .collect()
+}
+
+/// A list of strings under `many`, or the one string under `one`.
+fn strings<'a>(m: &'a Map<String, Value>, many: &str, one: &str) -> Vec<&'a str> {
+    match m.get(many).and_then(Value::as_array) {
+        Some(vs) => vs.iter().map(|v| v.as_str().unwrap_or("").trim()).collect(),
+        None => text(m, one).into_iter().collect(),
+    }
+}
+
+/// The fields with readings, the first of each key kept.
+fn kept(fields: impl Iterator<Item = RawField>) -> Vec<RawField> {
+    let mut seen = HashSet::new();
+    fields
+        .filter(|f| !f.points.is_empty() && seen.insert(f.key.clone()))
+        .collect()
 }
 
 fn sport_and_default_sub(label: &str) -> (Sport, Option<&'static str>) {
@@ -151,14 +362,15 @@ pub fn parse(bytes: &[u8]) -> Result<RawActivity> {
         .or_else(|| text(tags, "Device"))
         .map(str::to_string);
 
-    let samples = ride
+    let rows: Vec<&Map<String, Value>> = ride
         .get("SAMPLES")
         .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    raw.samples = samples
-        .iter()
+        .into_iter()
+        .flatten()
         .filter_map(Value::as_object)
+        .collect();
+    raw.samples = rows
+        .iter()
         .filter_map(|s| {
             let nonzero = |k: &str| num(s, k).filter(|v| *v != 0.0);
             Some(RawSample {
@@ -166,7 +378,8 @@ pub fn parse(bytes: &[u8]) -> Result<RawActivity> {
                 distance: num(s, "KM").map(|km| km * 1000.0),
                 speed: num(s, "KPH").map(|kph| kph / 3.6),
                 power: num(s, "WATTS"),
-                cadence: num(s, "CAD"),
+                // GoldenCheetah moves a run's cadence to `RCAD`.
+                cadence: num(s, "CAD").or_else(|| num(s, "RCAD")),
                 hr: nonzero("HR"),
                 alt: num(s, "ALT"),
                 lat: nonzero("LAT"),
@@ -175,6 +388,7 @@ pub fn parse(bytes: &[u8]) -> Result<RawActivity> {
             })
         })
         .collect();
+    raw.fields = kept(sample_fields(&rows).chain(xdata_fields(ride)));
     let intervals = ride
         .get("INTERVALS")
         .and_then(Value::as_array)
@@ -290,5 +504,90 @@ mod tests {
         assert_eq!(parse_objective_zone("8"), None);
         assert_eq!(parse_objective_zone("5k race prep"), None);
         assert_eq!(parse_objective_zone("Build endurance"), None);
+    }
+
+    fn field<'a>(raw: &'a RawActivity, key: &str) -> &'a RawField {
+        raw.fields
+            .iter()
+            .find(|f| f.key == key)
+            .unwrap_or_else(|| panic!("no {key} in {:?}", raw.fields))
+    }
+
+    #[test]
+    fn keeps_extra_sample_series_as_fields() {
+        let doc = r#"{"RIDE": {
+            "STARTTIME": "2024/05/10 08:00:00 UTC ",
+            "TAGS": {"Sport": "Run "},
+            "SAMPLES": [
+                { "SECS": 0, "KPH": 12, "SLOPE": 1.5, "RCAD": 88, "RVERT": 8.4, "RCON": 245, "SMO2": 0 },
+                { "SECS": 1, "KPH": 12, "SLOPE": 1.6, "RCAD": 89, "RVERT": 8.6, "RCON": 0, "SMO2": 61.5 }
+            ]
+        }}"#;
+        let raw = parse(doc.as_bytes()).unwrap();
+        // A run's cadence is in `RCAD`; slope is worked out again.
+        assert_eq!(raw.samples[1].cadence, Some(89.0));
+        let keys: Vec<_> = raw.fields.iter().map(|f| f.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "saturated_hemoglobin_percent",
+                "vertical_oscillation",
+                "stance_time"
+            ]
+        );
+        let vo = field(&raw, "vertical_oscillation");
+        assert_eq!(
+            (vo.unit.as_str(), &vo.points[..]),
+            ("mm", &[(0.0, 84.0), (1.0, 86.0)][..])
+        );
+        // Zero is no reading for these.
+        assert_eq!(field(&raw, "stance_time").points, [(0.0, 245.0)]);
+        assert_eq!(
+            field(&raw, "saturated_hemoglobin_percent").points,
+            [(1.0, 61.5)]
+        );
+    }
+
+    #[test]
+    fn keeps_per_second_xdata_series_as_fields() {
+        let doc = r#"{"RIDE": {
+            "STARTTIME": "2024/05/10 08:00:00 UTC ",
+            "TAGS": {"Sport": "Run "},
+            "SAMPLES": [ { "SECS": 0, "HR": 140 }, { "SECS": 2, "HR": 141 } ],
+            "XDATA": [
+                { "NAME" : "EXTRA",
+                  "VALUES" : [ "RESPIRATIONRATE", "FIELD_135", "WRISTHR", "GAP" ],
+                  "UNITS" : [ "", "", "", "" ],
+                  "SAMPLES" : [
+                    { "SECS":0, "KM":0, "VALUES":[ 14.8, 176, 0, 3.1 ] },
+                    { "SECS":1, "KM":0, "VALUES":[ 15.2, 177, 81, 3.2 ] } ] },
+                { "NAME" : "DEVELOPER",
+                  "VALUE" : "Form Power",
+                  "UNIT" : "Watts",
+                  "SAMPLES" : [ { "SECS":0, "KM":0, "VALUE":70 }, { "SECS":1, "KM":0, "VALUE":0 } ] },
+                { "NAME" : "LAP",
+                  "VALUES" : [ "total_elapsed_time", "avg_heart_rate" ],
+                  "UNITS" : [ "", "" ],
+                  "SAMPLES" : [ { "SECS":1, "KM":0, "VALUES":[ 669145, 117 ] } ] },
+                { "NAME" : "SWIM",
+                  "VALUES" : [ "TYPE", "DURATION", "STROKES" ],
+                  "UNITS" : [ "stroketype", "secs", "" ],
+                  "SAMPLES" : [ { "SECS":0, "KM":0, "VALUES":[ 1, 27.75, 10 ] } ] }
+            ]
+        }}"#;
+        let raw = parse(doc.as_bytes()).unwrap();
+        let keys: Vec<_> = raw.fields.iter().map(|f| f.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            ["enhanced_respiration_rate", "wrist_hr", "GAP", "Form Power"]
+        );
+        let rr = field(&raw, "enhanced_respiration_rate");
+        assert_eq!(rr.unit, "Breaths/min");
+        assert_eq!(rr.points, [(0.0, 14.8), (1.0, 15.2)]);
+        // A value the record lacked is written as 0.
+        assert_eq!(field(&raw, "wrist_hr").points, [(1.0, 81.0)]);
+        let form = field(&raw, "Form Power");
+        assert_eq!(form.unit, "Watts");
+        assert_eq!(form.points, [(0.0, 70.0), (1.0, 0.0)]);
     }
 }

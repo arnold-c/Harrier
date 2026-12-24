@@ -59,7 +59,9 @@ pub type Result<T> = std::result::Result<T, ImportError>;
 /// 3: pool lengths keep their own times when a watch writes them in
 ///    batches ([`POOL_LENGTH_TIMES`]).
 /// 4: pool swims keep their lengths, for editing.
-pub const READER_VERSION: u32 = 4;
+/// 5: GoldenCheetah's extra series and per-second `XDATA` as fields, and
+///    a run's cadence from `RCAD`.
+pub const READER_VERSION: u32 = 5;
 
 /// The reader version from which pool swims' lengths keep their own
 /// times. Pool swims read before it are read again replacing their

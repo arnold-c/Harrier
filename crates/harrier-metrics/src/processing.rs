@@ -122,10 +122,27 @@ impl Default for Resolved {
     }
 }
 
+/// What the rules do to one stream: anomalies found and filled in, then
+/// smoothing. Streams with the same effect come out of processing alike,
+/// whatever rules gave it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Effect {
+    /// The sensitivity anomalies are found at to be filled in.
+    pub fill: Option<f64>,
+    pub smoothing: Option<Smoothing>,
+}
+
 impl Resolved {
+    /// What it does to a stream; none when the stream stays as it is.
+    pub fn effect(&self) -> Option<Effect> {
+        let fill = (self.detect && self.fix == FixMode::Fill).then_some(self.sensitivity);
+        let smoothing = (!self.smoothing.is_none()).then_some(self.smoothing);
+        (fill.is_some() || smoothing.is_some()).then_some(Effect { fill, smoothing })
+    }
+
     /// Whether streams change under it.
     pub fn changes(&self) -> bool {
-        (self.detect && self.fix == FixMode::Fill) || !self.smoothing.is_none()
+        self.effect().is_some()
     }
 }
 
@@ -188,12 +205,26 @@ impl ProcessingOptions {
         }
     }
 
+    /// What the options do to each of `channels` of a `sport`
+    /// (`sub_sport`) activity, for the channels they change.
+    pub fn effects(
+        &self,
+        sport: Sport,
+        sub_sport: Option<&str>,
+        channels: impl IntoIterator<Item = Channel>,
+    ) -> BTreeMap<Channel, Effect> {
+        channels
+            .into_iter()
+            .filter(|c| !UNPROCESSED.contains(c))
+            .filter_map(|c| Some((c, self.resolve(sport, sub_sport, c).effect()?)))
+            .collect()
+    }
+
     /// Whether any stream of a `sport` (`sub_sport`) activity changes.
     pub fn changes(&self, sport: Sport, sub_sport: Option<&str>) -> bool {
-        Channel::ALL
-            .iter()
-            .filter(|c| !UNPROCESSED.contains(c))
-            .any(|c| self.resolve(sport, sub_sport, *c).changes())
+        !self
+            .effects(sport, sub_sport, Channel::ALL.iter().copied())
+            .is_empty()
     }
 
     /// Whether the options are the defaults, which change no stream.
@@ -219,22 +250,15 @@ pub fn process(
     let mut out = s.clone();
     let no_pins = Vec::new();
     let pins = |c: Channel| pinned.get(&c).unwrap_or(&no_pins);
-    let channels: Vec<Channel> = s
-        .channels()
-        .map(|(c, _)| c)
-        .filter(|c| !UNPROCESSED.contains(c))
-        .collect();
-    for c in channels {
-        let r = options.resolve(sport, sub_sport, c);
-        if !r.changes() {
-            continue;
-        }
+    for (c, effect) in options.effects(sport, sub_sport, s.channels().map(|(c, _)| c)) {
         let mut values = s.get(c).unwrap_or_default().to_vec();
-        if r.detect && r.fix == FixMode::Fill {
-            let found = anomalies::detect(s, sport, rule_channel(c), r.sensitivity);
+        if let Some(sensitivity) = effect.fill {
+            let found = anomalies::detect(s, sport, rule_channel(c), sensitivity);
             values = anomalies::fill(&values, &found, pins(c));
         }
-        values = smoothing::smooth(&values, &r.smoothing, pins(c));
+        if let Some(smoothing) = effect.smoothing {
+            values = smoothing::smooth(&values, &smoothing, pins(c));
+        }
         out.insert(c, values);
     }
     out
@@ -345,6 +369,47 @@ mod tests {
             o.resolve(Sport::Run, None, Channel::Lon).smoothing.window_s,
             5
         );
+    }
+
+    #[test]
+    fn effects_name_only_the_streams_that_change() {
+        let o = ProcessingOptions {
+            global: ProcessingParams {
+                sensitivity: Some(3.0),
+                ..Default::default()
+            },
+            rules: vec![
+                rule(
+                    Some(Sport::Bike),
+                    None,
+                    Some(Channel::Power),
+                    ProcessingParams {
+                        smoothing: smooth_by(5),
+                        ..Default::default()
+                    },
+                ),
+                rule(
+                    None,
+                    None,
+                    Some(Channel::Hr),
+                    ProcessingParams {
+                        fix: Some(FixMode::Fill),
+                        ..Default::default()
+                    },
+                ),
+            ],
+        };
+        let channels = [Channel::Power, Channel::Hr, Channel::Speed, Channel::Moving];
+        let bike = o.effects(Sport::Bike, None, channels);
+        assert_eq!(bike.len(), 2, "{bike:?}");
+        assert_eq!(bike[&Channel::Power].smoothing, smooth_by(5));
+        // Sensitivity counts only where anomalies are filled.
+        assert_eq!(bike[&Channel::Power].fill, None);
+        assert_eq!(bike[&Channel::Hr].fill, Some(3.0));
+        // Only the channels asked about.
+        assert!(o.effects(Sport::Bike, None, [Channel::Speed]).is_empty());
+        let run = o.effects(Sport::Run, None, channels);
+        assert_eq!(run.keys().copied().collect::<Vec<_>>(), [Channel::Hr]);
     }
 
     #[test]

@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** Numbers the forms, so each one's suggestion lists have their own ids. */
+  let nextForm = 0;
+</script>
+
 <script lang="ts">
   // A settings form generated from a chart's config schema.
   import { onMount } from "svelte";
@@ -11,6 +16,7 @@
   import StreamColours from "./StreamColours.svelte";
   import { streamColour } from "../charts/util";
   import type { StreamKey } from "../api/bindings";
+  import { settingNumber } from "./page";
 
   // `ctx` lets stream pickers offer what the current activity has.
   let {
@@ -42,6 +48,8 @@
   }
 
   const label = (key: string, s: JSONSchema) => s.title ?? key;
+  /** Keeps this form's suggestion lists apart from other forms'. */
+  const formId = `config-form-${nextForm++}`;
 
   /** The streams the form's panels setting shows, for colouring them. */
   const panelStreams = $derived.by((): StreamKey[] => {
@@ -130,7 +138,25 @@
           {/each}
         </select>
       {:else if s.type === "number" || s.type === "integer"}
-        <input type="number" value={value[key] as number} onchange={(e) => set(key, Number((e.target as HTMLInputElement).value))} />
+        <input
+          type="number"
+          min={s.minimum}
+          max={s.maximum}
+          step={s.type === "integer" ? 1 : "any"}
+          list={s.examples ? `${formId}-${key}` : undefined}
+          value={value[key] as number}
+          onchange={(e) => {
+            const input = e.target as HTMLInputElement;
+            const v = settingNumber(s, input.value);
+            if (v === null) input.value = String(value[key] ?? "");
+            else set(key, v);
+          }}
+        />
+        {#if s.examples}
+          <datalist id={`${formId}-${key}`}>
+            {#each s.examples as x (x)}<option value={x}></option>{/each}
+          </datalist>
+        {/if}
       {:else}
         <input value={(value[key] as string) ?? ""} onchange={(e) => set(key, (e.target as HTMLInputElement).value)} />
       {/if}

@@ -23,6 +23,8 @@ export type JSONSchema = {
   default?: unknown;
   minimum?: number;
   maximum?: number;
+  /** Values offered as suggestions for a number setting, which still takes any. */
+  examples?: number[];
   items?: JSONSchema;
   properties?: Record<string, JSONSchema>;
   /**

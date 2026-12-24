@@ -105,6 +105,17 @@ export function withDefaults<C>(chart: AnyChart, config: Record<string, unknown>
   return { ...(chart.defaultConfig as object), ...config } as C;
 }
 
+/**
+ * A number typed into a setting: rounded for an integer setting and kept
+ * within its minimum and maximum; null when the text is not a number.
+ */
+export function settingNumber(s: JSONSchema, raw: string): number | null {
+  const v = Number(raw.trim().replace(",", "."));
+  if (raw.trim() === "" || !Number.isFinite(v)) return null;
+  const n = s.type === "integer" ? Math.round(v) : v;
+  return Math.min(s.maximum ?? Infinity, Math.max(s.minimum ?? -Infinity, n));
+}
+
 /** Adds a tile below the existing ones. */
 export function addTile(spec: PageSpec, chart: AnyChart, w = 6, h = 4): PageSpec {
   const y = spec.tiles.reduce((m, t) => Math.max(m, t.y + t.h), 0);
@@ -177,7 +188,11 @@ export function checkConfig(schema: JSONSchema, value: unknown, path = "config")
     case "number":
     case "integer":
       if (typeof value !== "number") return [`${path} must be a number`];
-      return schema.enum && !schema.enum.includes(value) ? [`${path} must be one of ${schema.enum.join(", ")}`] : [];
+      if (schema.enum && !schema.enum.includes(value)) return [`${path} must be one of ${schema.enum.join(", ")}`];
+      if (value < (schema.minimum ?? -Infinity) || value > (schema.maximum ?? Infinity)) {
+        return [`${path} must be from ${schema.minimum ?? "any"} to ${schema.maximum ?? "any"}`];
+      }
+      return [];
     case "boolean":
       return typeof value === "boolean" ? [] : [`${path} must be true or false`];
     default:

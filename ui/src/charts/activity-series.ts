@@ -59,6 +59,9 @@ export type SeriesConfig = {
   pace_unit?: PaceChoice;
 };
 
+/** The longest a plot's smoothing window may be, s. */
+const MAX_SMOOTHING_S = 600;
+
 const BASE_MARGIN = { left: 48, right: 48, top: 6, bottom: 22 };
 /** Height of the strip of a group's parts above the x axis. */
 const PARTS_H = 14;
@@ -108,7 +111,14 @@ export const activitySeries: ChartType<SeriesConfig> = {
     properties: {
       panels: { type: "array", title: "Panels", format: "channel-groups", items: { type: "array", items: { type: "string" } } },
       layout: { type: "string", title: "Layout", enum: ["stacked", "combined"], enumTitles: ["Stacked", "Combined"] },
-      smoothing: { type: "integer", title: "Smoothing (s)", enum: [0, 5, 30] },
+      smoothing: {
+        type: "integer",
+        title: "Smoothing (s)",
+        description: "Seconds each point averages over; 0 draws every sample as recorded",
+        minimum: 0,
+        maximum: MAX_SMOOTHING_S,
+        examples: [0, 3, 5, 10, 30, 60],
+      },
       shade_zones: { type: "boolean", title: "Shade zones" },
       units: { type: "string", title: "Power", enum: ["watts", "watts_per_kg"], enumTitles: ["W", "W/kg"] },
       pace_unit: {

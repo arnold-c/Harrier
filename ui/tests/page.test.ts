@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addTile, checkConfig, fillSpace, migratePage, moveTiles, pageRows, removeTile, validatePage } from "../src/layout/page";
+import { addTile, checkConfig, fillSpace, migratePage, moveTiles, pageRows, removeTile, settingNumber, validatePage } from "../src/layout/page";
 import { chartType } from "../src/charts/registry";
 import builtinPlots from "../../crates/harrier-service/pages/activity-plots.json";
 import builtinLoad from "../../crates/harrier-service/pages/overview-load.json";
@@ -32,6 +32,25 @@ describe("fillSpace", () => {
     expect(fillSpace(tiles, "a", 8)).toEqual({ x: 4, y: 0, w: 2, h: 8 });
     expect(fillSpace(tiles, "a", 1)).toEqual({ x: 0, y: 0, w: 12, h: 1 });
     expect(fillSpace(tiles, "missing", 8)).toBeNull();
+  });
+});
+
+describe("number settings", () => {
+  const smoothing = chartType("activity-series")!.configSchema.properties!.smoothing;
+
+  it("take any plot smoothing within range, in whole seconds", () => {
+    expect(settingNumber(smoothing, "12")).toBe(12);
+    expect(settingNumber(smoothing, "7.6")).toBe(8);
+    expect(settingNumber(smoothing, "-3")).toBe(0);
+    expect(settingNumber(smoothing, "99999")).toBe(smoothing.maximum);
+    expect(settingNumber(smoothing, "abc")).toBeNull();
+    expect(settingNumber(smoothing, "")).toBeNull();
+    expect(settingNumber({ type: "number" }, "0,5")).toBe(0.5);
+  });
+
+  it("are checked against their range in page documents", () => {
+    expect(checkConfig(smoothing, 45)).toEqual([]);
+    expect(checkConfig(smoothing, -1)).toEqual([`config must be from 0 to ${smoothing.maximum}`]);
   });
 });
 

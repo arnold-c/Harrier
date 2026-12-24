@@ -352,7 +352,7 @@ The host calls `requests()`, sends them in one `resolve_requests` call, then cal
 - Hovering sets the shared hover position, so every panel and the map show a crosshair.
 - Brushing sets the selection; the summary strip calls `range_stats` and shows the numbers. “Add as test interval” is offered on the selection for test activities.
 - `d3-zoom` changes the visible window, and the host re-requests streams for that window at higher resolution (LTTB downsampling in Rust).
-- Smoothing is a per-panel setting (none, 5 s, 30 s). Gaps draw as breaks, never as drops to zero.
+- Smoothing is a per-tile setting: any whole number of seconds (0 for none), with common values suggested. Gaps draw as breaks, never as drops to zero.
 
 **Theming:** CSS variables that follow macOS light and dark mode through `prefers-color-scheme`. Plugins receive the same variables.
 

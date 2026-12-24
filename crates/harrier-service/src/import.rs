@@ -419,7 +419,7 @@ impl Library {
                 crate::sets::stack_sets(&conn, existing, &n.sets)?;
                 ImportOutcome::Merged {
                     existing,
-                    channels: merge_streams(&conn, existing, &n.streams, m.offset_s)?,
+                    channels: merge_streams(&conn, existing, &n.streams, m.offset_s)?.0,
                 }
             }
         })
@@ -485,17 +485,17 @@ pub(crate) fn missing_streams(have: &Streams, from: &Streams) -> (Vec<Channel>, 
 
 /// Adds the channels and fields of `from` that the stored activity lacks,
 /// with sample `i` of `from` at second `i + offset` of the activity.
-/// Returns the channels added.
+/// Returns the channels and fields added.
 pub(crate) fn merge_streams(
     conn: &Connection,
     existing: ActivityId,
     from: &Streams,
     offset: i64,
-) -> Result<Vec<Channel>> {
+) -> Result<(Vec<Channel>, Vec<String>)> {
     let mut have = streams::load(conn, existing, &[])?;
     let (added, new_fields) = missing_streams(&have, from);
     if added.is_empty() && new_fields.is_empty() {
-        return Ok(added);
+        return Ok((added, new_fields));
     }
     if have.is_empty() {
         have = Streams::new(from.len().saturating_add_signed(offset as isize));
@@ -535,7 +535,7 @@ pub(crate) fn merge_streams(
         activities::set_places(&tx, existing, &crate::places::route_places(&have))?;
     }
     tx.commit()?;
-    Ok(added)
+    Ok((added, new_fields))
 }
 
 /// Collects importable files under `paths`, descending into folders and

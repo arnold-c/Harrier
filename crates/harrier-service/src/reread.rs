@@ -2,9 +2,11 @@
 //! learn to keep more (see [`harrier_import::READER_VERSION`]), every
 //! activity an older reader read gains the channels and fields the store
 //! lacks, and the RPE and RIR of sets that have none; nothing stored is
-//! changed. Chosen activities can also be read again replacing what was
-//! read before, as when a reader got a recording wrong. Files left in
-//! watched folders are read where they are, if still there.
+//! changed. A merge has no file of its own, so it gains what the
+//! activities it keeps gained. Chosen activities can also be read again
+//! replacing what was read before, as when a reader got a recording
+//! wrong. Files left in watched folders are read where they are, if still
+//! there.
 
 use harrier_core::{Activity, ActivityId, Sport};
 use harrier_import::{Normalised, POOL_LENGTH_TIMES, READER_VERSION, normalise_with};
@@ -35,12 +37,41 @@ impl Library {
             let replaced = mistimed.contains(id)
                 && self.is_pool_swim(*id)?
                 && self.reread_replacing(*id).is_ok();
-            if !replaced {
-                self.reread(*id)?;
+            if replaced || self.reread(*id)? {
+                self.extend_merges_of(*id)?;
             }
             progress(i + 1, ids.len());
         }
         Ok(ids.len())
+    }
+
+    /// Passes the streams activity `part` gained up the merges kept with
+    /// it, a merge of merges included.
+    fn extend_merges_of(&self, part: ActivityId) -> Result<()> {
+        let mut at = part;
+        loop {
+            let Some(merge) = merges::merged_into(&self.conn(), at)? else {
+                return Ok(());
+            };
+            if !self.extend_merge(merge)? {
+                return Ok(());
+            }
+            at = merge;
+        }
+    }
+
+    /// Adds to merge `id` the streams it lacks that it gets when built
+    /// again from the activities it keeps. Returns whether it gained any.
+    fn extend_merge(&self, id: ActivityId) -> Result<bool> {
+        let Some(rebuilt) = self.rebuild_merge(id)? else {
+            return Ok(false);
+        };
+        let conn = self.conn();
+        let (channels, fields) = merge_streams(&conn, id, &rebuilt.streams, 0)?;
+        if !channels.is_empty() {
+            harrier_store::metrics::mark_activity_stale(&conn, id)?;
+        }
+        Ok(!channels.is_empty() || !fields.is_empty())
     }
 
     /// Whether the activity was swum in a pool, so read from its lengths.
@@ -51,15 +82,18 @@ impl Library {
 
     /// Adds what the current readers find in the activity's original file.
     /// Activities without a readable original are only marked as re-read.
-    fn reread(&self, id: ActivityId) -> Result<()> {
+    /// Returns whether it gained streams.
+    fn reread(&self, id: ActivityId) -> Result<bool> {
         let fresh = self.original(&self.activity(id)?);
         let conn = self.conn();
+        let mut gained = false;
         if let Some(n) = fresh {
-            let added = merge_streams(&conn, id, &n.streams, 0)?;
+            let (channels, fields) = merge_streams(&conn, id, &n.streams, 0)?;
+            gained = !channels.is_empty() || !fields.is_empty();
             // Only where the stored sets are the file's: sets edited or
             // merged since are left alone.
             let rated = fill_efforts(&conn, id, &n.sets)?;
-            if !added.is_empty() || rated {
+            if !channels.is_empty() || rated {
                 harrier_store::metrics::mark_activity_stale(&conn, id)?;
             }
             // Lengths read before readers kept them.
@@ -70,7 +104,7 @@ impl Library {
             }
         }
         activities::set_reader_version(&conn, id, READER_VERSION)?;
-        Ok(())
+        Ok(gained)
     }
 
     /// Reads activities again from their original files, replacing what was
@@ -218,6 +252,78 @@ mod tests {
         }
         lib.reread_outdated(&mut |_, _| ()).unwrap();
         assert_eq!(rir(&lib), vec![Some(2.0), None]);
+    }
+
+    #[test]
+    fn a_merge_gains_what_the_activities_it_keeps_gain() {
+        // A run, its cadence in `RCAD` as GoldenCheetah keeps it.
+        let gc = |cadence: bool, extra: &str| {
+            let samples = (0..120)
+                .map(|s| {
+                    let rcad = if cadence {
+                        format!(r#","RCAD":{}"#, 85 + s % 4)
+                    } else {
+                        String::new()
+                    };
+                    format!(
+                        r#"{{"SECS":{s},"KM":{:.4},"KPH":12.0,"HR":{}{rcad}}}"#,
+                        s as f64 * 0.0033,
+                        130 + s % 25,
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                r#"{{"RIDE":{{"STARTTIME":"2024/07/10 08:00:00 UTC ","TAGS":{{"Sport":"Run"}},"SAMPLES":[{samples}]{extra}}}}}"#
+            )
+        };
+        let form_power = (0..120)
+            .map(|s| format!(r#"{{"SECS":{s},"KM":0,"VALUE":{}}}"#, 60 + s % 5))
+            .collect::<Vec<_>>()
+            .join(",");
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let device = gc(false, "");
+        lib.import_bytes(device.as_bytes(), Some("device.json"), DuplicatePolicy::Ask)
+            .unwrap();
+        let export = gc(
+            true,
+            &format!(
+                r#","XDATA":[{{"NAME":"DEVELOPER","VALUE":"Form Power","UNIT":"Watts","SAMPLES":[{form_power}]}}]"#
+            ),
+        );
+        let reports = lib
+            .import_bytes(export.as_bytes(), Some("export.json"), DuplicatePolicy::Ask)
+            .unwrap();
+        let ImportOutcome::Matched {
+            existing: merged, ..
+        } = reports[0].outcome
+        else {
+            panic!("{reports:?}")
+        };
+        let has = |lib: &Library| {
+            let s = lib.stored_streams(merged).unwrap();
+            (s.has(Channel::Cadence), s.field("Form Power").is_some())
+        };
+        assert_eq!(has(&lib), (true, true));
+
+        // As if the export were read before its cadence and XDATA were.
+        {
+            let conn = lib.conn();
+            conn.execute(
+                "DELETE FROM stream WHERE channel IN ('cadence', 'field:Form Power')",
+                [],
+            )
+            .unwrap();
+            conn.execute("UPDATE activity SET reader_version = 4", [])
+                .unwrap();
+        }
+        lib.recompute_stale(&mut |_, _| ()).unwrap();
+        assert_eq!(has(&lib), (false, false));
+
+        lib.reread_outdated(&mut |_, _| ()).unwrap();
+        assert_eq!(has(&lib), (true, true));
+        assert!(lib.stale_count().unwrap() > 0, "cadence counts again");
     }
 
     #[test]

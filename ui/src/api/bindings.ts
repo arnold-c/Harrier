@@ -1804,8 +1804,8 @@ export type ImportOutcome = { status: "imported"; id: number } |
  */
 { status: "staged"; id: number; likely_duplicate: number | null } | 
 /**
- *  The auto-import leaves this file alone: it was skipped for good,
- *  merged into another activity, or deleted.
+ *  The auto-import leaves this file, or this session of it, alone: it
+ *  was skipped for good, merged into another activity, or deleted.
  */
 { status: "ignored" } | { status: "failed"; error: string };
 

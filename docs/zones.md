@@ -88,7 +88,11 @@ The 5-zone CP template (55, 75, 90, 105 % of CP) merges levels 5–7.
 
 ### Others
 
-- **Stryd** run power, % CP: 0, 80, 90, 100, 115.
+- **Stryd** run power, % CP: 0, 80, 90, 100, 115 (Easy, Moderate,
+  Threshold, Interval, Repetition), checked against Stryd's guidance in
+  December 2026. Stryd starts Easy at 65 % and ends Repetition near
+  130 %; Harrier counts power below and above those in Z1 and Z5, as its
+  zones cover every value.
 - **Karvonen** (heart rate reserve) and **% max HR**: five zones from 0,
   60, 70, 80 and 90 %.
 

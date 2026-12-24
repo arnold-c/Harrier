@@ -6,7 +6,8 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::menu::{
-    IsMenuItem, Menu, MenuItem, MenuItemBuilder, MenuItemKind, PredefinedMenuItem, Submenu,
+    AboutMetadata, IsMenuItem, Menu, MenuItem, MenuItemBuilder, MenuItemKind, PredefinedMenuItem,
+    Submenu,
 };
 use tauri::{AppHandle, Runtime, Wry};
 use tauri_specta::Event;
@@ -29,6 +30,13 @@ pub struct MenuAction(pub String);
 /// say when that fails (see `lib.rs`); this one asks to exit, as closing
 /// the last window does.
 const QUIT: &str = "quit";
+
+/// Credits for the data Harrier bundles, shown in the About box.
+const CREDITS: &str = "Place names from GeoNames (geonames.org), CC BY 4.0.\n\
+     Exercise names from openGym's catalogue (AGPL-3.0) and ExerciseDB (MIT).";
+
+/// Harrier's documentation site, linked from the About box.
+const WEBSITE: &str = "https://harrier.callumarnold.com";
 
 /// The accelerator for one menu item, such as "Cmd+Shift+O", or none.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -114,6 +122,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         }
         None => file.insert_items(&[&check_for_updates, &settings], 0)?,
     }
+    replace_about(app, &menu)?;
     add_activity_menu(app, &menu)?;
     add_athlete_menu(app, &menu)?;
     app.set_menu(menu)?;
@@ -129,17 +138,59 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
 
 /// Puts Harrier's own Quit item (⌘Q) in place of the predefined one.
 fn replace_quit(app: &AppHandle, app_menu: &Submenu<Wry>) -> tauri::Result<()> {
-    let predefined = app_menu.items()?.iter().position(|i| {
-        matches!(i, MenuItemKind::Predefined(p) if p.text().is_ok_and(|t| t.starts_with("Quit")))
+    replace_predefined(app_menu, "Quit", || {
+        MenuItemBuilder::with_id(QUIT, "Quit Harrier")
+            .accelerator("CmdOrCtrl+Q")
+            .build(app)
+    })
+}
+
+/// Puts an About item that credits the bundled data ([`CREDITS`]) in place
+/// of the default one, in the app menu on macOS and the Help menu
+/// elsewhere.
+fn replace_about(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
+    for submenu in menu.items()?.iter().filter_map(|i| i.as_submenu().cloned()) {
+        replace_predefined(&submenu, "About", || {
+            PredefinedMenuItem::about(app, None, Some(about_metadata(app)))
+        })?;
+    }
+    Ok(())
+}
+
+/// Puts the item `make` builds in place of `submenu`'s predefined item
+/// labelled `label` and more ("About Harrier" on macOS, "&About" with its
+/// mnemonic elsewhere), if it has one.
+fn replace_predefined<I: IsMenuItem<Wry>>(
+    submenu: &Submenu<Wry>,
+    label: &str,
+    make: impl FnOnce() -> tauri::Result<I>,
+) -> tauri::Result<()> {
+    let at = submenu.items()?.iter().position(|i| {
+        matches!(i, MenuItemKind::Predefined(p)
+            if p.text().is_ok_and(|t| t.trim_start_matches('&').starts_with(label)))
     });
-    let Some(at) = predefined else {
-        return Ok(());
-    };
-    app_menu.remove_at(at)?;
-    let quit = MenuItemBuilder::with_id(QUIT, "Quit Harrier")
-        .accelerator("CmdOrCtrl+Q")
-        .build(app)?;
-    app_menu.insert(&quit, at)
+    if let Some(at) = at {
+        submenu.remove_at(at)?;
+        submenu.insert(&make()?, at)?;
+    }
+    Ok(())
+}
+
+/// What the About box shows: the default menu's name, version and
+/// copyright, with the credits. macOS shows only `credits`, and Windows
+/// and Linux only `comments`, so both carry them.
+fn about_metadata(app: &AppHandle) -> AboutMetadata<'static> {
+    let info = app.package_info();
+    AboutMetadata {
+        name: Some(info.name.clone()),
+        version: Some(info.version.to_string()),
+        copyright: app.config().bundle.copyright.clone(),
+        license: Some(env!("CARGO_PKG_LICENSE").to_string()),
+        website: Some(WEBSITE.to_string()),
+        comments: Some(CREDITS.to_string()),
+        credits: Some(CREDITS.to_string()),
+        ..Default::default()
+    }
 }
 
 /// The Activity menu: grouping the activities picked in the list (or the

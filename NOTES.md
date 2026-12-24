@@ -7,10 +7,6 @@ decision or a check, and take items out once they are settled.
 
 ## For review
 
-- **Licence file.** There is no `LICENSE`; the metadata says
-  GPL-3.0-or-later (`curl -o LICENSE https://www.gnu.org/licenses/gpl-3.0.txt`).
-- **Release polish.** Credit GeoNames (CC BY 4.0) in an About box, and
-  check the Stryd zone percentages against Stryd's current guidance.
 - **Processing rule changes recompute every activity.** Simple and
   correct, but slow on a big library; per-activity invalidation (only
   sports and sub-sports a rule covers) is the next step if it bites.

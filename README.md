@@ -98,7 +98,7 @@ editor:
 
 ## Licence
 
-GPL-3.0-or-later.
+GPL-3.0-or-later; see `LICENSE`.
 
 Place names come from [GeoNames](https://www.geonames.org/) (CC BY 4.0),
 bundled by the `reverse_geocoder` crate.

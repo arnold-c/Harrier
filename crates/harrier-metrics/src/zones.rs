@@ -247,6 +247,9 @@ pub fn builtin_templates() -> Vec<ZoneTemplate> {
             percents(Ftp, &[0.0, 70.0, 83.0, 91.0, 100.0, 102.0, 110.0]),
             EIGHTY_TWENTY_NAMES,
         ),
+        // Stryd's bounds as its help centre and power manual give them. Its
+        // Easy zone starts at 65 % of CP; here Z1 starts at 0, as every
+        // template's first zone does.
         spec(
             "run-cp-5",
             "Stryd",

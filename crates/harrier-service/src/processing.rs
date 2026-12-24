@@ -416,4 +416,41 @@ mod tests {
             1
         );
     }
+
+    #[test]
+    fn what_is_out_of_date_is_counted_from_the_last_recompute_not_the_last_save() {
+        harrier_fixtures::require!(RIDE);
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        lib.import_file(&harrier_fixtures::path(RIDE), crate::DuplicatePolicy::Ask);
+        lib.recompute_stale(&mut |_, _| ()).unwrap();
+        lib.set_rules_recompute(RulesRecompute::OnRequest).unwrap();
+        let rules_changed = || lib.metrics_status().unwrap().rules_changed;
+
+        // Two saves since the ride was computed: a rule for the ride, then
+        // one that leaves runs out of date but not rides, would be nothing
+        // to recompute if counted between the saves.
+        lib.set_processing_options(&smoothing_speed(Sport::Bike))
+            .unwrap();
+        let mut both = smoothing_speed(Sport::Bike);
+        both.rules.extend(smoothing_speed(Sport::Run).rules);
+        lib.set_processing_options(&both).unwrap();
+        assert_eq!(rules_changed(), 1);
+
+        // Saving rules that do to the ride what it was computed under puts
+        // it back up to date, whatever was saved between.
+        lib.set_processing_options(&smoothing_speed(Sport::Run))
+            .unwrap();
+        assert_eq!(rules_changed(), 0);
+
+        // After a recompute, later saves count from it.
+        lib.set_processing_options(&both).unwrap();
+        lib.recompute(crate::metrics::RecomputeScope::OutOfDate, &mut |_, _| ())
+            .unwrap();
+        lib.set_processing_options(&smoothing_speed(Sport::Run))
+            .unwrap();
+        lib.set_processing_options(&ProcessingOptions::default())
+            .unwrap();
+        assert_eq!(rules_changed(), 1);
+    }
 }

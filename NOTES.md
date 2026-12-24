@@ -731,6 +731,22 @@ cannot be finished from the sandbox.
   whole activity's, without the first and last 10 min.
 - **Derived channels**: `gap_speed`, `np_power` (30 s rolling) and
   `xpower` (25 s EWMA) are worked out on load, never stored.
+- **Anomalies** (Review; `harrier_metrics::anomalies`): detectors only
+  flag, as ranges of seconds per channel. Limits per channel and sport
+  (HR 30–230 bpm, speed up to the sport's maximum, power 2500 W, ...),
+  second-to-second jumps, Hampel spikes (±window median, sensitivity ×
+  1.4826 MAD and a floor per channel; runs over 3 s are efforts, not
+  spikes; power and cadence only upwards, since they drop to zero when
+  coasting), stuck values while moving (HR 3 min, power 5 min),
+  dropouts to zero of up to 3 s (power only while cadence is above
+  zero), distance going backwards, positions thrown off the track,
+  speed against the change in distance (10 s or more), and HR within
+  3 bpm of cadence or twice cadence for a minute or more. On the
+  fixtures they flag a handful of stretches per activity. `fill`
+  interpolates flagged stretches for rules that ask for it.
+- **Smoothing** (`harrier_metrics::smoothing`): centred mean, centred
+  median, or an EWMA run forwards then backwards (no lag), never across
+  a gap; pinned (edited) samples keep their values.
 - **Pace in activity plots**: the panels' `pace` and `gap_pace` keys are
   fetched as `speed` and `gap_speed` and turned into pace in the UI
   (`lib/pace.ts`), after smoothing, on a reversed axis with pace zones.

@@ -3,6 +3,7 @@
 //! Built-in metrics and user-written ones go through the same [`Registry`],
 //! so charts, filters and the PMC can use any metric without special cases.
 
+pub mod anomalies;
 pub mod ant;
 pub mod builtins;
 pub mod context;
@@ -14,6 +15,7 @@ pub mod drift;
 pub mod formulas;
 pub mod pmc;
 pub mod series;
+pub mod smoothing;
 pub mod zones;
 
 use std::collections::{BTreeMap, HashSet};

@@ -22,6 +22,7 @@
   import MapSettings from "./MapSettings.svelte";
   import MatchSettings from "./MatchSettings.svelte";
   import MergeSettings from "./MergeSettings.svelte";
+  import ProcessingSettings from "./ProcessingSettings.svelte";
   import ReadingSettings from "./ReadingSettings.svelte";
   import PageImport from "./PageImport.svelte";
   import PlannerSettings from "./PlannerSettings.svelte";
@@ -40,7 +41,7 @@
     bikes: [BikeSettings, BikeLinkSettings],
     // Merging applies to library activities, not only imports.
     library: [LibrarySettings, MergeSettings],
-    import: [AutoImportSettings, GarminSettings, FoodTrackerSettings, MatchSettings, ReadingSettings],
+    import: [AutoImportSettings, GarminSettings, FoodTrackerSettings, MatchSettings, ReadingSettings, ProcessingSettings],
     maps: [MapSettings],
     charts: [PageImport, ChartScripts, Plugins],
     metrics: [CustomMetrics],

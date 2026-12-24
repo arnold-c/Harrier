@@ -122,6 +122,17 @@ export async function acceptStaged(ids: number[]): Promise<void> {
   bumpData();
 }
 
+/**
+ * Keeps activities offered to merge as activities of their own: the staged
+ * ones go into the library, and a duplicate scan no longer pairs them.
+ */
+export async function keepSeparate(ids: number[]): Promise<void> {
+  if (ids.length < 2) return;
+  await api.stagedKeepSeparate(ids);
+  await loadStaged();
+  bumpData();
+}
+
 /** Drops staged activities, for now or for good. */
 export async function skipStaged(ids: number[], forever: boolean): Promise<void> {
   if (ids.length === 0) return;

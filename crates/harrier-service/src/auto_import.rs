@@ -13,7 +13,7 @@ use harrier_core::{Activity, ActivityId};
 use harrier_import::normalise;
 use harrier_store::activities::{self, Stage};
 use harrier_store::imports::{self, IgnoreReason, IgnoredActivity, IgnoredFile, ImportMatch};
-use harrier_store::streams;
+use harrier_store::{Connection, streams};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -430,12 +430,7 @@ impl Library {
         // Load library activities once and match in memory via binary search
         // so opening the review dialog with hundreds of GC duplicates is
         // instant; comparisons are measured once and remembered.
-        let mut library = activities::list(
-            &conn,
-            self.athlete(),
-            &activities::ActivityFilter::default(),
-        )?;
-        library.sort_by_key(|a| a.fields.start_utc);
+        let library = self.library_by_start(&conn)?;
         let duplicates = imports::duplicates(&conn)?;
         staged
             .into_iter()
@@ -482,15 +477,31 @@ impl Library {
         }
     }
 
+    /// Library activities in start order, for matching staged ones to.
+    fn library_by_start(&self, conn: &Connection) -> Result<Vec<Activity>> {
+        let mut library =
+            activities::list(conn, self.athlete(), &activities::ActivityFilter::default())?;
+        library.sort_by_key(|a| a.fields.start_utc);
+        Ok(library)
+    }
+
     /// Moves staged activities into the library (library duplicates back
-    /// into it). Their segment efforts are still to be matched.
+    /// into it). Each was decided about with the library activity the
+    /// review offered it as a duplicate of, so a duplicate scan does not
+    /// pair them again. Their segment efforts are still to be matched.
     pub fn accept_staged(&self, ids: &[ActivityId]) -> Result<()> {
         for id in ids {
             self.expect_stage(*id, Stage::Review)?;
         }
+        let tol = self.match_options()?.time_tolerance_s;
         let conn = self.conn();
+        let library = self.library_by_start(&conn)?;
         let tx = conn.unchecked_transaction()?;
         for id in ids {
+            let a = activities::get(&tx, *id)?.fields;
+            if let Some(t) = match_by_time(near(&library, &a, tol), &a, tol) {
+                imports::decide(&tx, &[*id, t.existing.id])?;
+            }
             activities::set_stage(&tx, *id, Stage::Library)?;
             imports::unmark_duplicate(&tx, *id)?;
         }
@@ -836,6 +847,13 @@ mod tests {
         );
         assert!(!m.streams.is_empty());
         assert!(m.streams.iter().all(|d| d.diff_pct == 0.0), "{m:?}");
+
+        // Accepted, it is kept beside the library one: a duplicate scan
+        // does not stack the two.
+        let id = staged[0].activity.id;
+        lib.accept_staged(&[id]).unwrap();
+        assert!(lib.scan_duplicates(&mut |_, _| {}).unwrap().is_empty());
+        assert!(lib.activity(id).is_ok() && lib.activity(stored).is_ok());
     }
 
     /// The ride in the library from another device, without one of the

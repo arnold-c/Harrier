@@ -21,7 +21,7 @@ use harrier_core::{
 use harrier_import::Normalised;
 use harrier_store::activities::{self, ActivityPatch, Stage};
 use harrier_store::cp::TestInterval;
-use harrier_store::imports::IgnoreReason;
+use harrier_store::imports::{self, IgnoreReason};
 use harrier_store::merges::{self, MergedPart};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -397,8 +397,10 @@ impl Library {
     /// Moves a merge preview into the library, doing with the parts, in
     /// plan order, as `how` says: hiding them all so the merge can be
     /// undone, or dropping waiting ones and keeping or deleting library
-    /// ones. Files of dropped parts are not offered again. Segment efforts
-    /// of the merged activity are still to be matched.
+    /// ones. Files of dropped parts are not offered again. The parts and
+    /// the merged activity are decided about together, so a duplicate scan
+    /// does not pair any two of them, such as a merge and the parts it kept.
+    /// Segment efforts of the merged activity are still to be matched.
     pub fn commit_merge(
         &self,
         preview: ActivityId,
@@ -411,6 +413,11 @@ impl Library {
             .map(|id| Ok((*id, activities::stage(&self.conn(), *id)?)))
             .collect::<Result<Vec<_>>>()?;
         activities::set_stage(&self.conn(), preview, Stage::Library)?;
+        // Before parts are deleted, which forgets their pairs with them.
+        let decided: Vec<ActivityId> = std::iter::once(preview)
+            .chain(sources.iter().copied())
+            .collect();
+        imports::decide(&self.conn(), &decided)?;
         let mut hidden = Vec::new();
         for (id, stage) in stages {
             if !matches!(stage, Stage::Library | Stage::Review) {

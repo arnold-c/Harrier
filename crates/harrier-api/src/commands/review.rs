@@ -33,6 +33,15 @@ commands! {
         Ok(state.lib.skip_staged(&ids, forever)?)
     }
 
+    /// Keeps activities offered to merge as activities of their own: staged
+    /// ones go into the library, and a duplicate scan no longer pairs any two
+    /// of them. Queues matching the segment efforts of those accepted and
+    /// returns the job id.
+    fn staged_keep_separate(state: &Host, ids: Vec<ActivityId>) -> AppResult<u32> {
+        let accepted = state.lib.keep_separate(&ids)?;
+        Ok(state.jobs.submit(Job::MatchSegments { activities: accepted }) as u32)
+    }
+
     /// Queues a scan of the library for sessions recorded twice: close pairs
     /// are stacked onto the activity kept, others move to the review list.
     /// Returns the job id.

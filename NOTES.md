@@ -337,7 +337,7 @@ cannot be finished from the sandbox.
     intervals and sets of an auto-stacked file are not added.
   - **Duplicate scan** (`harrier_service::duplicates`, job
     `ScanDuplicates`, action `duplicates-scan` in the File menu and
-    Settings → Import, after a confirmation): library activities in start
+    Settings → Library, after a confirmation): library activities in start
     order are matched by time to later ones (repeatedly, so a session
     recorded three times is caught whole) and compared as imports are.
     The one kept is the one edited, else a device file over a GC export
@@ -353,6 +353,16 @@ cannot be finished from the sandbox.
     list "deleted"); merging drops it as any staged part. Each pair is
     reported as `matched` or `staged`, so the usual summary and review
     prompt follow; no pairs says "No duplicates found".
+  - **Decided pairs** (`decided_pair`, lower id first;
+    `imports::decide`/`decided`): every pair among activities the user
+    decided about together, which the duplicate scan never matches.
+    Recorded by `commit_merge` (the merged activity and every part, before
+    parts are deleted, so a merge and parts it kept are not offered),
+    `accept_staged` (each accepted activity with the library activity it
+    matches by time, as the review list offered it) and "Keep separate"
+    (every pair of parts). A new recording matching either activity of a
+    decided pair is still offered: only the pair itself is left alone.
+    Undoing a merge keeps the parts' pairs.
 - **Auto-import** (Review): Settings → Import watches any number of
   folders (recursively; setting `auto_import`). With review on (the
   default) new files are **staged**: stored as activities with
@@ -566,7 +576,9 @@ cannot be finished from the sandbox.
   Switching mode (action `merge-mode-toggle`, Tab by default, not while
   typing in a field) suggests a new plan and previews it at once.
   "Keep separate" (shown when a part is still staged) discards the
-  preview and accepts the staged parts as activities of their own.
+  preview and accepts the staged parts as activities of their own
+  (`Library::keep_separate`), recording every pair of parts as
+  decided so a duplicate scan does not offer them again.
   With merges still queued after this one, "Stop merging" discards the
   preview and leaves the queue (back to the review list if it came from
   there); "Skip this merge" goes on to the next.

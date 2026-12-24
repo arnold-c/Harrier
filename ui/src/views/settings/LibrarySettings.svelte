@@ -12,6 +12,7 @@
   import { onMount } from "svelte";
   import { api, connectApp, disconnectApp, inAppShell, inTauri, onJobProgress, servedByServer, serverVersion } from "../../api/client";
   import type { BackupStatus } from "../../api/client";
+  import { scanDuplicatesDialog } from "../../app/import";
   import { exportLibraryDialog } from "../../app/library";
   import { describe } from "../../lib/backup-schedule";
   import { askConfirm } from "../../lib/ask";
@@ -131,6 +132,13 @@
     <label>Location <span class="row"><code class="grow">{location}</code><button onclick={moveLibrary}>Change…</button></span></label>
   {/if}
   <label>Metrics <span class="row"><button onclick={() => feedback.run(() => api.recomputeMetrics(), "Recomputing in the background.")}>Recompute stale metrics</button></span></label>
+  <label>Duplicates
+    <span class="row">
+      <button onclick={scanDuplicatesDialog} title="Look for sessions recorded twice, by the matching tolerances in Settings → Import (also in the File menu)">
+        Scan library for duplicates…
+      </button>
+    </span>
+  </label>
   {#if !served}
     <label>Start over
       <span class="row">

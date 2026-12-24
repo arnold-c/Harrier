@@ -230,6 +230,13 @@ export const commands = {
 	 */
 	stagedSkip: (ids: number[], forever: boolean, options?: InvokeOptions) => __TAURI_INVOKE<null>("staged_skip", { ids, forever }, options),
 	/**
+	 *  Keeps activities offered to merge as activities of their own: staged
+	 *  ones go into the library, and a duplicate scan no longer pairs any two
+	 *  of them. Queues matching the segment efforts of those accepted and
+	 *  returns the job id.
+	 */
+	stagedKeepSeparate: (ids: number[], options?: InvokeOptions) => __TAURI_INVOKE<number>("staged_keep_separate", { ids }, options),
+	/**
 	 *  Queues a scan of the library for sessions recorded twice: close pairs
 	 *  are stacked onto the activity kept, others move to the review list.
 	 *  Returns the job id.

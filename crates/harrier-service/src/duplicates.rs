@@ -9,6 +9,8 @@
 //! in the store, so it can be reviewed again. Other pairs wait in the
 //! review list: the other activity leaves the library, marked as a
 //! library duplicate, until the user accepts it back, merges or skips it.
+//! Pairs the user already decided about, by merging them or keeping them
+//! separate, are left alone; others matching either one still are not.
 
 use std::collections::HashSet;
 
@@ -48,6 +50,7 @@ impl Library {
     ) -> Result<Vec<ImportReport>> {
         let options = self.match_options()?;
         let tol = options.time_tolerance_s;
+        let decided = imports::decided(&self.conn())?;
         let mut library =
             activities::list(&self.conn(), self.athlete(), &ActivityFilter::default())?;
         library.sort_by_key(|a| a.fields.start_utc);
@@ -65,7 +68,7 @@ impl Library {
                 }
                 let later: Vec<Activity> = near(&library[i + 1..], &a.fields, tol)
                     .iter()
-                    .filter(|b| !gone.contains(&b.id))
+                    .filter(|b| !gone.contains(&b.id) && !decided.contains(a.id, b.id))
                     .cloned()
                     .collect();
                 let Some(t) = match_by_time(&later, &a.fields, tol) else {
@@ -116,6 +119,26 @@ impl Library {
         Ok(reports)
     }
 
+    /// Keeps activities offered to merge as activities of their own: those
+    /// waiting for review go into the library, and a duplicate scan no
+    /// longer pairs any two of them. Returns those accepted, whose segment
+    /// efforts are still to be matched.
+    pub fn keep_separate(&self, ids: &[ActivityId]) -> Result<Vec<ActivityId>> {
+        let stages = ids
+            .iter()
+            .map(|id| activities::stage(&self.conn(), *id))
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let staged: Vec<ActivityId> = ids
+            .iter()
+            .zip(stages)
+            .filter(|(_, stage)| *stage == Stage::Review)
+            .map(|(id, _)| *id)
+            .collect();
+        imports::decide(&self.conn(), ids)?;
+        self.accept_staged(&staged)?;
+        Ok(staged)
+    }
+
     /// Moves a library activity to the review list as a duplicate, with the
     /// match found for it.
     fn set_aside(&self, id: ActivityId, m: &ImportMatch) -> Result<()> {
@@ -135,6 +158,7 @@ mod tests {
     use crate::DuplicatePolicy;
     use crate::import::insert;
     use crate::matching::MatchOptions;
+    use crate::merge::{MergeMode, MergeSources};
     use harrier_store::activities::ActivityPatch;
     use harrier_store::imports::IgnoreReason;
     use std::path::PathBuf;
@@ -157,15 +181,40 @@ mod tests {
         else {
             panic!()
         };
+        let second = recorded_again(&lib, "other-device", edit);
+        (dir, lib, first, second)
+    }
+
+    /// Stores the ride in the library again, as from a device whose file
+    /// hashes to `hash`, changed by `edit`.
+    fn recorded_again(
+        lib: &Library,
+        hash: &str,
+        edit: impl FnOnce(&mut harrier_import::Normalised),
+    ) -> ActivityId {
         let bytes = std::fs::read(fixture(RIDE)).unwrap();
         let mut n = lib
-            .read_bytes(&bytes, Some("/watch/other.fit"))
+            .read_bytes(&bytes, Some(&format!("/watch/{hash}.fit")))
             .unwrap()
             .activities
             .remove(0);
-        n.activity.file_hash = Some("other-device".into());
+        n.activity.file_hash = Some(hash.into());
         edit(&mut n);
-        let second = insert(&mut lib.conn(), &n, Stage::Library).unwrap();
+        insert(&mut lib.conn(), &n, Stage::Library).unwrap()
+    }
+
+    /// The ride twice, with an RPE each, so the pair is not close enough
+    /// to stack and waits for review.
+    fn twice_in_conflict() -> (tempfile::TempDir, Library, ActivityId, ActivityId) {
+        let (dir, lib, first, second) = twice(|n| n.activity.rpe = Some(8.0));
+        lib.update_activity(
+            first,
+            &ActivityPatch {
+                rpe: Some(Some(5.0)),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         (dir, lib, first, second)
     }
 
@@ -256,15 +305,7 @@ mod tests {
     #[test]
     fn a_pair_not_close_enough_waits_for_review_marked_as_a_duplicate() {
         harrier_fixtures::require!("activities");
-        let (_dir, lib, first, second) = twice(|n| n.activity.rpe = Some(8.0));
-        lib.update_activity(
-            first,
-            &ActivityPatch {
-                rpe: Some(Some(5.0)),
-                ..Default::default()
-            },
-        )
-        .unwrap();
+        let (_dir, lib, first, second) = twice_in_conflict();
         let r = lib.scan_duplicates(&mut |_, _| {}).unwrap();
         assert_eq!(
             r[0].outcome,
@@ -285,7 +326,8 @@ mod tests {
             1
         );
 
-        // Accepted, it is back in the library and no longer marked.
+        // Accepted, it is back in the library and no longer marked, and
+        // the next scan does not offer the pair again.
         lib.accept_staged(&[second]).unwrap();
         assert_eq!(
             lib.list_activities(&ActivityFilter::default())
@@ -294,20 +336,82 @@ mod tests {
             2
         );
         assert!(imports::duplicates(&lib.conn()).unwrap().is_empty());
+        assert!(lib.scan_duplicates(&mut |_, _| {}).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_pair_kept_separate_is_not_offered_again() {
+        harrier_fixtures::require!("activities");
+        let (_dir, lib, first, second) = twice_in_conflict();
+        lib.scan_duplicates(&mut |_, _| {}).unwrap();
+        // Kept separate from the merge view: the staged one goes back.
+        assert_eq!(lib.keep_separate(&[first, second]).unwrap(), vec![second]);
+        assert!(lib.staged().unwrap().is_empty());
+        assert_eq!(
+            lib.list_activities(&ActivityFilter::default())
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(imports::duplicates(&lib.conn()).unwrap().is_empty());
+        // The next scan leaves the pair alone, whichever order it meets them.
+        assert!(lib.scan_duplicates(&mut |_, _| {}).unwrap().is_empty());
+        assert!(lib.staged().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_close_pair_kept_separate_is_not_stacked() {
+        harrier_fixtures::require!("activities");
+        let (_dir, lib, first, second) = twice(|_| {});
+        assert!(lib.keep_separate(&[second, first]).unwrap().is_empty());
+        assert!(lib.scan_duplicates(&mut |_, _| {}).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_merge_keeping_its_parts_is_not_offered_with_them() {
+        harrier_fixtures::require!("activities");
+        let (_dir, lib, first, second) = twice_in_conflict();
+        let setup = lib
+            .suggest_merge(MergeMode::Combine, &[first, second])
+            .unwrap();
+        let merged = lib.preview_merge(&setup.plan, None).unwrap();
+        lib.commit_merge(merged, &[first, second], MergeSources::Keep)
+            .unwrap();
+        assert_eq!(
+            lib.list_activities(&ActivityFilter::default())
+                .unwrap()
+                .len(),
+            3
+        );
+        assert!(lib.scan_duplicates(&mut |_, _| {}).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_new_recording_of_a_pair_decided_about_is_offered_with_it() {
+        harrier_fixtures::require!("activities");
+        let (_dir, lib, first, second) = twice_in_conflict();
+        lib.keep_separate(&[first, second]).unwrap();
+        let third = recorded_again(&lib, "third-device", |n| n.activity.rpe = Some(9.0));
+        let r = lib.scan_duplicates(&mut |_, _| {}).unwrap();
+        // Each scan pairs the third with one of them, never the two together.
+        let pairs: Vec<(ActivityId, ActivityId)> = r
+            .iter()
+            .map(|report| match report.outcome {
+                ImportOutcome::Staged {
+                    id,
+                    likely_duplicate: Some(existing),
+                } => (id, existing),
+                ref other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(pairs.len(), 1, "{r:?}");
+        assert!(pairs[0].0 == third || pairs[0].1 == third, "{pairs:?}");
     }
 
     #[test]
     fn skipping_a_library_duplicate_deletes_it_recoverably() {
         harrier_fixtures::require!("activities");
-        let (_dir, lib, first, second) = twice(|n| n.activity.rpe = Some(8.0));
-        lib.update_activity(
-            first,
-            &ActivityPatch {
-                rpe: Some(Some(5.0)),
-                ..Default::default()
-            },
-        )
-        .unwrap();
+        let (_dir, lib, _, second) = twice_in_conflict();
         lib.scan_duplicates(&mut |_, _| {}).unwrap();
         lib.skip_staged(&[second], false).unwrap();
         assert!(lib.activity(second).is_err());

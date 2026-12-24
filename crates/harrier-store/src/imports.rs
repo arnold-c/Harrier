@@ -341,6 +341,44 @@ pub fn duplicates(conn: &Connection) -> StoreResult<std::collections::HashSet<Ac
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// The pair as stored: the lower id first.
+fn ordered(a: ActivityId, b: ActivityId) -> (ActivityId, ActivityId) {
+    (a.min(b), a.max(b))
+}
+
+/// Pairs of activities the user decided about, by merging them or keeping
+/// them separate, so they are not offered as duplicates again.
+#[derive(Debug, Default)]
+pub struct DecidedPairs(std::collections::HashSet<(ActivityId, ActivityId)>);
+
+impl DecidedPairs {
+    /// Whether `a` and `b` were decided about together, in either order.
+    pub fn contains(&self, a: ActivityId, b: ActivityId) -> bool {
+        self.0.contains(&ordered(a, b))
+    }
+}
+
+/// Remembers that the user decided about `ids` together: every pair among
+/// them.
+pub fn decide(conn: &Connection, ids: &[ActivityId]) -> StoreResult<()> {
+    let mut stmt =
+        conn.prepare("INSERT OR IGNORE INTO decided_pair (first_id, second_id) VALUES (?1, ?2)")?;
+    for (i, a) in ids.iter().enumerate() {
+        for b in ids[i + 1..].iter().filter(|b| *b != a) {
+            let (first, second) = ordered(*a, *b);
+            stmt.execute(params![first, second])?;
+        }
+    }
+    Ok(())
+}
+
+/// Every pair the user decided about.
+pub fn decided(conn: &Connection) -> StoreResult<DecidedPairs> {
+    let mut stmt = conn.prepare("SELECT first_id, second_id FROM decided_pair")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(DecidedPairs(rows.collect::<rusqlite::Result<_>>()?))
+}
+
 /// Lets the auto-import offer the file again.
 pub fn unignore(conn: &Connection, athlete: AthleteId, file_hash: &str) -> StoreResult<()> {
     conn.execute(

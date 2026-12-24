@@ -6,7 +6,7 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { api, errorMessage, inTauri, resolve } from "../../api/client";
   import type { Bounds, DataRequest, MergeField, MergeFieldChoice, MergeMode, MergePlan, MergeSetup, MergeSources, StreamChannel } from "../../api/client";
-  import { acceptStaged, loadStaged, mergeExtent, mergeFieldHighlights, staged } from "../../app/review";
+  import { keepSeparate, loadStaged, mergeExtent, mergeFieldHighlights, staged } from "../../app/review";
   import type { MergeFieldHighlight, MergeRequest } from "../../app/review";
   import { bindings, onActions, shortcutHint } from "../../app/actions";
   import { notify } from "../../lib/ask";
@@ -405,13 +405,16 @@
       then();
     });
 
-  /** Imports the new parts as activities of their own instead of merging. */
-  const keepSeparate = () =>
+  /**
+   * Imports the new parts as activities of their own instead of merging, and
+   * stops a duplicate scan from offering these parts together again.
+   */
+  const keepApart = () =>
     run(async () => {
       await discard();
       const n = incoming.length;
-      await acceptStaged(incoming);
-      notify(`Imported ${n === 1 ? "the new activity" : `${n} new activities`} separately.`);
+      await keepSeparate(order);
+      notify(`Imported ${n === 1 ? "the new activity" : `${n} new activities`} separately. A duplicate scan won't offer them again.`);
       ondone();
     });
 </script>
@@ -443,8 +446,8 @@
     {#if incoming.length > 0}
       <button
         disabled={busy}
-        onclick={keepSeparate}
-        title="Don't merge: import the new {incoming.length === 1 ? 'activity' : 'activities'} as {incoming.length === 1 ? 'its own activity' : 'separate activities'}"
+        onclick={keepApart}
+        title="Don't merge: import the new {incoming.length === 1 ? 'activity' : 'activities'} as {incoming.length === 1 ? 'its own activity' : 'separate activities'}, and don't offer these again as duplicates"
       >Keep separate</button>
     {/if}
     <button disabled={busy || !plan} onclick={showPreview}>{preview === null ? "Preview" : "Update preview"}</button>

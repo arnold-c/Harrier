@@ -1,13 +1,16 @@
-//! Bikes: the rider's list (Settings → Bikes), with no two the same, dated
-//! rules that give bike rides their bike as they enter the library, and
-//! the bike each ride was ridden on (docs/adr/0002-bike-maintenance-link.md).
+//! Equipment: the athlete's list (Settings → Equipment), with no two the
+//! same, dated rules that give bike rides their bike as they enter the
+//! library, and the bike each ride was ridden on
+//! (docs/adr/0003-equipment.md, docs/adr/0002-bike-maintenance-link.md).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
-use harrier_core::bike::DUPLICATE_BIKE_DAYS;
-use harrier_core::{Activity, ActivityId, Bike, BikeId, BikeRule, BikeSetBy, RuleKind};
-use harrier_store::bikes::{self, BikeInput, RuleInput};
+use harrier_core::equipment::DUPLICATE_EQUIPMENT_DAYS;
+use harrier_core::{
+    Activity, ActivityId, Equipment, EquipmentId, EquipmentRule, EquipmentSetBy, RuleKind,
+};
+use harrier_store::equipment::{self, EquipmentInput, RuleInput};
 use harrier_store::{Connection, rusqlite};
 use harrier_store::{activities, bike_link};
 use serde::{Deserialize, Serialize};
@@ -19,7 +22,7 @@ use crate::{Library, Result, ServiceError};
 /// The devices and sub-sports bike rides record, for choosing what a rule
 /// claims.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
-pub struct BikeRuleValues {
+pub struct EquipmentRuleValues {
     pub devices: Vec<String>,
     pub sub_sports: Vec<String>,
 }
@@ -27,19 +30,20 @@ pub struct BikeRuleValues {
 /// The bike `rules` give `activity`: the one whose rules claim it by the
 /// most kinds (a device and a sub-sport beat either alone), when no other
 /// claims it as strongly and it was ridden then.
-pub fn rule_bike<'a>(
-    rules: &'a [BikeRule],
-    bikes: &[Bike],
+pub fn rule_equipment<'a>(
+    rules: &'a [EquipmentRule],
+    bikes: &[Equipment],
     activity: &Activity,
-) -> Option<(BikeId, Vec<&'a BikeRule>)> {
+) -> Option<(EquipmentId, Vec<&'a EquipmentRule>)> {
     let at = activity.fields.start_utc;
-    let active = |id: BikeId| bikes.iter().any(|b| b.id == id && b.active_at(at));
-    let mut claims: BTreeMap<BikeId, (BTreeSet<RuleKind>, Vec<&BikeRule>)> = BTreeMap::new();
+    let active = |id: EquipmentId| bikes.iter().any(|b| b.id == id && b.active_at(at));
+    let mut claims: BTreeMap<EquipmentId, (BTreeSet<RuleKind>, Vec<&EquipmentRule>)> =
+        BTreeMap::new();
     for rule in rules
         .iter()
-        .filter(|r| r.claims(activity) && active(r.bike_id))
+        .filter(|r| r.claims(activity) && active(r.equipment_id))
     {
-        let entry = claims.entry(rule.bike_id).or_default();
+        let entry = claims.entry(rule.equipment_id).or_default();
         entry.0.insert(rule.kind);
         entry.1.push(rule);
     }
@@ -69,14 +73,14 @@ pub(crate) fn refuse_duplicate(
     athlete: i64,
     name: &str,
     start: DateTime<Utc>,
-    except: Option<BikeId>,
+    except: Option<EquipmentId>,
 ) -> Result<()> {
-    match bikes::list(conn, athlete)?
+    match equipment::list(conn, athlete)?
         .into_iter()
         .find(|b| Some(b.id) != except && b.duplicated_by(name, start))
     {
         Some(existing) => Err(ServiceError::Invalid(format!(
-            "a bike named “{}” starting within {DUPLICATE_BIKE_DAYS} days of this one already exists",
+            "an item named “{}” starting within {DUPLICATE_EQUIPMENT_DAYS} days of this one already exists",
             existing.name
         ))),
         None => Ok(()),
@@ -85,7 +89,11 @@ pub(crate) fn refuse_duplicate(
 
 /// Unassigns a bike's rides from outside the dates it was ridden, as
 /// changing its purchase or retiring it does.
-pub(crate) fn unassign_outside(conn: &Connection, bike: &Bike, now: DateTime<Utc>) -> Result<()> {
+pub(crate) fn unassign_outside(
+    conn: &Connection,
+    bike: &Equipment,
+    now: DateTime<Utc>,
+) -> Result<()> {
     let rides: Vec<(ActivityId, i64)> = conn
         .prepare("SELECT id, start_utc FROM activity WHERE bike_id = ?1")?
         .query_map([bike.id], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -93,31 +101,31 @@ pub(crate) fn unassign_outside(conn: &Connection, bike: &Bike, now: DateTime<Utc
     for (id, start) in rides {
         let at = DateTime::from_timestamp(start, 0).unwrap_or_default();
         if !bike.active_at(at) {
-            bikes::set_activity_bike(conn, id, None, BikeSetBy::User, now, false)?;
+            equipment::set_activity_bike(conn, id, None, EquipmentSetBy::User, now, false)?;
         }
     }
     Ok(())
 }
 
 impl Library {
-    /// The athlete's bikes, by name.
-    pub fn bikes(&self) -> Result<Vec<Bike>> {
-        Ok(bikes::list(&self.conn(), self.athlete())?)
+    /// The athlete's equipment, by name.
+    pub fn equipment(&self) -> Result<Vec<Equipment>> {
+        Ok(equipment::list(&self.conn(), self.athlete())?)
     }
 
-    /// The athlete's bike `id`.
-    pub fn bike(&self, id: BikeId) -> Result<Bike> {
-        let bike = bikes::get(&self.conn(), id)?;
+    /// The athlete's item `id`.
+    pub fn equipment_item(&self, id: EquipmentId) -> Result<Equipment> {
+        let bike = equipment::get(&self.conn(), id)?;
         if bike.athlete_id != self.athlete() {
             return Err(ServiceError::Invalid(format!(
-                "bike {id} is not this athlete's"
+                "equipment {id} is not this athlete's"
             )));
         }
         Ok(bike)
     }
 
     /// Adds a bike, unless it would duplicate another.
-    pub fn create_bike(&self, input: &BikeInput) -> Result<Bike> {
+    pub fn create_equipment(&self, input: &EquipmentInput) -> Result<Equipment> {
         let input = input.tidy()?;
         let now = Utc::now();
         let conn = self.conn();
@@ -129,14 +137,14 @@ impl Library {
             None,
         )?;
         let link_id = new_link_id(self.athlete(), &input.name, now);
-        let id = bikes::insert(&conn, self.athlete(), &input, &link_id, false, now, now)?;
-        Ok(bikes::get(&conn, id)?)
+        let id = equipment::insert(&conn, self.athlete(), &input, &link_id, false, now, now)?;
+        Ok(equipment::get(&conn, id)?)
     }
 
     /// Changes a bike's details, unless it would then duplicate another.
     /// Rides outside its new dates lose it.
-    pub fn update_bike(&self, id: BikeId, input: &BikeInput) -> Result<Bike> {
-        let current = self.bike(id)?;
+    pub fn update_equipment(&self, id: EquipmentId, input: &EquipmentInput) -> Result<Equipment> {
+        let current = self.equipment_item(id)?;
         let input = input.tidy()?;
         let now = Utc::now();
         let conn = self.conn();
@@ -148,8 +156,8 @@ impl Library {
             input.purchased_at.unwrap_or(current.created_at),
             Some(id),
         )?;
-        bikes::update(&tx, id, &input, now)?;
-        let bike = bikes::get(&tx, id)?;
+        equipment::update(&tx, id, &input, now)?;
+        let bike = equipment::get(&tx, id)?;
         unassign_outside(&tx, &bike, now)?;
         tx.commit()?;
         Ok(bike)
@@ -157,8 +165,8 @@ impl Library {
 
     /// Deletes a bike; its rides lose it here without telling bike
     /// maintenance, and the link does not bring it back.
-    pub fn delete_bike(&self, id: BikeId) -> Result<()> {
-        let bike = self.bike(id)?;
+    pub fn delete_equipment(&self, id: EquipmentId) -> Result<()> {
+        let bike = self.equipment_item(id)?;
         let conn = self.conn();
         let tx = conn.unchecked_transaction()?;
         let rides: Vec<ActivityId> = tx
@@ -169,38 +177,47 @@ impl Library {
             bike_link::forget_agreement(&tx, ride)?;
         }
         bike_link::dismiss(&tx, &bike.link_id, Utc::now())?;
-        bikes::delete(&tx, id)?;
+        equipment::delete(&tx, id)?;
         tx.commit()?;
         Ok(())
     }
 
-    pub fn bike_rules(&self, bike: BikeId) -> Result<Vec<BikeRule>> {
-        self.bike(bike)?;
-        Ok(bikes::rules(&self.conn(), bike)?)
+    pub fn equipment_rules(&self, bike: EquipmentId) -> Result<Vec<EquipmentRule>> {
+        self.equipment_item(bike)?;
+        Ok(equipment::rules(&self.conn(), bike)?)
     }
 
-    pub fn create_bike_rule(&self, bike: BikeId, input: &RuleInput) -> Result<BikeRule> {
-        self.bike(bike)?;
-        Ok(bikes::insert_rule(&self.conn(), bike, input, Utc::now())?)
+    pub fn create_equipment_rule(
+        &self,
+        bike: EquipmentId,
+        input: &RuleInput,
+    ) -> Result<EquipmentRule> {
+        self.equipment_item(bike)?;
+        Ok(equipment::insert_rule(
+            &self.conn(),
+            bike,
+            input,
+            Utc::now(),
+        )?)
     }
 
     /// Changes a rule, such as ending it when a season ends.
-    pub fn update_bike_rule(&self, id: i64, input: &RuleInput) -> Result<BikeRule> {
-        let rule = bikes::rule(&self.conn(), id)?;
-        self.bike(rule.bike_id)?;
-        Ok(bikes::update_rule(&self.conn(), id, input)?)
+    pub fn update_equipment_rule(&self, id: i64, input: &RuleInput) -> Result<EquipmentRule> {
+        let rule = equipment::rule(&self.conn(), id)?;
+        self.equipment_item(rule.equipment_id)?;
+        Ok(equipment::update_rule(&self.conn(), id, input)?)
     }
 
-    pub fn delete_bike_rule(&self, id: i64) -> Result<()> {
-        let rule = bikes::rule(&self.conn(), id)?;
-        self.bike(rule.bike_id)?;
-        Ok(bikes::delete_rule(&self.conn(), id)?)
+    pub fn delete_equipment_rule(&self, id: i64) -> Result<()> {
+        let rule = equipment::rule(&self.conn(), id)?;
+        self.equipment_item(rule.equipment_id)?;
+        Ok(equipment::delete_rule(&self.conn(), id)?)
     }
 
     /// The devices and sub-sports the athlete's bike rides record.
-    pub fn bike_rule_values(&self) -> Result<BikeRuleValues> {
-        let (devices, sub_sports) = bikes::rule_values(&self.conn(), self.athlete())?;
-        Ok(BikeRuleValues {
+    pub fn equipment_rule_values(&self) -> Result<EquipmentRuleValues> {
+        let (devices, sub_sports) = equipment::rule_values(&self.conn(), self.athlete())?;
+        Ok(EquipmentRuleValues {
             devices,
             sub_sports,
         })
@@ -208,8 +225,8 @@ impl Library {
 
     /// Sets the bike of activities (none with `None`), as the rider chose.
     /// Refuses a bike not ridden on an activity's day.
-    pub fn set_activity_bike(&self, ids: &[ActivityId], bike: Option<BikeId>) -> Result<()> {
-        let bike = bike.map(|id| self.bike(id)).transpose()?;
+    pub fn set_activity_bike(&self, ids: &[ActivityId], bike: Option<EquipmentId>) -> Result<()> {
+        let bike = bike.map(|id| self.equipment_item(id)).transpose()?;
         let now = Utc::now();
         let conn = self.conn();
         let tx = conn.unchecked_transaction()?;
@@ -224,11 +241,11 @@ impl Library {
                     )));
                 }
             }
-            bikes::set_activity_bike(
+            equipment::set_activity_bike(
                 &tx,
                 *id,
                 bike.as_ref().map(|b| b.id),
-                BikeSetBy::User,
+                EquipmentSetBy::User,
                 now,
                 false,
             )?;
@@ -239,13 +256,13 @@ impl Library {
 
     /// Gives unassigned library bike rides (every one, or only those in
     /// `only`) the bike their rules choose, and returns those assigned.
-    pub fn apply_bike_rules(&self, only: Option<&[ActivityId]>) -> Result<Vec<ActivityId>> {
+    pub fn apply_equipment_rules(&self, only: Option<&[ActivityId]>) -> Result<Vec<ActivityId>> {
         let conn = self.conn();
-        let rules = bikes::all_rules(&conn, self.athlete())?;
+        let rules = equipment::all_rules(&conn, self.athlete())?;
         if rules.is_empty() {
             return Ok(Vec::new());
         }
-        let bikes = bikes::list(&conn, self.athlete())?;
+        let bikes = equipment::list(&conn, self.athlete())?;
         let unassigned: Vec<ActivityId> = conn
             .prepare(
                 "SELECT id FROM activity
@@ -261,8 +278,15 @@ impl Library {
             .filter(|id| only.is_none_or(|ids| ids.contains(id)))
         {
             let activity = activities::get(&tx, id)?;
-            if let Some((bike, _)) = rule_bike(&rules, &bikes, &activity) {
-                if bikes::set_activity_bike(&tx, id, Some(bike), BikeSetBy::Rule, now, true)? {
+            if let Some((bike, _)) = rule_equipment(&rules, &bikes, &activity) {
+                if equipment::set_activity_bike(
+                    &tx,
+                    id,
+                    Some(bike),
+                    EquipmentSetBy::Rule,
+                    now,
+                    true,
+                )? {
                     assigned.push(id);
                 }
             }
@@ -317,10 +341,10 @@ mod tests {
         (dir, lib)
     }
 
-    fn bike(name: &str, bought: Option<&str>) -> BikeInput {
-        BikeInput {
+    fn bike(name: &str, bought: Option<&str>) -> EquipmentInput {
+        EquipmentInput {
             name: name.into(),
-            bike_type: "mountain".into(),
+            equipment_type: "mountain".into(),
             purchased_at: bought.map(at),
             retired_at: None,
         }
@@ -348,39 +372,39 @@ mod tests {
     fn bikes_with_the_same_name_starting_within_a_month_are_refused() {
         let (_dir, lib) = library();
         let druid = lib
-            .create_bike(&bike("Druid", Some("2025-03-01T00:00:00Z")))
+            .create_equipment(&bike("Druid", Some("2025-03-01T00:00:00Z")))
             .unwrap();
         assert!(
-            lib.create_bike(&bike(" druid", Some("2025-03-20T00:00:00Z")))
+            lib.create_equipment(&bike(" druid", Some("2025-03-20T00:00:00Z")))
                 .is_err()
         );
         let later = lib
-            .create_bike(&bike("Druid", Some("2025-05-01T00:00:00Z")))
+            .create_equipment(&bike("Druid", Some("2025-05-01T00:00:00Z")))
             .unwrap();
         // Renaming onto another is refused; keeping its own name is not.
         let paddy = lib
-            .create_bike(&bike("Paddy", Some("2025-03-05T00:00:00Z")))
+            .create_equipment(&bike("Paddy", Some("2025-03-05T00:00:00Z")))
             .unwrap();
         assert!(
-            lib.update_bike(paddy.id, &bike("DRUID", Some("2025-03-05T00:00:00Z")))
+            lib.update_equipment(paddy.id, &bike("DRUID", Some("2025-03-05T00:00:00Z")))
                 .is_err()
         );
-        lib.update_bike(paddy.id, &bike("Paddy", Some("2025-03-06T00:00:00Z")))
+        lib.update_equipment(paddy.id, &bike("Paddy", Some("2025-03-06T00:00:00Z")))
             .unwrap();
         assert_ne!(druid.link_id, later.link_id);
-        assert_eq!(lib.bikes().unwrap().len(), 3);
+        assert_eq!(lib.equipment().unwrap().len(), 3);
     }
 
     #[test]
     fn rides_get_a_bike_by_hand_or_by_rule_within_its_dates() {
         let (_dir, lib) = library();
         let trainer = lib
-            .create_bike(&bike("Trainer", Some("2024-01-01T00:00:00Z")))
+            .create_equipment(&bike("Trainer", Some("2024-01-01T00:00:00Z")))
             .unwrap();
         let druid = lib
-            .create_bike(&bike("Druid", Some("2025-03-01T00:00:00Z")))
+            .create_equipment(&bike("Druid", Some("2025-03-01T00:00:00Z")))
             .unwrap();
-        lib.create_bike_rule(
+        lib.create_equipment_rule(
             trainer.id,
             &rule(
                 RuleKind::SubSport,
@@ -390,7 +414,7 @@ mod tests {
             ),
         )
         .unwrap();
-        lib.create_bike_rule(druid.id, &rule(RuleKind::Device, "Edge 840", None, None))
+        lib.create_equipment_rule(druid.id, &rule(RuleKind::Device, "Edge 840", None, None))
             .unwrap();
         let indoor = ride(&lib, "a", "2025-12-01T07:00:00Z", "indoor_cycling", "fr945");
         let trail = ride(&lib, "b", "2025-12-02T07:00:00Z", "mountain", "Edge 840");
@@ -403,7 +427,7 @@ mod tests {
             "Edge 840",
         );
 
-        let mut assigned = lib.apply_bike_rules(None).unwrap();
+        let mut assigned = lib.apply_equipment_rules(None).unwrap();
         assigned.sort();
         assert_eq!(assigned, vec![indoor, trail]);
         let bike_of = |id| lib.activity(id).unwrap().bike_id;
@@ -417,13 +441,13 @@ mod tests {
         lib.set_activity_bike(&[claimed_twice], Some(druid.id))
             .unwrap();
         assert_eq!(bike_of(claimed_twice), Some(druid.id));
-        let values = lib.bike_rule_values().unwrap();
+        let values = lib.equipment_rule_values().unwrap();
         assert_eq!(values.devices, ["Edge 840", "fr945"]);
 
         // Retiring a bike unassigns its later rides; deleting it, all.
-        lib.update_bike(
+        lib.update_equipment(
             druid.id,
-            &BikeInput {
+            &EquipmentInput {
                 retired_at: Some(at("2025-12-02T12:00:00Z")),
                 ..bike("Druid", Some("2025-03-01T00:00:00Z"))
             },
@@ -431,16 +455,16 @@ mod tests {
         .unwrap();
         assert_eq!(bike_of(trail), Some(druid.id));
         assert_eq!(bike_of(claimed_twice), None);
-        lib.delete_bike(trainer.id).unwrap();
+        lib.delete_equipment(trainer.id).unwrap();
         assert_eq!(bike_of(indoor), None);
-        assert!(lib.bike_rules(trainer.id).is_err());
+        assert!(lib.equipment_rules(trainer.id).is_err());
     }
 
     #[test]
     fn rides_accepted_from_review_get_their_bike_by_rule() {
         let (_dir, lib) = library();
-        let trainer = lib.create_bike(&bike("Trainer", None)).unwrap();
-        lib.create_bike_rule(
+        let trainer = lib.create_equipment(&bike("Trainer", None)).unwrap();
+        lib.create_equipment_rule(
             trainer.id,
             &rule(RuleKind::SubSport, "indoor_cycling", None, None),
         )
@@ -448,7 +472,7 @@ mod tests {
         let staged = ride(&lib, "a", "2026-02-01T07:00:00Z", "indoor_cycling", "fr945");
         activities::set_stage(&lib.conn(), staged, activities::Stage::Review).unwrap();
         assert!(
-            lib.apply_bike_rules(None).unwrap().is_empty(),
+            lib.apply_equipment_rules(None).unwrap().is_empty(),
             "not in the library yet"
         );
         lib.accept_staged(&[staged]).unwrap();

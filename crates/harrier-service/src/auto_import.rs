@@ -518,7 +518,7 @@ impl Library {
         }
         tx.commit()?;
         drop(conn);
-        self.apply_bike_rules(Some(ids))?;
+        self.apply_equipment_rules(Some(ids))?;
         Ok(())
     }
 

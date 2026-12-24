@@ -1,5 +1,5 @@
-//! Bikes, the rides they claim by dated rules, and the duplicate rule
-//! shared with bike maintenance (docs/adr/0002-bike-maintenance-link.md).
+//! Equipment, the activities it claims by dated rules, and the duplicate
+//! rule shared with bike maintenance (docs/adr/0002-bike-maintenance-link.md).
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -7,22 +7,22 @@ use specta::Type;
 
 use crate::{Activity, AthleteId, Sport, string_enum};
 
-pub type BikeId = i64;
+pub type EquipmentId = i64;
 
-/// Bikes this many days apart, or closer, with the same name are taken to
-/// be the same bike.
-pub const DUPLICATE_BIKE_DAYS: i64 = 31;
+/// Equipment this many days apart, or closer, with the same name is taken
+/// to be the same item.
+pub const DUPLICATE_EQUIPMENT_DAYS: i64 = 31;
 
-/// A bike the rider keeps.
+/// An item of equipment the athlete keeps, such as a bike.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
-pub struct Bike {
-    pub id: BikeId,
+pub struct Equipment {
+    pub id: EquipmentId,
     pub athlete_id: AthleteId,
-    /// What the bike maintenance link names the bike by.
+    /// What the bike maintenance link names the item by.
     pub link_id: String,
     pub name: String,
     /// A FIT sub-sport name, such as `road` or `mountain`; may be empty.
-    pub bike_type: String,
+    pub equipment_type: String,
     pub purchased_at: Option<DateTime<Utc>>,
     pub retired_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
@@ -33,29 +33,29 @@ pub struct Bike {
     pub review: bool,
 }
 
-impl Bike {
-    /// When the bike started: its purchase, else its creation.
+impl Equipment {
+    /// When the item started: its purchase, else its creation.
     pub fn start(&self) -> DateTime<Utc> {
         self.purchased_at.unwrap_or(self.created_at)
     }
 
-    /// Whether the bike was ridden at `at`: bought by then (inclusive) and
+    /// Whether the item was in use at `at`: bought by then (inclusive) and
     /// not yet retired (exclusive).
     pub fn active_at(&self, at: DateTime<Utc>) -> bool {
         self.purchased_at.is_none_or(|bought| at >= bought)
             && self.retired_at.is_none_or(|retired| at < retired)
     }
 
-    /// Whether a bike named `name` starting at `start` would duplicate
+    /// Whether an item named `name` starting at `start` would duplicate
     /// this one: the same name, ignoring case and surrounding spaces,
-    /// starting within [`DUPLICATE_BIKE_DAYS`].
+    /// starting within [`DUPLICATE_EQUIPMENT_DAYS`].
     pub fn duplicated_by(&self, name: &str, start: DateTime<Utc>) -> bool {
         self.name.trim().to_lowercase() == name.trim().to_lowercase()
-            && (self.start() - start).num_days().abs() <= DUPLICATE_BIKE_DAYS
+            && (self.start() - start).num_days().abs() <= DUPLICATE_EQUIPMENT_DAYS
     }
 }
 
-/// What a bike rule matches an activity by.
+/// What an equipment rule matches an activity by.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type,
 )]
@@ -66,18 +66,18 @@ pub enum RuleKind {
     SubSport,
 }
 
-string_enum!(RuleKind, "bike rule kind", {
+string_enum!(RuleKind, "equipment rule kind", {
     Device => "device",
     SubSport => "sub_sport",
 });
 
-/// A bike claims bike rides recorded by a device or of a sub-sport from
+/// An item claims bike rides recorded by a device or of a sub-sport from
 /// `valid_from` (inclusive) until `valid_until` (exclusive), each open when
 /// `None`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
-pub struct BikeRule {
+pub struct EquipmentRule {
     pub id: i64,
-    pub bike_id: BikeId,
+    pub equipment_id: EquipmentId,
     pub kind: RuleKind,
     pub value: String,
     pub valid_from: Option<DateTime<Utc>>,
@@ -85,7 +85,7 @@ pub struct BikeRule {
     pub created_at: DateTime<Utc>,
 }
 
-impl BikeRule {
+impl EquipmentRule {
     /// Whether the rule claims `activity`: a bike ride in its dates with the
     /// device or sub-sport it names (ignoring case).
     pub fn claims(&self, activity: &Activity) -> bool {
@@ -106,18 +106,18 @@ impl BikeRule {
     }
 }
 
-/// What set an activity's bike, recorded with when, so the link can tell
+/// What set an activity's equipment, recorded with when, so the link can tell
 /// which change is newer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
-pub enum BikeSetBy {
+pub enum EquipmentSetBy {
     User,
     Rule,
     /// Taken from bike maintenance through the link.
     Link,
 }
 
-string_enum!(BikeSetBy, "bike set by", {
+string_enum!(EquipmentSetBy, "equipment set by", {
     User => "user",
     Rule => "rule",
     Link => "link",
@@ -132,13 +132,13 @@ mod tests {
         s.parse().unwrap()
     }
 
-    fn bike(name: &str, purchased_at: Option<&str>) -> Bike {
-        Bike {
+    fn bike(name: &str, purchased_at: Option<&str>) -> Equipment {
+        Equipment {
             id: 1,
             athlete_id: 1,
             link_id: "l".into(),
             name: name.into(),
-            bike_type: String::new(),
+            equipment_type: String::new(),
             purchased_at: purchased_at.map(at),
             retired_at: None,
             created_at: at("2026-01-01T00:00:00Z"),
@@ -159,9 +159,9 @@ mod tests {
 
     #[test]
     fn rules_claim_bike_rides_in_their_dates() {
-        let rule = BikeRule {
+        let rule = EquipmentRule {
             id: 1,
-            bike_id: 1,
+            equipment_id: 1,
             kind: RuleKind::SubSport,
             value: "indoor_cycling".into(),
             valid_from: Some(at("2025-11-01T00:00:00Z")),
@@ -177,7 +177,7 @@ mod tests {
         ride.fields.sport = Sport::Run;
         assert!(!rule.claims(&ride), "only bike rides");
 
-        let device = BikeRule {
+        let device = EquipmentRule {
             kind: RuleKind::Device,
             value: "Edge 840".into(),
             valid_from: None,

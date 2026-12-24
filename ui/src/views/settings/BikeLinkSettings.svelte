@@ -6,9 +6,9 @@
   import { onMount } from "svelte";
   import { api, inTauri } from "../../api/client";
   import type { BikeLinkOptions, BikeLinkStatus } from "../../api/client";
-  import { batchLabel, directionLabel, directionStatus, onOff, takeMode, takesLabel, withTakeMode } from "../../lib/bikes";
-  import type { TakeMode } from "../../lib/bikes";
-  import { restoreBikes } from "../../lib/bikes.svelte";
+  import { batchLabel, directionLabel, directionStatus, onOff, takeMode, takesLabel, withTakeMode } from "../../lib/bike-link";
+  import type { TakeMode } from "../../lib/bike-link";
+  import { restoreEquipment } from "../../lib/equipment.svelte";
   import { showFullScreen } from "../../app/review";
   import { closeSettings } from "../../app/settings";
   import { bumpData } from "../../state/context";
@@ -57,7 +57,7 @@
         } finally {
           status = await api.bikeLinkStatus();
         }
-        await restoreBikes();
+        await restoreEquipment();
         bumpData();
       }, "Synced.")
       .finally(() => (syncing = false));
@@ -108,7 +108,7 @@
         </button>
       {/if}
       {#if status.counts.bikes_to_review}
-        <span class="muted">{status.counts.bikes_to_review} {status.counts.bikes_to_review === 1 ? "bike" : "bikes"} from bike maintenance to review in Settings → Bikes.</span>
+        <span class="muted">{status.counts.bikes_to_review} {status.counts.bikes_to_review === 1 ? "bike" : "bikes"} from bike maintenance to review in Settings → Equipment.</span>
       {/if}
     </div>
   {/if}

@@ -341,7 +341,7 @@ impl Library {
         merges::save_plan(&self.conn(), id, &plan_json)?;
         // The bike of the previous preview, else of the first part with one.
         for from in previous.iter().chain(&ids) {
-            harrier_store::bikes::carry_bike(&self.conn(), *from, id)?;
+            harrier_store::equipment::carry_bike(&self.conn(), *from, id)?;
         }
         if let Some(prev) = previous {
             let edited = self.activity(prev)?.fields;
@@ -437,7 +437,7 @@ impl Library {
             }
         }
         merges::add_parts(&self.conn(), preview, &hidden)?;
-        self.apply_bike_rules(Some(&[preview]))?;
+        self.apply_equipment_rules(Some(&[preview]))?;
         Ok(())
     }
 

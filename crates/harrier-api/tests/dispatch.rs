@@ -143,20 +143,20 @@ fn raw_commands_answer_in_bytes() {
 }
 
 #[test]
-fn bikes_and_the_link_answer_by_name() {
+fn equipment_and_the_link_answer_by_name() {
     let (_dir, host) = host();
     let Reply::Json(bike) = call(
         &host,
-        "create_bike",
-        json!({ "bike": { "name": "Druid", "bike_type": "mountain", "purchased_at": "2025-03-01T00:00:00Z" } }),
+        "create_equipment",
+        json!({ "equipment": { "name": "Druid", "equipment_type": "mountain", "purchased_at": "2025-03-01T00:00:00Z" } }),
     ) else {
         panic!("JSON");
     };
     assert_eq!(bike["name"], "Druid");
     let duplicate = dispatch(
         &host,
-        "create_bike",
-        json!({ "bike": { "name": "druid" , "purchased_at": "2025-03-09T00:00:00Z" } }),
+        "create_equipment",
+        json!({ "equipment": { "name": "druid" , "purchased_at": "2025-03-09T00:00:00Z" } }),
     )
     .unwrap()
     .unwrap_err()
@@ -165,15 +165,16 @@ fn bikes_and_the_link_answer_by_name() {
     let rule = json!({ "kind": "sub_sport", "value": "mountain", "valid_from": null, "valid_until": null });
     call(
         &host,
-        "create_bike_rule",
-        json!({ "bike": bike["id"], "rule": rule }),
+        "create_equipment_rule",
+        json!({ "equipment": bike["id"], "rule": rule }),
     );
-    let Reply::Json(rules) = call(&host, "bike_rules", json!({ "bike": bike["id"] })) else {
+    let Reply::Json(rules) = call(&host, "equipment_rules", json!({ "equipment": bike["id"] }))
+    else {
         panic!("JSON");
     };
     assert_eq!(rules[0]["kind"], "sub_sport");
     assert_eq!(
-        call(&host, "apply_bike_rules", Value::Null),
+        call(&host, "apply_equipment_rules", Value::Null),
         Reply::Json(json!(0))
     );
 

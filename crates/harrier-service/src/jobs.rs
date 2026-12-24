@@ -181,7 +181,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
                 _ => None,
             })
             .collect();
-        lib.apply_bike_rules(Some(&new))?;
+        lib.apply_equipment_rules(Some(&new))?;
         match_segments(lib, &new, &emit)?;
         lib.write_stream_catalog()?;
         Ok(reports)

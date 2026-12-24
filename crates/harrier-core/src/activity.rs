@@ -62,7 +62,7 @@ pub struct Activity {
     /// The bike ridden, set by the rider, a bike rule or the bike
     /// maintenance link.
     #[serde(default)]
-    pub bike_id: Option<crate::bike::BikeId>,
+    pub bike_id: Option<crate::equipment::EquipmentId>,
     /// Merged into another activity and hidden while that merge stands,
     /// so it can be undone.
     #[serde(default)]

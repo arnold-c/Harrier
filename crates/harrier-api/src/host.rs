@@ -211,7 +211,7 @@ impl Host {
 
     /// Syncs the bike maintenance link soon, if it sends changes at once,
     /// such as after the rider changed a bike.
-    pub fn bike_changed(&self) {
+    pub fn equipment_changed(&self) {
         if self.lib.bike_link_sends_at_once() {
             self.sync_bike_link_now();
         }

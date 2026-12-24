@@ -1,26 +1,26 @@
 <script lang="ts">
-  // One bike's dated rules: rides recorded by a device or of a sub-sport
-  // between two dates get the bike as they enter the library.
+  // One item's dated rules: rides recorded by a device or of a sub-sport
+  // between two dates get the item as they enter the library.
   import { onMount } from "svelte";
   import { api } from "../../api/client";
-  import type { Bike, BikeRule, BikeRuleValues, RuleKind } from "../../api/client";
+  import type { Equipment, EquipmentRule, EquipmentRuleValues, RuleKind } from "../../api/client";
   import { askConfirm } from "../../lib/ask";
-  import { dateInput, fromDateInput, ruleCurrent, ruleLabel } from "../../lib/bikes";
+  import { dateInput, fromDateInput, ruleCurrent, ruleLabel } from "../../lib/equipment";
   import { subSportLabel } from "../../lib/format";
   import { Feedback } from "./feedback.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
 
-  let { bike, values }: { bike: Bike; values: BikeRuleValues } = $props();
+  let { item, values }: { item: Equipment; values: EquipmentRuleValues } = $props();
 
   const feedback = new Feedback();
-  let rules = $state<BikeRule[]>([]);
+  let rules = $state<EquipmentRule[]>([]);
   let kind = $state<RuleKind>("sub_sport");
   let value = $state("");
   let from = $state("");
   let until = $state("");
 
   const load = async () => {
-    rules = await api.bikeRules(bike.id);
+    rules = await api.equipmentRules(item.id);
   };
   onMount(() => void feedback.run(load));
 
@@ -29,7 +29,7 @@
   function add() {
     if (!value.trim()) return;
     feedback.run(async () => {
-      await api.createBikeRule(bike.id, { kind, value, valid_from: fromDateInput(from), valid_until: fromDateInput(until) });
+      await api.createEquipmentRule(item.id, { kind, value, valid_from: fromDateInput(from), valid_until: fromDateInput(until) });
       value = "";
       from = "";
       until = "";
@@ -37,18 +37,18 @@
     }, "Rule added.");
   }
 
-  /** Ends a rule today; the rides it gave the bike keep it. */
-  function end(rule: BikeRule) {
+  /** Ends a rule today; the rides it gave the item keep it. */
+  function end(rule: EquipmentRule) {
     feedback.run(async () => {
-      await api.updateBikeRule(rule.id, { ...rule, valid_until: fromDateInput(dateInput(new Date().toISOString())) });
+      await api.updateEquipmentRule(rule.id, { ...rule, valid_until: fromDateInput(dateInput(new Date().toISOString())) });
       await load();
     }, `Ended the rule for ${ruleLabel(rule)}.`);
   }
 
-  async function remove(rule: BikeRule) {
-    if (!(await askConfirm(`Delete the rule for ${ruleLabel(rule)}? Rides it gave the bike keep it.`, { action: "Delete", danger: true }))) return;
+  async function remove(rule: EquipmentRule) {
+    if (!(await askConfirm(`Delete the rule for ${ruleLabel(rule)}? Rides it gave the item keep it.`, { action: "Delete", danger: true }))) return;
     feedback.run(async () => {
-      await api.deleteBikeRule(rule.id);
+      await api.deleteEquipmentRule(rule.id);
       await load();
     }, "Rule deleted.");
   }
@@ -74,7 +74,7 @@
       </tbody>
     </table>
   {:else}
-    <p class="muted">No rules: rides get this bike only by hand.</p>
+    <p class="muted">No rules: rides get this item only by hand.</p>
   {/if}
   <div class="row add">
     <select aria-label="What the rule claims rides by" bind:value={kind}>
@@ -83,12 +83,12 @@
     </select>
     <input
       aria-label={kind === "device" ? "Device" : "Sub-sport"}
-      list={`bike-rule-values-${bike.id}`}
+      list={`equipment-rule-values-${item.id}`}
       placeholder={kind === "device" ? "e.g. Edge 840" : "e.g. indoor_cycling"}
       bind:value
       onkeydown={(e) => e.key === "Enter" && add()}
     />
-    <datalist id={`bike-rule-values-${bike.id}`}>
+    <datalist id={`equipment-rule-values-${item.id}`}>
       {#each options as o (o)}<option value={o}>{kind === "sub_sport" ? subSportLabel(o) : o}</option>{/each}
     </datalist>
     <label>from <input type="date" bind:value={from} /></label>

@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use chrono::{DateTime, Utc};
 use harrier_core::{ActivityId, NewActivity, SourceFormat, Sport};
 use harrier_store::activities;
-use harrier_store::bikes::BikeInput;
+use harrier_store::equipment::EquipmentInput;
 
 use super::protocol::{
     ActivityKey, Assignment, AssignmentResult, BikeOutcome, BikeResult, Changes, HelloReply,
@@ -194,10 +194,10 @@ fn ride(lib: &Library, hash: &str, start: &str) -> ActivityId {
     activities::insert(&lib.conn(), &a).unwrap()
 }
 
-fn bike(lib: &Library, name: &str) -> harrier_core::Bike {
-    lib.create_bike(&BikeInput {
+fn bike(lib: &Library, name: &str) -> harrier_core::Equipment {
+    lib.create_equipment(&EquipmentInput {
         name: name.into(),
-        bike_type: "mountain".into(),
+        equipment_type: "mountain".into(),
         purchased_at: Some(at("2024-01-01T00:00:00Z")),
         retired_at: None,
     })
@@ -398,7 +398,7 @@ fn bike_maintenances_bikes_and_choices_arrive_and_are_answered() {
     };
     let report = lib.sync_bike_link(&bm).unwrap();
     assert_eq!(report.pulled, 2);
-    let boardman = lib.bikes().unwrap().pop().unwrap();
+    let boardman = lib.equipment().unwrap().pop().unwrap();
     assert!(
         boardman.review,
         "bikes from bike maintenance wait for review"
@@ -413,8 +413,8 @@ fn bike_maintenances_bikes_and_choices_arrive_and_are_answered() {
     lib.sync_bike_link(&bm).unwrap();
     assert!(bm.pushed().is_empty());
     assert_eq!(lib.bike_link_status().unwrap().counts.bikes_to_review, 1);
-    lib.accept_bike(boardman.id).unwrap();
-    assert!(!lib.bikes().unwrap()[0].review);
+    lib.accept_equipment(boardman.id).unwrap();
+    assert!(!lib.equipment().unwrap()[0].review);
 }
 
 #[test]
@@ -425,10 +425,10 @@ fn a_bike_maintenance_bike_like_an_unlinked_one_here_is_linked_to_it() {
     lib.set_bike_link_options(&options).unwrap();
     let bm = FakeBikeMaintenance::new();
     let local = lib
-        .create_bike(&BikeInput {
+        .create_equipment(&EquipmentInput {
             name: "boardman".into(),
             purchased_at: Some(at("2024-06-10T00:00:00Z")),
-            ..BikeInput::default()
+            ..EquipmentInput::default()
         })
         .unwrap();
     *bm.queued.lock().unwrap() = Changes {
@@ -436,7 +436,7 @@ fn a_bike_maintenance_bike_like_an_unlinked_one_here_is_linked_to_it() {
         assignments: vec![],
     };
     lib.sync_bike_link(&bm).unwrap();
-    let bikes = lib.bikes().unwrap();
+    let bikes = lib.equipment().unwrap();
     assert_eq!(bikes.len(), 1);
     assert_eq!(bikes[0].id, local.id);
     assert_eq!(bikes[0].link_id, "b-1");
@@ -485,7 +485,12 @@ fn different_choices_conflict_until_resolved_here() {
     }
     let conflicts = lib.bike_conflicts().unwrap();
     assert_eq!(conflicts.len(), 1);
-    let boardman = lib.bikes().unwrap().into_iter().find(|b| b.review).unwrap();
+    let boardman = lib
+        .equipment()
+        .unwrap()
+        .into_iter()
+        .find(|b| b.review)
+        .unwrap();
     assert_eq!(conflicts[0].bikemaintenance_bike_id, Some(boardman.id));
 
     // Keeping bike maintenance's bike, confirmed to it on the next push.
@@ -604,7 +609,7 @@ fn asking_first_turns_bike_maintenances_changes_into_proposals() {
         lib.resolve_bike_proposals(Keep::Bikemaintenance).unwrap(),
         1
     );
-    let boardman = lib.bikes().unwrap().pop().unwrap();
+    let boardman = lib.equipment().unwrap().pop().unwrap();
     assert_eq!(lib.activity(id).unwrap().bike_id, Some(boardman.id));
     lib.sync_bike_link(&bm).unwrap();
     let pushed = bm.pushed();

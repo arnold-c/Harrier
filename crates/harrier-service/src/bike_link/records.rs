@@ -3,8 +3,10 @@
 //! review. Mirrors bike maintenance's `src/store/link.rs`.
 
 use chrono::{DateTime, Duration, Utc};
-use harrier_core::{Activity, ActivityId, AthleteId, Bike, BikeId, BikeSetBy, Sport};
-use harrier_store::bikes::{self, BikeInput};
+use harrier_core::{
+    Activity, ActivityId, AthleteId, Equipment, EquipmentId, EquipmentSetBy, Sport,
+};
+use harrier_store::equipment::{self, EquipmentInput};
 use harrier_store::rusqlite::{self, OptionalExtension, params};
 use harrier_store::{Connection, activities, bike_link};
 
@@ -12,7 +14,7 @@ use super::protocol::{
     ActivityKey, Assignment, AssignmentResult, BikeOutcome, BikeResult, Changes, Decision,
     LinkBike, Outcome, Results, Summary, decide,
 };
-use crate::bikes::unassign_outside;
+use crate::equipment::unassign_outside;
 use crate::{Result, ServiceError};
 
 /// Activities the other app could not match are offered again after this.
@@ -94,7 +96,7 @@ fn mark_synced(conn: &Connection, id: ActivityId, bike: Option<&str>) -> Result<
 pub enum ReviewKind {
     /// Both apps chose a bike, and they differ.
     Conflict,
-    /// Bike maintenance changed the bike while Harrier asks first.
+    /// Equipment maintenance changed the bike while Harrier asks first.
     Proposal,
 }
 
@@ -136,9 +138,9 @@ fn record_review(
     Ok(())
 }
 
-fn link_of(conn: &Connection, bike: Option<BikeId>) -> Result<Option<String>> {
+fn link_of(conn: &Connection, bike: Option<EquipmentId>) -> Result<Option<String>> {
     Ok(bike
-        .map(|id| bikes::get(conn, id))
+        .map(|id| equipment::get(conn, id))
         .transpose()?
         .map(|b| b.link_id))
 }
@@ -259,11 +261,11 @@ fn key_of(a: &Activity, row: &LinkRow) -> ActivityKey {
     }
 }
 
-fn link_bike(b: &Bike) -> LinkBike {
+fn link_bike(b: &Equipment) -> LinkBike {
     LinkBike {
         link_id: b.link_id.clone(),
         name: b.name.clone(),
-        bike_type: b.bike_type.clone(),
+        bike_type: b.equipment_type.clone(),
         purchased_at: b.purchased_at,
         retired_at: b.retired_at,
         created_at: b.created_at,
@@ -271,10 +273,10 @@ fn link_bike(b: &Bike) -> LinkBike {
     }
 }
 
-fn input_of(incoming: &LinkBike) -> Result<BikeInput> {
-    Ok(BikeInput {
+fn input_of(incoming: &LinkBike) -> Result<EquipmentInput> {
+    Ok(EquipmentInput {
         name: incoming.name.clone(),
-        bike_type: incoming.bike_type.clone(),
+        equipment_type: incoming.bike_type.clone(),
         purchased_at: incoming.purchased_at,
         retired_at: incoming.retired_at,
     }
@@ -283,17 +285,17 @@ fn input_of(incoming: &LinkBike) -> Result<BikeInput> {
 
 /// Takes a bike's details from bike maintenance; rides outside its dates
 /// lose it, as they do when the rider changes them.
-fn apply_bike_details(conn: &Connection, local: &Bike, incoming: &LinkBike) -> Result<()> {
-    bikes::update(conn, local.id, &input_of(incoming)?, incoming.updated_at)?;
-    bikes::set_link_synced_at(conn, local.id, incoming.updated_at)?;
-    unassign_outside(conn, &bikes::get(conn, local.id)?, Utc::now())?;
+fn apply_bike_details(conn: &Connection, local: &Equipment, incoming: &LinkBike) -> Result<()> {
+    equipment::update(conn, local.id, &input_of(incoming)?, incoming.updated_at)?;
+    equipment::set_link_synced_at(conn, local.id, incoming.updated_at)?;
+    unassign_outside(conn, &equipment::get(conn, local.id)?, Utc::now())?;
     Ok(())
 }
 
 /// Renames a link id wherever the link records it.
 fn relink(conn: &Connection, from: &str, to: &str) -> Result<()> {
     conn.execute(
-        "UPDATE bike SET link_id = ?2 WHERE link_id = ?1",
+        "UPDATE equipment SET link_id = ?2 WHERE link_id = ?1",
         params![from, to],
     )?;
     conn.execute(
@@ -317,11 +319,11 @@ pub(crate) fn receive_bike(
         updated_at: incoming.updated_at,
         outcome,
     };
-    if let Some(local) = bikes::by_link(conn, &incoming.link_id)? {
+    if let Some(local) = equipment::by_link(conn, &incoming.link_id)? {
         if incoming.updated_at > local.updated_at {
             apply_bike_details(conn, &local, incoming)?;
-        } else if bikes::link_synced_at(conn, local.id)?.is_none() {
-            bikes::set_link_synced_at(conn, local.id, incoming.updated_at)?;
+        } else if equipment::link_synced_at(conn, local.id)?.is_none() {
+            equipment::set_link_synced_at(conn, local.id, incoming.updated_at)?;
         }
         return Ok(result(BikeOutcome::Updated));
     }
@@ -329,8 +331,8 @@ pub(crate) fn receive_bike(
         return Ok(result(BikeOutcome::Dismissed));
     }
     let mut duplicate = None;
-    for b in bikes::list(conn, athlete)? {
-        if bikes::link_synced_at(conn, b.id)?.is_none()
+    for b in equipment::list(conn, athlete)? {
+        if equipment::link_synced_at(conn, b.id)?.is_none()
             && b.duplicated_by(&incoming.name, incoming.start())
         {
             duplicate = Some(b);
@@ -342,13 +344,13 @@ pub(crate) fn receive_bike(
         if incoming.updated_at > local.updated_at {
             apply_bike_details(conn, &local, incoming)?;
         } else {
-            bikes::set_link_synced_at(conn, local.id, incoming.updated_at)?;
+            equipment::set_link_synced_at(conn, local.id, incoming.updated_at)?;
         }
         return Ok(result(BikeOutcome::Linked {
             former_link_id: local.link_id,
         }));
     }
-    let id = bikes::insert(
+    let id = equipment::insert(
         conn,
         athlete,
         &input_of(incoming)?,
@@ -357,7 +359,7 @@ pub(crate) fn receive_bike(
         incoming.created_at,
         incoming.updated_at,
     )?;
-    bikes::set_link_synced_at(conn, id, incoming.updated_at)?;
+    equipment::set_link_synced_at(conn, id, incoming.updated_at)?;
     Ok(result(BikeOutcome::Created))
 }
 
@@ -381,13 +383,13 @@ pub(crate) fn receive_assignment(
     let ours = Some(summary(conn, &activity)?);
     let incoming = match a.bike.as_deref() {
         None => None,
-        Some(link) => match bikes::by_link(conn, link)? {
+        Some(link) => match equipment::by_link(conn, link)? {
             Some(b) => Some(b),
             None => return Ok(result(Outcome::UnknownBike, ours)),
         },
     };
     let local = link_of(conn, activity.bike_id)?;
-    let state = bikes::bike_state(conn, activity.id)?;
+    let state = equipment::bike_state(conn, activity.id)?;
     let decided = state.set_at.is_some() || link_row(conn, activity.id)?.synced_known;
     Ok(
         match decide(
@@ -414,11 +416,11 @@ pub(crate) fn receive_assignment(
                 result(Outcome::Proposed, ours)
             }
             Decision::Apply => {
-                bikes::set_activity_bike(
+                equipment::set_activity_bike(
                     conn,
                     activity.id,
                     incoming.map(|b| b.id),
-                    BikeSetBy::Link,
+                    EquipmentSetBy::Link,
                     now,
                     false,
                 )?;
@@ -482,8 +484,8 @@ pub(crate) fn changes(
     now: DateTime<Utc>,
 ) -> Result<Changes> {
     let mut unsynced = Vec::new();
-    for b in bikes::list(conn, athlete)? {
-        if bikes::link_synced_at(conn, b.id)?.is_none_or(|at| b.updated_at > at) {
+    for b in equipment::list(conn, athlete)? {
+        if equipment::link_synced_at(conn, b.id)?.is_none_or(|at| b.updated_at > at) {
             unsynced.push(link_bike(&b));
         }
     }
@@ -509,13 +511,13 @@ pub(crate) fn changes(
         let retry_due = row
             .unmatched_at
             .is_none_or(|at| now - at >= Duration::hours(UNMATCHED_RETRY_HOURS));
-        // Bike maintenance is deciding on this bike; a different one is
+        // Equipment maintenance is deciding on this bike; a different one is
         // sent anew.
         let held = row.held.as_ref() == Some(&local);
         if !(row.force_send || (changed && retry_due && !held)) {
             continue;
         }
-        let state = bikes::bike_state(conn, id)?;
+        let state = equipment::bike_state(conn, id)?;
         assignments.push(Assignment {
             activity: key_of(&a, &row),
             bike: local,
@@ -545,9 +547,9 @@ pub(crate) fn acknowledge(
 ) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     for r in &results.bikes {
-        if let Some(b) = bikes::by_link(&tx, &r.link_id)? {
+        if let Some(b) = equipment::by_link(&tx, &r.link_id)? {
             if b.updated_at.timestamp() == r.updated_at.timestamp() {
-                bikes::set_link_synced_at(&tx, b.id, r.updated_at)?;
+                equipment::set_link_synced_at(&tx, b.id, r.updated_at)?;
             }
         }
     }
@@ -602,9 +604,9 @@ pub(crate) fn acknowledge(
 pub struct BikeConflict {
     pub kind: ReviewKind,
     pub activity: Activity,
-    /// Bike maintenance's bike, as a bike here; `None` for no bike or one
+    /// Equipment maintenance's bike, as a bike here; `None` for no bike or one
     /// not here (yet).
-    pub bikemaintenance_bike_id: Option<BikeId>,
+    pub bikemaintenance_bike_id: Option<EquipmentId>,
     /// Whether bike maintenance gave the activity a bike at all.
     pub bikemaintenance_has_bike: bool,
     pub bikemaintenance_set_at: DateTime<Utc>,
@@ -638,7 +640,7 @@ pub(crate) fn conflicts(conn: &Connection, athlete: AthleteId) -> Result<Vec<Bik
                 activity: activities::get(conn, id)?,
                 bikemaintenance_bike_id: peer_bike
                     .as_deref()
-                    .map(|link| bikes::by_link(conn, link))
+                    .map(|link| equipment::by_link(conn, link))
                     .transpose()?
                     .flatten()
                     .map(|b| b.id),
@@ -725,7 +727,7 @@ fn resolve_in(tx: &Connection, activity: ActivityId, keep: Keep, now: DateTime<U
         let bike = match peer_bike.as_deref() {
             None => None,
             Some(link) => Some(
-                bikes::by_link(tx, link)?
+                equipment::by_link(tx, link)?
                     .ok_or_else(|| {
                         ServiceError::Invalid(
                             "bike maintenance's bike is not here yet; accept it first".into(),
@@ -734,7 +736,7 @@ fn resolve_in(tx: &Connection, activity: ActivityId, keep: Keep, now: DateTime<U
                     .id,
             ),
         };
-        bikes::set_activity_bike(tx, activity, bike, BikeSetBy::User, now, false)?;
+        equipment::set_activity_bike(tx, activity, bike, EquipmentSetBy::User, now, false)?;
     }
     tx.execute(
         "UPDATE bike_link_activity SET synced_known = 1, synced_bike = ?2, force_send = ?3,
@@ -762,7 +764,7 @@ pub struct LinkCounts {
 pub(crate) fn counts(conn: &Connection, athlete: AthleteId) -> Result<LinkCounts> {
     Ok(LinkCounts {
         bikes_to_review: conn.query_row(
-            "SELECT COUNT(*) FROM bike WHERE athlete_id = ?1 AND review = 1",
+            "SELECT COUNT(*) FROM equipment WHERE athlete_id = ?1 AND review = 1",
             [athlete],
             |r| r.get(0),
         )?,
@@ -781,8 +783,8 @@ pub(crate) fn counts(conn: &Connection, athlete: AthleteId) -> Result<LinkCounts
     })
 }
 
-fn bike_to_review(conn: &Connection, athlete: AthleteId, id: BikeId) -> Result<Bike> {
-    let b = bikes::get(conn, id)?;
+fn bike_to_review(conn: &Connection, athlete: AthleteId, id: EquipmentId) -> Result<Equipment> {
+    let b = equipment::get(conn, id)?;
     if b.athlete_id != athlete || !b.review {
         return Err(ServiceError::Invalid(format!(
             "“{}” is not waiting for review",
@@ -793,17 +795,24 @@ fn bike_to_review(conn: &Connection, athlete: AthleteId, id: BikeId) -> Result<B
 }
 
 /// Keeps a bike from bike maintenance.
-pub(crate) fn accept(conn: &Connection, athlete: AthleteId, id: BikeId) -> Result<()> {
+pub(crate) fn accept(conn: &Connection, athlete: AthleteId, id: EquipmentId) -> Result<()> {
     bike_to_review(conn, athlete, id)?;
-    Ok(bikes::set_review(conn, id, false)?)
+    Ok(equipment::set_review(conn, id, false)?)
 }
 
 /// Takes a bike from bike maintenance as `into`, a bike of Harrier's not
 /// yet linked, which gets its rides and link id and sends its own details.
-pub(crate) fn merge(conn: &Connection, athlete: AthleteId, id: BikeId, into: BikeId) -> Result<()> {
+pub(crate) fn merge(
+    conn: &Connection,
+    athlete: AthleteId,
+    id: EquipmentId,
+    into: EquipmentId,
+) -> Result<()> {
     let incoming = bike_to_review(conn, athlete, id)?;
-    let target = bikes::get(conn, into)?;
-    if target.athlete_id != athlete || target.review || bikes::link_synced_at(conn, into)?.is_some()
+    let target = equipment::get(conn, into)?;
+    if target.athlete_id != athlete
+        || target.review
+        || equipment::link_synced_at(conn, into)?.is_some()
     {
         return Err(ServiceError::Invalid(
             "merge into one of your bikes that is not yet linked to bike maintenance".into(),
@@ -814,10 +823,10 @@ pub(crate) fn merge(conn: &Connection, athlete: AthleteId, id: BikeId, into: Bik
         "UPDATE activity SET bike_id = ?2 WHERE bike_id = ?1",
         params![id, into],
     )?;
-    bikes::delete(&tx, id)?;
-    bikes::set_link_id(&tx, into, &incoming.link_id)?;
+    equipment::delete(&tx, id)?;
+    equipment::set_link_id(&tx, into, &incoming.link_id)?;
     tx.execute(
-        "UPDATE bike SET updated_at = ?2 WHERE id = ?1",
+        "UPDATE equipment SET updated_at = ?2 WHERE id = ?1",
         params![into, Utc::now().timestamp()],
     )?;
     tx.commit()?;
@@ -826,7 +835,7 @@ pub(crate) fn merge(conn: &Connection, athlete: AthleteId, id: BikeId, into: Bik
 
 /// Deletes a bike from bike maintenance and remembers not to create it
 /// again; its rides here lose it without telling bike maintenance.
-pub(crate) fn dismiss(conn: &Connection, athlete: AthleteId, id: BikeId) -> Result<()> {
+pub(crate) fn dismiss(conn: &Connection, athlete: AthleteId, id: EquipmentId) -> Result<()> {
     let b = bike_to_review(conn, athlete, id)?;
     let tx = conn.unchecked_transaction()?;
     let rides: Vec<ActivityId> = tx
@@ -837,7 +846,7 @@ pub(crate) fn dismiss(conn: &Connection, athlete: AthleteId, id: BikeId) -> Resu
         bike_link::forget_agreement(&tx, ride)?;
     }
     bike_link::dismiss(&tx, &b.link_id, Utc::now())?;
-    bikes::delete(&tx, id)?;
+    equipment::delete(&tx, id)?;
     tx.commit()?;
     Ok(())
 }

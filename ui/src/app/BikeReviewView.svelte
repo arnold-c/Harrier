@@ -6,7 +6,7 @@
   import { onMount } from "svelte";
   import { api, errorMessage } from "../api/client";
   import type { BikeConflict, Keep } from "../api/client";
-  import { bikeName, restoreBikes } from "../lib/bikes.svelte";
+  import { equipmentName, restoreEquipment } from "../lib/equipment.svelte";
   import { activityTime, duration } from "../lib/format";
   import { activitySportColour } from "../lib/sports.svelte";
   import SplitView from "../layout/SplitView.svelte";
@@ -31,7 +31,7 @@
 
   async function load() {
     try {
-      await restoreBikes();
+      await restoreEquipment();
       conflicts = await api.bikeConflicts();
       error = null;
     } catch (e) {
@@ -62,10 +62,10 @@
     if (next) current = next.activity.id;
   }
 
-  const harriers = (c: BikeConflict) => bikeName(c.activity.bike_id) ?? "No bike";
+  const harriers = (c: BikeConflict) => equipmentName(c.activity.bike_id) ?? "No bike";
   const theirs = (c: BikeConflict) =>
     c.bikemaintenance_bike_id !== null
-      ? (bikeName(c.bikemaintenance_bike_id) ?? "a removed bike")
+      ? (equipmentName(c.bikemaintenance_bike_id) ?? "a removed bike")
       : c.bikemaintenance_has_bike
         ? "a bike not here yet"
         : "No bike";

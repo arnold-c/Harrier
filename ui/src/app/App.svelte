@@ -44,7 +44,7 @@
   import { loadTileDefaults } from "../layout/tile-defaults";
   import { restoreAppearance } from "../lib/appearance";
   import { restoreSports } from "../lib/sports.svelte";
-  import { restoreBikes } from "../lib/bikes.svelte";
+  import { restoreEquipment } from "../lib/equipment.svelte";
   import { FONT_STEPS, fontScale, restoreDisplay, restoreUnits, setFontScale, setUnits, setZoom, stepFrom, zoom } from "../lib/display";
   import { get } from "svelte/store";
   import type { Tab } from "../state/context";
@@ -159,7 +159,7 @@
       api.metricInfos().then((m) => metricInfos.set(m));
       api.segmentsList().then((s) => (allSegments = s)).catch(() => {});
       api.bikeLinkStatus().then((s) => (bikeConflicts = s.counts.conflicts + s.counts.proposals)).catch(() => {});
-      restoreBikes().catch(() => {});
+      restoreEquipment().catch(() => {});
     }
   });
 
@@ -205,7 +205,7 @@
     restoreDisplay().catch(() => {});
     restoreAppearance().catch(() => {});
     restoreSports().catch(() => {});
-    restoreBikes().catch(() => {});
+    restoreEquipment().catch(() => {});
     loadTileDefaults().catch(() => {});
     // `?activity=<id>` (as bike maintenance links to an activity) opens it.
     const linked = Number(new URLSearchParams(location.search).get("activity"));

@@ -18,7 +18,7 @@ use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 
 use chrono::{DateTime, Duration, Utc};
-use harrier_core::{ActivityId, BikeId};
+use harrier_core::{ActivityId, EquipmentId};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -365,17 +365,17 @@ impl Library {
     }
 
     /// Keeps a bike from bike maintenance.
-    pub fn accept_bike(&self, id: BikeId) -> Result<()> {
+    pub fn accept_equipment(&self, id: EquipmentId) -> Result<()> {
         records::accept(&self.conn(), self.athlete(), id)
     }
 
     /// Takes a bike from bike maintenance as one of the rider's own.
-    pub fn merge_bike(&self, id: BikeId, into: BikeId) -> Result<()> {
+    pub fn merge_equipment(&self, id: EquipmentId, into: EquipmentId) -> Result<()> {
         records::merge(&self.conn(), self.athlete(), id, into)
     }
 
     /// Deletes a bike from bike maintenance, not to be created again.
-    pub fn dismiss_bike(&self, id: BikeId) -> Result<()> {
+    pub fn dismiss_equipment(&self, id: EquipmentId) -> Result<()> {
         records::dismiss(&self.conn(), self.athlete(), id)
     }
 }

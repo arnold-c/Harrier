@@ -4,9 +4,9 @@
 //! import, so sample `i` of every channel is `i` seconds after the start.
 
 pub mod activity;
-pub mod bike;
 pub mod calendar;
 pub mod channel;
+pub mod equipment;
 pub mod geo;
 pub mod group;
 pub mod profile;
@@ -19,8 +19,8 @@ pub mod swim;
 pub mod units;
 
 pub use activity::{Activity, ActivityId, AthleteId, Lap, NewActivity};
-pub use bike::{Bike, BikeId, BikeRule, BikeSetBy, RuleKind};
 pub use channel::{Channel, FieldInfo, StreamKey};
+pub use equipment::{Equipment, EquipmentId, EquipmentRule, EquipmentSetBy, RuleKind};
 pub use group::{ActivityGroup, ActivityPart, GroupId, GroupMember, MemberRole};
 pub use profile::{
     Athlete, BodyMetric, DerivedRef, Profile, Threshold, ThresholdKind, ZoneBound, ZoneKind,

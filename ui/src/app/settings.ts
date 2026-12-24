@@ -6,7 +6,7 @@ export const SETTINGS_TABS = [
   { id: "general", label: "General" },
   { id: "appearance", label: "Appearance" },
   { id: "sports", label: "Sports" },
-  { id: "bikes", label: "Bikes" },
+  { id: "equipment", label: "Equipment" },
   { id: "library", label: "Library" },
   { id: "import", label: "Import" },
   { id: "data", label: "Data handling" },

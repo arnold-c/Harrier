@@ -11,9 +11,9 @@
   import ColourThemes from "./ColourThemes.svelte";
   import AutoImportSettings from "./AutoImportSettings.svelte";
   import BikeLinkSettings from "./BikeLinkSettings.svelte";
-  import BikeSettings from "./BikeSettings.svelte";
   import ChartScripts from "./ChartScripts.svelte";
   import CustomMetrics from "./CustomMetrics.svelte";
+  import EquipmentSettings from "./EquipmentSettings.svelte";
   import FoodTrackerSettings from "./FoodTrackerSettings.svelte";
   import GarminSettings from "./GarminSettings.svelte";
   import GeneralSettings from "./GeneralSettings.svelte";
@@ -38,7 +38,7 @@
     general: [GeneralSettings, UnitSettings],
     appearance: [AppearanceSettings, ColourThemes],
     sports: [SportSettings],
-    bikes: [BikeSettings, BikeLinkSettings],
+    equipment: [EquipmentSettings, BikeLinkSettings],
     library: [LibrarySettings],
     import: [AutoImportSettings, GarminSettings, FoodTrackerSettings, MatchSettings],
     // How recordings become an activity's data, wherever they came from:

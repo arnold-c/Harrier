@@ -12,7 +12,7 @@
   import { WORKOUT_ZONES, subSportKey, subSportLabel, toKg } from "../../lib/format";
   import { notify } from "../../lib/ask";
   import { activitySportKey, pickableSports, sports, subSportsOf } from "../../lib/sports.svelte";
-  import { bikes } from "../../lib/bikes.svelte";
+  import { equipment } from "../../lib/equipment.svelte";
   import { bumpData, units } from "../../state/context";
 
   let { activities, onclose }: { activities: Activity[]; onclose: () => void } = $props();
@@ -141,7 +141,7 @@
       <label class="tick" title="For the bike rides among them"><input type="checkbox" bind:checked={on.bike} disabled={rides.length === 0} /> Bike</label>
       <select bind:value={bike} disabled={!on.bike} aria-label="Bike">
         <option value="">None</option>
-        {#each bikes.all as b (b.id)}<option value={String(b.id)}>{b.name}</option>{/each}
+        {#each equipment.all as b (b.id)}<option value={String(b.id)}>{b.name}</option>{/each}
       </select>
 
       <label class="tick"><input type="checkbox" bind:checked={on.code} /> Workout code</label>

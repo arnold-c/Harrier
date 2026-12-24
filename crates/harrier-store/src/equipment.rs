@@ -1,17 +1,19 @@
-//! Bikes, their dated rules, and the bike each activity was ridden on.
+//! Equipment, its dated rules, and the bike each activity was ridden on.
 //! Times are stored as unix seconds.
 
 use chrono::{DateTime, Utc};
-use harrier_core::{ActivityId, AthleteId, Bike, BikeId, BikeRule, BikeSetBy, RuleKind};
+use harrier_core::{
+    ActivityId, AthleteId, Equipment, EquipmentId, EquipmentRule, EquipmentSetBy, RuleKind,
+};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::{Result, StoreError};
 
-const BIKE_COLUMNS: &str = "id, athlete_id, link_id, name, bike_type, purchased_at, retired_at, \
+const EQUIPMENT_COLUMNS: &str = "id, athlete_id, link_id, name, equipment_type, purchased_at, retired_at, \
     created_at, updated_at, review";
-const RULE_COLUMNS: &str = "id, bike_id, kind, value, valid_from, valid_until, created_at";
+const RULE_COLUMNS: &str = "id, equipment_id, kind, value, valid_from, valid_until, created_at";
 
 fn time(seconds: i64) -> DateTime<Utc> {
     DateTime::from_timestamp(seconds, 0).unwrap_or_default()
@@ -21,13 +23,13 @@ fn optional_time(seconds: Option<i64>) -> Option<DateTime<Utc>> {
     seconds.map(time)
 }
 
-fn bike_from_row(row: &Row) -> rusqlite::Result<Bike> {
-    Ok(Bike {
+fn equipment_from_row(row: &Row) -> rusqlite::Result<Equipment> {
+    Ok(Equipment {
         id: row.get(0)?,
         athlete_id: row.get(1)?,
         link_id: row.get(2)?,
         name: row.get(3)?,
-        bike_type: row.get(4)?,
+        equipment_type: row.get(4)?,
         purchased_at: optional_time(row.get(5)?),
         retired_at: optional_time(row.get(6)?),
         created_at: time(row.get(7)?),
@@ -36,88 +38,88 @@ fn bike_from_row(row: &Row) -> rusqlite::Result<Bike> {
     })
 }
 
-/// A bike's details as the rider edits them.
+/// An item's details as the athlete edits them.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
 #[serde(default)]
-pub struct BikeInput {
+pub struct EquipmentInput {
     pub name: String,
-    pub bike_type: String,
+    pub equipment_type: String,
     pub purchased_at: Option<DateTime<Utc>>,
     pub retired_at: Option<DateTime<Utc>>,
 }
 
-impl BikeInput {
+impl EquipmentInput {
     /// The input tidied: trimmed, a lowercase type, and checked.
-    pub fn tidy(&self) -> Result<BikeInput> {
+    pub fn tidy(&self) -> Result<EquipmentInput> {
         let name = self.name.trim().to_string();
         if name.is_empty() {
-            return Err(StoreError::Invalid("enter the bike's name".into()));
+            return Err(StoreError::Invalid("enter the item's name".into()));
         }
         if let (Some(bought), Some(retired)) = (self.purchased_at, self.retired_at) {
             if retired < bought {
                 return Err(StoreError::Invalid(
-                    "a bike cannot be retired before it was bought".into(),
+                    "an item cannot be retired before it was bought".into(),
                 ));
             }
         }
-        Ok(BikeInput {
+        Ok(EquipmentInput {
             name,
-            bike_type: self.bike_type.trim().to_lowercase(),
+            equipment_type: self.equipment_type.trim().to_lowercase(),
             ..self.clone()
         })
     }
 }
 
-/// The athlete's bikes, by name.
-pub fn list(conn: &Connection, athlete: AthleteId) -> Result<Vec<Bike>> {
-    let bikes = conn
+/// The athlete's equipment, by name.
+pub fn list(conn: &Connection, athlete: AthleteId) -> Result<Vec<Equipment>> {
+    let items = conn
         .prepare(&format!(
-            "SELECT {BIKE_COLUMNS} FROM bike WHERE athlete_id = ?1 ORDER BY name COLLATE NOCASE, id"
+            "SELECT {EQUIPMENT_COLUMNS} FROM equipment WHERE athlete_id = ?1 ORDER BY name COLLATE NOCASE, id"
         ))?
-        .query_map([athlete], bike_from_row)?
+        .query_map([athlete], equipment_from_row)?
         .collect::<rusqlite::Result<_>>()?;
-    Ok(bikes)
+    Ok(items)
 }
 
-pub fn get(conn: &Connection, id: BikeId) -> Result<Bike> {
+pub fn get(conn: &Connection, id: EquipmentId) -> Result<Equipment> {
     conn.query_row(
-        &format!("SELECT {BIKE_COLUMNS} FROM bike WHERE id = ?1"),
+        &format!("SELECT {EQUIPMENT_COLUMNS} FROM equipment WHERE id = ?1"),
         [id],
-        bike_from_row,
+        equipment_from_row,
     )
     .optional()?
-    .ok_or_else(|| StoreError::NotFound(format!("bike {id}")))
+    .ok_or_else(|| StoreError::NotFound(format!("equipment {id}")))
 }
 
-pub fn by_link(conn: &Connection, link_id: &str) -> Result<Option<Bike>> {
+pub fn by_link(conn: &Connection, link_id: &str) -> Result<Option<Equipment>> {
     Ok(conn
         .query_row(
-            &format!("SELECT {BIKE_COLUMNS} FROM bike WHERE link_id = ?1"),
+            &format!("SELECT {EQUIPMENT_COLUMNS} FROM equipment WHERE link_id = ?1"),
             [link_id],
-            bike_from_row,
+            equipment_from_row,
         )
         .optional()?)
 }
 
-/// Adds a bike with tidied `input`, as `created_at` and last changed then.
+/// Adds an item with tidied `input`, as `created_at` and last changed then.
 pub fn insert(
     conn: &Connection,
     athlete: AthleteId,
-    input: &BikeInput,
+    input: &EquipmentInput,
     link_id: &str,
     review: bool,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
-) -> Result<BikeId> {
+) -> Result<EquipmentId> {
     conn.execute(
-        "INSERT INTO bike (athlete_id, link_id, name, bike_type, purchased_at, retired_at,
+        "INSERT INTO equipment (athlete_id, link_id, name, equipment_type, purchased_at, retired_at,
            created_at, updated_at, review)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             athlete,
             link_id,
             input.name,
-            input.bike_type,
+            input.equipment_type,
             input.purchased_at.map(|t| t.timestamp()),
             input.retired_at.map(|t| t.timestamp()),
             created_at.timestamp(),
@@ -128,75 +130,76 @@ pub fn insert(
     Ok(conn.last_insert_rowid())
 }
 
-/// Replaces a bike's details with tidied `input`, changed at `updated_at`.
+/// Replaces an item's details with tidied `input`, changed at `updated_at`.
 pub fn update(
     conn: &Connection,
-    id: BikeId,
-    input: &BikeInput,
+    id: EquipmentId,
+    input: &EquipmentInput,
     updated_at: DateTime<Utc>,
 ) -> Result<()> {
     let changed = conn.execute(
-        "UPDATE bike SET name = ?2, bike_type = ?3, purchased_at = ?4, retired_at = ?5,
+        "UPDATE equipment SET name = ?2, equipment_type = ?3, purchased_at = ?4, retired_at = ?5,
            updated_at = ?6 WHERE id = ?1",
         params![
             id,
             input.name,
-            input.bike_type,
+            input.equipment_type,
             input.purchased_at.map(|t| t.timestamp()),
             input.retired_at.map(|t| t.timestamp()),
             updated_at.timestamp(),
         ],
     )?;
     if changed == 0 {
-        return Err(StoreError::NotFound(format!("bike {id}")));
+        return Err(StoreError::NotFound(format!("equipment {id}")));
     }
     Ok(())
 }
 
-pub fn delete(conn: &Connection, id: BikeId) -> Result<()> {
-    conn.execute("DELETE FROM bike WHERE id = ?1", [id])?;
+pub fn delete(conn: &Connection, id: EquipmentId) -> Result<()> {
+    conn.execute("DELETE FROM equipment WHERE id = ?1", [id])?;
     Ok(())
 }
 
-pub fn set_review(conn: &Connection, id: BikeId, review: bool) -> Result<()> {
+pub fn set_review(conn: &Connection, id: EquipmentId, review: bool) -> Result<()> {
     conn.execute(
-        "UPDATE bike SET review = ?2 WHERE id = ?1",
+        "UPDATE equipment SET review = ?2 WHERE id = ?1",
         params![id, review],
     )?;
     Ok(())
 }
 
-pub fn set_link_id(conn: &Connection, id: BikeId, link_id: &str) -> Result<()> {
+pub fn set_link_id(conn: &Connection, id: EquipmentId, link_id: &str) -> Result<()> {
     conn.execute(
-        "UPDATE bike SET link_id = ?2 WHERE id = ?1",
+        "UPDATE equipment SET link_id = ?2 WHERE id = ?1",
         params![id, link_id],
     )?;
     Ok(())
 }
 
-/// When the bike's details were last sent to or taken from bike
+/// When the item's details were last sent to or taken from bike
 /// maintenance; `None` if never.
-pub fn link_synced_at(conn: &Connection, id: BikeId) -> Result<Option<DateTime<Utc>>> {
-    let at: Option<i64> =
-        conn.query_row("SELECT link_synced_at FROM bike WHERE id = ?1", [id], |r| {
-            r.get(0)
-        })?;
+pub fn link_synced_at(conn: &Connection, id: EquipmentId) -> Result<Option<DateTime<Utc>>> {
+    let at: Option<i64> = conn.query_row(
+        "SELECT link_synced_at FROM equipment WHERE id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
     Ok(optional_time(at))
 }
 
-pub fn set_link_synced_at(conn: &Connection, id: BikeId, at: DateTime<Utc>) -> Result<()> {
+pub fn set_link_synced_at(conn: &Connection, id: EquipmentId, at: DateTime<Utc>) -> Result<()> {
     conn.execute(
-        "UPDATE bike SET link_synced_at = ?2 WHERE id = ?1",
+        "UPDATE equipment SET link_synced_at = ?2 WHERE id = ?1",
         params![id, at.timestamp()],
     )?;
     Ok(())
 }
 
-fn rule_from_row(row: &Row) -> rusqlite::Result<(BikeRule, String)> {
+fn rule_from_row(row: &Row) -> rusqlite::Result<(EquipmentRule, String)> {
     Ok((
-        BikeRule {
+        EquipmentRule {
             id: row.get(0)?,
-            bike_id: row.get(1)?,
+            equipment_id: row.get(1)?,
             kind: RuleKind::Device,
             value: row.get(3)?,
             valid_from: optional_time(row.get(4)?),
@@ -211,10 +214,10 @@ fn rules_where<P: rusqlite::Params>(
     conn: &Connection,
     condition: &str,
     p: P,
-) -> Result<Vec<BikeRule>> {
+) -> Result<Vec<EquipmentRule>> {
     let rows = conn
         .prepare(&format!(
-            "SELECT {RULE_COLUMNS} FROM bike_rule WHERE {condition}
+            "SELECT {RULE_COLUMNS} FROM equipment_rule WHERE {condition}
              ORDER BY COALESCE(valid_from, 0), kind, value, id"
         ))?
         .query_map(p, rule_from_row)?
@@ -227,16 +230,16 @@ fn rules_where<P: rusqlite::Params>(
         .collect()
 }
 
-/// A bike's rules, earliest first.
-pub fn rules(conn: &Connection, bike: BikeId) -> Result<Vec<BikeRule>> {
-    rules_where(conn, "bike_id = ?1", [bike])
+/// An item's rules, earliest first.
+pub fn rules(conn: &Connection, item: EquipmentId) -> Result<Vec<EquipmentRule>> {
+    rules_where(conn, "equipment_id = ?1", [item])
 }
 
-/// Every rule of the athlete's bikes.
-pub fn all_rules(conn: &Connection, athlete: AthleteId) -> Result<Vec<BikeRule>> {
+/// Every rule of the athlete's equipment.
+pub fn all_rules(conn: &Connection, athlete: AthleteId) -> Result<Vec<EquipmentRule>> {
     rules_where(
         conn,
-        "bike_id IN (SELECT id FROM bike WHERE athlete_id = ?1)",
+        "equipment_id IN (SELECT id FROM equipment WHERE athlete_id = ?1)",
         [athlete],
     )
 }
@@ -277,15 +280,15 @@ impl RuleInput {
 
 pub fn insert_rule(
     conn: &Connection,
-    bike: BikeId,
+    item: EquipmentId,
     input: &RuleInput,
     now: DateTime<Utc>,
-) -> Result<BikeRule> {
+) -> Result<EquipmentRule> {
     conn.execute(
-        "INSERT INTO bike_rule (bike_id, kind, value, valid_from, valid_until, created_at)
+        "INSERT INTO equipment_rule (equipment_id, kind, value, valid_from, valid_until, created_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         params![
-            bike,
+            item,
             input.kind.as_str(),
             input.value()?,
             input.valid_from.map(|t| t.timestamp()),
@@ -296,15 +299,15 @@ pub fn insert_rule(
     rule(conn, conn.last_insert_rowid())
 }
 
-pub fn rule(conn: &Connection, id: i64) -> Result<BikeRule> {
+pub fn rule(conn: &Connection, id: i64) -> Result<EquipmentRule> {
     rules_where(conn, "id = ?1", [id])?
         .pop()
-        .ok_or_else(|| StoreError::NotFound(format!("bike rule {id}")))
+        .ok_or_else(|| StoreError::NotFound(format!("equipment rule {id}")))
 }
 
-pub fn update_rule(conn: &Connection, id: i64, input: &RuleInput) -> Result<BikeRule> {
+pub fn update_rule(conn: &Connection, id: i64, input: &RuleInput) -> Result<EquipmentRule> {
     let changed = conn.execute(
-        "UPDATE bike_rule SET kind = ?2, value = ?3, valid_from = ?4, valid_until = ?5
+        "UPDATE equipment_rule SET kind = ?2, value = ?3, valid_from = ?4, valid_until = ?5
          WHERE id = ?1",
         params![
             id,
@@ -315,26 +318,26 @@ pub fn update_rule(conn: &Connection, id: i64, input: &RuleInput) -> Result<Bike
         ],
     )?;
     if changed == 0 {
-        return Err(StoreError::NotFound(format!("bike rule {id}")));
+        return Err(StoreError::NotFound(format!("equipment rule {id}")));
     }
     rule(conn, id)
 }
 
 pub fn delete_rule(conn: &Connection, id: i64) -> Result<()> {
-    conn.execute("DELETE FROM bike_rule WHERE id = ?1", [id])?;
+    conn.execute("DELETE FROM equipment_rule WHERE id = ?1", [id])?;
     Ok(())
 }
 
 /// An activity's bike with when and by what it was set.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BikeState {
-    pub bike_id: Option<BikeId>,
+    pub bike_id: Option<EquipmentId>,
     pub set_at: Option<DateTime<Utc>>,
-    pub set_by: Option<BikeSetBy>,
+    pub set_by: Option<EquipmentSetBy>,
 }
 
 pub fn bike_state(conn: &Connection, activity: ActivityId) -> Result<BikeState> {
-    let (bike_id, set_at, set_by): (Option<BikeId>, Option<i64>, Option<String>) = conn
+    let (bike_id, set_at, set_by): (Option<EquipmentId>, Option<i64>, Option<String>) = conn
         .query_row(
             "SELECT bike_id, bike_set_at, bike_set_by FROM activity WHERE id = ?1",
             [activity],
@@ -355,8 +358,8 @@ pub fn bike_state(conn: &Connection, activity: ActivityId) -> Result<BikeState> 
 pub fn set_activity_bike(
     conn: &Connection,
     activity: ActivityId,
-    bike: Option<BikeId>,
-    by: BikeSetBy,
+    bike: Option<EquipmentId>,
+    by: EquipmentSetBy,
     at: DateTime<Utc>,
     only_unassigned: bool,
 ) -> Result<bool> {
@@ -426,11 +429,11 @@ mod tests {
     }
 
     #[test]
-    fn keeps_bikes_and_rules() {
+    fn keeps_equipment_and_rules() {
         let conn = crate::open_in_memory().unwrap();
-        let input = BikeInput {
+        let input = EquipmentInput {
             name: " Druid ".into(),
-            bike_type: "Mountain".into(),
+            equipment_type: "Mountain".into(),
             purchased_at: Some(at("2025-03-01T00:00:00Z")),
             retired_at: None,
         }
@@ -440,7 +443,7 @@ mod tests {
         let id = insert(&conn, 1, &input, "link-1", false, now, now).unwrap();
         let bike = get(&conn, id).unwrap();
         assert_eq!(
-            (bike.name.as_str(), bike.bike_type.as_str()),
+            (bike.name.as_str(), bike.equipment_type.as_str()),
             ("Druid", "mountain")
         );
         assert_eq!(by_link(&conn, "link-1").unwrap(), Some(bike.clone()));
@@ -465,12 +468,12 @@ mod tests {
         delete(&conn, id).unwrap();
         assert!(
             all_rules(&conn, 1).unwrap().is_empty(),
-            "rules go with the bike"
+            "rules go with the item"
         );
         assert!(
-            BikeInput {
+            EquipmentInput {
                 name: " ".into(),
-                ..BikeInput::default()
+                ..EquipmentInput::default()
             }
             .tidy()
             .is_err()
@@ -481,9 +484,9 @@ mod tests {
     fn carries_a_bike_to_an_activity_standing_in_for_another() {
         let conn = crate::open_in_memory().unwrap();
         let now = at("2026-01-01T00:00:00Z");
-        let input = BikeInput {
+        let input = EquipmentInput {
             name: "Druid".into(),
-            ..BikeInput::default()
+            ..EquipmentInput::default()
         };
         let bike = insert(&conn, 1, &input, "link-1", false, now, now).unwrap();
         let ride = |hash: &str| {
@@ -492,7 +495,7 @@ mod tests {
             activities::insert(&conn, &a).unwrap()
         };
         let (old, new) = (ride("old"), ride("new"));
-        set_activity_bike(&conn, old, Some(bike), BikeSetBy::User, now, false).unwrap();
+        set_activity_bike(&conn, old, Some(bike), EquipmentSetBy::User, now, false).unwrap();
         conn.execute(
             "INSERT INTO bike_link_activity (activity_id, peer_id, synced_known, synced_bike)
              VALUES (?1, 'bm-1', 1, 'link-1')",
@@ -502,7 +505,7 @@ mod tests {
         carry_bike(&conn, old, new).unwrap();
         let state = bike_state(&conn, new).unwrap();
         assert_eq!(state.bike_id, Some(bike));
-        assert_eq!(state.set_by, Some(BikeSetBy::User));
+        assert_eq!(state.set_by, Some(EquipmentSetBy::User));
         let peer: String = conn
             .query_row(
                 "SELECT peer_id FROM bike_link_activity WHERE activity_id = ?1",
@@ -513,6 +516,6 @@ mod tests {
         assert_eq!(peer, "bm-1");
         assert_eq!(activities::get(&conn, new).unwrap().bike_id, Some(bike));
         // Unassigned only when asked.
-        assert!(!set_activity_bike(&conn, new, None, BikeSetBy::Rule, now, true).unwrap());
+        assert!(!set_activity_bike(&conn, new, None, EquipmentSetBy::Rule, now, true).unwrap());
     }
 }

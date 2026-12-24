@@ -1,43 +1,7 @@
-// Bikes and the bike maintenance link, as pure functions: which bikes an
-// activity can be given, what a rule claims, and how the link's two
-// directions stand. `bikes.svelte.ts` holds the bikes the app shows.
+// The bike maintenance link, as pure functions: how its two directions
+// stand and how each app takes changes.
 
-import type { Bike, BikeRule, Direction } from "../api/bindings";
-import { subSportLabel } from "./format";
-
-/** Whether a bike was ridden at `iso`: bought by then and not yet retired. */
-export function bikeActiveAt(bike: Pick<Bike, "purchased_at" | "retired_at">, iso: string): boolean {
-  const at = Date.parse(iso);
-  return (!bike.purchased_at || at >= Date.parse(bike.purchased_at)) && (!bike.retired_at || at < Date.parse(bike.retired_at));
-}
-
-/** The bikes an activity at `iso` can be given, and its current one whatever its dates. */
-export function bikesFor(bikes: readonly Bike[], iso: string, current?: number | null): Bike[] {
-  return bikes.filter((b) => b.id === current || bikeActiveAt(b, iso));
-}
-
-/** `device Edge 840` or `sub-sport Indoor cycling`. */
-export function ruleLabel(rule: Pick<BikeRule, "kind" | "value">): string {
-  return rule.kind === "device" ? `device ${rule.value}` : `sub-sport ${subSportLabel(rule.value)}`;
-}
-
-/** Whether a rule still claims activities after `now`. */
-export function ruleCurrent(rule: Pick<BikeRule, "valid_until">, now: Date = new Date()): boolean {
-  return rule.valid_until === null || Date.parse(rule.valid_until) > now.getTime();
-}
-
-/** A local date for a date input, from an instant; empty for none. */
-export function dateInput(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-/** The instant a date input's local day starts; null for none. */
-export function fromDateInput(value: string): string | null {
-  return value ? new Date(`${value}T00:00`).toISOString() : null;
-}
+import type { Direction } from "../api/bindings";
 
 export const APP_NAMES: Record<string, string> = { harrier: "Harrier", bikemaintenance: "Bike maintenance" };
 

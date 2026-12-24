@@ -6,19 +6,19 @@
   // dismiss.
   import { onMount } from "svelte";
   import { api } from "../../api/client";
-  import type { Bike, BikeInput, BikeRuleValues } from "../../api/client";
+  import type { Equipment, EquipmentInput, EquipmentRuleValues } from "../../api/client";
   import { askConfirm } from "../../lib/ask";
-  import { dateInput, fromDateInput } from "../../lib/bikes";
-  import { bikes, restoreBikes } from "../../lib/bikes.svelte";
+  import { dateInput, fromDateInput } from "../../lib/equipment";
+  import { equipment, restoreEquipment } from "../../lib/equipment.svelte";
   import { subSportLabel } from "../../lib/format";
   import { SUB_SPORTS } from "../../lib/sports.svelte";
   import { bumpData } from "../../state/context";
-  import BikeRulesEditor from "./BikeRulesEditor.svelte";
+  import EquipmentRulesEditor from "./EquipmentRulesEditor.svelte";
   import { Feedback } from "./feedback.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
 
   const feedback = new Feedback();
-  let values = $state<BikeRuleValues>({ devices: [], sub_sports: [] });
+  let values = $state<EquipmentRuleValues>({ devices: [], sub_sports: [] });
   let open = $state<Record<number, boolean>>({});
   let mergeInto = $state<Record<number, string>>({});
   let newName = $state("");
@@ -27,27 +27,27 @@
 
   onMount(() => {
     feedback.run(async () => {
-      await restoreBikes();
-      values = await api.bikeRuleValues();
+      await restoreEquipment();
+      values = await api.equipmentRuleValues();
     });
   });
 
-  const own = $derived(bikes.all.filter((b) => !b.review));
+  const own = $derived(equipment.all.filter((b) => !b.review));
   const read = (e: Event) => (e.target as HTMLInputElement).value;
-  const input = (b: Bike): BikeInput => ({
+  const input = (b: Equipment): EquipmentInput => ({
     name: b.name,
-    bike_type: b.bike_type,
+    equipment_type: b.equipment_type,
     purchased_at: b.purchased_at,
     retired_at: b.retired_at,
   });
 
   /** Saves a change to a bike; rides outside its new dates lose it. */
-  function change(b: Bike, update: Partial<BikeInput>) {
+  function change(b: Equipment, update: Partial<EquipmentInput>) {
     feedback.run(async () => {
       try {
-        await api.updateBike(b.id, { ...input(b), ...update });
+        await api.updateEquipment(b.id, { ...input(b), ...update });
       } finally {
-        await restoreBikes();
+        await restoreEquipment();
       }
       bumpData();
     }, "Saved.");
@@ -56,20 +56,20 @@
   function add() {
     if (!newName.trim()) return;
     feedback.run(async () => {
-      await api.createBike({ name: newName, bike_type: newType, purchased_at: fromDateInput(newBought), retired_at: null });
+      await api.createEquipment({ name: newName, equipment_type: newType, purchased_at: fromDateInput(newBought), retired_at: null });
       newName = "";
       newType = "";
       newBought = "";
-      await restoreBikes();
+      await restoreEquipment();
     }, "Bike added.");
   }
 
-  async function remove(b: Bike) {
+  async function remove(b: Equipment) {
     const ask = `Delete “${b.name}”? Its rides lose it here; bike maintenance keeps its own copy, and the link will not bring it back.`;
     if (!(await askConfirm(ask, { action: "Delete", danger: true }))) return;
     feedback.run(async () => {
-      await api.deleteBike(b.id);
-      await restoreBikes();
+      await api.deleteEquipment(b.id);
+      await restoreEquipment();
       bumpData();
     }, "Bike deleted.");
   }
@@ -77,18 +77,18 @@
   const review = (f: () => Promise<unknown>, ok: string) =>
     feedback.run(async () => {
       await f();
-      await restoreBikes();
+      await restoreEquipment();
       bumpData();
     }, ok);
 
-  async function dismiss(b: Bike) {
+  async function dismiss(b: Equipment) {
     if (!(await askConfirm(`Dismiss “${b.name}”? It is deleted here and not created again; bike maintenance keeps it.`, { action: "Dismiss" }))) return;
-    review(() => api.dismissBike(b.id), "Bike dismissed.");
+    review(() => api.dismissEquipment(b.id), "Bike dismissed.");
   }
 
   function apply() {
     feedback.run(async () => {
-      const n = await api.applyBikeRules();
+      const n = await api.applyEquipmentRules();
       feedback.message = n === 0 ? "No unassigned rides match a rule." : `Gave ${n} ${n === 1 ? "ride" : "rides"} a bike.`;
       if (n > 0) bumpData();
     });
@@ -110,24 +110,24 @@
     <tr><th>Bike</th><th>Type</th><th>Bought</th><th>Retired</th><th></th></tr>
   </thead>
   <tbody>
-    {#each bikes.all as b (b.id)}
+    {#each equipment.all as b (b.id)}
       <tr>
         <td>
           <input class="name" aria-label={`Name of ${b.name}`} value={b.name} onchange={(e) => change(b, { name: read(e) })} />
           {#if b.review}<span class="chip review" title="From bike maintenance: accept, merge or dismiss">To review</span>{/if}
         </td>
-        <td><input class="type" aria-label={`Type of ${b.name}`} list="bike-types" value={b.bike_type} onchange={(e) => change(b, { bike_type: read(e) })} /></td>
+        <td><input class="type" aria-label={`Type of ${b.name}`} list="bike-types" value={b.equipment_type} onchange={(e) => change(b, { equipment_type: read(e) })} /></td>
         <td><input type="date" aria-label={`When ${b.name} was bought`} value={dateInput(b.purchased_at)} onchange={(e) => change(b, { purchased_at: fromDateInput(read(e)) })} /></td>
         <td><input type="date" aria-label={`When ${b.name} was retired`} value={dateInput(b.retired_at)} onchange={(e) => change(b, { retired_at: fromDateInput(read(e)) })} /></td>
         <td class="actions">
           {#if b.review}
-            <button onclick={() => review(() => api.acceptBike(b.id), `Accepted ${b.name}.`)}>Accept</button>
+            <button onclick={() => review(() => api.acceptEquipment(b.id), `Accepted ${b.name}.`)}>Accept</button>
             {#if own.length}
               <select aria-label="Merge into" bind:value={mergeInto[b.id]}>
                 <option value="">Merge into…</option>
                 {#each own as o (o.id)}<option value={String(o.id)}>{o.name}</option>{/each}
               </select>
-              <button disabled={!mergeInto[b.id]} onclick={() => review(() => api.mergeBike(b.id, Number(mergeInto[b.id])), `Merged ${b.name}.`)}>Merge</button>
+              <button disabled={!mergeInto[b.id]} onclick={() => review(() => api.mergeEquipment(b.id, Number(mergeInto[b.id])), `Merged ${b.name}.`)}>Merge</button>
             {/if}
             <button class="danger" onclick={() => dismiss(b)}>Dismiss…</button>
           {:else}
@@ -137,7 +137,7 @@
         </td>
       </tr>
       {#if open[b.id]}
-        <tr><td colspan="5"><BikeRulesEditor bike={b} {values} /></td></tr>
+        <tr><td colspan="5"><EquipmentRulesEditor item={b} {values} /></td></tr>
       {/if}
     {/each}
   </tbody>

@@ -6,7 +6,6 @@
 pub mod auto_import;
 pub mod backup;
 pub mod bike_link;
-pub mod bikes;
 pub mod body_csv;
 pub mod calendar;
 pub mod chart_scripts;
@@ -16,6 +15,7 @@ pub mod cron;
 mod custom;
 pub mod duplicates;
 pub mod edits;
+pub mod equipment;
 pub mod export;
 pub mod folder_roots;
 pub mod food_tracker;

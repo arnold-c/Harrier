@@ -1,0 +1,91 @@
+//! Equipment, its dated rules, and activities' equipment; see
+//! `harrier_service::equipment`. Changes nudge the bike maintenance link,
+//! which sends them at once unless it batches.
+
+use harrier_core::{ActivityId, Equipment, EquipmentId, EquipmentRule};
+use harrier_service::equipment::EquipmentRuleValues;
+use harrier_store::equipment::{EquipmentInput, RuleInput};
+
+use crate::{AppResult, Host};
+
+commands! {
+    /// The athlete's equipment, by name.
+    fn list_equipment(state: &Host) -> AppResult<Vec<Equipment>> {
+        Ok(state.lib.equipment()?)
+    }
+
+    /// Adds an item, unless one of the same name starts within a month.
+    fn create_equipment(state: &Host, equipment: EquipmentInput) -> AppResult<Equipment> {
+        let created = state.lib.create_equipment(&equipment)?;
+        state.equipment_changed();
+        Ok(created)
+    }
+
+    /// Changes an item; activities outside its new dates lose it.
+    fn update_equipment(state: &Host, id: EquipmentId, equipment: EquipmentInput) -> AppResult<Equipment> {
+        let updated = state.lib.update_equipment(id, &equipment)?;
+        state.equipment_changed();
+        Ok(updated)
+    }
+
+    /// Deletes an item; its activities lose it here only.
+    fn delete_equipment(state: &Host, id: EquipmentId) -> AppResult<()> {
+        Ok(state.lib.delete_equipment(id)?)
+    }
+
+    fn equipment_rules(state: &Host, equipment: EquipmentId) -> AppResult<Vec<EquipmentRule>> {
+        Ok(state.lib.equipment_rules(equipment)?)
+    }
+
+    fn create_equipment_rule(state: &Host, equipment: EquipmentId, rule: RuleInput) -> AppResult<EquipmentRule> {
+        Ok(state.lib.create_equipment_rule(equipment, &rule)?)
+    }
+
+    fn update_equipment_rule(state: &Host, id: i64, rule: RuleInput) -> AppResult<EquipmentRule> {
+        Ok(state.lib.update_equipment_rule(id, &rule)?)
+    }
+
+    fn delete_equipment_rule(state: &Host, id: i64) -> AppResult<()> {
+        Ok(state.lib.delete_equipment_rule(id)?)
+    }
+
+    /// The devices and sub-sports bike rides record, for rules.
+    fn equipment_rule_values(state: &Host) -> AppResult<EquipmentRuleValues> {
+        Ok(state.lib.equipment_rule_values()?)
+    }
+
+    /// Gives unassigned bike rides the bike their rules choose. Returns how
+    /// many were assigned.
+    fn apply_equipment_rules(state: &Host) -> AppResult<u32> {
+        let assigned = state.lib.apply_equipment_rules(None)?.len();
+        if assigned > 0 {
+            state.equipment_changed();
+        }
+        Ok(assigned as u32)
+    }
+
+    /// Sets the bike of activities (none with `null`), within its dates.
+    fn set_activity_bike(state: &Host, ids: Vec<ActivityId>, bike: Option<EquipmentId>) -> AppResult<()> {
+        state.lib.set_activity_bike(&ids, bike)?;
+        state.equipment_changed();
+        Ok(())
+    }
+
+    /// Keeps an item from bike maintenance.
+    fn accept_equipment(state: &Host, id: EquipmentId) -> AppResult<()> {
+        Ok(state.lib.accept_equipment(id)?)
+    }
+
+    /// Takes an item from bike maintenance as one of the athlete's own, not
+    /// yet linked, which gets its activities.
+    fn merge_equipment(state: &Host, id: EquipmentId, into: EquipmentId) -> AppResult<()> {
+        state.lib.merge_equipment(id, into)?;
+        state.sync_bike_link_now();
+        Ok(())
+    }
+
+    /// Deletes an item from bike maintenance, not to be created again.
+    fn dismiss_equipment(state: &Host, id: EquipmentId) -> AppResult<()> {
+        Ok(state.lib.dismiss_equipment(id)?)
+    }
+}

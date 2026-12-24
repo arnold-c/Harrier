@@ -199,27 +199,36 @@ export const commands = {
 	 *  deleted on Garmin Connect.
 	 */
 	garminForgetKey: (options?: InvokeOptions) => __TAURI_INVOKE<GarminStatus>("garmin_forget_key", undefined, options),
-	/**  The athlete's bikes, by name. */
-	listBikes: (options?: InvokeOptions) => __TAURI_INVOKE<Bike[]>("list_bikes", undefined, options),
-	/**  Adds a bike, unless one of the same name starts within a month. */
-	createBike: (bike: BikeInput, options?: InvokeOptions) => __TAURI_INVOKE<Bike>("create_bike", { bike }, options),
-	/**  Changes a bike; activities outside its new dates lose it. */
-	updateBike: (id: number, bike: BikeInput, options?: InvokeOptions) => __TAURI_INVOKE<Bike>("update_bike", { id, bike }, options),
-	/**  Deletes a bike; its activities lose it here only. */
-	deleteBike: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_bike", { id }, options),
-	bikeRules: (bike: number, options?: InvokeOptions) => __TAURI_INVOKE<BikeRule[]>("bike_rules", { bike }, options),
-	createBikeRule: (bike: number, rule: RuleInput, options?: InvokeOptions) => __TAURI_INVOKE<BikeRule>("create_bike_rule", { bike, rule }, options),
-	updateBikeRule: (id: number, rule: RuleInput, options?: InvokeOptions) => __TAURI_INVOKE<BikeRule>("update_bike_rule", { id, rule }, options),
-	deleteBikeRule: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_bike_rule", { id }, options),
+	/**  The athlete's equipment, by name. */
+	listEquipment: (options?: InvokeOptions) => __TAURI_INVOKE<Equipment[]>("list_equipment", undefined, options),
+	/**  Adds an item, unless one of the same name starts within a month. */
+	createEquipment: (equipment: EquipmentInput, options?: InvokeOptions) => __TAURI_INVOKE<Equipment>("create_equipment", { equipment }, options),
+	/**  Changes an item; activities outside its new dates lose it. */
+	updateEquipment: (id: number, equipment: EquipmentInput, options?: InvokeOptions) => __TAURI_INVOKE<Equipment>("update_equipment", { id, equipment }, options),
+	/**  Deletes an item; its activities lose it here only. */
+	deleteEquipment: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_equipment", { id }, options),
+	equipmentRules: (equipment: number, options?: InvokeOptions) => __TAURI_INVOKE<EquipmentRule[]>("equipment_rules", { equipment }, options),
+	createEquipmentRule: (equipment: number, rule: RuleInput, options?: InvokeOptions) => __TAURI_INVOKE<EquipmentRule>("create_equipment_rule", { equipment, rule }, options),
+	updateEquipmentRule: (id: number, rule: RuleInput, options?: InvokeOptions) => __TAURI_INVOKE<EquipmentRule>("update_equipment_rule", { id, rule }, options),
+	deleteEquipmentRule: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_equipment_rule", { id }, options),
 	/**  The devices and sub-sports bike rides record, for rules. */
-	bikeRuleValues: (options?: InvokeOptions) => __TAURI_INVOKE<BikeRuleValues>("bike_rule_values", undefined, options),
+	equipmentRuleValues: (options?: InvokeOptions) => __TAURI_INVOKE<EquipmentRuleValues>("equipment_rule_values", undefined, options),
 	/**
 	 *  Gives unassigned bike rides the bike their rules choose. Returns how
 	 *  many were assigned.
 	 */
-	applyBikeRules: (options?: InvokeOptions) => __TAURI_INVOKE<number>("apply_bike_rules", undefined, options),
+	applyEquipmentRules: (options?: InvokeOptions) => __TAURI_INVOKE<number>("apply_equipment_rules", undefined, options),
 	/**  Sets the bike of activities (none with `null`), within its dates. */
 	setActivityBike: (ids: number[], bike: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_activity_bike", { ids, bike }, options),
+	/**  Keeps an item from bike maintenance. */
+	acceptEquipment: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("accept_equipment", { id }, options),
+	/**
+	 *  Takes an item from bike maintenance as one of the athlete's own, not
+	 *  yet linked, which gets its activities.
+	 */
+	mergeEquipment: (id: number, into: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_equipment", { id, into }, options),
+	/**  Deletes an item from bike maintenance, not to be created again. */
+	dismissEquipment: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("dismiss_equipment", { id }, options),
 	/**
 	 *  The bike maintenance link: its options (without the token), both
 	 *  directions, and how the last sync went.
@@ -244,15 +253,6 @@ export const commands = {
 	 *  from bike maintenance. Returns how many.
 	 */
 	resolveBikeProposals: (keep: Keep, options?: InvokeOptions) => __TAURI_INVOKE<number>("resolve_bike_proposals", { keep }, options),
-	/**  Keeps a bike from bike maintenance. */
-	acceptBike: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("accept_bike", { id }, options),
-	/**
-	 *  Takes a bike from bike maintenance as one of the rider's own, not yet
-	 *  linked, which gets its activities.
-	 */
-	mergeBike: (id: number, into: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("merge_bike", { id, into }, options),
-	/**  Deletes a bike from bike maintenance, not to be created again. */
-	dismissBike: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("dismiss_bike", { id }, options),
 	getCalendar: (from: string, to: string, options?: InvokeOptions) => __TAURI_INVOKE<CalendarView>("get_calendar", { from, to }, options),
 	upsertDayNote: (note: DayNote, options?: InvokeOptions) => __TAURI_INVOKE<null>("upsert_day_note", { note }, options),
 	seasonsList: (options?: InvokeOptions) => __TAURI_INVOKE<Season[]>("seasons_list", undefined, options),
@@ -983,27 +983,6 @@ export type BackupStatus = {
 	problem: string | null,
 };
 
-/**  A bike the rider keeps. */
-export type Bike = {
-	id: number,
-	athlete_id: number,
-	/**  What the bike maintenance link names the bike by. */
-	link_id: string,
-	name: string,
-	/**  A FIT sub-sport name, such as `road` or `mountain`; may be empty. */
-	bike_type: string,
-	purchased_at: string | null,
-	retired_at: string | null,
-	created_at: string,
-	/**  When its name, type, purchase or retirement last changed. */
-	updated_at: string,
-	/**
-	 *  Came from bike maintenance and waits to be accepted, merged or
-	 *  dismissed.
-	 */
-	review: boolean,
-};
-
 /**
  *  An activity whose bike differs from bike maintenance's: a conflict, or
  *  bike maintenance's proposal while Harrier asks first.
@@ -1021,14 +1000,6 @@ export type BikeConflict = {
 	bikemaintenance_set_at: string,
 	bikemaintenance_set_by: string,
 	detected_at: string,
-};
-
-/**  A bike's details as the rider edits them. */
-export type BikeInput = {
-	name?: string,
-	bike_type?: string,
-	purchased_at?: string | null,
-	retired_at?: string | null,
 };
 
 /**  The link's options, as Settings → Bike maintenance edits them. */
@@ -1067,30 +1038,6 @@ export type BikeLinkStatus = {
 	 *  harrier-server serves the library at; none for the desktop app.
 	 */
 	harrier_url: string | null,
-};
-
-/**
- *  A bike claims bike rides recorded by a device or of a sub-sport from
- *  `valid_from` (inclusive) until `valid_until` (exclusive), each open when
- *  `None`.
- */
-export type BikeRule = {
-	id: number,
-	bike_id: number,
-	kind: RuleKind,
-	value: string,
-	valid_from: string | null,
-	valid_until: string | null,
-	created_at: string,
-};
-
-/**
- *  The devices and sub-sports bike rides record, for choosing what a rule
- *  claims.
- */
-export type BikeRuleValues = {
-	devices: string[],
-	sub_sports: string[],
 };
 
 export type BodyCsvMapping = {
@@ -1673,6 +1620,59 @@ export type EpochSource = "detected" | "manual";
 
 /**  Review status of a detected epoch in the UI. */
 export type EpochStatus = "proposed" | "confirmed" | "dismissed";
+
+/**  An item of equipment the athlete keeps, such as a bike. */
+export type Equipment = {
+	id: number,
+	athlete_id: number,
+	/**  What the bike maintenance link names the item by. */
+	link_id: string,
+	name: string,
+	/**  A FIT sub-sport name, such as `road` or `mountain`; may be empty. */
+	equipment_type: string,
+	purchased_at: string | null,
+	retired_at: string | null,
+	created_at: string,
+	/**  When its name, type, purchase or retirement last changed. */
+	updated_at: string,
+	/**
+	 *  Came from bike maintenance and waits to be accepted, merged or
+	 *  dismissed.
+	 */
+	review: boolean,
+};
+
+/**  An item's details as the athlete edits them. */
+export type EquipmentInput = {
+	name?: string,
+	equipment_type?: string,
+	purchased_at?: string | null,
+	retired_at?: string | null,
+};
+
+/**
+ *  An item claims bike rides recorded by a device or of a sub-sport from
+ *  `valid_from` (inclusive) until `valid_until` (exclusive), each open when
+ *  `None`.
+ */
+export type EquipmentRule = {
+	id: number,
+	equipment_id: number,
+	kind: RuleKind,
+	value: string,
+	valid_from: string | null,
+	valid_until: string | null,
+	created_at: string,
+};
+
+/**
+ *  The devices and sub-sports bike rides record, for choosing what a rule
+ *  claims.
+ */
+export type EquipmentRuleValues = {
+	devices: string[],
+	sub_sports: string[],
+};
 
 /**  What a workout is expected to come to. */
 export type Estimate = {
@@ -3084,7 +3084,7 @@ export type RuleInput = {
 	valid_until: string | null,
 };
 
-/**  What a bike rule matches an activity by. */
+/**  What an equipment rule matches an activity by. */
 export type RuleKind = 
 /**  The recording device, as the activity names it. */
 "device" | "sub_sport";

@@ -12,8 +12,8 @@
   import { SPORT_LABELS, activityDate, activityTime, placesSummary, subSportKey, subSportLabel } from "../../lib/format";
   import { sportPatch } from "../../lib/sports";
   import { activitySportColour, activitySportKey, pickableSports, sports, subSportsOf } from "../../lib/sports.svelte";
-  import { bikesFor } from "../../lib/bikes";
-  import { bikes } from "../../lib/bikes.svelte";
+  import { equipmentFor } from "../../lib/equipment";
+  import { equipment } from "../../lib/equipment.svelte";
   import { makeContext } from "../../layout/context";
   import { askConfirm, askText, notify } from "../../lib/ask";
   import { candidateFor, dropCandidate, routeCandidates, sessionSkippedRouteActivities, skipRouteForNow } from "../../lib/segments";
@@ -307,10 +307,10 @@
         {/each}
         <option value={OTHER_SUB_SPORT}>Other…</option>
       </select>
-      {#if activity.sport === "bike" && (bikes.all.length > 0 || activity.bike_id)}
+      {#if activity.sport === "bike" && (equipment.all.length > 0 || activity.bike_id)}
         <select title="Bike" value={String(activity.bike_id ?? "")} onchange={(e) => changeBike(e.target as HTMLSelectElement)}>
           <option value="">No bike</option>
-          {#each bikesFor(bikes.all, activity.start_utc, activity.bike_id) as b (b.id)}
+          {#each equipmentFor(equipment.all, activity.start_utc, activity.bike_id) as b (b.id)}
             <option value={String(b.id)}>{b.name}</option>
           {/each}
         </select>

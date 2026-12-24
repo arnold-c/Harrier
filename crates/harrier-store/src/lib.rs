@@ -5,11 +5,11 @@
 
 pub mod activities;
 pub mod bike_link;
-pub mod bikes;
 pub mod calendar;
 pub mod codec;
 pub mod cp;
 pub mod edits;
+pub mod equipment;
 pub mod groups;
 pub mod imports;
 pub mod merges;

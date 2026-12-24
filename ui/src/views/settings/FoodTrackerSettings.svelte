@@ -47,7 +47,11 @@
   }
 
   async function choose() {
-    const path = await chooseLocation("file", "Food tracker database", { name: "Food tracker database", extensions: ["sqlite", "sqlite3", "db"] });
+    const path = await chooseLocation("file", "Food tracker database", {
+      name: "Food tracker database",
+      extensions: ["sqlite", "sqlite3", "db"],
+      current: options.path,
+    });
     if (!path) return;
     await save({ path, user: null, enabled: true });
     try {

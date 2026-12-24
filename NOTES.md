@@ -138,6 +138,27 @@ cannot be finished from the sandbox.
      in either reaches the other within a minute, and different choices
      land in Bike review in both. On a server page,
      `?activity=<id>` should open that activity.
+13. **Check the path browser on macOS.** On a server's pages, settings'
+   paths are now chosen in `ui/src/app/PathBrowser.svelte` (shown by
+   `Dialogs.svelte` through `askPath`) instead of typed: the new
+   `path_choices` command lists any folder, and files of the asked-for
+   types; `backup_folder_choices` still keeps to `--backup-root`s.
+   In the app, the Mac's dialogs now open at the path set now. The
+   Rust was tested in the sandbox; the UI was not (no rolldown native
+   binding), and `bindings.ts` was patched by hand (`FolderChoices`
+   became `PathChoices` with `files`; `pathChoices` added).
+   - `just bindings` (should leave `bindings.ts` as patched, apart from
+     ordering), then `yarn test` (`tests/paths.test.ts` is new,
+     `tests/files.test.ts` changed).
+   - `just serve /tmp/lib-copy`, then in Safari and in the app
+     connected to it: Settings → Import → Auto-import → Add folder…,
+     Food tracker → Choose… (only `.sqlite`/`.sqlite3`/`.db` files
+     listed, double-click chooses), Calendar feed → Choose… (folder,
+     then a name), Chart scripts and the backup folder (with and
+     without `HARRIER_BACKUP_ROOTS`). The browser should sit above the
+     settings dialog, and Escape should close only it.
+   - `just dev`: each Choose… opens the Mac's dialog at the current
+     folder or file.
 
 ## Layout and naming
 

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use harrier_service::DuplicatePolicy;
 use harrier_service::auto_import::AutoImport;
 use harrier_service::backup::{BACKUP_FOLDER_SETTING, BackupOptions, BackupStatus};
-use harrier_service::folder_roots::FolderChoices;
+use harrier_service::folder_roots::{Files, FolderRoots, PathChoices};
 use harrier_service::food_tracker::{FoodTracker, FoodTrackerUser};
 use harrier_service::jobs::Job;
 use harrier_service::matching::MatchOptions;
@@ -194,8 +194,27 @@ commands! {
     fn backup_folder_choices(
         state: &Host,
         folder: Option<PathBuf>,
-    ) -> AppResult<FolderChoices> {
-        let home = std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from);
-        Ok(state.backup_roots().choices(folder.as_deref(), &home)?)
+    ) -> AppResult<PathChoices> {
+        Ok(state
+            .backup_roots()
+            .choices(folder.as_deref(), &home(), Files::None)?)
     }
+
+    /// The folders in `folder`, or with `null`, in the home folder, for
+    /// choosing a path a setting keeps (a watched folder, the food
+    /// tracker's database) on the library's computer. With `extensions`,
+    /// its files too: those with one of them, or all when it is empty.
+    fn path_choices(
+        _state: &Host,
+        folder: Option<PathBuf>,
+        extensions: Option<Vec<String>>,
+    ) -> AppResult<PathChoices> {
+        let files = extensions.as_deref().map_or(Files::None, Files::Ending);
+        Ok(FolderRoots::anywhere().choices(folder.as_deref(), &home(), files)?)
+    }
+}
+
+/// The home folder of the user the host runs as.
+fn home() -> PathBuf {
+    std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }

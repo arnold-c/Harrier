@@ -121,12 +121,29 @@ describe("dialogs on a page a server served", () => {
     expect(link.download).toBe("2026-01-01 Intervals.fit");
   });
 
-  it("asks for settings' paths as paths on the server", async () => {
-    const chosen = chooseLocation("folder", "Folder to watch");
+  it("chooses settings' paths by looking through the server's folders", async () => {
+    const chosen = chooseLocation("file", "Food tracker database", { extensions: ["sqlite"], current: "/Users/me/food.sqlite" });
     const ask = get(asks)[0];
-    expect(ask.kind).toBe("text");
-    expect(ask.title).toContain("server");
-    if (ask.kind === "text") ask.resolve("  /Users/me/Garmin  ");
-    expect(await chosen).toBe("/Users/me/Garmin");
+    expect(ask.kind).toBe("path");
+    if (ask.kind !== "path") return;
+    expect(ask.request).toEqual({
+      kind: "file",
+      title: "Food tracker database",
+      extensions: ["sqlite"],
+      current: "/Users/me/food.sqlite",
+      name: undefined,
+      backup: false,
+    });
+    ask.resolve("/Users/me/other.sqlite");
+    expect(await chosen).toBe("/Users/me/other.sqlite");
+    expect(get(asks)).toEqual([]);
+  });
+
+  it("limits the backup folder to the server's backup roots", async () => {
+    const chosen = chooseLocation("folder", "Folder for backups", { backup: true });
+    const ask = get(asks)[0];
+    expect(ask.kind === "path" && ask.request.backup).toBe(true);
+    if (ask.kind === "path") ask.resolve(null);
+    expect(await chosen).toBeNull();
   });
 });

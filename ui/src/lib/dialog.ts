@@ -2,12 +2,13 @@
 // harrier-server, the browser's: files and folders to read are uploaded to
 // the server and their paths there returned, files Harrier writes go into
 // a folder on the server and are then downloaded, and paths that settings
-// keep are typed, as paths on the server's computer.
+// keep are chosen by looking through the server's folders.
 
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { newDownload, downloadUrl, pickBrowserFiles, saveDownload, upload } from "../api/files";
 import { servedByServer } from "../api/server";
-import { askConfirm, askText } from "./ask";
+import { askConfirm, askPath } from "./ask";
+import { baseName } from "./paths";
 
 export const ACTIVITY_EXTENSIONS = ["fit", "FIT", "gpx", "tcx", "gz", "csv", "json"];
 
@@ -86,35 +87,45 @@ export async function pickExportFolder(title: string, zipName: string): Promise<
   return folder ? local(folder) : null;
 }
 
+/** What a path a setting keeps may be, and where to look first. */
+export interface LocationOptions {
+  /** What the files are called, for the file type menu. */
+  name?: string;
+  /** The files offered, by extension; all when empty. */
+  extensions?: string[];
+  /** A new file's name when none is set yet. */
+  defaultPath?: string;
+  /** The path set now, where the dialog opens. */
+  current?: string | null;
+  /** The backup folder: on a server, only in its backup roots. */
+  backup?: boolean;
+}
+
 /**
- * A path a setting keeps, on the computer that has the library: chosen in
- * the app, typed on a page served by a server. `kind` is an existing
- * folder or file, or a file to create.
+ * A path a setting keeps, on the computer that has the library: chosen
+ * with the Mac's dialogs in the app, and by looking through the server's
+ * folders on a page served by a server. `kind` is an existing folder or
+ * file, or a file to create.
  */
 export async function chooseLocation(
   kind: "folder" | "file" | "new file",
   title: string,
-  filter: { name: string; extensions: string[]; defaultPath?: string } = { name: "Files", extensions: [] },
+  options: LocationOptions = {},
 ): Promise<string | null> {
-  if (servedByServer()) {
-    const typed = await askText(`${title}: a path on the server's computer`, filter.defaultPath ?? "");
-    return typed?.trim() || null;
-  }
-  if (kind === "folder") return nativeFolder(title);
-  if (kind === "file") return nativeFile(filter.name, filter.extensions);
-  return await save({ filters: [{ name: filter.name, extensions: filter.extensions }], defaultPath: filter.defaultPath });
+  const { name = "Files", extensions = [], defaultPath, current = null, backup = false } = options;
+  if (servedByServer()) return askPath({ kind, title, extensions, current, name: defaultPath, backup });
+  const start = current ?? undefined;
+  if (kind === "folder") return nativeFolder(title, start);
+  if (kind === "file") return nativeFile(name, extensions, start);
+  return await save({ filters: [{ name, extensions }], defaultPath: current ?? defaultPath });
 }
 
-async function nativeFolder(title: string): Promise<string | null> {
-  const picked = await open({ directory: true, multiple: false, title });
+async function nativeFolder(title: string, defaultPath?: string): Promise<string | null> {
+  const picked = await open({ directory: true, multiple: false, title, defaultPath });
   return typeof picked === "string" ? picked : null;
 }
 
-async function nativeFile(name: string, extensions: string[]): Promise<string | null> {
-  const picked = await open({ multiple: false, directory: false, filters: [{ name, extensions }] });
+async function nativeFile(name: string, extensions: string[], defaultPath?: string): Promise<string | null> {
+  const picked = await open({ multiple: false, directory: false, filters: [{ name, extensions }], defaultPath });
   return typeof picked === "string" ? picked : null;
-}
-
-function baseName(path: string | undefined): string {
-  return path?.split(/[\\/]/).pop()?.trim() ?? "";
 }

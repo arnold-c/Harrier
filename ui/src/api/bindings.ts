@@ -114,7 +114,14 @@ export const commands = {
 	 *  The folders in `folder` the backup folder may be, or with `null`,
 	 *  where to start: the allowed folders, or the home folder.
 	 */
-	backupFolderChoices: (folder: string | null, options?: InvokeOptions) => __TAURI_INVOKE<FolderChoices>("backup_folder_choices", { folder }, options),
+	backupFolderChoices: (folder: string | null, options?: InvokeOptions) => __TAURI_INVOKE<PathChoices>("backup_folder_choices", { folder }, options),
+	/**
+	 *  The folders in `folder`, or with `null`, in the home folder, for
+	 *  choosing a path a setting keeps (a watched folder, the food
+	 *  tracker's database) on the library's computer. With `extensions`,
+	 *  its files too: those with one of them, or all when it is empty.
+	 */
+	pathChoices: (folder: string | null, extensions: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<PathChoices>("path_choices", { folder, extensions }, options),
 	/**
 	 *  Whether Harrier has a Garmin Connect Personal API key, and how the
 	 *  last sync went.
@@ -1583,21 +1590,6 @@ export type FieldInfo = {
 	unit: string,
 };
 
-/**
- *  A folder's subfolders, for choosing one on the computer with the
- *  library.
- */
-export type FolderChoices = {
-	/**  The folder listed; `null` for the top: the allowed folders. */
-	folder: string | null,
-	/**  The folder above it, when that may be listed too. */
-	parent: string | null,
-	/**  Its subfolders, or at the top the allowed folders, as full paths. */
-	folders: string[],
-	/**  Whether only some folders may be chosen; then the top lists them. */
-	restricted: boolean,
-};
-
 /**  Food tracker options. */
 export type FoodTracker = {
 	enabled?: boolean,
@@ -2386,6 +2378,23 @@ export type PartLaps = {
 	count: number,
 	/**  The rule its laps follow, if they are regular. */
 	rule: LapRule | null,
+};
+
+/**
+ *  A folder's subfolders and files, for choosing a folder or file on the
+ *  computer with the library.
+ */
+export type PathChoices = {
+	/**  The folder listed; `null` for the top: the allowed folders. */
+	folder: string | null,
+	/**  The folder above it, when that may be listed too. */
+	parent: string | null,
+	/**  Its subfolders, or at the top the allowed folders, as full paths. */
+	folders: string[],
+	/**  Its files, when they were asked for, as full paths. */
+	files: string[],
+	/**  Whether only some folders may be chosen; then the top lists them. */
+	restricted: boolean,
 };
 
 /**  What a phase is for. */

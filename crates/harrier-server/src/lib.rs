@@ -21,7 +21,9 @@
 //!
 //! Backups stay on the server, in the backup folder; a page cannot have
 //! one written elsewhere to download. Given backup roots, a page may only
-//! list and choose a backup folder in them. A backup schedule, on-close
+//! list and choose a backup folder in them. Other settings' paths
+//! (watched folders, the food tracker database) are chosen by listing
+//! any folder (`path_choices`). A backup schedule, on-close
 //! choice or number of backups to keep given here takes the place of the
 //! library's settings.
 

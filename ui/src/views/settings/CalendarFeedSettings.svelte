@@ -33,7 +33,12 @@
   }
 
   async function choosePath() {
-    const p = await chooseLocation("new file", "Calendar feed file", { name: "Calendar", extensions: ["ics"], defaultPath: "harrier-plan.ics" });
+    const p = await chooseLocation("new file", "Calendar feed file", {
+      name: "Calendar",
+      extensions: ["ics"],
+      defaultPath: "harrier-plan.ics",
+      current: status?.path ?? null,
+    });
     if (p && feed) {
       feed.path = p;
       await save();

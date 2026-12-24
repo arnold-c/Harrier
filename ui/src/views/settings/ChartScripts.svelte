@@ -41,7 +41,7 @@
   }
 
   async function chooseFolder() {
-    const f = await chooseLocation("folder", "Folder for chart scripts");
+    const f = await chooseLocation("folder", "Folder for chart scripts", { current: folder || null });
     if (f) await setFolder(f);
   }
 </script>

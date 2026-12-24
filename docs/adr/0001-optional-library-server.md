@@ -62,9 +62,14 @@ and ADR 0013 (`arnold-c/macrotracker`).
   the calendar feed file) are paths on the server. Backups are never
   downloaded: the server refuses `export_library`, and backs up only
   into the backup folder, on request, on a cron schedule and when a
-  client closes. A page chooses the backup folder by listing the
-  server's folders, which `--backup-root` (`HARRIER_BACKUP_ROOTS`) can
-  limit; `HARRIER_BACKUP_SCHEDULE`, `HARRIER_BACKUP_ON_CLOSE` and
+  client closes. A page chooses these paths by listing the server's
+  folders (and, for a file, its files of that type) in a path browser,
+  as the app does with the Mac's dialogs. Only the backup folder's
+  listing can be limited, by `--backup-root` (`HARRIER_BACKUP_ROOTS`),
+  since a backup copies the whole library there. The other settings
+  already take any path a page sends (and watching a folder imports
+  what is in it), so listing folders and file names for them adds
+  little a page could not already reach; `HARRIER_BACKUP_SCHEDULE`, `HARRIER_BACKUP_ON_CLOSE` and
   `HARRIER_BACKUP_KEEP` fix the rest in place of the library's settings.
   They win without overwriting: the library keeps its own choices, which
   the settings show as not used and which apply again once the server

@@ -7,6 +7,7 @@
   import type { AutoImport } from "../../api/client";
   import { askConfirm, notify } from "../../lib/ask";
   import { chooseLocation } from "../../lib/dialog";
+  import { parentOf } from "../../lib/paths";
   import IgnoredFiles from "./IgnoredFiles.svelte";
 
   const DEFAULTS: Required<AutoImport> = {
@@ -41,7 +42,9 @@
   }
 
   async function addFolder() {
-    const folder = await chooseLocation("folder", "Folder to watch for new activity files");
+    // Beside the last folder added, where others like it often are.
+    const last = options.folders.at(-1);
+    const folder = await chooseLocation("folder", "Folder to watch for new activity files", { current: last ? parentOf(last) : null });
     if (folder && !options.folders.includes(folder)) await save({ folders: [...options.folders, folder], enabled: true });
   }
 

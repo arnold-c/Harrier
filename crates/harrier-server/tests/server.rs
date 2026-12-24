@@ -705,6 +705,43 @@ fn backup_roots_limit_where_a_page_puts_backups() {
 }
 
 #[test]
+fn a_page_looks_through_the_servers_folders_for_a_settings_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().canonicalize().unwrap();
+    std::fs::create_dir(folder.join("Garmin")).unwrap();
+    std::fs::write(folder.join("tracker.sqlite"), "").unwrap();
+    std::fs::write(folder.join("notes.txt"), "").unwrap();
+    // Backup roots limit only the backup folder.
+    let s = start_with_backup_roots(vec![folder.join("Garmin")]);
+    let addr = s.server.addr();
+    let path = |p: &str| folder.join(p).display().to_string();
+
+    let folders = invoke(
+        addr,
+        "path_choices",
+        json!({ "folder": folder, "extensions": null }),
+    );
+    assert_eq!(folders.status, 200);
+    assert_eq!(folders.json()["folders"], json!([path("Garmin")]));
+    assert_eq!(folders.json()["files"], json!([]));
+    assert_eq!(folders.json()["restricted"], false);
+
+    let databases = invoke(
+        addr,
+        "path_choices",
+        json!({ "folder": folder, "extensions": ["sqlite", "db"] }),
+    );
+    assert_eq!(databases.json()["files"], json!([path("tracker.sqlite")]));
+
+    let relative = invoke(
+        addr,
+        "path_choices",
+        json!({ "folder": "Garmin", "extensions": null }),
+    );
+    assert_eq!(relative.status, 400, "full paths only");
+}
+
+#[test]
 fn a_library_is_served_by_one_server_at_a_time() {
     let s = start();
     let second = Server::start(config(s._library.path()));

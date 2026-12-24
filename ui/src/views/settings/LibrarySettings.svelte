@@ -19,14 +19,12 @@
   import { Feedback } from "./feedback.svelte";
   import BackupSchedule from "./BackupSchedule.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
-  import FolderBrowser from "./FolderBrowser.svelte";
 
   const feedback = new Feedback();
   const backupFeedback = new Feedback();
   const served = servedByServer();
   let location = $state("");
   let backupFolder = $state<string | null>(null);
-  let browsing = $state(false);
   let backups = $state<BackupStatus | null>(null);
   let serverAddress = $state("");
 
@@ -88,21 +86,12 @@
   }
 
   async function chooseBackupFolder() {
-    if (served) {
-      browsing = true;
-      return;
-    }
-    const f = await chooseLocation("folder", "Folder for backups");
+    const f = await chooseLocation("folder", "Folder for backups", { current: backupFolder, backup: true });
     if (f) await setBackupFolder(f);
   }
 
-  async function browsed(folder: string) {
-    browsing = false;
-    await setBackupFolder(folder);
-  }
-
   async function moveLibrary() {
-    const f = await chooseLocation("folder", "Choose the library folder (an existing library or an empty folder)");
+    const f = await chooseLocation("folder", "Choose the library folder (an existing library or an empty folder)", { current: location });
     if (f && (await askConfirm(`Switch to the library in ${f}? Harrier will restart.`, { action: "Switch" }))) await feedback.run(() => api.setLibraryLocation(f));
   }
 
@@ -248,10 +237,6 @@
     </div>
   {/if}
 </div>
-
-{#if browsing}
-  <FolderBrowser title="Folder for backups" start={backupFolder} onchoose={browsed} onclose={() => (browsing = false)} />
-{/if}
 
 <h3>Server</h3>
 {#if served}

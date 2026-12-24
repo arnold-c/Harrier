@@ -2,7 +2,10 @@
   // Edits an activity's samples in a grid, one row a second, below its
   // pages: every chart there loads the editor's draft (layout/context.ts),
   // so it follows each edit. Select cells by clicking and dragging (Shift
-  // extends), type to replace, Delete makes a gap, copy and paste
+  // extends); double-click a cell (or press Enter or F2) to type a value,
+  // which Enter keeps (moving down), Tab keeps (moving right), ⌘Enter
+  // puts in every selected cell and Escape drops; clicking elsewhere
+  // keeps it. Delete makes a gap, copy and paste
   // tab-separated cells, and drag the fill handle at the selection's
   // bottom-right corner to fill the rows below as a spreadsheet does (one
   // value copies, several continue their trend; hold ⌥ to repeat them).
@@ -66,7 +69,8 @@
   let sel = $state<CellRange | null>(null);
   let fillTo = $state<number | null>(null);
   let dragging: "select" | "fill" | null = null;
-  let editing = $state<{ row: number; col: number; text: string } | null>(null);
+  /** The cell being typed into, with its text as it was. */
+  let editing = $state<{ row: number; col: number; text: string; was: string } | null>(null);
 
   type Step = { ops: EditOp[]; undo: EditOp[]; reload: boolean };
   let undoStack = $state<Step[]>([]);
@@ -234,8 +238,9 @@
 
   function cellDown(e: MouseEvent, col: number, row: number) {
     if (e.button !== 0) return;
+    // Clicking away from a cell being edited keeps what was typed.
+    if (editing) void commitEditing();
     scroller?.focus();
-    editing = null;
     if (e.shiftKey && sel) showSelection({ ...sel, r1: row, c1: col });
     else showSelection({ r0: row, c0: col, r1: row, c1: col });
     dragging = "select";
@@ -278,9 +283,9 @@
     await commit(writeStep(writes));
   }
 
-  async function setSelection(shown: number | null) {
-    if (!sel) return;
-    const s = ordered(sel);
+  /** Sets every cell of `range` to one shown value (null: a gap). */
+  async function setRange(range: CellRange, shown: number | null) {
+    const s = ordered(range);
     const n = s.r1 - s.r0 + 1;
     const writes = [];
     for (let col = s.c0; col <= s.c1; col++) {
@@ -290,18 +295,63 @@
     await commit(writeStep(writes));
   }
 
-  async function finishEditing() {
+  async function setSelection(shown: number | null) {
+    if (sel) await setRange(sel, shown);
+  }
+
+  /** Opens a cell for typing, with its value. */
+  function startEditing(row: number, col: number) {
+    const text = cellText(col, row);
+    editing = { row, col, text, was: text };
+  }
+
+  /** Closes the cell being typed into without keeping what was typed. */
+  function cancelEditing() {
+    editing = null;
+    scroller?.focus();
+  }
+
+  /**
+   * Keeps what was typed: in the cell edited, or in every selected cell
+   * with `fill`. `move` then steps the selection, as Enter and Tab do.
+   */
+  async function commitEditing(how: { fill?: boolean; move?: [number, number] } = {}) {
     const ed = editing;
     if (!ed) return;
     editing = null;
     const v = columns[ed.col].parse(ed.text);
     if (v === undefined) {
       notify(`“${ed.text}” is not a ${columns[ed.col].label} value.`);
+      scroller?.focus();
       return;
     }
-    if (!sel) sel = { r0: ed.row, c0: ed.col, r1: ed.row, c1: ed.col };
-    await setSelection(v);
+    const cell = { r0: ed.row, c0: ed.col, r1: ed.row, c1: ed.col };
+    const range = how.fill && sel ? sel : cell;
+    if (how.move) moveTo(ed.row + how.move[0], ed.col + how.move[1], false);
     scroller?.focus();
+    // Opening a cell and leaving it as it was edits nothing.
+    if (ed.text.trim() === ed.was.trim() && range === cell) return;
+    await setRange(range, v);
+  }
+
+  function editKey(e: KeyboardEvent) {
+    e.stopPropagation();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void commitEditing({ fill: e.metaKey || e.ctrlKey, move: [e.shiftKey ? -1 : 1, 0] });
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      void commitEditing({ move: [0, e.shiftKey ? -1 : 1] });
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      cancelEditing();
+    }
+  }
+
+  /** Focuses a cell's input as it opens, the caret after its text. */
+  function focusEnd(node: HTMLInputElement) {
+    node.focus();
+    node.setSelectionRange(node.value.length, node.value.length);
   }
 
   function moveTo(row: number, col: number, extend: boolean) {
@@ -342,10 +392,7 @@
       void setSelection(null);
     } else if (e.key === "Enter" || e.key === "F2") {
       e.preventDefault();
-      editing = { row: focus.row, col: focus.col, text: cellText(focus.col, focus.row) };
-    } else if (e.key.length === 1 && !meta) {
-      e.preventDefault();
-      editing = { row: focus.row, col: focus.col, text: e.key };
+      startEditing(focus.row, focus.col);
     }
   }
 
@@ -601,22 +648,16 @@
                 title={flag ? ANOMALY_LABELS[flag] : isEdited(col, row) ? "Edited by hand" : undefined}
                 onmousedown={(e) => cellDown(e, col, row)}
                 onmouseenter={() => cellEnter(col, row)}
-                ondblclick={() => (editing = { row, col, text: cellText(col, row) })}
+                ondblclick={() => startEditing(row, col)}
               >
                 {#if editing && editing.row === row && editing.col === col}
-                  <!-- svelte-ignore a11y_autofocus -->
                   <input
-                    autofocus
+                    use:focusEnd
                     bind:value={editing.text}
-                    onkeydown={(e) => {
-                      if (e.key === "Enter") void finishEditing();
-                      else if (e.key === "Escape") {
-                        editing = null;
-                        scroller?.focus();
-                      }
-                      e.stopPropagation();
-                    }}
-                    onblur={() => void finishEditing()}
+                    onmousedown={(e) => e.stopPropagation()}
+                    ondblclick={(e) => e.stopPropagation()}
+                    onkeydown={editKey}
+                    onblur={() => void commitEditing()}
                   />
                 {:else}
                   {cellText(col, row)}

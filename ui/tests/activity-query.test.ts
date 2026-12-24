@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Activity, Season, SegmentInfo } from "../src/api/bindings";
+import type { Activity, Equipment, Season, SegmentInfo, Sport } from "../src/api/bindings";
 import {
   buildActivityQueryContext,
   clausesToExpression,
@@ -8,6 +8,7 @@ import {
   isExpressionQuery,
   looksLikeExpression,
 } from "../src/lib/activity-query";
+import { OTHER_SPORT_FILTER, equipmentFilter, itemFilter, missingFilter } from "../src/lib/equipment";
 
 function mkActivity(overrides: Partial<Activity>): Activity {
   return {
@@ -187,5 +188,59 @@ describe("activity expression query language", () => {
     ];
     expect(evaluateFilterClauses(clauses, ctx1)).toBe(true);
     expect(clausesToExpression(clauses)).toBe('> data("power") ^ data("cadence") && !workout("easy")');
+  });
+});
+
+describe("equipment in queries and filters", () => {
+  const item = (id: number, name: string, sport: Sport, category: string): Equipment => ({
+    id,
+    athlete_id: 1,
+    link_id: `l${id}`,
+    name,
+    sport,
+    category,
+    equipment_type: "",
+    purchased_at: null,
+    retired_at: null,
+    created_at: "2020-01-01T00:00:00Z",
+    updated_at: "2020-01-01T00:00:00Z",
+    review: false,
+  });
+  const items = [item(1, "Druid", "bike", "bike"), item(2, "Pegasus", "run", "shoes"), item(3, "Fischer", "ski", "skis")];
+  const byId = new Map(items.map((e) => [e.id, e]));
+  const withGear = (sport: Sport, equipment_ids: number[]) =>
+    buildActivityQueryContext(mkActivity({ sport, equipment_ids }), [], [], segmentsById, seasons, byId);
+  const ride = withGear("bike", [1]);
+  const bare = withGear("bike", []);
+  const odd = withGear("run", [1]);
+
+  it("reads an activity's equipment, its categories and sports, and its bike", () => {
+    expect(run('> equipment("druid")', ride)).toBe(true);
+    expect(run('> "Druid" in gear', ride)).toBe(true);
+    expect(run('> equipment_categories.includes("bike")', ride)).toBe(true);
+    expect(run('> sport == "bike" && !bike.exists', bare)).toBe(true);
+    expect(run('> sport == "bike" && !bike.exists', ride)).toBe(false);
+    expect(run('> bike == "Druid"', ride)).toBe(true);
+    expect(run("> !equipment.exists", bare)).toBe(true);
+    expect(run("> equipment_sports.some(s => s != sport)", odd)).toBe(true);
+    expect(run("> equipment_sports.some(s => s != sport)", ride)).toBe(false);
+  });
+
+  it("filters by an item, a missing category, or another sport's equipment, matching its expression", () => {
+    const cases: [string, typeof ride, boolean][] = [
+      [itemFilter(items[0]), ride, true],
+      [itemFilter(items[0]), bare, false],
+      [missingFilter("bike", "bike"), bare, true],
+      [missingFilter("bike", "bike"), ride, false],
+      [missingFilter("bike", "bike"), withGear("run", []), false],
+      [OTHER_SPORT_FILTER, odd, true],
+      [OTHER_SPORT_FILTER, ride, false],
+    ];
+    for (const [value, ctx, expected] of cases) {
+      const filter = equipmentFilter(value, items)!;
+      expect(filter.test(ctx)).toBe(expected);
+      expect(run(filter.expr, ctx)).toBe(expected);
+    }
+    expect(equipmentFilter("item:99", items)).toBeNull();
   });
 });

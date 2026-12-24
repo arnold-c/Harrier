@@ -3,7 +3,7 @@
 // search bar's expr button), plus AND/OR/XOR clause combination helpers for
 // the collapsible sidebar filters.
 
-import type { Activity, Season, SegmentInfo } from "../api/bindings";
+import type { Activity, Equipment, Season, SegmentInfo } from "../api/bindings";
 import { activityDate } from "./format";
 
 export type CombineOp = "and" | "or" | "xor";
@@ -22,6 +22,8 @@ export interface ActivityQueryContext {
   segmentIds: number[];
   /** Season/block/phase names covering the activity date, plus its 4-digit year. */
   seasonNames: string[];
+  /** The activity's equipment, one item per category. */
+  equipment: Equipment[];
 }
 
 export function buildActivityQueryContext(
@@ -30,6 +32,7 @@ export function buildActivityQueryContext(
   segmentIds: number[],
   segmentsById: Map<number, SegmentInfo>,
   seasons: Season[],
+  equipmentById: Map<number, Equipment> = new Map(),
 ): ActivityQueryContext {
   const date = activityDate(activity.start_utc, activity.tz_offset_s);
   const year = date.slice(0, 4);
@@ -56,6 +59,7 @@ export function buildActivityQueryContext(
     routeNames,
     segmentIds,
     seasonNames,
+    equipment: (activity.equipment_ids ?? []).flatMap((id) => equipmentById.get(id) ?? []),
   };
 }
 
@@ -71,7 +75,7 @@ export function stripQueryPrefix(raw: string): string {
 }
 
 const EXPR_HINT_RE =
-  /(?:\.exists\b|\.(?:includes|contains|some|any|every|all|map|filter|match|startsWith|endsWith|length|len)\b|\b(?:exists|exists_any|data|streams|segment|route|season|workout|keyword|tag|place|contains|contains_any|has|attribute|attr)\s*\(|&&|\|\||=>|==|!=|>=|<=|~=|\/[^/\s]+\/[a-z]*)/i;
+  /(?:\.exists\b|\.(?:includes|contains|some|any|every|all|map|filter|match|startsWith|endsWith|length|len)\b|\b(?:exists|exists_any|data|streams|segment|route|season|workout|keyword|tag|place|equipment|gear|contains|contains_any|has|attribute|attr)\s*\(|&&|\|\||=>|==|!=|>=|<=|~=|\/[^/\s]+\/[a-z]*)/i;
 
 /**
  * True when plain-text input looks like an expression query (e.g. `rpe.exists`
@@ -114,6 +118,7 @@ export const QUERY_FIELD_DOCS: QueryDocItem[] = [
   { name: "sport", kind: "text", detail: "Sport (bike, run, swim, …)", insert: 'sport == "bike"' },
   { name: "sub_sport", kind: "text?", detail: "Sub-sport (road, gravel, …)", insert: 'sub_sport == "road"' },
   { name: "device", kind: "text?", detail: "Recording device", insert: 'device.includes("Garmin")' },
+  { name: "bike", kind: "text?", detail: "The bike's name", insert: 'sport == "bike" && !bike.exists' },
   { name: "name", aliases: ["title"], kind: "text", detail: "Activity title", insert: 'name.includes("Tempo")' },
   { name: "duration", aliases: ["duration_s"], kind: "time", detail: "Elapsed time (use s, min, h)", insert: "duration >= 60min" },
   { name: "moving", aliases: ["moving_s"], kind: "time", detail: "Moving time", insert: "moving >= 45min" },
@@ -130,6 +135,19 @@ export const QUERY_COLLECTION_DOCS: QueryDocItem[] = [
   { name: "routes", kind: "list", detail: "Matched full-route names", insert: 'route("loop")' },
   { name: "seasons", kind: "list", detail: "Covering seasons / blocks / phases / year", insert: 'season("phase.*")' },
   { name: "places", kind: "list", detail: "Locations passed along GPS route", insert: 'place("London")' },
+  { name: "equipment", aliases: ["gear"], kind: "list", detail: "Names of the equipment used", insert: 'equipment("Druid")' },
+  {
+    name: "equipment_categories",
+    kind: "list",
+    detail: "Categories of the equipment used (bike, shoes, …)",
+    insert: '!equipment_categories.includes("shoes")',
+  },
+  {
+    name: "equipment_sports",
+    kind: "list",
+    detail: "Sports the equipment used is for",
+    insert: "equipment_sports.some(s => s != sport)",
+  },
 ];
 
 // ── Tokenizer ────────────────────────────────────────────────────────────────
@@ -652,6 +670,11 @@ const KNOWN_FIELD_NAMES = new Set([
   "is_test",
   "gps",
   "places",
+  "equipment",
+  "gear",
+  "equipment_categories",
+  "equipment_sports",
+  "bike",
   "segments",
   "routes",
   "seasons",
@@ -721,6 +744,13 @@ function hasAttribute(ctx: ActivityQueryContext, attrName: string): boolean {
       return ctx.streams.includes("gps");
     case "places":
       return a.places.length > 0;
+    case "equipment":
+    case "gear":
+    case "equipment_categories":
+    case "equipment_sports":
+      return ctx.equipment.length > 0;
+    case "bike":
+      return ctx.equipment.some((e) => e.category === "bike");
     case "segments":
       return ctx.segmentNames.length > 0;
     case "routes":
@@ -873,6 +903,15 @@ function resolveIdent(name: string, ctx: ActivityQueryContext, env: Env): QVal {
       return a.keywords ?? [];
     case "places":
       return a.places;
+    case "equipment":
+    case "gear":
+      return ctx.equipment.map((e) => e.name);
+    case "equipment_categories":
+      return ctx.equipment.map((e) => e.category);
+    case "equipment_sports":
+      return ctx.equipment.map((e) => e.sport);
+    case "bike":
+      return ctx.equipment.find((e) => e.category === "bike")?.name ?? "";
     case "name":
     case "title":
       return a.name;
@@ -1031,6 +1070,9 @@ function evalNamedCall(name: string, args: QVal[], ctx: ActivityQueryContext): Q
     case "keywords":
     case "tags":
       return args.every((arg) => listMatchesOne(a.keywords ?? [], arg));
+    case "equipment":
+    case "gear":
+      return args.every((arg) => listMatchesOne(ctx.equipment.map((e) => e.name), arg));
     default:
       return undefined;
   }

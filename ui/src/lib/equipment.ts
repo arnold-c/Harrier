@@ -3,6 +3,7 @@
 // `equipment.svelte.ts` holds the equipment the app shows.
 
 import type { Activity, Equipment, EquipmentRule, Sport } from "../api/bindings";
+import type { ActivityQueryContext } from "./activity-query";
 import { subSportLabel } from "./format";
 
 /** The category of bikes, which the bike maintenance link keeps in step. */
@@ -70,6 +71,57 @@ export function slotsFor(items: readonly Equipment[], activity: Holder): Slot[] 
 /** The categories of a sport's equipment, bikes first. */
 export function categoriesOf(items: readonly Equipment[], sport: Sport): string[] {
   return [...new Set(items.filter((e) => e.sport === sport).map((e) => e.category))].sort(bikeFirst);
+}
+
+/** The equipment filter's choices for one sport: each category to be missing, and each item. */
+export interface EquipmentChoices {
+  sport: Sport;
+  categories: string[];
+  items: Equipment[];
+}
+
+/** The equipment filter's choices, by sport with bikes first. */
+export function equipmentChoices(items: readonly Equipment[]): EquipmentChoices[] {
+  const own = items.filter((e) => !e.review);
+  return [...new Set(own.map((e) => e.sport))].sort(bikeFirst).map((sport) => {
+    const ofSport = own.filter((e) => e.sport === sport);
+    return { sport, categories: categoriesOf(ofSport, sport), items: ofSport };
+  });
+}
+
+/** An equipment filter value: an item used, a category missing on a sport's activities, or equipment of another sport. */
+export const itemFilter = (item: Pick<Equipment, "id">) => `item:${item.id}`;
+export const missingFilter = (sport: Sport, category: string) => `missing:${sport}:${category}`;
+export const OTHER_SPORT_FILTER = "other-sport";
+
+/** The expression and test of an equipment filter value; null for none or an unknown item. */
+export function equipmentFilter(
+  value: string,
+  items: readonly Equipment[],
+): { expr: string; test: (ctx: ActivityQueryContext) => boolean } | null {
+  const [kind, ...rest] = value.split(":");
+  if (kind === "item") {
+    const item = items.find((e) => String(e.id) === rest[0]);
+    if (!item) return null;
+    return {
+      expr: `equipment(${JSON.stringify(item.name)})`,
+      test: (ctx) => (ctx.activity.equipment_ids ?? []).includes(item.id),
+    };
+  }
+  if (kind === "missing" && rest.length === 2) {
+    const [sport, category] = rest;
+    return {
+      expr: `(sport == ${JSON.stringify(sport)} && !equipment_categories.includes(${JSON.stringify(category)}))`,
+      test: (ctx) => ctx.activity.sport === sport && !ctx.equipment.some((e) => e.category === category),
+    };
+  }
+  if (kind === OTHER_SPORT_FILTER) {
+    return {
+      expr: "equipment_sports.some(s => s != sport)",
+      test: (ctx) => ctx.equipment.some((e) => e.sport !== ctx.activity.sport),
+    };
+  }
+  return null;
 }
 
 /** `device Edge 840` or `sub-sport Indoor cycling`. */

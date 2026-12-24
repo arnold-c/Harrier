@@ -25,6 +25,8 @@
     type FilterClause,
   } from "../../lib/activity-query";
   import { activitySportColour, activitySportKey, sportDef, sports } from "../../lib/sports.svelte";
+  import { OTHER_SPORT_FILTER, equipmentChoices, equipmentFilter, itemFilter, missingFilter } from "../../lib/equipment";
+  import { equipment } from "../../lib/equipment.svelte";
   import {
     SPORT_COLOURS,
     WORKOUT_ZONES,
@@ -92,9 +94,13 @@
       label: "Segment or route filter",
       query: 'segments.some(s => /hill/i.test(s)) || route("loop")',
     },
+    {
+      label: "Rides without a bike, or with another sport's equipment",
+      query: '(sport == "bike" && !bike.exists) || equipment_sports.some(s => s != sport)',
+    },
   ];
 
-  type ClauseKey = "period" | "sport" | "streams" | "segment" | "route" | "workout" | "rpe" | "zone" | "tests";
+  type ClauseKey = "period" | "sport" | "streams" | "segment" | "route" | "equipment" | "workout" | "rpe" | "zone" | "tests";
 
   const DEFAULT_OPS: Record<ClauseKey, CombineOp> = {
     period: "and",
@@ -102,6 +108,7 @@
     streams: "and",
     segment: "and",
     route: "and",
+    equipment: "and",
     workout: "and",
     rpe: "and",
     zone: "and",
@@ -114,6 +121,7 @@
     streams: false,
     segment: false,
     route: false,
+    equipment: false,
     workout: false,
     rpe: false,
     zone: false,
@@ -160,6 +168,10 @@
   let streamMatchMode = $state<"all" | "any">("all");
   let selectedSegmentId = $state("");
   let selectedRouteId = $state("");
+  /** The equipment filter: an item, a category missing, or equipment of another sport (see lib/equipment). */
+  let gearFilter = $state("");
+  const equipmentById = $derived(new Map(equipment.all.map((e) => [e.id, e])));
+  const gearChoices = $derived(equipmentChoices(equipment.all));
   let clauseOps = $state<Record<ClauseKey, CombineOp>>({ ...DEFAULT_OPS });
   let clauseNeg = $state<Record<ClauseKey, boolean>>({ ...DEFAULT_NEG });
 
@@ -431,6 +443,11 @@
       });
     }
 
+    const gear = gearFilter ? equipmentFilter(gearFilter, equipment.all) : null;
+    if (gear) {
+      out.push({ id: "equipment", op: clauseOps.equipment, negate: clauseNeg.equipment, ...gear });
+    }
+
     if (code) {
       const target = code;
       out.push({
@@ -485,6 +502,7 @@
       selectedStreams.length > 0 ||
       Boolean(selectedSegmentId) ||
       Boolean(selectedRouteId) ||
+      Boolean(gearFilter) ||
       activeClauses.some((c, i) => c.negate || (i > 0 && c.op !== "and")),
   );
 
@@ -627,6 +645,7 @@
     streamMatchMode = "all";
     selectedSegmentId = "";
     selectedRouteId = "";
+    gearFilter = "";
     clauseOps = { ...DEFAULT_OPS };
     clauseNeg = { ...DEFAULT_NEG };
     period = { kind: "all" };
@@ -689,6 +708,7 @@
           selectedStreams.length > 0 ||
           selectedSegmentId ||
           selectedRouteId ||
+          gearFilter ||
           unconfirmedOnly ||
           pendingMergesOnly ||
           $routeCandidatesOnly)
@@ -705,6 +725,7 @@
         selectedStreams = [];
         selectedSegmentId = "";
         selectedRouteId = "";
+        gearFilter = "";
         clauseOps = { ...DEFAULT_OPS };
         clauseNeg = { ...DEFAULT_NEG };
         changed = true;
@@ -796,6 +817,7 @@
         const idxMap = searchIndexById;
         const segMap = segmentsById;
         const sList = seasons;
+        const gearMap = equipmentById;
         const groupIdx = $groups;
 
         const matched = all.filter((a) => {
@@ -809,6 +831,7 @@
             meta?.segment_ids ?? [],
             segMap,
             sList,
+            gearMap,
           );
           if (exprTest && !exprTest(ctx)) return false;
           if (clauses.length > 0 && !evaluateFilterClauses(clauses, ctx)) return false;
@@ -1005,6 +1028,8 @@
       streamMatchMode,
       selectedSegmentId,
       selectedRouteId,
+      gearFilter,
+      equipmentById,
       clauseOps,
       clauseNeg,
       searchIndex,
@@ -1513,6 +1538,26 @@
             title="Scan GPS activities not yet on a route and list only those that could become one"
           >{discovering ? "Scanning…" : "Discover routes"}</button>
         </div>
+
+        {#if gearChoices.length > 0}
+          <div class="filter-row">
+            <select class="grow" bind:value={gearFilter} onchange={cancelLocate} aria-label="Filter by equipment" title="Equipment">
+              <option value="">Any equipment</option>
+              {#each gearChoices as choice (choice.sport)}
+                <optgroup label={sportDef(choice.sport)?.label ?? choice.sport}>
+                  {#each choice.categories as category (category)}
+                    <option value={missingFilter(choice.sport, category)}>No {category}</option>
+                  {/each}
+                  {#each choice.items as item (item.id)}
+                    <option value={itemFilter(item)}>{item.name} ({item.category})</option>
+                  {/each}
+                </optgroup>
+              {/each}
+              <option value={OTHER_SPORT_FILTER}>Equipment of another sport</option>
+            </select>
+            {@render clauseControl("equipment", Boolean(gearFilter))}
+          </div>
+        {/if}
 
         <div class="filter-row">
           <select class="grow" bind:value={code} onchange={cancelLocate} aria-label="Filter by workout code" title="Used workout codes">

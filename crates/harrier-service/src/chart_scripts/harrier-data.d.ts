@@ -4,10 +4,10 @@
 export type Activity = {
 	id: number,
 	/**
-	 *  The bike ridden, set by the rider, a bike rule or the bike
-	 *  maintenance link.
+	 *  The equipment used, at most one item of each category, set by the
+	 *  athlete, an equipment rule or the bike maintenance link.
 	 */
-	bike_id?: number | null,
+	equipment_ids?: number[],
 	/**
 	 *  Merged into another activity and hidden while that merge stands,
 	 *  so it can be undone.

@@ -210,7 +210,7 @@ pub(crate) mod tests {
         Owned {
             activity: Activity {
                 id: 1,
-                bike_id: None,
+                equipment_ids: Vec::new(),
                 hidden: false,
                 fields: NewActivity {
                     athlete_id: 1,

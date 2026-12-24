@@ -12,7 +12,7 @@
   import { SPORT_LABELS, activityDate, activityTime, placesSummary, subSportKey, subSportLabel } from "../../lib/format";
   import { sportPatch } from "../../lib/sports";
   import { activitySportColour, activitySportKey, pickableSports, sports, subSportsOf } from "../../lib/sports.svelte";
-  import { equipmentFor } from "../../lib/equipment";
+  import { categoryLabel, slotsFor } from "../../lib/equipment";
   import { equipment } from "../../lib/equipment.svelte";
   import { makeContext } from "../../layout/context";
   import { askConfirm, askText, notify } from "../../lib/ask";
@@ -231,14 +231,17 @@
     bumpData();
   }
 
-  /** Gives the activity a bike (none for ""), within the bike's dates. */
-  async function changeBike(select: HTMLSelectElement) {
+  /** The activity's equipment slots, one per category for its sport. */
+  const slots = $derived(activity ? slotsFor(equipment.all, activity) : []);
+
+  /** Puts an item in one of the activity's slots (clears it for ""). */
+  async function changeEquipment(category: string, select: HTMLSelectElement, current: number | undefined) {
     if (!activity) return;
     try {
-      await api.setActivityBike([activity.id], select.value ? Number(select.value) : null);
+      await api.setActivityEquipment([activity.id], category, select.value ? Number(select.value) : null);
       bumpData();
     } catch (e) {
-      select.value = String(activity.bike_id ?? "");
+      select.value = String(current ?? "");
       notify(errorMessage(e));
     }
   }
@@ -307,14 +310,18 @@
         {/each}
         <option value={OTHER_SUB_SPORT}>Other…</option>
       </select>
-      {#if activity.sport === "bike" && (equipment.all.length > 0 || activity.bike_id)}
-        <select title="Bike" value={String(activity.bike_id ?? "")} onchange={(e) => changeBike(e.target as HTMLSelectElement)}>
-          <option value="">No bike</option>
-          {#each equipmentFor(equipment.all, activity.start_utc, activity.bike_id) as b (b.id)}
-            <option value={String(b.id)}>{b.name}</option>
+      {#each slots as slot (slot.category)}
+        <select
+          title={categoryLabel(slot.category)}
+          value={String(slot.current?.id ?? "")}
+          onchange={(e) => changeEquipment(slot.category, e.target as HTMLSelectElement, slot.current?.id)}
+        >
+          <option value="">No {slot.category}</option>
+          {#each slot.options as item (item.id)}
+            <option value={String(item.id)}>{item.name}</option>
           {/each}
         </select>
-      {/if}
+      {/each}
       {/if}
       <div
         class="title-wrap grow"

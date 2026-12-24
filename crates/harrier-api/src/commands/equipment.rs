@@ -2,7 +2,7 @@
 //! `harrier_service::equipment`. Changes nudge the bike maintenance link,
 //! which sends them at once unless it batches.
 
-use harrier_core::{ActivityId, Equipment, EquipmentId, EquipmentRule};
+use harrier_core::{ActivityId, Equipment, EquipmentId, EquipmentRule, Sport};
 use harrier_service::equipment::EquipmentRuleValues;
 use harrier_store::equipment::{EquipmentInput, RuleInput};
 
@@ -49,13 +49,13 @@ commands! {
         Ok(state.lib.delete_equipment_rule(id)?)
     }
 
-    /// The devices and sub-sports bike rides record, for rules.
-    fn equipment_rule_values(state: &Host) -> AppResult<EquipmentRuleValues> {
-        Ok(state.lib.equipment_rule_values()?)
+    /// The devices and sub-sports a sport's activities record, for rules.
+    fn equipment_rule_values(state: &Host, sport: Sport) -> AppResult<EquipmentRuleValues> {
+        Ok(state.lib.equipment_rule_values(sport)?)
     }
 
-    /// Gives unassigned bike rides the bike their rules choose. Returns how
-    /// many were assigned.
+    /// Fills activities' empty equipment slots with the items their rules
+    /// choose. Returns how many activities were given any.
     fn apply_equipment_rules(state: &Host) -> AppResult<u32> {
         let assigned = state.lib.apply_equipment_rules(None)?.len();
         if assigned > 0 {
@@ -64,9 +64,15 @@ commands! {
         Ok(assigned as u32)
     }
 
-    /// Sets the bike of activities (none with `null`), within its dates.
-    fn set_activity_bike(state: &Host, ids: Vec<ActivityId>, bike: Option<EquipmentId>) -> AppResult<()> {
-        state.lib.set_activity_bike(&ids, bike)?;
+    /// Puts an item in the `category` slot of activities (clears it with
+    /// `null`): one of their sport, in use that day.
+    fn set_activity_equipment(
+        state: &Host,
+        ids: Vec<ActivityId>,
+        category: String,
+        equipment: Option<EquipmentId>,
+    ) -> AppResult<()> {
+        state.lib.set_activity_equipment(&ids, &category, equipment)?;
         state.equipment_changed();
         Ok(())
     }

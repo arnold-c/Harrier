@@ -448,7 +448,7 @@ fn conflicts(existing: &Activity, incoming: &NewActivity) -> Vec<String> {
 fn unstored(incoming: &NewActivity) -> Activity {
     Activity {
         id: 0,
-        bike_id: None,
+        equipment_ids: Vec::new(),
         hidden: false,
         fields: incoming.clone(),
     }
@@ -677,7 +677,7 @@ mod tests {
     fn activity(id: i64, start_s: i64, duration_s: f64) -> Activity {
         Activity {
             id,
-            bike_id: None,
+            equipment_ids: Vec::new(),
             hidden: false,
             fields: NewActivity {
                 athlete_id: 1,

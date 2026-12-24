@@ -20,7 +20,9 @@ pub mod units;
 
 pub use activity::{Activity, ActivityId, AthleteId, Lap, NewActivity};
 pub use channel::{Channel, FieldInfo, StreamKey};
-pub use equipment::{Equipment, EquipmentId, EquipmentRule, EquipmentSetBy, RuleKind};
+pub use equipment::{
+    BIKE_CATEGORY, Equipment, EquipmentId, EquipmentRule, EquipmentSetBy, RuleKind,
+};
 pub use group::{ActivityGroup, ActivityPart, GroupId, GroupMember, MemberRole};
 pub use profile::{
     Athlete, BodyMetric, DerivedRef, Profile, Threshold, ThresholdKind, ZoneBound, ZoneKind,

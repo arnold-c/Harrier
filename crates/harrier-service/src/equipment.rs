@@ -1,14 +1,15 @@
-//! Equipment: the athlete's list (Settings → Equipment), with no two the
-//! same, dated rules that give bike rides their bike as they enter the
-//! library, and the bike each ride was ridden on
+//! Equipment: the athlete's list (Settings → Equipment), each item for a
+//! sport and of a category, with no two the same; dated rules that give
+//! activities their equipment as they enter the library; and each
+//! activity's equipment, one item per category
 //! (docs/adr/0003-equipment.md, docs/adr/0002-bike-maintenance-link.md).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
-use harrier_core::equipment::DUPLICATE_EQUIPMENT_DAYS;
+use harrier_core::equipment::{DUPLICATE_EQUIPMENT_DAYS, tidy_category};
 use harrier_core::{
-    Activity, ActivityId, Equipment, EquipmentId, EquipmentRule, EquipmentSetBy, RuleKind,
+    Activity, ActivityId, Equipment, EquipmentId, EquipmentRule, EquipmentSetBy, RuleKind, Sport,
 };
 use harrier_store::equipment::{self, EquipmentInput, RuleInput};
 use harrier_store::{Connection, rusqlite};
@@ -19,43 +20,51 @@ use specta::Type;
 
 use crate::{Library, Result, ServiceError};
 
-/// The devices and sub-sports bike rides record, for choosing what a rule
-/// claims.
+/// The devices and sub-sports a sport's activities record, for choosing
+/// what a rule claims.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct EquipmentRuleValues {
     pub devices: Vec<String>,
     pub sub_sports: Vec<String>,
 }
 
-/// The bike `rules` give `activity`: the one whose rules claim it by the
-/// most kinds (a device and a sub-sport beat either alone), when no other
-/// claims it as strongly and it was ridden then.
-pub fn rule_equipment<'a>(
-    rules: &'a [EquipmentRule],
-    bikes: &[Equipment],
+/// The equipment `rules` give `activity`, per category: the item whose
+/// rules claim it by the most kinds (a device and a sub-sport beat either
+/// alone), when no other item of that category claims it as strongly and
+/// it fits the activity (its sport, in use that day).
+pub fn rule_equipment(
+    rules: &[EquipmentRule],
+    items: &[Equipment],
     activity: &Activity,
-) -> Option<(EquipmentId, Vec<&'a EquipmentRule>)> {
-    let at = activity.fields.start_utc;
-    let active = |id: EquipmentId| bikes.iter().any(|b| b.id == id && b.active_at(at));
-    let mut claims: BTreeMap<EquipmentId, (BTreeSet<RuleKind>, Vec<&EquipmentRule>)> =
-        BTreeMap::new();
-    for rule in rules
-        .iter()
-        .filter(|r| r.claims(activity) && active(r.equipment_id))
-    {
-        let entry = claims.entry(rule.equipment_id).or_default();
-        entry.0.insert(rule.kind);
-        entry.1.push(rule);
+) -> Vec<(String, EquipmentId)> {
+    type Claims = BTreeMap<EquipmentId, BTreeSet<RuleKind>>;
+    let mut by_category: BTreeMap<&str, Claims> = BTreeMap::new();
+    for rule in rules.iter().filter(|r| r.matches(activity)) {
+        let Some(item) = items
+            .iter()
+            .find(|i| i.id == rule.equipment_id && i.fits(activity))
+        else {
+            continue;
+        };
+        by_category
+            .entry(&item.category)
+            .or_default()
+            .entry(item.id)
+            .or_default()
+            .insert(rule.kind);
     }
-    let strongest = claims.values().map(|(kinds, _)| kinds.len()).max()?;
-    let mut best = claims
+    by_category
         .into_iter()
-        .filter(|(_, (kinds, _))| kinds.len() == strongest);
-    let (bike, (_, rules)) = best.next()?;
-    best.next().is_none().then_some((bike, rules))
+        .filter_map(|(category, claims)| {
+            let strongest = claims.values().map(BTreeSet::len).max()?;
+            let mut best = claims.into_iter().filter(|(_, k)| k.len() == strongest);
+            let (item, _) = best.next()?;
+            best.next().is_none().then(|| (category.to_string(), item))
+        })
+        .collect()
 }
 
-/// A new link ID, unique enough to name a bike in both apps.
+/// A new link ID, unique enough to name an item in both apps.
 fn new_link_id(athlete: i64, name: &str, now: DateTime<Utc>) -> String {
     let seed = format!(
         "{athlete}\0{name}\0{}\0{}",
@@ -65,20 +74,22 @@ fn new_link_id(athlete: i64, name: &str, now: DateTime<Utc>) -> String {
     hex::encode(&Sha256::digest(seed.as_bytes())[..12])
 }
 
-/// Refuses a bike named `name` starting at `start` when another bike of the
-/// athlete's (other than `except`) has the same name and starts within a
-/// month.
-pub(crate) fn refuse_duplicate(
+/// Refuses an item like `input` starting at `start` when another of the
+/// athlete's (other than `except`), of the same sport and category, has
+/// the same name and starts within a month.
+fn refuse_duplicate(
     conn: &Connection,
     athlete: i64,
-    name: &str,
+    input: &EquipmentInput,
     start: DateTime<Utc>,
     except: Option<EquipmentId>,
 ) -> Result<()> {
-    match equipment::list(conn, athlete)?
-        .into_iter()
-        .find(|b| Some(b.id) != except && b.duplicated_by(name, start))
-    {
+    match equipment::list(conn, athlete)?.into_iter().find(|e| {
+        Some(e.id) != except
+            && e.sport == input.sport
+            && e.category == input.category
+            && e.duplicated_by(&input.name, start)
+    }) {
         Some(existing) => Err(ServiceError::Invalid(format!(
             "an item named “{}” starting within {DUPLICATE_EQUIPMENT_DAYS} days of this one already exists",
             existing.name
@@ -87,21 +98,25 @@ pub(crate) fn refuse_duplicate(
     }
 }
 
-/// Unassigns a bike's rides from outside the dates it was ridden, as
-/// changing its purchase or retiring it does.
+/// Takes an item out of activities from outside the dates it was in use,
+/// as changing its purchase or retiring it does.
 pub(crate) fn unassign_outside(
     conn: &Connection,
-    bike: &Equipment,
+    item: &Equipment,
     now: DateTime<Utc>,
 ) -> Result<()> {
-    let rides: Vec<(ActivityId, i64)> = conn
-        .prepare("SELECT id, start_utc FROM activity WHERE bike_id = ?1")?
-        .query_map([bike.id], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    for (id, start) in rides {
-        let at = DateTime::from_timestamp(start, 0).unwrap_or_default();
-        if !bike.active_at(at) {
-            equipment::set_activity_bike(conn, id, None, EquipmentSetBy::User, now, false)?;
+    for id in equipment::activities_with(conn, item.id)? {
+        let activity = activities::get(conn, id)?;
+        if !item.active_at(activity.fields.start_utc) {
+            equipment::set_slot(
+                conn,
+                id,
+                &item.category,
+                None,
+                EquipmentSetBy::User,
+                now,
+                false,
+            )?;
         }
     }
     Ok(())
@@ -115,16 +130,16 @@ impl Library {
 
     /// The athlete's item `id`.
     pub fn equipment_item(&self, id: EquipmentId) -> Result<Equipment> {
-        let bike = equipment::get(&self.conn(), id)?;
-        if bike.athlete_id != self.athlete() {
+        let item = equipment::get(&self.conn(), id)?;
+        if item.athlete_id != self.athlete() {
             return Err(ServiceError::Invalid(format!(
                 "equipment {id} is not this athlete's"
             )));
         }
-        Ok(bike)
+        Ok(item)
     }
 
-    /// Adds a bike, unless it would duplicate another.
+    /// Adds an item, unless it would duplicate another.
     pub fn create_equipment(&self, input: &EquipmentInput) -> Result<Equipment> {
         let input = input.tidy()?;
         let now = Utc::now();
@@ -132,7 +147,7 @@ impl Library {
         refuse_duplicate(
             &conn,
             self.athlete(),
-            &input.name,
+            &input,
             input.purchased_at.unwrap_or(now),
             None,
         )?;
@@ -141,8 +156,9 @@ impl Library {
         Ok(equipment::get(&conn, id)?)
     }
 
-    /// Changes a bike's details, unless it would then duplicate another.
-    /// Rides outside its new dates lose it.
+    /// Changes an item's details, unless it would then duplicate another,
+    /// or a new category clashes with an activity's other equipment.
+    /// Activities outside its new dates lose it.
     pub fn update_equipment(&self, id: EquipmentId, input: &EquipmentInput) -> Result<Equipment> {
         let current = self.equipment_item(id)?;
         let input = input.tidy()?;
@@ -152,50 +168,65 @@ impl Library {
         refuse_duplicate(
             &tx,
             self.athlete(),
-            &input.name,
+            &input,
             input.purchased_at.unwrap_or(current.created_at),
             Some(id),
         )?;
+        if input.category != current.category {
+            let clashes = equipment::category_clashes(&tx, id, &input.category)?;
+            if clashes > 0 {
+                return Err(ServiceError::Invalid(format!(
+                    "{clashes} {} with {} already {} other {}",
+                    if clashes == 1 {
+                        "activity"
+                    } else {
+                        "activities"
+                    },
+                    current.name,
+                    if clashes == 1 { "has" } else { "have" },
+                    input.category
+                )));
+            }
+            equipment::move_to_category(&tx, id, &input.category)?;
+        }
         equipment::update(&tx, id, &input, now)?;
-        let bike = equipment::get(&tx, id)?;
-        unassign_outside(&tx, &bike, now)?;
+        let item = equipment::get(&tx, id)?;
+        unassign_outside(&tx, &item, now)?;
         tx.commit()?;
-        Ok(bike)
+        Ok(item)
     }
 
-    /// Deletes a bike; its rides lose it here without telling bike
+    /// Deletes an item; its activities lose it here without telling bike
     /// maintenance, and the link does not bring it back.
     pub fn delete_equipment(&self, id: EquipmentId) -> Result<()> {
-        let bike = self.equipment_item(id)?;
+        let item = self.equipment_item(id)?;
         let conn = self.conn();
         let tx = conn.unchecked_transaction()?;
-        let rides: Vec<ActivityId> = tx
-            .prepare("SELECT id FROM activity WHERE bike_id = ?1")?
-            .query_map([id], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
-        for ride in rides {
-            bike_link::forget_agreement(&tx, ride)?;
+        if item.is_bike() {
+            for ride in equipment::activities_with(&tx, id)? {
+                bike_link::forget_agreement(&tx, ride)?;
+            }
         }
-        bike_link::dismiss(&tx, &bike.link_id, Utc::now())?;
+        bike_link::dismiss(&tx, &item.link_id, Utc::now())?;
         equipment::delete(&tx, id)?;
         tx.commit()?;
         Ok(())
     }
 
-    pub fn equipment_rules(&self, bike: EquipmentId) -> Result<Vec<EquipmentRule>> {
-        self.equipment_item(bike)?;
-        Ok(equipment::rules(&self.conn(), bike)?)
+    pub fn equipment_rules(&self, item: EquipmentId) -> Result<Vec<EquipmentRule>> {
+        self.equipment_item(item)?;
+        Ok(equipment::rules(&self.conn(), item)?)
     }
 
     pub fn create_equipment_rule(
         &self,
-        bike: EquipmentId,
+        item: EquipmentId,
         input: &RuleInput,
     ) -> Result<EquipmentRule> {
-        self.equipment_item(bike)?;
+        self.equipment_item(item)?;
         Ok(equipment::insert_rule(
             &self.conn(),
-            bike,
+            item,
             input,
             Utc::now(),
         )?)
@@ -214,37 +245,53 @@ impl Library {
         Ok(equipment::delete_rule(&self.conn(), id)?)
     }
 
-    /// The devices and sub-sports the athlete's bike rides record.
-    pub fn equipment_rule_values(&self) -> Result<EquipmentRuleValues> {
-        let (devices, sub_sports) = equipment::rule_values(&self.conn(), self.athlete())?;
+    /// The devices and sub-sports the athlete's activities of `sport`
+    /// record.
+    pub fn equipment_rule_values(&self, sport: Sport) -> Result<EquipmentRuleValues> {
+        let (devices, sub_sports) = equipment::rule_values(&self.conn(), self.athlete(), sport)?;
         Ok(EquipmentRuleValues {
             devices,
             sub_sports,
         })
     }
 
-    /// Sets the bike of activities (none with `None`), as the rider chose.
-    /// Refuses a bike not ridden on an activity's day.
-    pub fn set_activity_bike(&self, ids: &[ActivityId], bike: Option<EquipmentId>) -> Result<()> {
-        let bike = bike.map(|id| self.equipment_item(id)).transpose()?;
+    /// Puts `item` in the `category` slot of activities (clears it with
+    /// `None`), as the athlete chose. Refuses an item of another category,
+    /// or one that does not fit an activity: of another sport, or not in
+    /// use that day.
+    pub fn set_activity_equipment(
+        &self,
+        ids: &[ActivityId],
+        category: &str,
+        item: Option<EquipmentId>,
+    ) -> Result<()> {
+        let category = tidy_category(category);
+        let item = item.map(|id| self.equipment_item(id)).transpose()?;
+        if let Some(item) = item.as_ref().filter(|i| i.category != category) {
+            return Err(ServiceError::Invalid(format!(
+                "{} is {}, not {category}",
+                item.name, item.category
+            )));
+        }
         let now = Utc::now();
         let conn = self.conn();
         let tx = conn.unchecked_transaction()?;
         for id in ids {
             let activity = activities::get(&tx, *id)?;
-            if let Some(bike) = &bike {
-                if !bike.active_at(activity.fields.start_utc) {
-                    return Err(ServiceError::Invalid(format!(
-                        "{} was not ridden on {}",
-                        bike.name,
-                        activity.local_date()
-                    )));
-                }
+            if let Some(item) = item.as_ref().filter(|i| !i.fits(&activity)) {
+                return Err(ServiceError::Invalid(
+                    if item.sport != activity.fields.sport {
+                        format!("{} is for {} activities", item.name, item.sport.as_str())
+                    } else {
+                        format!("{} was not in use on {}", item.name, activity.local_date())
+                    },
+                ));
             }
-            equipment::set_activity_bike(
+            equipment::set_slot(
                 &tx,
                 *id,
-                bike.as_ref().map(|b| b.id),
+                &category,
+                item.as_ref().map(|i| i.id),
                 EquipmentSetBy::User,
                 now,
                 false,
@@ -254,41 +301,56 @@ impl Library {
         Ok(())
     }
 
-    /// Gives unassigned library bike rides (every one, or only those in
-    /// `only`) the bike their rules choose, and returns those assigned.
+    /// Fills the empty slots of library activities (every one of a sport
+    /// with rules, or only those in `only`) with the equipment their rules
+    /// choose, and returns the activities given any.
     pub fn apply_equipment_rules(&self, only: Option<&[ActivityId]>) -> Result<Vec<ActivityId>> {
         let conn = self.conn();
         let rules = equipment::all_rules(&conn, self.athlete())?;
         if rules.is_empty() {
             return Ok(Vec::new());
         }
-        let bikes = equipment::list(&conn, self.athlete())?;
-        let unassigned: Vec<ActivityId> = conn
-            .prepare(
-                "SELECT id FROM activity
-                 WHERE athlete_id = ?1 AND staged = 0 AND sport = 'bike' AND bike_id IS NULL",
-            )?
-            .query_map([self.athlete()], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
+        let items = equipment::list(&conn, self.athlete())?;
+        let sports: BTreeSet<&str> = items
+            .iter()
+            .filter(|i| rules.iter().any(|r| r.equipment_id == i.id))
+            .map(|i| i.sport.as_str())
+            .collect();
+        let candidates: Vec<ActivityId> = match only {
+            Some(ids) => ids.to_vec(),
+            None => conn
+                .prepare("SELECT id, sport FROM activity WHERE athlete_id = ?1 AND staged = 0")?
+                .query_map([self.athlete()], |r| {
+                    Ok((r.get::<_, ActivityId>(0)?, r.get::<_, String>(1)?))
+                })?
+                .filter_map(|row| match row {
+                    Ok((id, sport)) => sports.contains(sport.as_str()).then_some(Ok(id)),
+                    Err(e) => Some(Err(e)),
+                })
+                .collect::<rusqlite::Result<_>>()?,
+        };
         let now = Utc::now();
         let tx = conn.unchecked_transaction()?;
         let mut assigned = Vec::new();
-        for id in unassigned
-            .into_iter()
-            .filter(|id| only.is_none_or(|ids| ids.contains(id)))
-        {
+        for id in candidates {
+            if activities::stage(&tx, id)? != activities::Stage::Library {
+                continue;
+            }
             let activity = activities::get(&tx, id)?;
-            if let Some((bike, _)) = rule_equipment(&rules, &bikes, &activity) {
-                if equipment::set_activity_bike(
+            let mut given = false;
+            for (category, item) in rule_equipment(&rules, &items, &activity) {
+                given |= equipment::set_slot(
                     &tx,
                     id,
-                    Some(bike),
+                    &category,
+                    Some(item),
                     EquipmentSetBy::Rule,
                     now,
                     true,
-                )? {
-                    assigned.push(id);
-                }
+                )?;
+            }
+            if given {
+                assigned.push(id);
             }
         }
         tx.commit()?;
@@ -299,7 +361,7 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use harrier_core::{NewActivity, SourceFormat, Sport};
+    use harrier_core::{BIKE_CATEGORY, NewActivity, SourceFormat};
 
     fn sample(start: DateTime<Utc>, sport: Sport) -> NewActivity {
         NewActivity {
@@ -346,17 +408,38 @@ mod tests {
             name: name.into(),
             equipment_type: "mountain".into(),
             purchased_at: bought.map(at),
-            retired_at: None,
+            ..EquipmentInput::default()
         }
     }
 
-    /// A bike ride stored in the library.
-    fn ride(lib: &Library, hash: &str, start: &str, sub_sport: &str, device: &str) -> ActivityId {
-        let mut a = sample(at(start), Sport::Bike);
+    fn ski_item(name: &str, category: &str) -> EquipmentInput {
+        EquipmentInput {
+            name: name.into(),
+            sport: Sport::Ski,
+            category: category.into(),
+            ..EquipmentInput::default()
+        }
+    }
+
+    /// An activity stored in the library.
+    fn stored(
+        lib: &Library,
+        sport: Sport,
+        hash: &str,
+        start: &str,
+        sub_sport: &str,
+        device: &str,
+    ) -> ActivityId {
+        let mut a = sample(at(start), sport);
         a.file_hash = Some(hash.into());
         a.sub_sport = Some(sub_sport.into());
         a.device = Some(device.into());
         activities::insert(&lib.conn(), &a).unwrap()
+    }
+
+    /// A bike ride stored in the library.
+    fn ride(lib: &Library, hash: &str, start: &str, sub_sport: &str, device: &str) -> ActivityId {
+        stored(lib, Sport::Bike, hash, start, sub_sport, device)
     }
 
     fn rule(kind: RuleKind, value: &str, from: Option<&str>, until: Option<&str>) -> RuleInput {
@@ -369,7 +452,7 @@ mod tests {
     }
 
     #[test]
-    fn bikes_with_the_same_name_starting_within_a_month_are_refused() {
+    fn items_with_the_same_name_starting_within_a_month_are_refused() {
         let (_dir, lib) = library();
         let druid = lib
             .create_equipment(&bike("Druid", Some("2025-03-01T00:00:00Z")))
@@ -391,8 +474,14 @@ mod tests {
         );
         lib.update_equipment(paddy.id, &bike("Paddy", Some("2025-03-06T00:00:00Z")))
             .unwrap();
+        // Other sports and categories may share a name.
+        lib.create_equipment(&EquipmentInput {
+            purchased_at: Some(at("2025-03-01T00:00:00Z")),
+            ..ski_item("Druid", "skis")
+        })
+        .unwrap();
         assert_ne!(druid.link_id, later.link_id);
-        assert_eq!(lib.equipment().unwrap().len(), 3);
+        assert_eq!(lib.equipment().unwrap().len(), 4);
     }
 
     #[test]
@@ -426,25 +515,55 @@ mod tests {
             "indoor_cycling",
             "Edge 840",
         );
+        let run = stored(
+            &lib,
+            Sport::Run,
+            "e",
+            "2025-12-04T07:00:00Z",
+            "road",
+            "Edge 840",
+        );
 
         let mut assigned = lib.apply_equipment_rules(None).unwrap();
         assigned.sort();
         assert_eq!(assigned, vec![indoor, trail]);
-        let bike_of = |id| lib.activity(id).unwrap().bike_id;
-        assert_eq!(bike_of(indoor), Some(trainer.id));
-        assert_eq!(bike_of(trail), Some(druid.id));
-        assert_eq!(bike_of(before), None, "the Druid was not bought yet");
-        assert_eq!(bike_of(claimed_twice), None, "two bikes claim it equally");
+        let equipment_of = |id| lib.activity(id).unwrap().equipment_ids;
+        assert_eq!(equipment_of(indoor), vec![trainer.id]);
+        assert_eq!(equipment_of(trail), vec![druid.id]);
+        assert!(
+            equipment_of(before).is_empty(),
+            "the Druid was not bought yet"
+        );
+        assert!(
+            equipment_of(claimed_twice).is_empty(),
+            "two bikes claim it equally"
+        );
+        assert!(equipment_of(run).is_empty(), "bikes are for bike rides");
 
-        // By hand, within the bike's dates.
-        assert!(lib.set_activity_bike(&[before], Some(druid.id)).is_err());
-        lib.set_activity_bike(&[claimed_twice], Some(druid.id))
+        // By hand, within the bike's dates and for bike rides.
+        assert!(
+            lib.set_activity_equipment(&[before], BIKE_CATEGORY, Some(druid.id))
+                .is_err()
+        );
+        assert!(
+            lib.set_activity_equipment(&[run], BIKE_CATEGORY, Some(druid.id))
+                .is_err()
+        );
+        assert!(
+            lib.set_activity_equipment(&[trail], "skis", Some(druid.id))
+                .is_err()
+        );
+        lib.set_activity_equipment(&[claimed_twice], BIKE_CATEGORY, Some(druid.id))
             .unwrap();
-        assert_eq!(bike_of(claimed_twice), Some(druid.id));
-        let values = lib.equipment_rule_values().unwrap();
+        assert_eq!(equipment_of(claimed_twice), vec![druid.id]);
+        let values = lib.equipment_rule_values(Sport::Bike).unwrap();
         assert_eq!(values.devices, ["Edge 840", "fr945"]);
+        assert_eq!(
+            lib.equipment_rule_values(Sport::Run).unwrap().sub_sports,
+            ["road"]
+        );
 
-        // Retiring a bike unassigns its later rides; deleting it, all.
+        // Retiring an item unassigns its later activities; deleting it, all.
         lib.update_equipment(
             druid.id,
             &EquipmentInput {
@@ -453,11 +572,64 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(bike_of(trail), Some(druid.id));
-        assert_eq!(bike_of(claimed_twice), None);
+        assert_eq!(equipment_of(trail), vec![druid.id]);
+        assert!(equipment_of(claimed_twice).is_empty());
         lib.delete_equipment(trainer.id).unwrap();
-        assert_eq!(bike_of(indoor), None);
+        assert!(equipment_of(indoor).is_empty());
         assert!(lib.equipment_rules(trainer.id).is_err());
+    }
+
+    #[test]
+    fn activities_get_an_item_of_each_category() {
+        let (_dir, lib) = library();
+        let skis = lib.create_equipment(&ski_item("Fischer", "skis")).unwrap();
+        let boots = lib.create_equipment(&ski_item("Alpina", "boots")).unwrap();
+        let rental = lib.create_equipment(&ski_item("Rental", "boots")).unwrap();
+        for item in [&skis, &boots] {
+            lib.create_equipment_rule(item.id, &rule(RuleKind::SubSport, "skate", None, None))
+                .unwrap();
+        }
+        let ski = stored(
+            &lib,
+            Sport::Ski,
+            "a",
+            "2026-01-10T09:00:00Z",
+            "skate",
+            "fr965",
+        );
+        assert_eq!(lib.apply_equipment_rules(None).unwrap(), vec![ski]);
+        let mut held = lib.activity(ski).unwrap().equipment_ids;
+        held.sort();
+        assert_eq!(held, vec![skis.id, boots.id]);
+
+        // Another pair of boots replaces the first; clearing them keeps the skis.
+        lib.set_activity_equipment(&[ski], "boots", Some(rental.id))
+            .unwrap();
+        let mut held = lib.activity(ski).unwrap().equipment_ids;
+        held.sort();
+        assert_eq!(held, vec![skis.id, rental.id]);
+        assert!(
+            lib.apply_equipment_rules(None).unwrap().is_empty(),
+            "slots are full"
+        );
+        lib.set_activity_equipment(&[ski], "boots", None).unwrap();
+        assert_eq!(lib.activity(ski).unwrap().equipment_ids, vec![skis.id]);
+
+        // Boots cannot become skis on an activity with skis.
+        lib.set_activity_equipment(&[ski], "boots", Some(rental.id))
+            .unwrap();
+        assert!(
+            lib.update_equipment(rental.id, &ski_item("Rental", "skis"))
+                .is_err()
+        );
+        lib.update_equipment(rental.id, &ski_item("Rental", "Ski boots"))
+            .unwrap();
+        assert_eq!(
+            harrier_store::equipment::slot(&lib.conn(), ski, "ski boots")
+                .unwrap()
+                .equipment_id,
+            Some(rental.id)
+        );
     }
 
     #[test]
@@ -476,6 +648,9 @@ mod tests {
             "not in the library yet"
         );
         lib.accept_staged(&[staged]).unwrap();
-        assert_eq!(lib.activity(staged).unwrap().bike_id, Some(trainer.id));
+        assert_eq!(
+            lib.activity(staged).unwrap().equipment_ids,
+            vec![trainer.id]
+        );
     }
 }

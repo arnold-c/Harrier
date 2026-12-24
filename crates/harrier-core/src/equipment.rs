@@ -1,5 +1,7 @@
-//! Equipment, the activities it claims by dated rules, and the duplicate
-//! rule shared with bike maintenance (docs/adr/0002-bike-maintenance-link.md).
+//! Equipment for a sport, such as bikes, shoes, skis and boots; the
+//! activities it claims by dated rules; and the duplicate rule shared with
+//! bike maintenance (docs/adr/0003-equipment.md,
+//! docs/adr/0002-bike-maintenance-link.md).
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -13,6 +15,15 @@ pub type EquipmentId = i64;
 /// to be the same item.
 pub const DUPLICATE_EQUIPMENT_DAYS: i64 = 31;
 
+/// The category of bikes: an activity's bike is the item in its `bike`
+/// slot, and only bikes travel over the bike maintenance link.
+pub const BIKE_CATEGORY: &str = "bike";
+
+/// A category as stored: trimmed and lowercase, such as `bike` or `skis`.
+pub fn tidy_category(category: &str) -> String {
+    category.trim().to_lowercase()
+}
+
 /// An item of equipment the athlete keeps, such as a bike.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct Equipment {
@@ -21,6 +32,12 @@ pub struct Equipment {
     /// What the bike maintenance link names the item by.
     pub link_id: String,
     pub name: String,
+    /// The built-in sport whose activities use it; own sports use their
+    /// built-in sport's equipment.
+    pub sport: Sport,
+    /// What kind of item it is, such as `bike`, `shoes`, `skis` or
+    /// `boots`: an activity has at most one item of each category.
+    pub category: String,
     /// A FIT sub-sport name, such as `road` or `mountain`; may be empty.
     pub equipment_type: String,
     pub purchased_at: Option<DateTime<Utc>>,
@@ -53,6 +70,18 @@ impl Equipment {
         self.name.trim().to_lowercase() == name.trim().to_lowercase()
             && (self.start() - start).num_days().abs() <= DUPLICATE_EQUIPMENT_DAYS
     }
+
+    /// Whether the item is a bike, which the bike maintenance link keeps
+    /// in step.
+    pub fn is_bike(&self) -> bool {
+        self.sport == Sport::Bike && self.category == BIKE_CATEGORY
+    }
+
+    /// Whether the item can be used on `activity`: one of its sport, in
+    /// use that day.
+    pub fn fits(&self, activity: &Activity) -> bool {
+        self.sport == activity.fields.sport && self.active_at(activity.fields.start_utc)
+    }
 }
 
 /// What an equipment rule matches an activity by.
@@ -71,9 +100,9 @@ string_enum!(RuleKind, "equipment rule kind", {
     SubSport => "sub_sport",
 });
 
-/// An item claims bike rides recorded by a device or of a sub-sport from
-/// `valid_from` (inclusive) until `valid_until` (exclusive), each open when
-/// `None`.
+/// An item claims activities of its sport recorded by a device or of a
+/// sub-sport from `valid_from` (inclusive) until `valid_until`
+/// (exclusive), each open when `None`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct EquipmentRule {
     pub id: i64,
@@ -86,9 +115,10 @@ pub struct EquipmentRule {
 }
 
 impl EquipmentRule {
-    /// Whether the rule claims `activity`: a bike ride in its dates with the
-    /// device or sub-sport it names (ignoring case).
-    pub fn claims(&self, activity: &Activity) -> bool {
+    /// Whether the rule matches `activity`: in its dates, with the device
+    /// or sub-sport it names (ignoring case). Its item's sport is checked
+    /// with [`Equipment::fits`].
+    pub fn matches(&self, activity: &Activity) -> bool {
         let a = &activity.fields;
         let at = a.start_utc;
         let dated = self.valid_from.is_none_or(|from| at >= from)
@@ -99,15 +129,12 @@ impl EquipmentRule {
         }
         .unwrap_or_default()
         .trim();
-        a.sport == Sport::Bike
-            && dated
-            && !value.is_empty()
-            && value.eq_ignore_ascii_case(self.value.trim())
+        dated && !value.is_empty() && value.eq_ignore_ascii_case(self.value.trim())
     }
 }
 
-/// What set an activity's equipment, recorded with when, so the link can tell
-/// which change is newer.
+/// What set an activity's equipment, recorded with when, so the link can
+/// tell which change is newer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum EquipmentSetBy {
@@ -138,6 +165,8 @@ mod tests {
             athlete_id: 1,
             link_id: "l".into(),
             name: name.into(),
+            sport: Sport::Bike,
+            category: BIKE_CATEGORY.into(),
             equipment_type: String::new(),
             purchased_at: purchased_at.map(at),
             retired_at: None,
@@ -153,12 +182,31 @@ mod tests {
         assert!(druid.duplicated_by(" druid ", at("2025-03-25T00:00:00Z")));
         assert!(!druid.duplicated_by("Druid", at("2025-04-10T00:00:00Z")));
         assert!(!druid.duplicated_by("Druid V2", at("2025-03-01T00:00:00Z")));
-        // Without a purchase, a bike starts when it was created.
+        // Without a purchase, an item starts when it was created.
         assert!(bike("Trainer", None).duplicated_by("trainer", at("2026-01-15T00:00:00Z")));
     }
 
     #[test]
-    fn rules_claim_bike_rides_in_their_dates() {
+    fn items_fit_activities_of_their_sport_while_in_use() {
+        let druid = bike("Druid", Some("2025-03-01T00:00:00Z"));
+        let mut ride = bike_ride(at("2025-12-10T07:00:00Z"));
+        assert!(druid.fits(&ride) && druid.is_bike());
+        ride.fields.start_utc = at("2025-01-10T07:00:00Z");
+        assert!(!druid.fits(&ride), "not bought yet");
+        ride.fields.start_utc = at("2025-12-10T07:00:00Z");
+        ride.fields.sport = Sport::Run;
+        assert!(!druid.fits(&ride), "only bike rides");
+        let shoes = Equipment {
+            sport: Sport::Run,
+            category: "shoes".into(),
+            ..druid
+        };
+        assert!(shoes.fits(&ride) && !shoes.is_bike());
+        assert_eq!(tidy_category(" Ski Boots "), "ski boots");
+    }
+
+    #[test]
+    fn rules_match_activities_in_their_dates() {
         let rule = EquipmentRule {
             id: 1,
             equipment_id: 1,
@@ -170,12 +218,9 @@ mod tests {
         };
         let mut ride = bike_ride(at("2025-12-10T07:00:00Z"));
         ride.fields.sub_sport = Some("Indoor_Cycling".into());
-        assert!(rule.claims(&ride));
+        assert!(rule.matches(&ride));
         ride.fields.start_utc = at("2026-03-01T07:00:00Z");
-        assert!(!rule.claims(&ride));
-        ride.fields.start_utc = at("2025-12-10T07:00:00Z");
-        ride.fields.sport = Sport::Run;
-        assert!(!rule.claims(&ride), "only bike rides");
+        assert!(!rule.matches(&ride));
 
         let device = EquipmentRule {
             kind: RuleKind::Device,
@@ -186,6 +231,6 @@ mod tests {
         };
         let mut edge = bike_ride(at("2020-01-01T00:00:00Z"));
         edge.fields.device = Some("edge 840".into());
-        assert!(device.claims(&edge));
+        assert!(device.matches(&edge));
     }
 }

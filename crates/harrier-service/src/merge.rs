@@ -341,7 +341,7 @@ impl Library {
         merges::save_plan(&self.conn(), id, &plan_json)?;
         // The bike of the previous preview, else of the first part with one.
         for from in previous.iter().chain(&ids) {
-            harrier_store::equipment::carry_bike(&self.conn(), *from, id)?;
+            harrier_store::equipment::carry_equipment(&self.conn(), *from, id)?;
         }
         if let Some(prev) = previous {
             let edited = self.activity(prev)?.fields;
@@ -1406,7 +1406,7 @@ mod tests {
         Part {
             activity: Activity {
                 id,
-                bike_id: None,
+                equipment_ids: Vec::new(),
                 hidden: false,
                 fields: NewActivity {
                     athlete_id: 1,

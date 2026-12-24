@@ -1,9 +1,11 @@
-//! Equipment, its dated rules, and the bike each activity was ridden on.
-//! Times are stored as unix seconds.
+//! Equipment, its dated rules, and each activity's equipment: one slot per
+//! category, holding an item or cleared. Times are stored as unix seconds.
 
 use chrono::{DateTime, Utc};
+use harrier_core::equipment::tidy_category;
 use harrier_core::{
-    ActivityId, AthleteId, Equipment, EquipmentId, EquipmentRule, EquipmentSetBy, RuleKind,
+    ActivityId, AthleteId, BIKE_CATEGORY, Equipment, EquipmentId, EquipmentRule, EquipmentSetBy,
+    RuleKind, Sport,
 };
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
@@ -11,8 +13,8 @@ use specta::Type;
 
 use crate::{Result, StoreError};
 
-const EQUIPMENT_COLUMNS: &str = "id, athlete_id, link_id, name, equipment_type, purchased_at, retired_at, \
-    created_at, updated_at, review";
+const EQUIPMENT_COLUMNS: &str = "id, athlete_id, link_id, name, sport, category, equipment_type, \
+    purchased_at, retired_at, created_at, updated_at, review";
 const RULE_COLUMNS: &str = "id, equipment_id, kind, value, valid_from, valid_until, created_at";
 
 fn time(seconds: i64) -> DateTime<Utc> {
@@ -23,37 +25,86 @@ fn optional_time(seconds: Option<i64>) -> Option<DateTime<Utc>> {
     seconds.map(time)
 }
 
-fn equipment_from_row(row: &Row) -> rusqlite::Result<Equipment> {
-    Ok(Equipment {
-        id: row.get(0)?,
-        athlete_id: row.get(1)?,
-        link_id: row.get(2)?,
-        name: row.get(3)?,
-        equipment_type: row.get(4)?,
-        purchased_at: optional_time(row.get(5)?),
-        retired_at: optional_time(row.get(6)?),
-        created_at: time(row.get(7)?),
-        updated_at: time(row.get(8)?),
-        review: row.get(9)?,
-    })
+/// An item, with its sport still as text.
+fn equipment_from_row(row: &Row) -> rusqlite::Result<(Equipment, String)> {
+    Ok((
+        Equipment {
+            id: row.get(0)?,
+            athlete_id: row.get(1)?,
+            link_id: row.get(2)?,
+            name: row.get(3)?,
+            sport: Sport::Other,
+            category: row.get(5)?,
+            equipment_type: row.get(6)?,
+            purchased_at: optional_time(row.get(7)?),
+            retired_at: optional_time(row.get(8)?),
+            created_at: time(row.get(9)?),
+            updated_at: time(row.get(10)?),
+            review: row.get(11)?,
+        },
+        row.get(4)?,
+    ))
 }
 
-/// An item's details as the athlete edits them.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
+fn equipment_where<P: rusqlite::Params>(
+    conn: &Connection,
+    condition: &str,
+    p: P,
+) -> Result<Vec<Equipment>> {
+    let rows = conn
+        .prepare(&format!(
+            "SELECT {EQUIPMENT_COLUMNS} FROM equipment WHERE {condition}
+             ORDER BY name COLLATE NOCASE, id"
+        ))?
+        .query_map(p, equipment_from_row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.into_iter()
+        .map(|(mut item, sport)| {
+            item.sport = sport.parse()?;
+            Ok(item)
+        })
+        .collect()
+}
+
+/// An item's details as the athlete edits them. Without a sport and
+/// category, it is a bike.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(default)]
 pub struct EquipmentInput {
     pub name: String,
+    pub sport: Sport,
+    pub category: String,
     pub equipment_type: String,
     pub purchased_at: Option<DateTime<Utc>>,
     pub retired_at: Option<DateTime<Utc>>,
 }
 
+impl Default for EquipmentInput {
+    fn default() -> Self {
+        EquipmentInput {
+            name: String::new(),
+            sport: Sport::Bike,
+            category: BIKE_CATEGORY.into(),
+            equipment_type: String::new(),
+            purchased_at: None,
+            retired_at: None,
+        }
+    }
+}
+
 impl EquipmentInput {
-    /// The input tidied: trimmed, a lowercase type, and checked.
+    /// The input tidied: trimmed, a lowercase category and type, and
+    /// checked.
     pub fn tidy(&self) -> Result<EquipmentInput> {
         let name = self.name.trim().to_string();
         if name.is_empty() {
             return Err(StoreError::Invalid("enter the item's name".into()));
+        }
+        let category = tidy_category(&self.category);
+        if category.is_empty() {
+            return Err(StoreError::Invalid(
+                "choose what kind of item it is, such as shoes".into(),
+            ));
         }
         if let (Some(bought), Some(retired)) = (self.purchased_at, self.retired_at) {
             if retired < bought {
@@ -64,6 +115,7 @@ impl EquipmentInput {
         }
         Ok(EquipmentInput {
             name,
+            category,
             equipment_type: self.equipment_type.trim().to_lowercase(),
             ..self.clone()
         })
@@ -72,33 +124,17 @@ impl EquipmentInput {
 
 /// The athlete's equipment, by name.
 pub fn list(conn: &Connection, athlete: AthleteId) -> Result<Vec<Equipment>> {
-    let items = conn
-        .prepare(&format!(
-            "SELECT {EQUIPMENT_COLUMNS} FROM equipment WHERE athlete_id = ?1 ORDER BY name COLLATE NOCASE, id"
-        ))?
-        .query_map([athlete], equipment_from_row)?
-        .collect::<rusqlite::Result<_>>()?;
-    Ok(items)
+    equipment_where(conn, "athlete_id = ?1", [athlete])
 }
 
 pub fn get(conn: &Connection, id: EquipmentId) -> Result<Equipment> {
-    conn.query_row(
-        &format!("SELECT {EQUIPMENT_COLUMNS} FROM equipment WHERE id = ?1"),
-        [id],
-        equipment_from_row,
-    )
-    .optional()?
-    .ok_or_else(|| StoreError::NotFound(format!("equipment {id}")))
+    equipment_where(conn, "id = ?1", [id])?
+        .pop()
+        .ok_or_else(|| StoreError::NotFound(format!("equipment {id}")))
 }
 
 pub fn by_link(conn: &Connection, link_id: &str) -> Result<Option<Equipment>> {
-    Ok(conn
-        .query_row(
-            &format!("SELECT {EQUIPMENT_COLUMNS} FROM equipment WHERE link_id = ?1"),
-            [link_id],
-            equipment_from_row,
-        )
-        .optional()?)
+    Ok(equipment_where(conn, "link_id = ?1", [link_id])?.pop())
 }
 
 /// Adds an item with tidied `input`, as `created_at` and last changed then.
@@ -112,13 +148,15 @@ pub fn insert(
     updated_at: DateTime<Utc>,
 ) -> Result<EquipmentId> {
     conn.execute(
-        "INSERT INTO equipment (athlete_id, link_id, name, equipment_type, purchased_at, retired_at,
-           created_at, updated_at, review)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO equipment (athlete_id, link_id, name, sport, category, equipment_type,
+           purchased_at, retired_at, created_at, updated_at, review)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             athlete,
             link_id,
             input.name,
+            input.sport.as_str(),
+            input.category,
             input.equipment_type,
             input.purchased_at.map(|t| t.timestamp()),
             input.retired_at.map(|t| t.timestamp()),
@@ -138,11 +176,13 @@ pub fn update(
     updated_at: DateTime<Utc>,
 ) -> Result<()> {
     let changed = conn.execute(
-        "UPDATE equipment SET name = ?2, equipment_type = ?3, purchased_at = ?4, retired_at = ?5,
-           updated_at = ?6 WHERE id = ?1",
+        "UPDATE equipment SET name = ?2, sport = ?3, category = ?4, equipment_type = ?5,
+           purchased_at = ?6, retired_at = ?7, updated_at = ?8 WHERE id = ?1",
         params![
             id,
             input.name,
+            input.sport.as_str(),
+            input.category,
             input.equipment_type,
             input.purchased_at.map(|t| t.timestamp()),
             input.retired_at.map(|t| t.timestamp()),
@@ -260,8 +300,8 @@ impl RuleInput {
         let value = self.value.trim();
         if value.is_empty() {
             return Err(StoreError::Invalid(match self.kind {
-                RuleKind::Device => "choose the device the rule claims rides from".into(),
-                RuleKind::SubSport => "choose the sub-sport the rule claims rides of".into(),
+                RuleKind::Device => "choose the device the rule claims activities from".into(),
+                RuleKind::SubSport => "choose the sub-sport the rule claims activities of".into(),
             }));
         }
         if let (Some(from), Some(until)) = (self.valid_from, self.valid_until) {
@@ -328,67 +368,127 @@ pub fn delete_rule(conn: &Connection, id: i64) -> Result<()> {
     Ok(())
 }
 
-/// An activity's bike with when and by what it was set.
+/// An activity's slot for one category: the item in it (`None` when empty
+/// or cleared), and when and by what it was last set (`None` if never).
 #[derive(Debug, Clone, PartialEq)]
-pub struct BikeState {
-    pub bike_id: Option<EquipmentId>,
+pub struct Slot {
+    pub equipment_id: Option<EquipmentId>,
     pub set_at: Option<DateTime<Utc>>,
     pub set_by: Option<EquipmentSetBy>,
 }
 
-pub fn bike_state(conn: &Connection, activity: ActivityId) -> Result<BikeState> {
-    let (bike_id, set_at, set_by): (Option<EquipmentId>, Option<i64>, Option<String>) = conn
+/// The activity's slot for `category`, empty if never set.
+pub fn slot(conn: &Connection, activity: ActivityId, category: &str) -> Result<Slot> {
+    let row: Option<(Option<EquipmentId>, Option<i64>, Option<String>)> = conn
         .query_row(
-            "SELECT bike_id, bike_set_at, bike_set_by FROM activity WHERE id = ?1",
-            [activity],
+            "SELECT equipment_id, set_at, set_by FROM activity_equipment
+             WHERE activity_id = ?1 AND category = ?2",
+            params![activity, category],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
-        .optional()?
-        .ok_or_else(|| StoreError::NotFound(format!("activity {activity}")))?;
-    Ok(BikeState {
-        bike_id,
+        .optional()?;
+    let (equipment_id, set_at, set_by) = row.unwrap_or_default();
+    Ok(Slot {
+        equipment_id,
         set_at: optional_time(set_at),
         set_by: set_by.and_then(|s| s.parse().ok()),
     })
 }
 
-/// Sets an activity's bike (none with `None`), recording when and by
-/// what; with `only_unassigned`, activities with a bike are left alone.
-/// Returns whether it changed.
-pub fn set_activity_bike(
+/// The activity's bike slot, which the bike maintenance link keeps in step.
+pub fn bike_slot(conn: &Connection, activity: ActivityId) -> Result<Slot> {
+    slot(conn, activity, BIKE_CATEGORY)
+}
+
+/// Puts `item` in an activity's slot for `category` (clears it with
+/// `None`), recording when and by what; with `only_unassigned`, a slot
+/// holding an item is left alone. Returns whether it changed.
+pub fn set_slot(
     conn: &Connection,
     activity: ActivityId,
-    bike: Option<EquipmentId>,
+    category: &str,
+    item: Option<EquipmentId>,
     by: EquipmentSetBy,
     at: DateTime<Utc>,
     only_unassigned: bool,
 ) -> Result<bool> {
     let condition = if only_unassigned {
-        " AND bike_id IS NULL"
+        " WHERE activity_equipment.equipment_id IS NULL"
     } else {
         ""
     };
     Ok(conn.execute(
         &format!(
-            "UPDATE activity SET bike_id = ?2, bike_set_at = ?3, bike_set_by = ?4
-             WHERE id = ?1{condition}"
+            "INSERT INTO activity_equipment (activity_id, category, equipment_id, set_at, set_by)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (activity_id, category) DO UPDATE SET equipment_id = excluded.equipment_id,
+               set_at = excluded.set_at, set_by = excluded.set_by{condition}"
         ),
-        params![activity, bike, at.timestamp(), by.as_str()],
+        params![activity, category, item, at.timestamp(), by.as_str()],
     )? > 0)
 }
 
+/// The activities with `item` in a slot.
+pub fn activities_with(conn: &Connection, item: EquipmentId) -> Result<Vec<ActivityId>> {
+    let ids = conn
+        .prepare("SELECT activity_id FROM activity_equipment WHERE equipment_id = ?1")?
+        .query_map([item], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(ids)
+}
+
+/// How many activities with `item` already hold another item of
+/// `category`, so `item` cannot move into that category.
+pub fn category_clashes(conn: &Connection, item: EquipmentId, category: &str) -> Result<u32> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM activity_equipment mine JOIN activity_equipment other
+           ON other.activity_id = mine.activity_id AND other.category = ?2
+           AND other.equipment_id IS NOT NULL AND other.equipment_id <> mine.equipment_id
+         WHERE mine.equipment_id = ?1 AND mine.category <> ?2",
+        params![item, category],
+        |r| r.get(0),
+    )?)
+}
+
+/// Moves `item`'s slots to `category`, as when its category changes; see
+/// [`category_clashes`]. Cleared slots of that category give way.
+pub fn move_to_category(conn: &Connection, item: EquipmentId, category: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM activity_equipment WHERE category = ?2 AND equipment_id IS NULL
+           AND activity_id IN (SELECT activity_id FROM activity_equipment WHERE equipment_id = ?1)",
+        params![item, category],
+    )?;
+    conn.execute(
+        "UPDATE activity_equipment SET category = ?2 WHERE equipment_id = ?1",
+        params![item, category],
+    )?;
+    Ok(())
+}
+
+/// Gives `into` the activities of `from`, as when merging an item from
+/// bike maintenance into one of the athlete's.
+pub fn move_activities(conn: &Connection, from: EquipmentId, into: EquipmentId) -> Result<()> {
+    conn.execute(
+        "UPDATE activity_equipment SET equipment_id = ?2 WHERE equipment_id = ?1",
+        params![from, into],
+    )?;
+    Ok(())
+}
+
 /// Gives `to`, an activity standing in for `from` (a replacement or a
-/// merge), `from`'s bike and its link record, unless it has its own.
-pub fn carry_bike(conn: &Connection, from: ActivityId, to: ActivityId) -> Result<()> {
+/// merge), `from`'s equipment for each slot it has no item in, and `from`'s
+/// link record unless it has its own.
+pub fn carry_equipment(conn: &Connection, from: ActivityId, to: ActivityId) -> Result<()> {
     if from == to {
         return Ok(());
     }
     conn.execute(
-        "UPDATE activity SET
-           bike_id = (SELECT bike_id FROM activity WHERE id = ?1),
-           bike_set_at = (SELECT bike_set_at FROM activity WHERE id = ?1),
-           bike_set_by = (SELECT bike_set_by FROM activity WHERE id = ?1)
-         WHERE id = ?2 AND bike_id IS NULL",
+        "INSERT INTO activity_equipment (activity_id, category, equipment_id, set_at, set_by)
+         SELECT ?2, category, equipment_id, set_at, set_by FROM activity_equipment
+         WHERE activity_id = ?1
+         ON CONFLICT (activity_id, category) DO UPDATE SET equipment_id = excluded.equipment_id,
+           set_at = excluded.set_at, set_by = excluded.set_by
+         WHERE activity_equipment.equipment_id IS NULL",
         params![from, to],
     )?;
     conn.execute(
@@ -401,18 +501,22 @@ pub fn carry_bike(conn: &Connection, from: ActivityId, to: ActivityId) -> Result
     Ok(())
 }
 
-/// The devices and sub-sports recorded on the athlete's bike rides, for
-/// choosing what a rule claims.
-pub fn rule_values(conn: &Connection, athlete: AthleteId) -> Result<(Vec<String>, Vec<String>)> {
+/// The devices and sub-sports recorded on the athlete's activities of
+/// `sport`, for choosing what a rule claims.
+pub fn rule_values(
+    conn: &Connection,
+    athlete: AthleteId,
+    sport: Sport,
+) -> Result<(Vec<String>, Vec<String>)> {
     let distinct = |column: &str| -> Result<Vec<String>> {
         let values = conn
             .prepare(&format!(
                 "SELECT DISTINCT {column} FROM activity
-                 WHERE athlete_id = ?1 AND sport = 'bike' AND staged = 0
+                 WHERE athlete_id = ?1 AND sport = ?2 AND staged = 0
                    AND {column} IS NOT NULL AND {column} <> ''
                  ORDER BY {column} COLLATE NOCASE"
             ))?
-            .query_map([athlete], |r| r.get(0))?
+            .query_map(params![athlete, sport.as_str()], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         Ok(values)
     };
@@ -435,7 +539,7 @@ mod tests {
             name: " Druid ".into(),
             equipment_type: "Mountain".into(),
             purchased_at: Some(at("2025-03-01T00:00:00Z")),
-            retired_at: None,
+            ..EquipmentInput::default()
         }
         .tidy()
         .unwrap();
@@ -446,6 +550,7 @@ mod tests {
             (bike.name.as_str(), bike.equipment_type.as_str()),
             ("Druid", "mountain")
         );
+        assert!(bike.is_bike(), "a bike unless told otherwise");
         assert_eq!(by_link(&conn, "link-1").unwrap(), Some(bike.clone()));
         assert_eq!(list(&conn, 1).unwrap(), vec![bike]);
         assert_eq!(link_synced_at(&conn, id).unwrap(), None);
@@ -478,10 +583,123 @@ mod tests {
             .tidy()
             .is_err()
         );
+        let skis = EquipmentInput {
+            name: "Fischer".into(),
+            sport: Sport::Ski,
+            category: " Skis ".into(),
+            ..EquipmentInput::default()
+        }
+        .tidy()
+        .unwrap();
+        let skis = get(
+            &conn,
+            insert(&conn, 1, &skis, "link-2", false, now, now).unwrap(),
+        )
+        .unwrap();
+        assert_eq!((skis.sport, skis.category.as_str()), (Sport::Ski, "skis"));
     }
 
     #[test]
-    fn carries_a_bike_to_an_activity_standing_in_for_another() {
+    fn activities_hold_an_item_per_category() {
+        let conn = crate::open_in_memory().unwrap();
+        let now = at("2026-01-01T00:00:00Z");
+        let item = |name: &str, category: &str| {
+            let input = EquipmentInput {
+                name: name.into(),
+                sport: Sport::Ski,
+                category: category.into(),
+                ..EquipmentInput::default()
+            };
+            insert(&conn, 1, &input, name, false, now, now).unwrap()
+        };
+        let (skis, boots, old_boots) = (
+            item("Fischer", "skis"),
+            item("Alpina", "boots"),
+            item("Old", "boots"),
+        );
+        let mut a = activities::tests::sample(now, Sport::Ski);
+        a.file_hash = Some("ski".into());
+        let ski = activities::insert(&conn, &a).unwrap();
+        set_slot(
+            &conn,
+            ski,
+            "skis",
+            Some(skis),
+            EquipmentSetBy::User,
+            now,
+            false,
+        )
+        .unwrap();
+        set_slot(
+            &conn,
+            ski,
+            "boots",
+            Some(old_boots),
+            EquipmentSetBy::User,
+            now,
+            false,
+        )
+        .unwrap();
+        assert!(
+            !set_slot(
+                &conn,
+                ski,
+                "boots",
+                Some(boots),
+                EquipmentSetBy::Rule,
+                now,
+                true
+            )
+            .unwrap(),
+            "rules leave a filled slot alone"
+        );
+        set_slot(
+            &conn,
+            ski,
+            "boots",
+            Some(boots),
+            EquipmentSetBy::User,
+            now,
+            false,
+        )
+        .unwrap();
+        let mut held = activities::get(&conn, ski).unwrap().equipment_ids;
+        held.sort();
+        assert_eq!(held, vec![skis, boots], "one item per category");
+        assert_eq!(
+            slot(&conn, ski, "boots").unwrap().set_by,
+            Some(EquipmentSetBy::User)
+        );
+        assert_eq!(slot(&conn, ski, "poles").unwrap().set_at, None);
+        assert_eq!(activities_with(&conn, boots).unwrap(), vec![ski]);
+
+        // Boots cannot become skis while an activity has both.
+        assert_eq!(category_clashes(&conn, boots, "skis").unwrap(), 1);
+        assert_eq!(category_clashes(&conn, old_boots, "skis").unwrap(), 0);
+        set_slot(&conn, ski, "skis", None, EquipmentSetBy::User, now, false).unwrap();
+        assert_eq!(category_clashes(&conn, boots, "skis").unwrap(), 0);
+        move_to_category(&conn, boots, "skis").unwrap();
+        assert_eq!(slot(&conn, ski, "skis").unwrap().equipment_id, Some(boots));
+        move_activities(&conn, boots, old_boots).unwrap();
+        assert_eq!(
+            activities::get(&conn, ski).unwrap().equipment_ids,
+            vec![old_boots]
+        );
+        delete(&conn, old_boots).unwrap();
+        assert!(
+            activities::get(&conn, ski)
+                .unwrap()
+                .equipment_ids
+                .is_empty()
+        );
+        assert!(
+            slot(&conn, ski, "skis").unwrap().set_at.is_some(),
+            "kept as cleared"
+        );
+    }
+
+    #[test]
+    fn carries_equipment_to_an_activity_standing_in_for_another() {
         let conn = crate::open_in_memory().unwrap();
         let now = at("2026-01-01T00:00:00Z");
         let input = EquipmentInput {
@@ -490,21 +708,30 @@ mod tests {
         };
         let bike = insert(&conn, 1, &input, "link-1", false, now, now).unwrap();
         let ride = |hash: &str| {
-            let mut a = activities::tests::sample(now, harrier_core::Sport::Bike);
+            let mut a = activities::tests::sample(now, Sport::Bike);
             a.file_hash = Some(hash.into());
             activities::insert(&conn, &a).unwrap()
         };
         let (old, new) = (ride("old"), ride("new"));
-        set_activity_bike(&conn, old, Some(bike), EquipmentSetBy::User, now, false).unwrap();
+        set_slot(
+            &conn,
+            old,
+            BIKE_CATEGORY,
+            Some(bike),
+            EquipmentSetBy::User,
+            now,
+            false,
+        )
+        .unwrap();
         conn.execute(
             "INSERT INTO bike_link_activity (activity_id, peer_id, synced_known, synced_bike)
              VALUES (?1, 'bm-1', 1, 'link-1')",
             [old],
         )
         .unwrap();
-        carry_bike(&conn, old, new).unwrap();
-        let state = bike_state(&conn, new).unwrap();
-        assert_eq!(state.bike_id, Some(bike));
+        carry_equipment(&conn, old, new).unwrap();
+        let state = bike_slot(&conn, new).unwrap();
+        assert_eq!(state.equipment_id, Some(bike));
         assert_eq!(state.set_by, Some(EquipmentSetBy::User));
         let peer: String = conn
             .query_row(
@@ -514,8 +741,22 @@ mod tests {
             )
             .unwrap();
         assert_eq!(peer, "bm-1");
-        assert_eq!(activities::get(&conn, new).unwrap().bike_id, Some(bike));
+        assert_eq!(
+            activities::get(&conn, new).unwrap().equipment_ids,
+            vec![bike]
+        );
         // Unassigned only when asked.
-        assert!(!set_activity_bike(&conn, new, None, EquipmentSetBy::Rule, now, true).unwrap());
+        assert!(
+            !set_slot(
+                &conn,
+                new,
+                BIKE_CATEGORY,
+                None,
+                EquipmentSetBy::Rule,
+                now,
+                true
+            )
+            .unwrap()
+        );
     }
 }

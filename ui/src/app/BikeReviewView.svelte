@@ -6,7 +6,8 @@
   import { onMount } from "svelte";
   import { api, errorMessage } from "../api/client";
   import type { BikeConflict, Keep } from "../api/client";
-  import { equipmentName, restoreEquipment } from "../lib/equipment.svelte";
+  import { BIKE_CATEGORY, heldIn } from "../lib/equipment";
+  import { equipment, equipmentName, restoreEquipment } from "../lib/equipment.svelte";
   import { activityTime, duration } from "../lib/format";
   import { activitySportColour } from "../lib/sports.svelte";
   import SplitView from "../layout/SplitView.svelte";
@@ -62,7 +63,7 @@
     if (next) current = next.activity.id;
   }
 
-  const harriers = (c: BikeConflict) => equipmentName(c.activity.bike_id) ?? "No bike";
+  const harriers = (c: BikeConflict) => heldIn(equipment.all, c.activity.equipment_ids, BIKE_CATEGORY)?.name ?? "No bike";
   const theirs = (c: BikeConflict) =>
     c.bikemaintenance_bike_id !== null
       ? (equipmentName(c.bikemaintenance_bike_id) ?? "a removed bike")

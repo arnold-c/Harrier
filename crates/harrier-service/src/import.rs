@@ -314,7 +314,7 @@ impl Library {
             DuplicatePolicy::Replace => {
                 let id = insert(&mut conn, &n, Stage::Library)?;
                 let tx = conn.transaction()?;
-                harrier_store::equipment::carry_bike(&tx, existing, id)?;
+                harrier_store::equipment::carry_equipment(&tx, existing, id)?;
                 activities::delete(&tx, existing)?;
                 tx.commit()?;
                 Ok(ImportOutcome::Replaced {
@@ -407,7 +407,7 @@ impl Library {
             DuplicatePolicy::Replace => {
                 let id = insert(&mut conn, &n, Stage::Library)?;
                 let tx = conn.transaction()?;
-                harrier_store::equipment::carry_bike(&tx, existing, id)?;
+                harrier_store::equipment::carry_equipment(&tx, existing, id)?;
                 activities::delete(&tx, existing)?;
                 tx.commit()?;
                 ImportOutcome::Replaced {

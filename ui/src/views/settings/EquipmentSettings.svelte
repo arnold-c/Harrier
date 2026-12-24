@@ -6,7 +6,7 @@
   // dismiss.
   import { onMount } from "svelte";
   import { api } from "../../api/client";
-  import type { Equipment, EquipmentInput, EquipmentRuleValues } from "../../api/client";
+  import type { Equipment, EquipmentInput } from "../../api/client";
   import { askConfirm } from "../../lib/ask";
   import { dateInput, fromDateInput } from "../../lib/equipment";
   import { equipment, restoreEquipment } from "../../lib/equipment.svelte";
@@ -18,7 +18,6 @@
   import FeedbackLine from "./FeedbackLine.svelte";
 
   const feedback = new Feedback();
-  let values = $state<EquipmentRuleValues>({ devices: [], sub_sports: [] });
   let open = $state<Record<number, boolean>>({});
   let mergeInto = $state<Record<number, string>>({});
   let newName = $state("");
@@ -28,7 +27,6 @@
   onMount(() => {
     feedback.run(async () => {
       await restoreEquipment();
-      values = await api.equipmentRuleValues();
     });
   });
 
@@ -36,6 +34,8 @@
   const read = (e: Event) => (e.target as HTMLInputElement).value;
   const input = (b: Equipment): EquipmentInput => ({
     name: b.name,
+    sport: b.sport,
+    category: b.category,
     equipment_type: b.equipment_type,
     purchased_at: b.purchased_at,
     retired_at: b.retired_at,
@@ -137,7 +137,7 @@
         </td>
       </tr>
       {#if open[b.id]}
-        <tr><td colspan="5"><EquipmentRulesEditor item={b} {values} /></td></tr>
+        <tr><td colspan="5"><EquipmentRulesEditor item={b} /></td></tr>
       {/if}
     {/each}
   </tbody>

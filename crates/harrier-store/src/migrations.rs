@@ -55,6 +55,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/047_pool_swims.sql")),
         M::up(include_str!("migrations/048_bike_link_review.sql")),
         M::up(include_str!("migrations/049_equipment.sql")),
+        M::up(include_str!("migrations/050_equipment_slots.sql")),
     ])
 }
 
@@ -62,6 +63,50 @@ pub fn migrations() -> Migrations<'static> {
 mod tests {
     use super::*;
     use rusqlite::Connection;
+
+    #[test]
+    fn bikes_become_equipment_in_activities_bike_slots() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let m = migrations();
+        m.to_version(&mut conn, 48).unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+        let start = "2026-01-01T00:00:00Z".parse().unwrap();
+        let ride = |hash: &str| {
+            let mut a = crate::activities::tests::sample(start, harrier_core::Sport::Bike);
+            a.file_hash = Some(hash.into());
+            crate::activities::insert(&conn, &a).unwrap()
+        };
+        let (ridden, plain) = (ride("a"), ride("b"));
+        conn.execute(
+            "INSERT INTO bike (athlete_id, link_id, name, created_at, updated_at)
+             VALUES (1, 'l', 'Druid', 0, 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE activity SET bike_id = 1, bike_set_at = 5, bike_set_by = 'rule' WHERE id = ?1",
+            [ridden],
+        )
+        .unwrap();
+        m.to_latest(&mut conn).unwrap();
+        assert!(crate::equipment::get(&conn, 1).unwrap().is_bike());
+        let slot = crate::equipment::bike_slot(&conn, ridden).unwrap();
+        assert_eq!(slot.equipment_id, Some(1));
+        assert_eq!(slot.set_by, Some(harrier_core::EquipmentSetBy::Rule));
+        assert_eq!(slot.set_at.map(|t| t.timestamp()), Some(5));
+        assert_eq!(
+            crate::equipment::bike_slot(&conn, plain).unwrap().set_at,
+            None
+        );
+        let left: Option<i64> = conn
+            .query_row(
+                "SELECT bike_id FROM activity WHERE id = ?1",
+                [ridden],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, None, "the old column is cleared");
+    }
 
     #[test]
     fn zone_percentages_become_rules_of_their_anchor() {

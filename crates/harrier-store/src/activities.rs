@@ -172,10 +172,20 @@ pub fn clean_keywords(keywords: &[String]) -> Vec<String> {
 const COLUMNS: &str = "id, athlete_id, start_utc, tz_offset_s, sport, sub_sport, name, \
     duration_s, moving_s, distance_m, ascent_m, device, format, file_hash, source_path, \
     rpe, notes_md, manual, is_test, workout_zone, workout_code, places_json, weight_kg, \
-    keywords_json, edited_fields_json, custom_sport, bike_id, staged";
+    keywords_json, edited_fields_json, custom_sport, \
+    (SELECT json_group_array(equipment_id) FROM (SELECT equipment_id FROM activity_equipment \
+      WHERE activity_id = activity.id AND equipment_id IS NOT NULL ORDER BY category)), staged";
 
 /// A row with its enum and JSON columns still as text; see [`parse`].
-type RawRow = (Activity, String, String, Option<String>, String, String);
+type RawRow = (
+    Activity,
+    String,
+    String,
+    Option<String>,
+    String,
+    String,
+    String,
+);
 
 fn from_row(row: &Row) -> rusqlite::Result<RawRow> {
     let start: i64 = row.get(2)?;
@@ -209,7 +219,7 @@ fn from_row(row: &Row) -> rusqlite::Result<RawRow> {
     Ok((
         Activity {
             id: row.get(0)?,
-            bike_id: row.get(26)?,
+            equipment_ids: Vec::new(),
             hidden: row.get::<_, i64>(27)? == Stage::Merged.code(),
             fields,
         },
@@ -218,11 +228,12 @@ fn from_row(row: &Row) -> rusqlite::Result<RawRow> {
         row.get(21)?,
         row.get(23)?,
         row.get(24)?,
+        row.get(26)?,
     ))
 }
 
 /// Finishes a row read by parsing its enum and JSON columns.
-fn parse((mut a, sport, format, places, keywords, edited): RawRow) -> Result<Activity> {
+fn parse((mut a, sport, format, places, keywords, edited, equipment): RawRow) -> Result<Activity> {
     a.fields.sport = sport.parse()?;
     a.fields.format = format.parse()?;
     a.fields.places = places
@@ -231,6 +242,7 @@ fn parse((mut a, sport, format, places, keywords, edited): RawRow) -> Result<Act
         .unwrap_or_default();
     a.fields.keywords = serde_json::from_str(&keywords).unwrap_or_default();
     a.fields.edited_fields = serde_json::from_str(&edited).unwrap_or_default();
+    a.equipment_ids = serde_json::from_str(&equipment)?;
     Ok(a)
 }
 

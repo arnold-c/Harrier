@@ -504,7 +504,7 @@ mod tests {
         Part {
             activity: harrier_core::Activity {
                 id,
-                bike_id: None,
+                equipment_ids: Vec::new(),
                 hidden: false,
                 fields: harrier_core::NewActivity {
                     athlete_id: 1,

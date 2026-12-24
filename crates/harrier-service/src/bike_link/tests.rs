@@ -194,12 +194,19 @@ fn ride(lib: &Library, hash: &str, start: &str) -> ActivityId {
     activities::insert(&lib.conn(), &a).unwrap()
 }
 
+/// The activity's bike.
+fn bike_of(lib: &Library, id: harrier_core::ActivityId) -> Option<harrier_core::EquipmentId> {
+    harrier_store::equipment::bike_slot(&lib.conn(), id)
+        .unwrap()
+        .equipment_id
+}
+
 fn bike(lib: &Library, name: &str) -> harrier_core::Equipment {
     lib.create_equipment(&EquipmentInput {
         name: name.into(),
         equipment_type: "mountain".into(),
         purchased_at: Some(at("2024-01-01T00:00:00Z")),
-        retired_at: None,
+        ..EquipmentInput::default()
     })
     .unwrap()
 }
@@ -292,7 +299,8 @@ fn harriers_bikes_and_choices_are_pushed_once_with_their_base() {
     let bm = FakeBikeMaintenance::new();
     let druid = bike(&lib, "Druid");
     let id = ride(&lib, "hash-1", "2026-01-10T09:00:00Z");
-    lib.set_activity_bike(&[id], Some(druid.id)).unwrap();
+    lib.set_activity_equipment(&[id], harrier_core::BIKE_CATEGORY, Some(druid.id))
+        .unwrap();
 
     lib.sync_bike_link(&bm).unwrap();
     let hello = bm.hellos.lock().unwrap().pop().unwrap();
@@ -321,7 +329,8 @@ fn harriers_bikes_and_choices_are_pushed_once_with_their_base() {
     lib.sync_bike_link(&bm).unwrap();
     assert!(bm.pushed().is_empty());
     let paddy = bike(&lib, "Paddy");
-    lib.set_activity_bike(&[id], Some(paddy.id)).unwrap();
+    lib.set_activity_equipment(&[id], harrier_core::BIKE_CATEGORY, Some(paddy.id))
+        .unwrap();
     lib.sync_bike_link(&bm).unwrap();
     let pushed = bm.pushed();
     let sent = &pushed[0].assignments[0];
@@ -403,7 +412,7 @@ fn bike_maintenances_bikes_and_choices_arrive_and_are_answered() {
         boardman.review,
         "bikes from bike maintenance wait for review"
     );
-    assert_eq!(lib.activity(id).unwrap().bike_id, Some(boardman.id));
+    assert_eq!(bike_of(&lib, id), Some(boardman.id));
     let ack = bm.acks().pop().unwrap();
     assert_eq!(ack.bikes[0].outcome, BikeOutcome::Created);
     assert_eq!(ack.assignments[0].outcome, Outcome::Applied);
@@ -455,7 +464,8 @@ fn different_choices_conflict_until_resolved_here() {
     let bm = FakeBikeMaintenance::new();
     let druid = bike(&lib, "Druid");
     let id = ride(&lib, "hash-1", "2026-01-10T09:00:00Z");
-    lib.set_activity_bike(&[id], Some(druid.id)).unwrap();
+    lib.set_activity_equipment(&[id], harrier_core::BIKE_CATEGORY, Some(druid.id))
+        .unwrap();
     let mut options = lib.bike_link_options().unwrap();
     options.settings.send = false;
     lib.set_bike_link_options(&options).unwrap();
@@ -470,11 +480,7 @@ fn different_choices_conflict_until_resolved_here() {
     };
     let report = lib.sync_bike_link(&bm).unwrap();
     assert_eq!(report.conflicts, 1);
-    assert_eq!(
-        lib.activity(id).unwrap().bike_id,
-        Some(druid.id),
-        "nothing overwritten"
-    );
+    assert_eq!(bike_of(&lib, id), Some(druid.id), "nothing overwritten");
     let ack = bm.acks().pop().unwrap();
     match &ack.assignments[0].outcome {
         Outcome::Conflict { bike, set_by, .. } => {
@@ -496,7 +502,7 @@ fn different_choices_conflict_until_resolved_here() {
     // Keeping bike maintenance's bike, confirmed to it on the next push.
     lib.resolve_bike_conflict(id, Keep::Bikemaintenance)
         .unwrap();
-    assert_eq!(lib.activity(id).unwrap().bike_id, Some(boardman.id));
+    assert_eq!(bike_of(&lib, id), Some(boardman.id));
     assert!(lib.bike_conflicts().unwrap().is_empty());
     options.settings.send = true;
     lib.set_bike_link_options(&options).unwrap();
@@ -519,7 +525,8 @@ fn conflicts_bike_maintenance_finds_in_a_push_are_listed_here_too() {
     let bm = FakeBikeMaintenance::new();
     let druid = bike(&lib, "Druid");
     let id = ride(&lib, "hash-1", "2026-01-10T09:00:00Z");
-    lib.set_activity_bike(&[id], Some(druid.id)).unwrap();
+    lib.set_activity_equipment(&[id], harrier_core::BIKE_CATEGORY, Some(druid.id))
+        .unwrap();
     *bm.answer.lock().unwrap() = Some(Outcome::Conflict {
         bike: Some("b-9".into()),
         set_at: Some(at("2026-01-20T00:00:00Z")),
@@ -553,7 +560,8 @@ fn unmatched_rides_wait_an_hour() {
     let bm = FakeBikeMaintenance::new();
     let druid = bike(&lib, "Druid");
     let id = ride(&lib, "hash-1", "2026-01-10T09:00:00Z");
-    lib.set_activity_bike(&[id], Some(druid.id)).unwrap();
+    lib.set_activity_equipment(&[id], harrier_core::BIKE_CATEGORY, Some(druid.id))
+        .unwrap();
     *bm.answer.lock().unwrap() = Some(Outcome::Unmatched);
     lib.sync_bike_link(&bm).unwrap();
     assert_eq!(bm.pushed().len(), 1);
@@ -591,11 +599,7 @@ fn asking_first_turns_bike_maintenances_changes_into_proposals() {
         )],
     };
     lib.sync_bike_link(&bm).unwrap();
-    assert_eq!(
-        lib.activity(id).unwrap().bike_id,
-        None,
-        "nothing written yet"
-    );
+    assert_eq!(bike_of(&lib, id), None, "nothing written yet");
     let ack = bm.acks().pop().unwrap();
     assert_eq!(ack.assignments[0].outcome, Outcome::Proposed);
     let review = lib.bike_conflicts().unwrap();
@@ -610,7 +614,7 @@ fn asking_first_turns_bike_maintenances_changes_into_proposals() {
         1
     );
     let boardman = lib.equipment().unwrap().pop().unwrap();
-    assert_eq!(lib.activity(id).unwrap().bike_id, Some(boardman.id));
+    assert_eq!(bike_of(&lib, id), Some(boardman.id));
     lib.sync_bike_link(&bm).unwrap();
     let pushed = bm.pushed();
     let sent = &pushed[0].assignments[0];
@@ -638,7 +642,7 @@ fn declining_a_proposal_leaves_both_apps_as_they_are() {
     lib.sync_bike_link(&bm).unwrap();
     bm.pushed();
     lib.resolve_bike_conflict(id, Keep::Harrier).unwrap();
-    assert_eq!(lib.activity(id).unwrap().bike_id, None);
+    assert_eq!(bike_of(&lib, id), None);
     assert!(lib.bike_conflicts().unwrap().is_empty());
     lib.sync_bike_link(&bm).unwrap();
     assert!(bm.pushed().iter().all(|c| c.assignments.is_empty()));
@@ -650,7 +654,8 @@ fn activities_bike_maintenance_is_deciding_on_are_held_until_they_change() {
     let bm = FakeBikeMaintenance::new();
     let druid = bike(&lib, "Druid");
     let id = ride(&lib, "hash-1", "2026-01-10T09:00:00Z");
-    lib.set_activity_bike(&[id], Some(druid.id)).unwrap();
+    lib.set_activity_equipment(&[id], harrier_core::BIKE_CATEGORY, Some(druid.id))
+        .unwrap();
     *bm.answer.lock().unwrap() = Some(Outcome::Proposed);
     lib.sync_bike_link(&bm).unwrap();
     assert_eq!(bm.pushed().len(), 1);
@@ -660,7 +665,8 @@ fn activities_bike_maintenance_is_deciding_on_are_held_until_they_change() {
         "held while bike maintenance decides"
     );
     let paddy = bike(&lib, "Paddy");
-    lib.set_activity_bike(&[id], Some(paddy.id)).unwrap();
+    lib.set_activity_equipment(&[id], harrier_core::BIKE_CATEGORY, Some(paddy.id))
+        .unwrap();
     lib.sync_bike_link(&bm).unwrap();
     let pushed = bm.pushed();
     assert_eq!(

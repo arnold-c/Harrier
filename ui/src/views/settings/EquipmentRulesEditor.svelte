@@ -1,6 +1,7 @@
 <script lang="ts">
-  // One item's dated rules: rides recorded by a device or of a sub-sport
-  // between two dates get the item as they enter the library.
+  // One item's dated rules: activities of its sport recorded by a device
+  // or of a sub-sport between two dates get the item as they enter the
+  // library.
   import { onMount } from "svelte";
   import { api } from "../../api/client";
   import type { Equipment, EquipmentRule, EquipmentRuleValues, RuleKind } from "../../api/client";
@@ -10,10 +11,11 @@
   import { Feedback } from "./feedback.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
 
-  let { item, values }: { item: Equipment; values: EquipmentRuleValues } = $props();
+  let { item }: { item: Equipment } = $props();
 
   const feedback = new Feedback();
   let rules = $state<EquipmentRule[]>([]);
+  let values = $state<EquipmentRuleValues>({ devices: [], sub_sports: [] });
   let kind = $state<RuleKind>("sub_sport");
   let value = $state("");
   let from = $state("");
@@ -22,7 +24,12 @@
   const load = async () => {
     rules = await api.equipmentRules(item.id);
   };
-  onMount(() => void feedback.run(load));
+  onMount(() =>
+    void feedback.run(async () => {
+      values = await api.equipmentRuleValues(item.sport);
+      await load();
+    }),
+  );
 
   const options = $derived(kind === "device" ? values.devices : values.sub_sports);
 
@@ -37,7 +44,7 @@
     }, "Rule added.");
   }
 
-  /** Ends a rule today; the rides it gave the item keep it. */
+  /** Ends a rule today; the activities it gave the item keep it. */
   function end(rule: EquipmentRule) {
     feedback.run(async () => {
       await api.updateEquipmentRule(rule.id, { ...rule, valid_until: fromDateInput(dateInput(new Date().toISOString())) });
@@ -46,7 +53,7 @@
   }
 
   async function remove(rule: EquipmentRule) {
-    if (!(await askConfirm(`Delete the rule for ${ruleLabel(rule)}? Rides it gave the item keep it.`, { action: "Delete", danger: true }))) return;
+    if (!(await askConfirm(`Delete the rule for ${ruleLabel(rule)}? Activities it gave the item keep it.`, { action: "Delete", danger: true }))) return;
     feedback.run(async () => {
       await api.deleteEquipmentRule(rule.id);
       await load();
@@ -58,7 +65,7 @@
   <FeedbackLine {feedback} />
   {#if rules.length}
     <table>
-      <thead><tr><th>Claims rides by</th><th>From</th><th>Until</th><th></th></tr></thead>
+      <thead><tr><th>Claims activities by</th><th>From</th><th>Until</th><th></th></tr></thead>
       <tbody>
         {#each rules as rule (rule.id)}
           <tr class:muted={!ruleCurrent(rule)}>
@@ -66,7 +73,7 @@
             <td>{dateInput(rule.valid_from) || "always"}</td>
             <td>{dateInput(rule.valid_until) || "open"}</td>
             <td class="actions">
-              {#if ruleCurrent(rule)}<button onclick={() => end(rule)} title="Stop it claiming rides from today">End today</button>{/if}
+              {#if ruleCurrent(rule)}<button onclick={() => end(rule)} title="Stop it claiming activities from today">End today</button>{/if}
               <button class="danger" onclick={() => remove(rule)}>Delete…</button>
             </td>
           </tr>
@@ -74,10 +81,10 @@
       </tbody>
     </table>
   {:else}
-    <p class="muted">No rules: rides get this item only by hand.</p>
+    <p class="muted">No rules: activities get this item only by hand.</p>
   {/if}
   <div class="row add">
-    <select aria-label="What the rule claims rides by" bind:value={kind}>
+    <select aria-label="What the rule claims activities by" bind:value={kind}>
       <option value="sub_sport">Sub-sport</option>
       <option value="device">Recording device</option>
     </select>

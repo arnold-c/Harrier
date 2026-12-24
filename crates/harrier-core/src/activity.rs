@@ -59,10 +59,10 @@ pub struct NewActivity {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct Activity {
     pub id: ActivityId,
-    /// The bike ridden, set by the rider, a bike rule or the bike
-    /// maintenance link.
+    /// The equipment used, at most one item of each category, set by the
+    /// athlete, an equipment rule or the bike maintenance link.
     #[serde(default)]
-    pub bike_id: Option<crate::equipment::EquipmentId>,
+    pub equipment_ids: Vec<crate::equipment::EquipmentId>,
     /// Merged into another activity and hidden while that merge stands,
     /// so it can be undone.
     #[serde(default)]
@@ -86,7 +86,7 @@ pub(crate) mod tests_support {
     pub fn bike_ride(start: DateTime<Utc>) -> Activity {
         Activity {
             id: 1,
-            bike_id: None,
+            equipment_ids: Vec::new(),
             hidden: false,
             fields: NewActivity {
                 athlete_id: 1,

@@ -1,6 +1,6 @@
 <script lang="ts">
   // Edits the activities picked in the list at once: sport and sub-sport,
-  // the bike (of the bike rides among them), workout code and zone, RPE,
+  // an item of equipment (for those of its sport), workout code and zone, RPE,
   // weight and keywords. Only the fields ticked
   // change; each activity keeps the rest.
   import { onMount, untrack } from "svelte";
@@ -12,16 +12,29 @@
   import { WORKOUT_ZONES, subSportKey, subSportLabel, toKg } from "../../lib/format";
   import { notify } from "../../lib/ask";
   import { activitySportKey, pickableSports, sports, subSportsOf } from "../../lib/sports.svelte";
+  import { BIKE_CATEGORY, bikeFirst, categoryLabel } from "../../lib/equipment";
   import { equipment } from "../../lib/equipment.svelte";
   import { bumpData, units } from "../../state/context";
 
   let { activities, onclose }: { activities: Activity[]; onclose: () => void } = $props();
 
   // Which fields change, and to what.
-  let on = $state({ sport: false, sub: false, bike: false, code: false, zone: false, rpe: false, weight: false, keywords: false });
-  let bike = $state("");
-  /** The picked activities that are bike rides, which the bike applies to. */
-  const rides = $derived(activities.filter((a) => a.sport === "bike"));
+  let on = $state({ sport: false, sub: false, gear: false, code: false, zone: false, rpe: false, weight: false, keywords: false });
+  /** The equipment of the picked activities' sports, and its categories. */
+  const gear = $derived(equipment.all.filter((e) => activities.some((a) => a.sport === e.sport)));
+  const categories = $derived([...new Set(gear.map((e) => e.category))].sort(bikeFirst));
+  let category = $state(BIKE_CATEGORY);
+  let item = $state("");
+  $effect(() => {
+    if (categories.length && !categories.includes(category)) category = categories[0];
+  });
+  const items = $derived(gear.filter((e) => e.category === category));
+  /** The picked activities the item (or clearing the category) applies to: those of its sport. */
+  const fitted = $derived.by(() => {
+    const chosen = items.find((e) => String(e.id) === item);
+    const sports = new Set(chosen ? [chosen.sport] : items.map((e) => e.sport));
+    return activities.filter((a) => sports.has(a.sport));
+  });
   /** The sport all the activities share, if they do. */
   const shared = $derived.by(() => {
     const keys = [...new Set(activities.map(activitySportKey))];
@@ -86,12 +99,12 @@
     error = null;
     const touched = new Set<number>();
     const failed: string[] = [];
-    if (on.bike && rides.length > 0) {
+    if (on.gear && fitted.length > 0) {
       try {
-        await api.setActivityBike(rides.map((a) => a.id), bike ? Number(bike) : null);
-        for (const a of rides) touched.add(a.id);
+        await api.setActivityEquipment(fitted.map((a) => a.id), category, item ? Number(item) : null);
+        for (const a of fitted) touched.add(a.id);
       } catch (err) {
-        failed.push(`Bike: ${errorMessage(err)}`);
+        failed.push(`${categoryLabel(category)}: ${errorMessage(err)}`);
       }
     }
     for (const a of activities) {
@@ -138,11 +151,19 @@
         {/if}
       </span>
 
-      <label class="tick" title="For the bike rides among them"><input type="checkbox" bind:checked={on.bike} disabled={rides.length === 0} /> Bike</label>
-      <select bind:value={bike} disabled={!on.bike} aria-label="Bike">
-        <option value="">None</option>
-        {#each equipment.all as b (b.id)}<option value={String(b.id)}>{b.name}</option>{/each}
-      </select>
+      <label class="tick" title="For the activities of the item's sport among them"><input type="checkbox" bind:checked={on.gear} disabled={categories.length === 0} /> Equipment</label>
+      <span class="row">
+        <select bind:value={category} disabled={!on.gear} aria-label="Equipment category" onchange={() => (item = "")}>
+          {#each categories as c (c)}<option value={c}>{categoryLabel(c)}</option>{/each}
+        </select>
+        <select bind:value={item} disabled={!on.gear} aria-label="Item">
+          <option value="">None</option>
+          {#each items as e (e.id)}<option value={String(e.id)}>{e.name}</option>{/each}
+        </select>
+        {#if on.gear && fitted.length < activities.length}
+          <span class="muted">for {fitted.length} of them</span>
+        {/if}
+      </span>
 
       <label class="tick"><input type="checkbox" bind:checked={on.code} /> Workout code</label>
       <input list="bulk-codes" bind:value={code} disabled={!on.code} placeholder="e.g. 5x10min Z4" aria-label="Workout code" />

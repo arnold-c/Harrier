@@ -6,7 +6,7 @@ use harrier_service::pages::{BundlePreview, Page, PageBundle};
 use harrier_service::plugins::{PluginManifest, PluginRecord};
 use serde_json::Value;
 
-use crate::{AppError, AppResult, Host};
+use crate::{AppError, AppResult, Session};
 
 fn read_bundle(path: &PathBuf) -> AppResult<PageBundle> {
     let bytes = std::fs::read(path)?;
@@ -16,12 +16,12 @@ fn read_bundle(path: &PathBuf) -> AppResult<PageBundle> {
 }
 
 commands! {
-    fn pages_list(state: &Host, tab: String) -> AppResult<Vec<Page>> {
+    fn pages_list(state: &Session, tab: String) -> AppResult<Vec<Page>> {
         Ok(state.lib.pages(&tab)?)
     }
 
     fn pages_save(
-        state: &Host,
+        state: &Session,
         id: Option<String>,
         ord: Option<i32>,
         spec: Value,
@@ -30,14 +30,14 @@ commands! {
     }
 
     /// Deletes a user page, or resets a customised built-in page.
-    fn pages_delete(state: &Host, id: String) -> AppResult<()> {
+    fn pages_delete(state: &Session, id: String) -> AppResult<()> {
         Ok(state.lib.delete_page(&id)?)
     }
 
     /// Writes a `.harrierpage` bundle, with the chart scripts its tiles
     /// show and `modules`, the files of the scripts folder they import.
     fn pages_export(
-        state: &Host,
+        state: &Session,
         id: String,
         path: PathBuf,
         modules: Option<Vec<String>>,
@@ -47,39 +47,39 @@ commands! {
         Ok(())
     }
 
-    fn pages_import_preview(state: &Host, path: PathBuf) -> AppResult<BundlePreview> {
+    fn pages_import_preview(state: &Session, path: PathBuf) -> AppResult<BundlePreview> {
         Ok(state.lib.preview_page_bundle(&read_bundle(&path)?)?)
     }
 
-    fn pages_import(state: &Host, path: PathBuf) -> AppResult<Page> {
+    fn pages_import(state: &Session, path: PathBuf) -> AppResult<Page> {
         Ok(state.lib.import_page_bundle(&read_bundle(&path)?)?)
     }
 
-    fn plugins_list(state: &Host) -> AppResult<Vec<PluginRecord>> {
+    fn plugins_list(state: &Session) -> AppResult<Vec<PluginRecord>> {
         Ok(state.lib.plugins()?)
     }
 
     fn plugins_read_manifest(
-        state: &Host,
+        state: &Session,
         folder: PathBuf,
     ) -> AppResult<PluginManifest> {
         Ok(state.lib.read_plugin_manifest(&folder)?)
     }
 
-    fn plugins_install(state: &Host, folder: PathBuf) -> AppResult<PluginRecord> {
+    fn plugins_install(state: &Session, folder: PathBuf) -> AppResult<PluginRecord> {
         Ok(state.lib.install_plugin(&folder)?)
     }
 
-    fn plugins_set_enabled(state: &Host, id: String, enabled: bool) -> AppResult<()> {
+    fn plugins_set_enabled(state: &Session, id: String, enabled: bool) -> AppResult<()> {
         Ok(state.lib.set_plugin_enabled(&id, enabled)?)
     }
 
-    fn plugins_uninstall(state: &Host, id: String) -> AppResult<()> {
+    fn plugins_uninstall(state: &Session, id: String) -> AppResult<()> {
         Ok(state.lib.uninstall_plugin(&id)?)
     }
 
     /// The plugin's entry module source, loaded into its sandboxed iframe.
-    fn plugins_source(state: &Host, id: String) -> AppResult<String> {
+    fn plugins_source(state: &Session, id: String) -> AppResult<String> {
         Ok(state.lib.plugin_source(&id)?)
     }
 }

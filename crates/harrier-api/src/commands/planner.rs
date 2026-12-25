@@ -12,21 +12,21 @@ use harrier_store::planner::{
 };
 use harrier_workout::PlanSpec;
 
-use crate::{AppResult, Host};
+use crate::{AppResult, Session};
 
 fn default_tomorrow() -> NaiveDate {
     Utc::now().date_naive() + chrono::Duration::days(1)
 }
 
 commands! {
-    fn plan_today(state: &Host, date: Option<NaiveDate>) -> AppResult<TodayPlan> {
+    fn plan_today(state: &Session, date: Option<NaiveDate>) -> AppResult<TodayPlan> {
         Ok(state
             .lib
             .plan_today(date.unwrap_or_else(default_tomorrow))?)
     }
 
     fn plan_solve(
-        state: &Host,
+        state: &Session,
         horizon_start: Option<NaiveDate>,
         horizon_days: Option<u32>,
         fixed_days: Option<Vec<(NaiveDate, String)>>,
@@ -39,86 +39,86 @@ commands! {
     }
 
     fn plan_swap_day(
-        state: &Host,
+        state: &Session,
         date: NaiveDate,
         template_id: String,
     ) -> AppResult<PlanRunRow> {
         Ok(state.lib.plan_swap_day(date, template_id)?)
     }
 
-    fn availability_get(state: &Host) -> AppResult<AvailabilityState> {
+    fn availability_get(state: &Session) -> AppResult<AvailabilityState> {
         Ok(state.lib.availability_get()?)
     }
 
     fn availability_set_pattern(
-        state: &Host,
+        state: &Session,
         days: Vec<AvailabilityDay>,
     ) -> AppResult<AvailabilityState> {
         Ok(state.lib.availability_set_pattern(&days)?)
     }
 
     fn availability_add_override(
-        state: &Host,
+        state: &Session,
         ov: AvailabilityOverride,
     ) -> AppResult<AvailabilityState> {
         Ok(state.lib.availability_add_override(&ov)?)
     }
 
     fn availability_delete_override(
-        state: &Host,
+        state: &Session,
         date: NaiveDate,
     ) -> AppResult<AvailabilityState> {
         Ok(state.lib.availability_delete_override(date)?)
     }
 
-    fn templates_list(state: &Host) -> AppResult<Vec<SessionTemplate>> {
+    fn templates_list(state: &Session) -> AppResult<Vec<SessionTemplate>> {
         Ok(state.lib.templates_list()?)
     }
 
     fn templates_upsert(
-        state: &Host,
+        state: &Session,
         template: SessionTemplate,
     ) -> AppResult<Vec<SessionTemplate>> {
         Ok(state.lib.templates_upsert(&template)?)
     }
 
     fn templates_set_enabled(
-        state: &Host,
+        state: &Session,
         id: String,
         enabled: bool,
     ) -> AppResult<Vec<SessionTemplate>> {
         Ok(state.lib.templates_set_enabled(&id, enabled)?)
     }
 
-    fn test_schedule_get(state: &Host) -> AppResult<Vec<TestScheduleRule>> {
+    fn test_schedule_get(state: &Session) -> AppResult<Vec<TestScheduleRule>> {
         Ok(state.lib.test_schedules_get()?)
     }
 
     fn test_schedule_set(
-        state: &Host,
+        state: &Session,
         rule: TestScheduleRule,
     ) -> AppResult<Vec<TestScheduleRule>> {
         Ok(state.lib.test_schedule_set(&rule)?)
     }
 
-    fn goals_list(state: &Host) -> AppResult<Vec<GoalRow>> {
+    fn goals_list(state: &Session) -> AppResult<Vec<GoalRow>> {
         Ok(state.lib.goals_list()?)
     }
 
-    fn goals_upsert(state: &Host, goal: GoalRow) -> AppResult<Vec<GoalRow>> {
+    fn goals_upsert(state: &Session, goal: GoalRow) -> AppResult<Vec<GoalRow>> {
         Ok(state.lib.goals_upsert(&goal)?)
     }
 
-    fn goals_delete(state: &Host, id: i64) -> AppResult<Vec<GoalRow>> {
+    fn goals_delete(state: &Session, id: i64) -> AppResult<Vec<GoalRow>> {
         Ok(state.lib.goals_delete(id)?)
     }
 
-    fn capacities_list(state: &Host) -> AppResult<Vec<CapacityRecord>> {
+    fn capacities_list(state: &Session) -> AppResult<Vec<CapacityRecord>> {
         Ok(state.lib.list_capacities()?)
     }
 
     fn capacities_get(
-        state: &Host,
+        state: &Session,
         capacity: String,
         from: Option<NaiveDate>,
         to: Option<NaiveDate>,
@@ -133,7 +133,7 @@ commands! {
     /// `spec` laid out from `start` in place of plan `replacing`'s workouts
     /// still to do.
     fn capacities_for_plan(
-        state: &Host,
+        state: &Session,
         capacity: String,
         spec: Option<PlanSpec>,
         start: Option<NaiveDate>,
@@ -144,12 +144,12 @@ commands! {
             .capacities_with_plan(&capacity, spec.as_ref(), start, replacing)?)
     }
 
-    fn model_refit(state: &Host, capacity: Option<String>) -> AppResult<u64> {
+    fn model_refit(state: &Session, capacity: Option<String>) -> AppResult<u64> {
         Ok(state.jobs.submit(Job::ModelRefit { capacity }))
     }
 
     fn backtest_run(
-        state: &Host,
+        state: &Session,
         capacity: String,
         from: Option<NaiveDate>,
         to: Option<NaiveDate>,
@@ -157,12 +157,12 @@ commands! {
         Ok(state.lib.backtest_run(&capacity, from, to)?)
     }
 
-    fn planner_settings_get(state: &Host) -> AppResult<PlannerSettings> {
+    fn planner_settings_get(state: &Session) -> AppResult<PlannerSettings> {
         Ok(state.lib.planner_settings()?)
     }
 
     fn planner_settings_set(
-        state: &Host,
+        state: &Session,
         settings: PlannerSettings,
     ) -> AppResult<PlannerSettings> {
         state.lib.set_planner_settings(&settings)?;
@@ -170,7 +170,7 @@ commands! {
     }
 
     fn epoch_set_status(
-        state: &Host,
+        state: &Session,
         epoch_id: i64,
         status: EpochStatus,
     ) -> AppResult<()> {
@@ -178,7 +178,7 @@ commands! {
     }
 
     fn forecast_models_list(
-        state: &Host,
+        state: &Session,
         target: Option<String>,
     ) -> AppResult<Vec<ForecastModelRow>> {
         Ok(state.lib.forecast_models_list(target.as_deref())?)

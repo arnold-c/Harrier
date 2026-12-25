@@ -18,7 +18,7 @@ use harrier_store::segments::{ActivitySearchEntry, SegmentEffort};
 use serde::Serialize;
 use specta::Type;
 
-use crate::{AppResult, Host};
+use crate::{AppResult, Session};
 
 /// Everything the activity pages show besides streams.
 #[derive(Debug, Clone, Serialize, Type)]
@@ -49,13 +49,13 @@ pub struct ActivityDetail {
 
 commands! {
     fn list_activities(
-        state: &Host,
+        state: &Session,
         filter: ActivityFilter,
     ) -> AppResult<Vec<Activity>> {
         Ok(state.lib.list_activities(&filter)?)
     }
 
-    fn get_activity(state: &Host, id: ActivityId) -> AppResult<ActivityDetail> {
+    fn get_activity(state: &Session, id: ActivityId) -> AppResult<ActivityDetail> {
         let lib = &state.lib;
         Ok(ActivityDetail {
             activity: lib.activity(id)?,
@@ -74,7 +74,7 @@ commands! {
     }
 
     fn update_activity(
-        state: &Host,
+        state: &Session,
         id: ActivityId,
         patch: ActivityPatch,
     ) -> AppResult<Activity> {
@@ -91,7 +91,7 @@ commands! {
         Ok(a)
     }
 
-    fn delete_activity(state: &Host, id: ActivityId) -> AppResult<()> {
+    fn delete_activity(state: &Session, id: ActivityId) -> AppResult<()> {
         Ok(state.lib.delete_activity(id)?)
     }
 
@@ -99,14 +99,14 @@ commands! {
     /// read before but keeping the details the user gave them; a merged
     /// activity that keeps its parts reads them again and is built again.
     /// Returns the job id.
-    fn activities_reread(state: &Host, ids: Vec<ActivityId>) -> AppResult<u32> {
+    fn activities_reread(state: &Session, ids: Vec<ActivityId>) -> AppResult<u32> {
         Ok(state
             .jobs
             .submit(harrier_service::jobs::Job::Reread { activities: ids }) as u32)
     }
 
     fn create_manual_activity(
-        state: &Host,
+        state: &Session,
         activity: ManualActivity,
     ) -> AppResult<ActivityId> {
         Ok(state.lib.create_manual_activity(&activity)?)
@@ -115,7 +115,7 @@ commands! {
     /// The stretches of an activity's streams that look wrong, with the
     /// saved edits under the processing rules as set, or as `view` says.
     fn activity_anomalies(
-        state: &Host,
+        state: &Session,
         id: ActivityId,
         view: Option<StreamView>,
     ) -> AppResult<Vec<Anomaly>> {
@@ -124,14 +124,14 @@ commands! {
 
     /// Where an activity's edits by hand stand: a draft waiting, and the
     /// stretches edited.
-    fn activity_edits(state: &Host, id: ActivityId) -> AppResult<EditSummary> {
+    fn activity_edits(state: &Session, id: ActivityId) -> AppResult<EditSummary> {
         Ok(state.lib.edit_summary(id)?)
     }
 
     /// Applies edits to an activity's draft, starting one from its saved
     /// edits when there is none.
     fn activity_edits_draft(
-        state: &Host,
+        state: &Session,
         id: ActivityId,
         ops: Vec<EditOp>,
     ) -> AppResult<EditSummary> {
@@ -140,7 +140,7 @@ commands! {
 
     /// Saves an activity's draft as its edits and computes its metrics
     /// again.
-    fn activity_edits_save(state: &Host, id: ActivityId) -> AppResult<()> {
+    fn activity_edits_save(state: &Session, id: ActivityId) -> AppResult<()> {
         state.lib.save_edits(id)?;
         state.jobs.submit(harrier_service::jobs::Job::Recompute);
         Ok(())
@@ -150,7 +150,7 @@ commands! {
     /// by default), and those that look miscounted; `null` for an activity
     /// without lengths.
     fn activity_pool_swim(
-        state: &Host,
+        state: &Session,
         id: ActivityId,
         edits: Option<EditsView>,
     ) -> AppResult<Option<PoolSwimView>> {
@@ -158,12 +158,12 @@ commands! {
     }
 
     /// Drops an activity's draft, keeping its saved edits.
-    fn activity_edits_discard(state: &Host, id: ActivityId) -> AppResult<()> {
+    fn activity_edits_discard(state: &Session, id: ActivityId) -> AppResult<()> {
         Ok(state.lib.discard_edits(id)?)
     }
 
     fn range_stats(
-        state: &Host,
+        state: &Session,
         id: ActivityId,
         start_s: f64,
         end_s: f64,
@@ -172,7 +172,7 @@ commands! {
     }
 
     fn test_interval_add_range(
-        state: &Host,
+        state: &Session,
         id: ActivityId,
         start_s: f64,
         end_s: f64,
@@ -181,28 +181,28 @@ commands! {
     }
 
     fn test_interval_add_lap(
-        state: &Host,
+        state: &Session,
         id: ActivityId,
         lap: u32,
     ) -> AppResult<TestInterval> {
         Ok(state.lib.add_test_interval_from_lap(id, lap)?)
     }
 
-    fn test_interval_delete(state: &Host, id: i64) -> AppResult<()> {
+    fn test_interval_delete(state: &Session, id: i64) -> AppResult<()> {
         Ok(state.lib.delete_test_interval(id)?)
     }
 
     /// The workout codes in use, the most used first.
-    fn workout_codes(state: &Host) -> AppResult<Vec<String>> {
+    fn workout_codes(state: &Session) -> AppResult<Vec<String>> {
         Ok(state.lib.workout_codes()?)
     }
 
-    fn search(state: &Host, text: String) -> AppResult<Vec<SearchHit>> {
+    fn search(state: &Session, text: String) -> AppResult<Vec<SearchHit>> {
         Ok(state.lib.search(&text, 50)?)
     }
 
     /// Stream availability and matched segment/route IDs for every library activity.
-    fn activity_search_index(state: &Host) -> AppResult<Vec<ActivitySearchEntry>> {
+    fn activity_search_index(state: &Session) -> AppResult<Vec<ActivitySearchEntry>> {
         Ok(state.lib.activity_search_index()?)
     }
 

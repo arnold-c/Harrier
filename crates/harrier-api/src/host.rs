@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::lock::LibraryLock;
 use harrier_service::Library;
 use harrier_service::auto_import::AutoImport;
 use harrier_service::backup::{BackupConfig, BackupOptions, MadeBackup};
@@ -17,11 +18,6 @@ use harrier_service::ics::{CalendarFeed, CalendarFeedStatus, FEED_FILE, FeedServ
 use harrier_service::jobs::{AthleteJobs, Job, JobProgress, Jobs, ProgressSink};
 use harrier_service::schedule::{Cron, Every};
 use harrier_service::watch::{FileWatcher, FolderWatcher};
-use specta::Types;
-use specta::datatype::DataType;
-use specta::function::FunctionArg;
-
-use crate::lock::LibraryLock;
 
 /// How long to wait for another process to let go of the library, such as
 /// the app's previous process while it restarts.
@@ -65,15 +61,12 @@ pub struct Host {
     _lock: LibraryLock,
 }
 
-/// Commands take the host first; it is not one of their arguments in the
-/// typed bindings.
-impl FunctionArg for &Host {
-    fn to_datatype(_: &mut Types) -> Option<DataType> {
-        None
-    }
-}
-
 impl Host {
+    /// The host as a client sees it that has the library's athlete open.
+    pub fn session(&self) -> crate::Session<'_> {
+        crate::Session::new(self, self.lib.athlete())
+    }
+
     /// Locks and opens the library in `dir`, starts the job queue, and
     /// starts the watchers, the feed and the schedule its options ask for.
     /// Fails when another app or server has the library open.

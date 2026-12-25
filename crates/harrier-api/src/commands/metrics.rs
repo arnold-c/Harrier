@@ -7,19 +7,19 @@ use harrier_metrics::custom::{CustomMetricDef, Diagnostics};
 use harrier_query::{RequestEnvelope, ResultEnvelope};
 use harrier_service::jobs::Job;
 
-use crate::{AppResult, Host};
+use crate::{AppResult, Session};
 
 commands! {
-    fn metric_infos(state: &Host) -> AppResult<Vec<MetricInfo>> {
+    fn metric_infos(state: &Session) -> AppResult<Vec<MetricInfo>> {
         Ok(state.lib.metric_infos())
     }
 
-    fn custom_metrics_list(state: &Host) -> AppResult<Vec<CustomMetricDef>> {
+    fn custom_metrics_list(state: &Session) -> AppResult<Vec<CustomMetricDef>> {
         Ok(state.lib.custom_metrics()?)
     }
 
     fn custom_metrics_validate(
-        state: &Host,
+        state: &Session,
         metric: CustomMetricDef,
         sample: Option<ActivityId>,
     ) -> AppResult<Diagnostics> {
@@ -27,7 +27,7 @@ commands! {
     }
 
     fn custom_metrics_save(
-        state: &Host,
+        state: &Session,
         metric: CustomMetricDef,
     ) -> AppResult<CustomMetricDef> {
         let m = state.lib.save_custom_metric(&metric)?;
@@ -35,23 +35,23 @@ commands! {
         Ok(m)
     }
 
-    fn custom_metrics_delete(state: &Host, key: String) -> AppResult<()> {
+    fn custom_metrics_delete(state: &Session, key: String) -> AppResult<()> {
         state.lib.delete_custom_metric(&key)?;
         state.jobs.submit(Job::Recompute);
         Ok(())
     }
 
-    fn exercises_list(state: &Host) -> AppResult<Vec<Exercise>> {
+    fn exercises_list(state: &Session) -> AppResult<Vec<Exercise>> {
         Ok(state.lib.exercises()?)
     }
 
-    fn exercises_upsert(state: &Host, exercise: Exercise) -> AppResult<Exercise> {
+    fn exercises_upsert(state: &Session, exercise: Exercise) -> AppResult<Exercise> {
         Ok(state.lib.upsert_exercise(&exercise)?)
     }
 
     /// Resolves chart data requests as JSON.
     fn resolve_requests(
-        state: &Host,
+        state: &Session,
         requests: Vec<RequestEnvelope>,
     ) -> AppResult<Vec<ResultEnvelope>> {
         Ok(harrier_query::resolve_all(&state.lib, &requests))

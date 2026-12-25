@@ -8,7 +8,7 @@ use harrier_store::segments::{RouteSegmentLink, SegmentEffort};
 use serde::Serialize;
 use specta::Type;
 
-use crate::{AppResult, Host};
+use crate::{AppResult, Session};
 
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct CreatedSegment {
@@ -18,16 +18,16 @@ pub struct CreatedSegment {
 }
 
 commands! {
-    fn get_route(state: &Host, id: ActivityId, tolerance_m: f64) -> AppResult<Route> {
+    fn get_route(state: &Session, id: ActivityId, tolerance_m: f64) -> AppResult<Route> {
         Ok(state.lib.route(id, tolerance_m)?)
     }
 
-    fn segments_list(state: &Host) -> AppResult<Vec<SegmentInfo>> {
+    fn segments_list(state: &Session) -> AppResult<Vec<SegmentInfo>> {
         Ok(state.lib.segments()?)
     }
 
     fn segments_create(
-        state: &Host,
+        state: &Session,
         activity: ActivityId,
         start_s: f64,
         end_s: f64,
@@ -45,7 +45,7 @@ commands! {
 
     /// Creates a full-route segment spanning an activity's entire GPS track.
     fn segments_create_route(
-        state: &Host,
+        state: &Session,
         activity: ActivityId,
         name: String,
         sub_sport: Option<String>,
@@ -57,26 +57,26 @@ commands! {
         Ok(CreatedSegment { segment, job })
     }
 
-    fn segments_rename(state: &Host, id: i64, name: String) -> AppResult<()> {
+    fn segments_rename(state: &Session, id: i64, name: String) -> AppResult<()> {
         Ok(state.lib.rename_segment(id, &name)?)
     }
 
-    fn segments_delete(state: &Host, id: i64) -> AppResult<()> {
+    fn segments_delete(state: &Session, id: i64) -> AppResult<()> {
         Ok(state.lib.delete_segment(id)?)
     }
 
-    fn segments_efforts(state: &Host, id: i64) -> AppResult<Vec<SegmentEffort>> {
+    fn segments_efforts(state: &Session, id: i64) -> AppResult<Vec<SegmentEffort>> {
         Ok(state.lib.segment_efforts(id)?)
     }
 
-    fn segments_rematch(state: &Host, id: i64) -> AppResult<u32> {
+    fn segments_rematch(state: &Session, id: i64) -> AppResult<u32> {
         Ok(state.jobs.submit(Job::RematchSegment { segment: id }) as u32)
     }
 
     /// Confirms an imported segment (optionally changing its sport, which rematches
     /// its efforts against activities of the chosen sport).
     fn segments_confirm(
-        state: &Host,
+        state: &Session,
         id: i64,
         sport: Option<Sport>,
     ) -> AppResult<SegmentInfo> {
@@ -85,7 +85,7 @@ commands! {
 
     /// Changes a segment's sport and rematches its efforts.
     fn segments_set_sport(
-        state: &Host,
+        state: &Session,
         id: i64,
         sport: Sport,
     ) -> AppResult<SegmentInfo> {
@@ -94,7 +94,7 @@ commands! {
 
     /// Updates a segment's explicit sub-sport link (`None` clears it).
     fn segments_set_sub_sport(
-        state: &Host,
+        state: &Session,
         id: i64,
         sub_sport: Option<String>,
     ) -> AppResult<SegmentInfo> {
@@ -103,7 +103,7 @@ commands! {
 
     /// Permanently skips (or un-skips) full-route segment proposals for an activity.
     fn segments_skip_route_proposal(
-        state: &Host,
+        state: &Session,
         activity: ActivityId,
         skipped: bool,
     ) -> AppResult<()> {
@@ -112,7 +112,7 @@ commands! {
 
     /// Scans unrouted GPS activities and proposes clustered full-route candidates.
     fn segments_discover_routes(
-        state: &Host,
+        state: &Session,
         max_candidates: u32,
     ) -> AppResult<Vec<RouteCandidate>> {
         Ok(state
@@ -122,14 +122,14 @@ commands! {
 
     /// The partial segments ridden inside a route's efforts, in order along it.
     fn segments_route_segments(
-        state: &Host,
+        state: &Session,
         id: i64,
     ) -> AppResult<Vec<RouteSegmentLink>> {
         Ok(state.lib.route_segments(id)?)
     }
 
     /// Activity IDs that match at least one unconfirmed segment.
-    fn segments_unconfirmed_activities(state: &Host) -> AppResult<Vec<ActivityId>> {
+    fn segments_unconfirmed_activities(state: &Session) -> AppResult<Vec<ActivityId>> {
         Ok(state.lib.unconfirmed_segment_activities()?)
     }
 }

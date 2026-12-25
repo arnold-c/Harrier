@@ -15,9 +15,11 @@ mod host;
 mod lock;
 mod origin;
 pub mod rpc;
+mod session;
 
 pub use connect::{Closing, check_server, tell_server_closing};
 pub use error::{AppError, AppResult};
 pub use host::{Events, Host};
 pub use lock::LOCK_FILE;
 pub use origin::{origin_from_input, parse_origin};
+pub use session::Session;

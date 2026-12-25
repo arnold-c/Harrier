@@ -5,13 +5,13 @@ use harrier_core::ActivityId;
 use harrier_service::jobs::Job;
 use harrier_service::merge::{MergeMode, MergePlan, MergeSetup, MergeSources};
 
-use crate::{AppResult, Host};
+use crate::{AppResult, Session};
 
 commands! {
     /// Suggests how to merge activities, in the order given: for Combine the
     /// first is the base, for Join they follow one another.
     fn merge_suggest(
-        state: &Host,
+        state: &Session,
         mode: MergeMode,
         ids: Vec<ActivityId>,
     ) -> AppResult<MergeSetup> {
@@ -21,7 +21,7 @@ commands! {
     /// Builds a merge preview outside the library and returns its id. Edits
     /// made to the `previous` preview carry over, and it is discarded.
     fn merge_preview(
-        state: &Host,
+        state: &Session,
         plan: MergePlan,
         previous: Option<ActivityId>,
     ) -> AppResult<ActivityId> {
@@ -33,7 +33,7 @@ commands! {
     /// says, waiting ones dropped and library ones kept or deleted. Returns
     /// the job id.
     fn merge_commit(
-        state: &Host,
+        state: &Session,
         preview: ActivityId,
         sources: Vec<ActivityId>,
         how: MergeSources,
@@ -44,14 +44,14 @@ commands! {
         }) as u32)
     }
 
-    fn merge_discard(state: &Host, preview: ActivityId) -> AppResult<()> {
+    fn merge_discard(state: &Session, preview: ActivityId) -> AppResult<()> {
         Ok(state.lib.discard_merge_preview(preview)?)
     }
 
     /// Undoes the merge that made an activity: the activities it was merged
     /// from go back to the library or the review list, and it is deleted.
     /// Returns them.
-    fn merge_undo(state: &Host, id: ActivityId) -> AppResult<Vec<ActivityId>> {
+    fn merge_undo(state: &Session, id: ActivityId) -> AppResult<Vec<ActivityId>> {
         Ok(state.lib.undo_merge(id)?)
     }
 }

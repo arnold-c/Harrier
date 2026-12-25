@@ -14,41 +14,41 @@ use harrier_workout::{
     LibraryWorkout, PlanPhase, PlanSpec, PlanTemplate, PlannedWorkout, Workout, WorkoutItem,
 };
 
-use crate::{AppResult, Host};
+use crate::{AppResult, Session};
 
 commands! {
     /// Built-in workouts, then custom ones.
-    fn workouts_list(state: &Host) -> AppResult<Vec<LibraryWorkout>> {
+    fn workouts_list(state: &Session) -> AppResult<Vec<LibraryWorkout>> {
         Ok(state.lib.workouts()?)
     }
 
-    fn workouts_get(state: &Host, id: String) -> AppResult<LibraryWorkout> {
+    fn workouts_get(state: &Session, id: String) -> AppResult<LibraryWorkout> {
         Ok(state.lib.workout(&id)?)
     }
 
     /// Saves a custom workout (a new one when its id is empty).
     fn workouts_save(
-        state: &Host,
+        state: &Session,
         workout: LibraryWorkout,
     ) -> AppResult<LibraryWorkout> {
         Ok(state.lib.save_workout(&workout)?)
     }
 
-    fn workouts_duplicate(state: &Host, id: String) -> AppResult<LibraryWorkout> {
+    fn workouts_duplicate(state: &Session, id: String) -> AppResult<LibraryWorkout> {
         Ok(state.lib.duplicate_workout(&id)?)
     }
 
-    fn workouts_delete(state: &Host, id: String) -> AppResult<()> {
+    fn workouts_delete(state: &Session, id: String) -> AppResult<()> {
         Ok(state.lib.delete_workout(&id)?)
     }
 
     /// Workout text read into steps, or the line that could not be read.
-    fn workout_text_parse(_state: &Host, text: String, sport: Sport) -> AppResult<ParsedSteps> {
+    fn workout_text_parse(_state: &Session, text: String, sport: Sport) -> AppResult<ParsedSteps> {
         Ok(workouts::parse_text(&text, sport))
     }
 
     fn workout_text_print(
-        _state: &Host,
+        _state: &Session,
         items: Vec<WorkoutItem>,
         sport: Sport,
     ) -> AppResult<String> {
@@ -58,7 +58,7 @@ commands! {
     /// The workout's estimate and steps with the thresholds in effect on
     /// `date`.
     fn workout_preview(
-        state: &Host,
+        state: &Session,
         workout: Workout,
         date: NaiveDate,
     ) -> AppResult<WorkoutPreview> {
@@ -67,7 +67,7 @@ commands! {
 
     /// Planned workouts dated `from` to `to`.
     fn planned_list(
-        state: &Host,
+        state: &Session,
         from: NaiveDate,
         to: NaiveDate,
     ) -> AppResult<Vec<PlannedView>> {
@@ -76,7 +76,7 @@ commands! {
 
     /// Places a library workout on a day, following it.
     fn planned_place(
-        state: &Host,
+        state: &Session,
         date: NaiveDate,
         time: Option<NaiveTime>,
         workout_id: String,
@@ -86,7 +86,7 @@ commands! {
 
     /// Places a workout that is not in the library on a day.
     fn planned_place_own(
-        state: &Host,
+        state: &Session,
         date: NaiveDate,
         time: Option<NaiveTime>,
         workout: Workout,
@@ -96,7 +96,7 @@ commands! {
 
     /// Copies a planned workout to another day and time.
     fn planned_copy(
-        state: &Host,
+        state: &Session,
         id: i64,
         date: NaiveDate,
         time: Option<NaiveTime>,
@@ -106,7 +106,7 @@ commands! {
 
     /// Saves a planned workout's date, time, notes, status or scales.
     fn planned_update(
-        state: &Host,
+        state: &Session,
         planned: PlannedWorkout,
     ) -> AppResult<PlannedView> {
         Ok(state.lib.update_planned(&planned)?)
@@ -115,7 +115,7 @@ commands! {
     /// Applies an edited workout to a planned workout: this day only, the
     /// library workout, or a new library workout.
     fn planned_edit(
-        state: &Host,
+        state: &Session,
         id: i64,
         workout: Workout,
         scope: EditScope,
@@ -124,17 +124,17 @@ commands! {
     }
 
     /// Follows the library workout again, dropping this day's own copy.
-    fn planned_relink(state: &Host, id: i64) -> AppResult<PlannedView> {
+    fn planned_relink(state: &Session, id: i64) -> AppResult<PlannedView> {
         Ok(state.lib.relink_planned(id)?)
     }
 
-    fn planned_delete(state: &Host, id: i64) -> AppResult<()> {
+    fn planned_delete(state: &Session, id: i64) -> AppResult<()> {
         Ok(state.lib.delete_planned(id)?)
     }
 
     /// Sets which activity did a planned workout, or none.
     fn planned_link_activity(
-        state: &Host,
+        state: &Session,
         id: i64,
         activity: Option<i64>,
     ) -> AppResult<PlannedView> {
@@ -142,13 +142,13 @@ commands! {
     }
 
     /// Built-in plan templates, then custom ones.
-    fn plan_templates_list(state: &Host) -> AppResult<Vec<PlanTemplate>> {
+    fn plan_templates_list(state: &Session) -> AppResult<Vec<PlanTemplate>> {
         Ok(state.lib.plan_templates()?)
     }
 
     /// Saves a custom plan template (a new one when its id is empty).
     fn plan_templates_save(
-        state: &Host,
+        state: &Session,
         template: PlanTemplate,
     ) -> AppResult<PlanTemplate> {
         Ok(state.lib.save_plan_template(&template)?)
@@ -157,7 +157,7 @@ commands! {
     /// Saves phases over a built-in template, which stays as it was; the
     /// saved one is listed in its place until deleted.
     fn plan_templates_replace_builtin(
-        state: &Host,
+        state: &Session,
         id: String,
         spec: PlanSpec,
     ) -> AppResult<PlanTemplate> {
@@ -165,19 +165,19 @@ commands! {
     }
 
     /// Built-in templates deleted from the list.
-    fn plan_templates_hidden(state: &Host) -> AppResult<Vec<String>> {
+    fn plan_templates_hidden(state: &Session) -> AppResult<Vec<String>> {
         Ok(state.lib.hidden_plan_templates()?)
     }
 
     /// Lists every deleted built-in template again.
-    fn plan_templates_restore_builtins(state: &Host) -> AppResult<()> {
+    fn plan_templates_restore_builtins(state: &Session) -> AppResult<()> {
         Ok(state.lib.restore_builtin_templates()?)
     }
 
     /// Reads an openGym backup or plan file into library workouts and an
     /// unsaved plan template, laid out by `schedule` or as openGym runs it.
     fn plan_templates_import_opengym(
-        state: &Host,
+        state: &Session,
         path: String,
         schedule: Option<ImportSchedule>,
     ) -> AppResult<PlanImport> {
@@ -187,23 +187,23 @@ commands! {
     }
 
     /// Deletes a custom template, or leaves a built-in one out of the list.
-    fn plan_templates_delete(state: &Host, id: String) -> AppResult<()> {
+    fn plan_templates_delete(state: &Session, id: String) -> AppResult<()> {
         Ok(state.lib.delete_plan_template(&id)?)
     }
 
-    fn plans_list(state: &Host) -> AppResult<Vec<PlanView>> {
+    fn plans_list(state: &Session) -> AppResult<Vec<PlanView>> {
         Ok(state.lib.plans()?)
     }
 
     /// Saves a plan and lays its workouts out from today on.
-    fn plans_save(state: &Host, plan: TrainingPlan) -> AppResult<PlanView> {
+    fn plans_save(state: &Session, plan: TrainingPlan) -> AppResult<PlanView> {
         Ok(state.lib.save_plan(&plan)?)
     }
 
     /// Makes a plan from a template, starting on `start` or ending on an
     /// event.
     fn plans_apply(
-        state: &Host,
+        state: &Session,
         template_id: String,
         name: Option<String>,
         start: Option<NaiveDate>,
@@ -216,7 +216,7 @@ commands! {
 
     /// The workouts a plan or template lays out from `start`, without saving.
     fn plans_preview(
-        state: &Host,
+        state: &Session,
         spec: PlanSpec,
         start: NaiveDate,
     ) -> AppResult<Vec<PlannedView>> {
@@ -224,13 +224,13 @@ commands! {
     }
 
     /// Removes a plan and its workouts still to do.
-    fn plans_delete(state: &Host, id: i64) -> AppResult<()> {
+    fn plans_delete(state: &Session, id: i64) -> AppResult<()> {
         Ok(state.lib.delete_plan(id)?)
     }
 
     /// Saves a plan's phases as a new template, or over its own custom one.
     fn plans_save_as_template(
-        state: &Host,
+        state: &Session,
         id: i64,
         name: Option<String>,
         overwrite: bool,
@@ -239,27 +239,27 @@ commands! {
     }
 
     /// Plan text read into phases, or the line that could not be read.
-    fn plan_text_parse(state: &Host, text: String) -> AppResult<ParsedPhases> {
+    fn plan_text_parse(state: &Session, text: String) -> AppResult<ParsedPhases> {
         Ok(state.lib.parse_plan_text(&text)?)
     }
 
-    fn plan_text_print(state: &Host, phases: Vec<PlanPhase>) -> AppResult<String> {
+    fn plan_text_print(state: &Session, phases: Vec<PlanPhase>) -> AppResult<String> {
         Ok(state.lib.print_plan_text(&phases)?)
     }
 
     /// Findings about the plan from today to `to`.
-    fn plan_checks(state: &Host, to: NaiveDate) -> AppResult<Vec<PlanCheck>> {
+    fn plan_checks(state: &Session, to: NaiveDate) -> AppResult<Vec<PlanCheck>> {
         Ok(state.lib.plan_checks(to)?)
     }
 
     /// Planned workouts before today, from `from`, that nothing did.
-    fn planned_missed(state: &Host, from: NaiveDate) -> AppResult<Vec<PlannedView>> {
+    fn planned_missed(state: &Session, from: NaiveDate) -> AppResult<Vec<PlannedView>> {
         Ok(state.lib.missed_planned(from)?)
     }
 
     /// Skips, moves or shifts a planned workout; returns what moved.
     fn planned_reschedule(
-        state: &Host,
+        state: &Session,
         id: i64,
         how: Reschedule,
     ) -> AppResult<Vec<PlannedView>> {
@@ -269,7 +269,7 @@ commands! {
     /// Puts the adaptive planner's suggestions from `from` to `to` on the
     /// calendar as planned workouts.
     fn plan_accept(
-        state: &Host,
+        state: &Session,
         from: NaiveDate,
         to: NaiveDate,
     ) -> AppResult<Vec<PlannedView>> {
@@ -279,7 +279,7 @@ commands! {
     /// What the adaptive plan has on `date` as workouts: the planned ones a
     /// fixed day stands for, or its suggestions, unsaved.
     fn plan_day_workouts(
-        state: &Host,
+        state: &Session,
         date: NaiveDate,
     ) -> AppResult<Vec<PlannedView>> {
         Ok(state.lib.plan_day_workouts(date)?)
@@ -288,7 +288,7 @@ commands! {
     /// Tapers the planned workouts before an event by its priority, or takes
     /// the taper off; returns those changed.
     fn events_taper(
-        state: &Host,
+        state: &Session,
         event_id: i64,
         apply: bool,
     ) -> AppResult<Vec<PlannedView>> {
@@ -296,13 +296,13 @@ commands! {
     }
 
     /// A workout and every variant in its family, base first.
-    fn workouts_variants(state: &Host, id: String) -> AppResult<Vec<LibraryWorkout>> {
+    fn workouts_variants(state: &Session, id: String) -> AppResult<Vec<LibraryWorkout>> {
         Ok(state.lib.workout_variants(&id)?)
     }
 
     /// Saves a custom variant of a workout.
     fn workouts_make_variant(
-        state: &Host,
+        state: &Session,
         id: String,
         label: String,
     ) -> AppResult<LibraryWorkout> {
@@ -311,7 +311,7 @@ commands! {
 
     /// Makes a planned workout follow another variant of its workout.
     fn planned_switch_variant(
-        state: &Host,
+        state: &Session,
         id: i64,
         workout_id: String,
     ) -> AppResult<PlannedView> {
@@ -320,7 +320,7 @@ commands! {
 
     /// Writes a workout as a FIT file, targets resolved on `date`.
     fn workout_export_fit(
-        state: &Host,
+        state: &Session,
         workout: Workout,
         date: NaiveDate,
         path: String,
@@ -333,7 +333,7 @@ commands! {
     /// Writes the planned workouts still to do from `from` to `to` as FIT
     /// files in a folder; returns their paths.
     fn planned_export_fit(
-        state: &Host,
+        state: &Session,
         from: NaiveDate,
         to: NaiveDate,
         folder: String,
@@ -349,7 +349,7 @@ commands! {
     /// Writes plan `id`'s strength sessions from the week of `from` on as a
     /// file `app` imports: an openGym plan file or a Liftosaur program.
     fn plan_export_lifting(
-        state: &Host,
+        state: &Session,
         id: i64,
         app: LiftingApp,
         from: NaiveDate,
@@ -361,14 +361,14 @@ commands! {
     }
 
     /// The calendar feed options, its file and its URL while served.
-    fn calendar_feed_get(state: &Host) -> AppResult<CalendarFeedStatus> {
+    fn calendar_feed_get(state: &Session) -> AppResult<CalendarFeedStatus> {
         let feed = state.lib.calendar_feed()?;
         Ok(state.feed_status(feed, None))
     }
 
     /// Saves the calendar feed options, writes the feed and serves it if asked.
     fn calendar_feed_set(
-        state: &Host,
+        state: &Session,
         feed: CalendarFeed,
     ) -> AppResult<CalendarFeedStatus> {
         let feed = state.lib.set_calendar_feed(&feed)?;

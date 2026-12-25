@@ -11,26 +11,26 @@ use harrier_service::body_csv::{BodyCsvPreview, BodyCsvResult};
 use harrier_service::jobs::Job;
 use harrier_service::load::{CpFitRequest, SavedCpFit};
 
-use crate::{AppResult, Host};
+use crate::{AppResult, Session};
 
 /// Profile edits mark metrics stale; recompute in the background.
-fn recompute(state: &Host) {
+fn recompute(state: &Session) {
     state.jobs.submit(Job::Recompute);
 }
 
 commands! {
-    fn athlete_get(state: &Host) -> AppResult<Athlete> {
+    fn athlete_get(state: &Session) -> AppResult<Athlete> {
         Ok(state.lib.athlete_settings()?)
     }
 
-    fn athlete_update(state: &Host, athlete: Athlete) -> AppResult<Athlete> {
+    fn athlete_update(state: &Session, athlete: Athlete) -> AppResult<Athlete> {
         let a = state.lib.update_athlete_settings(&athlete)?;
         recompute(state);
         Ok(a)
     }
 
     fn body_metrics_list(
-        state: &Host,
+        state: &Session,
         kinds: Vec<String>,
         from: Option<NaiveDate>,
         to: Option<NaiveDate>,
@@ -39,7 +39,7 @@ commands! {
     }
 
     fn body_metrics_upsert(
-        state: &Host,
+        state: &Session,
         metric: BodyMetric,
     ) -> AppResult<BodyMetric> {
         let m = state.lib.upsert_body_metric(&metric)?;
@@ -47,18 +47,18 @@ commands! {
         Ok(m)
     }
 
-    fn body_metrics_delete(state: &Host, id: i64) -> AppResult<()> {
+    fn body_metrics_delete(state: &Session, id: i64) -> AppResult<()> {
         state.lib.delete_body_metric(id)?;
         recompute(state);
         Ok(())
     }
 
-    fn body_csv_preview(state: &Host, path: PathBuf) -> AppResult<BodyCsvPreview> {
+    fn body_csv_preview(state: &Session, path: PathBuf) -> AppResult<BodyCsvPreview> {
         Ok(state.lib.body_csv_preview(&path)?)
     }
 
     fn body_csv_import(
-        state: &Host,
+        state: &Session,
         path: PathBuf,
         mapping: BodyCsvMapping,
         overwrite: bool,
@@ -68,44 +68,44 @@ commands! {
         Ok(r)
     }
 
-    fn thresholds_list(state: &Host) -> AppResult<Vec<Threshold>> {
+    fn thresholds_list(state: &Session) -> AppResult<Vec<Threshold>> {
         Ok(state.lib.thresholds()?)
     }
 
-    fn thresholds_upsert(state: &Host, threshold: Threshold) -> AppResult<Threshold> {
+    fn thresholds_upsert(state: &Session, threshold: Threshold) -> AppResult<Threshold> {
         let t = state.lib.upsert_threshold(&threshold)?;
         recompute(state);
         Ok(t)
     }
 
-    fn thresholds_delete(state: &Host, id: i64) -> AppResult<()> {
+    fn thresholds_delete(state: &Session, id: i64) -> AppResult<()> {
         state.lib.delete_threshold(id)?;
         recompute(state);
         Ok(())
     }
 
-    fn zone_sets_list(state: &Host) -> AppResult<Vec<ZoneSet>> {
+    fn zone_sets_list(state: &Session) -> AppResult<Vec<ZoneSet>> {
         Ok(state.lib.zone_sets()?)
     }
 
-    fn zone_sets_upsert(state: &Host, zone_set: ZoneSet) -> AppResult<ZoneSet> {
+    fn zone_sets_upsert(state: &Session, zone_set: ZoneSet) -> AppResult<ZoneSet> {
         let z = state.lib.upsert_zone_set(&zone_set)?;
         recompute(state);
         Ok(z)
     }
 
-    fn zone_sets_delete(state: &Host, id: i64) -> AppResult<()> {
+    fn zone_sets_delete(state: &Session, id: i64) -> AppResult<()> {
         state.lib.delete_zone_set(id)?;
         recompute(state);
         Ok(())
     }
 
-    fn zone_templates(state: &Host) -> AppResult<Vec<ZoneTemplate>> {
+    fn zone_templates(state: &Session) -> AppResult<Vec<ZoneTemplate>> {
         Ok(state.lib.zone_templates())
     }
 
     fn zone_sets_propose(
-        state: &Host,
+        state: &Session,
         template: String,
         fit: Option<i64>,
         valid_from: NaiveDate,
@@ -113,30 +113,30 @@ commands! {
         Ok(state.lib.propose_zones(&template, fit, valid_from)?)
     }
 
-    fn cp_efforts(state: &Host, request: CpFitRequest) -> AppResult<Vec<Effort>> {
+    fn cp_efforts(state: &Session, request: CpFitRequest) -> AppResult<Vec<Effort>> {
         Ok(state.lib.cp_efforts(&request)?)
     }
 
-    fn fit_cp(state: &Host, request: CpFitRequest) -> AppResult<SavedCpFit> {
+    fn fit_cp(state: &Session, request: CpFitRequest) -> AppResult<SavedCpFit> {
         Ok(state.lib.fit_cp(&request)?)
     }
 
-    fn cp_fits(state: &Host, sport: Option<Sport>) -> AppResult<Vec<SavedCpFit>> {
+    fn cp_fits(state: &Session, sport: Option<Sport>) -> AppResult<Vec<SavedCpFit>> {
         Ok(state.lib.cp_fits(sport)?)
     }
 
     /// Deletes a saved fit; thresholds saved from it are kept.
-    fn cp_fits_delete(state: &Host, id: i64) -> AppResult<()> {
+    fn cp_fits_delete(state: &Session, id: i64) -> AppResult<()> {
         Ok(state.lib.delete_cp_fit(id)?)
     }
 
     /// Promotes a cached draft fit so it stays in "Previous fits".
-    fn cp_save_fit(state: &Host, fit: i64) -> AppResult<()> {
+    fn cp_save_fit(state: &Session, fit: i64) -> AppResult<()> {
         Ok(state.lib.save_cp_fit(fit)?)
     }
 
     fn cp_save_thresholds(
-        state: &Host,
+        state: &Session,
         fit: i64,
         valid_from: Option<NaiveDate>,
     ) -> AppResult<Vec<Threshold>> {

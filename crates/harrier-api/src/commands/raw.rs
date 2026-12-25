@@ -6,7 +6,7 @@ use harrier_core::{ActivityId, Channel};
 use harrier_query::RequestEnvelope;
 
 use crate::rpc::Raw;
-use crate::{AppResult, Host};
+use crate::{AppResult, Session};
 
 commands! {
     raw;
@@ -14,7 +14,7 @@ commands! {
     /// Full-resolution channels as raw bytes: `u32` sample count, `u32` channel
     /// count, then per channel a `u32` name length, the UTF-8 name, padding to
     /// 4 bytes and `count` little-endian `f32`s.
-    fn get_streams(state: &Host, id: ActivityId, channels: Vec<Channel>) -> AppResult<Raw> {
+    fn get_streams(state: &Session, id: ActivityId, channels: Vec<Channel>) -> AppResult<Raw> {
         let s = state.lib.streams(id, &channels)?;
         let cols: Vec<(Channel, &[f32])> = s.channels().collect();
         let mut out = Vec::new();
@@ -36,7 +36,7 @@ commands! {
 
     /// Resolves chart data requests in the binary envelope (stream arrays as
     /// raw `f32`).
-    fn resolve_requests_raw(state: &Host, requests: Vec<RequestEnvelope>) -> AppResult<Raw> {
+    fn resolve_requests_raw(state: &Session, requests: Vec<RequestEnvelope>) -> AppResult<Raw> {
         Ok(Raw(harrier_query::binary::encode(
             harrier_query::resolve_all(&state.lib, &requests),
         )))

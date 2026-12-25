@@ -4,11 +4,11 @@
 use serde_json::Value;
 
 use crate::rpc::Reply;
-use crate::{AppResult, Host};
+use crate::{AppResult, Host, Session};
 
-/// Defines a module's commands, each a function of the [`Host`] and its
-/// arguments returning an [`AppResult`](crate::AppResult), and alongside
-/// them:
+/// Defines a module's commands, each a function of the [`Session`] and
+/// its arguments returning an [`AppResult`](crate::AppResult), and
+/// alongside them:
 ///
 /// - `SIGNATURES`, the commands' names with their arguments' names;
 /// - `dispatch`, which calls one by name with its arguments as a JSON
@@ -21,19 +21,19 @@ use crate::{AppResult, Host};
 macro_rules! commands {
     (@items $kind:ident $(
         $(#[$meta:meta])*
-        fn $name:ident($state:ident: &Host $(, $arg:ident: $ty:ty)* $(,)?) -> $ret:ty $body:block
+        fn $name:ident($state:ident: &Session $(, $arg:ident: $ty:ty)* $(,)?) -> $ret:ty $body:block
     )*) => {
         $(
             $(#[$meta])*
             #[specta::specta]
-            fn $name($state: &Host $(, $arg: $ty)*) -> $ret $body
+            fn $name($state: &Session $(, $arg: $ty)*) -> $ret $body
         )*
 
         pub(crate) const SIGNATURES: &[(&str, &[&str])] =
             &[$((stringify!($name), &[$(stringify!($arg)),*])),*];
 
         pub(crate) fn dispatch(
-            host: &Host,
+            host: &$crate::Session,
             name: &str,
             args: serde_json::Value,
         ) -> Option<$crate::AppResult<$crate::rpc::Reply>> {
@@ -93,7 +93,7 @@ pub mod segments;
 pub mod training;
 
 type Signatures = &'static [(&'static str, &'static [&'static str])];
-type Dispatch = fn(&Host, &str, Value) -> Option<AppResult<Reply>>;
+type Dispatch = fn(&Session, &str, Value) -> Option<AppResult<Reply>>;
 type SpectaFunctions = fn(&mut specta::Types) -> Vec<specta::datatype::Function>;
 
 /// A module's commands.
@@ -136,7 +136,7 @@ pub fn dispatch(host: &Host, name: &str, args: Value) -> Option<AppResult<Reply>
     let module = MODULES
         .iter()
         .find(|m| m.signatures.iter().any(|(n, _)| *n == name))?;
-    (module.dispatch)(host, name, args)
+    (module.dispatch)(&host.session(), name, args)
 }
 
 /// The typed commands' signatures and docs, for the TypeScript bindings.

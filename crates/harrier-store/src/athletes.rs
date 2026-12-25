@@ -46,10 +46,14 @@ pub fn exists(conn: &Connection, id: AthleteId) -> Result<bool> {
         .is_some())
 }
 
-/// Records that the athlete was used at `at` (Unix seconds).
+/// Records that the athlete was used at `at` (Unix milliseconds), or just
+/// after the last athlete used if that is later, so the athlete used last
+/// is always the most recent.
 pub fn touch(conn: &Connection, id: AthleteId, at: i64) -> Result<()> {
     conn.execute(
-        "UPDATE athlete SET last_used_at = ?2 WHERE id = ?1",
+        "UPDATE athlete SET last_used_at =
+           MAX(?2, (SELECT COALESCE(MAX(last_used_at), 0) + 1 FROM athlete))
+         WHERE id = ?1",
         params![id, at],
     )?;
     Ok(())
@@ -84,6 +88,11 @@ mod tests {
         touch(&conn, sam, 10).unwrap();
         assert_eq!(most_recent(&conn).unwrap(), Some(sam));
         touch(&conn, DEFAULT_ATHLETE, 20).unwrap();
+        assert_eq!(most_recent(&conn).unwrap(), Some(DEFAULT_ATHLETE));
+        // Used again at the same moment, or with the clock set back.
+        touch(&conn, sam, 20).unwrap();
+        assert_eq!(most_recent(&conn).unwrap(), Some(sam));
+        touch(&conn, DEFAULT_ATHLETE, 5).unwrap();
         assert_eq!(most_recent(&conn).unwrap(), Some(DEFAULT_ATHLETE));
 
         let start = "2026-01-01T00:00:00Z".parse().unwrap();

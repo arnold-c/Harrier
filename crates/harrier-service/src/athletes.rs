@@ -74,7 +74,7 @@ impl Library {
 
     /// Records this handle's athlete as the one used most recently.
     pub fn mark_athlete_used(&self) -> Result<()> {
-        let now = chrono::Utc::now().timestamp();
+        let now = chrono::Utc::now().timestamp_millis();
         Ok(athletes::touch(&self.conn(), self.athlete(), now)?)
     }
 

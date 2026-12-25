@@ -220,8 +220,8 @@ export const commands = {
 	 */
 	garminFetchAgain: (since: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("garmin_fetch_again", { since }, options),
 	/**
-	 *  Keeps the Personal API key created on Garmin Connect, once Garmin
-	 *  accepts it, and syncs if automatic sync is on.
+	 *  Keeps the athlete's Personal API key created on Garmin Connect, once
+	 *  Garmin accepts it, and syncs if automatic sync is on.
 	 */
 	garminSetKey: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<GarminStatus>("garmin_set_key", { key }, options),
 	/**
@@ -232,8 +232,8 @@ export const commands = {
 	 */
 	garminSetKeyCommand: (command: string, options?: InvokeOptions) => __TAURI_INVOKE<GarminStatus>("garmin_set_key_command", { command }, options),
 	/**
-	 *  Forgets the Personal API key. Garmin keeps it until it expires or is
-	 *  deleted on Garmin Connect.
+	 *  Forgets the athlete's Personal API key. Garmin keeps it until it
+	 *  expires or is deleted on Garmin Connect.
 	 */
 	garminForgetKey: (options?: InvokeOptions) => __TAURI_INVOKE<GarminStatus>("garmin_forget_key", undefined, options),
 	/**  The athlete's equipment, by name. */

@@ -141,7 +141,7 @@
       "text-reset": () => setFontScale(1),
       "units-toggle": () => setUnits(get(units) === "metric" ? "imperial" : "metric"),
       "recompute-every-athlete": recomputeEveryAthlete,
-      "athlete-new": newAthleteDialog,
+      "athlete-new": () => newAthleteDialog(),
       "athlete-settings": () => athleteSettingsOpen.set(true),
       "body-import": () => bodyImportOpen.set(true),
       "thresholds-edit": () => showOnAthleteTab({ section: "thresholds" }),

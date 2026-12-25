@@ -55,7 +55,7 @@ export const ACTIONS = [
   action("units-toggle", "Switch metric and imperial units", "View"),
 
   action("athlete-new", "New athlete…", "Athlete", [], true),
-  action("athlete-settings", "Athlete settings…", "Athlete", [], true),
+  action("athlete-settings", "Athlete info…", "Athlete", [], true),
   action("body-import", "Import body metrics…", "Athlete", [], true),
   action("thresholds-edit", "Edit thresholds…", "Athlete", [], true),
   action("zones-bike-power", "Edit bike power zones…", "Athlete", [], true),

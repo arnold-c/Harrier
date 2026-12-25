@@ -6,7 +6,7 @@
   import type { Component } from "svelte";
   import { SETTINGS_GROUPS, SETTINGS_TABS, reopenSettingsAfterReload } from "../../app/settings";
   import type { SettingsTab } from "../../app/settings";
-  import { athletes, currentAthlete, switchAthlete } from "../../state/athletes";
+  import { athletes, currentAthlete, newAthleteDialog, switchAthlete } from "../../state/athletes";
   import { escapeClose } from "../../lib/escape";
   import { clearHighlights, filterSections, highlightMatches, queryWords } from "../../lib/settings-search";
   import AppearanceSettings from "./AppearanceSettings.svelte";
@@ -64,6 +64,11 @@
     const shown = SETTINGS_TABS.find((t) => t.id === active);
     reopenSettingsAfterReload(shown?.group === "athlete" ? active : "profile");
     switchAthlete(id);
+  }
+
+  /** Adds an athlete; the window then shows them, with Settings open on their Profile. */
+  function newAthlete() {
+    newAthleteDialog(() => reopenSettingsAfterReload("profile"));
   }
 
   let active = $state<SettingsTab>("general");
@@ -141,15 +146,17 @@
         <h3 id={`settings-group-${g.id}`}>{g.label}</h3>
         <p class="muted note">{g.note}</p>
         {#if g.id === "athlete"}
-          <select
-            class="athlete"
-            aria-label="The athlete whose settings these are"
-            title="The athlete whose settings these are; choosing another shows theirs"
-            value={$currentAthlete?.id}
-            onchange={(e) => chooseAthlete(Number((e.target as HTMLSelectElement).value))}
-          >
-            {#each $athletes as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
-          </select>
+          <div class="athlete">
+            <select
+              aria-label="The athlete whose settings these are"
+              title="The athlete whose settings these are; choosing another shows theirs"
+              value={$currentAthlete?.id}
+              onchange={(e) => chooseAthlete(Number((e.target as HTMLSelectElement).value))}
+            >
+              {#each $athletes as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
+            </select>
+            <button type="button" class="add" onclick={newAthlete} title="Add an athlete and show their settings" aria-label="New athlete">+</button>
+          </div>
         {/if}
         {#each SETTINGS_TABS.filter((t) => t.group === g.id) as t (t.id)}
           <button
@@ -247,8 +254,20 @@
     margin: 0 6px 4px;
     font-size: calc(11px * var(--font-scale, 1));
   }
-  select.athlete {
+  .athlete {
+    display: flex;
+    gap: 4px;
     margin: 0 4px 6px;
+  }
+  .athlete select {
+    flex: 1;
+    min-width: 0;
+  }
+  nav .athlete .add {
+    justify-content: center;
+    padding: 3px 8px;
+    border-color: var(--border);
+    background: var(--panel-2);
   }
   nav button {
     display: flex;

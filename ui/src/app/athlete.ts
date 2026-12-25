@@ -7,7 +7,7 @@ import type { ThresholdProposal } from "../lib/thresholds";
 import { tab } from "../state/context";
 import { closeSettings } from "./settings";
 
-/** The athlete settings dialog: profile details and zone priorities. */
+/** The athlete info dialog: profile details and zone priorities. */
 export const athleteSettingsOpen = writable(false);
 
 /** The body-metric CSV import. */

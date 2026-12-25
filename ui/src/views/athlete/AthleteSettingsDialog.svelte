@@ -1,7 +1,8 @@
 <script lang="ts">
-  // Athlete settings: the details that rarely change, and which zones each
-  // sport uses first. Dated values (body metrics, thresholds, zones) live
-  // on the Athlete tab; units are an app setting.
+  // Athlete info (not Settings' Athlete group): the details that rarely
+  // change, and which zones each sport uses first. Dated values (body
+  // metrics, thresholds, zones) live on the Athlete tab; units are an app
+  // setting.
   import { onMount } from "svelte";
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { Athlete, Sport, ZoneKind } from "../../api/client";
@@ -84,8 +85,8 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="modal-backdrop" use:escapeClose={onclose} onkeydown={keydown}>
-  <div class="modal" role="dialog" aria-modal="true" aria-label="Athlete settings">
-    <h3>Athlete settings</h3>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Athlete info">
+    <h3>Athlete info</h3>
     {#if error}<p class="error">{error}</p>{/if}
     {#if athlete}
       <div class="fields">

@@ -16,11 +16,11 @@
   server's library) shows one athlete; choosing another here shows theirs, as the Athlete menu and the Athlete tab do.
 </p>
 <div class="fields">
-  <div class="field">Athletes <AthleteSwitcher choose={false} /></div>
+  <div class="field">This athlete <AthleteSwitcher choose={false} /></div>
   <label>Profile
     <span class="row">
       <button onclick={() => athleteSettingsOpen.set(true)} title="Sex, birth year, height, weight and which zones each sport uses first">
-        Athlete settings…
+        Athlete info…
       </button>
     </span>
   </label>

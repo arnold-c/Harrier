@@ -67,17 +67,18 @@ export function switchAthlete(id: number): void {
   location.reload();
 }
 
-/** Adds an athlete and switches to them. */
-export async function createAthlete(name: string): Promise<void> {
+/** Adds an athlete and switches to them, calling `beforeSwitch` once they are added. */
+export async function createAthlete(name: string, beforeSwitch: () => void = () => {}): Promise<void> {
   const a = await api.athletesCreate(name);
+  beforeSwitch();
   switchAthlete(a.id);
 }
 
 /** Asks for a new athlete's name, then adds them and switches to them. */
-export async function newAthleteDialog(): Promise<void> {
+export async function newAthleteDialog(beforeSwitch?: () => void): Promise<void> {
   const name = await askText("New athlete's name");
   if (!name?.trim()) return;
-  await createAthlete(name).catch((e) => notify(errorMessage(e)));
+  await createAthlete(name, beforeSwitch).catch((e) => notify(errorMessage(e)));
 }
 
 /**

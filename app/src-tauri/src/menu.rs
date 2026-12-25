@@ -228,7 +228,7 @@ fn insert_before_window(menu: &Menu<Wry>, submenu: &Submenu<Wry>) -> tauri::Resu
     }
 }
 
-/// The Athlete menu: switching athletes and adding one, athlete settings,
+/// The Athlete menu: switching athletes and adding one, athlete info,
 /// body-metric import, thresholds and zones. It goes before the Window
 /// menu, or last if there is none.
 fn add_athlete_menu(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
@@ -241,7 +241,7 @@ fn add_athlete_menu(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
     let zones = Submenu::with_items(app, "Edit Zones", true, &zone_items)?;
     let switch = Submenu::with_id(app, ATHLETES_MENU, "Switch Athlete", true)?;
     let new_athlete = item("athlete-new", "New Athlete…")?;
-    let settings = item("athlete-settings", "Athlete Settings…")?;
+    let settings = item("athlete-settings", "Athlete Info…")?;
     let import = item("body-import", "Import Body Metrics…")?;
     let thresholds = item("thresholds-edit", "Edit Thresholds…")?;
     let (sep1, sep2, sep3) = (

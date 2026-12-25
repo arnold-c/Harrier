@@ -132,12 +132,19 @@ fn move_entries(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// One data folder: the database and the original files.
+/// One data folder: the database and the original files, seen as one of
+/// its athletes. Handles for other athletes ([`Library::for_athlete`])
+/// share the folder, the connection and the metrics registry.
 pub struct Library {
+    shared: Arc<Shared>,
+    athlete: AthleteId,
+}
+
+/// What every athlete's handle on a library shares.
+struct Shared {
     root: PathBuf,
     conn: Mutex<Connection>,
-    athlete: AthleteId,
-    pub(crate) registry: RwLock<Arc<Registry>>,
+    registry: RwLock<Arc<Registry>>,
     /// The address the library is served at, when harrier-server serves it.
     served_at: OnceLock<String>,
 }
@@ -238,31 +245,49 @@ impl Library {
             .map_err(|e| ServiceError::Io(root.display().to_string(), e))?;
         let conn = harrier_store::open(&root.join(DATABASE_FILE))?;
         let lib = Self {
-            root: root.to_path_buf(),
-            conn: Mutex::new(conn),
+            shared: Arc::new(Shared {
+                root: root.to_path_buf(),
+                conn: Mutex::new(conn),
+                registry: RwLock::new(Arc::new(Registry::builtin())),
+                served_at: OnceLock::new(),
+            }),
             athlete: DEFAULT_ATHLETE,
-            registry: RwLock::new(Arc::new(Registry::builtin())),
-            served_at: OnceLock::new(),
         };
         lib.reload_registry()?;
         lib.seed_builtin_pages()?;
         Ok(lib)
     }
 
+    /// The same library seen as athlete `athlete`.
+    pub fn for_athlete(&self, athlete: AthleteId) -> Library {
+        Library {
+            shared: self.shared.clone(),
+            athlete,
+        }
+    }
+
     pub fn root(&self) -> &Path {
-        &self.root
+        &self.shared.root
     }
 
     /// Records the address harrier-server serves the library at (its
     /// first `--origin`), for links back to it such as bike maintenance's.
     /// Set once; later calls change nothing.
     pub fn set_served_at(&self, origin: &str) {
-        let _ = self.served_at.set(origin.trim_end_matches('/').to_string());
+        let _ = self
+            .shared
+            .served_at
+            .set(origin.trim_end_matches('/').to_string());
     }
 
     /// The address the library is served at, when a server serves it.
     pub fn served_at(&self) -> Option<&str> {
-        self.served_at.get().map(String::as_str)
+        self.shared.served_at.get().map(String::as_str)
+    }
+
+    /// The metrics registry, shared by every athlete's handle.
+    pub(crate) fn registry_cell(&self) -> &RwLock<Arc<Registry>> {
+        &self.shared.registry
     }
 
     pub fn athlete(&self) -> AthleteId {
@@ -271,7 +296,8 @@ impl Library {
 
     /// Locks the connection. Keep the guard short-lived.
     pub fn conn(&self) -> MutexGuard<'_, Connection> {
-        self.conn
+        self.shared
+            .conn
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }

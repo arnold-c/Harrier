@@ -26,7 +26,7 @@ pub fn signature(registry: &Registry) -> String {
 
 impl Library {
     pub fn registry(&self) -> Arc<Registry> {
-        self.registry
+        self.registry_cell()
             .read()
             .unwrap_or_else(|p| p.into_inner())
             .clone()
@@ -35,7 +35,10 @@ impl Library {
     /// Swaps in a new registry (after custom metrics change). Every cache
     /// with a different signature becomes stale.
     pub fn set_registry(&self, registry: Registry) {
-        *self.registry.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(registry);
+        *self
+            .registry_cell()
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = Arc::new(registry);
     }
 
     /// The signature activity `a`'s metrics are computed under now.

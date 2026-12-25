@@ -14,8 +14,11 @@ one athlete open for everyone.
   HTTP both read (`harrier-api`'s `dispatch`). Commands run in a
   `Session`: the host as that client sees it, with that athlete's
   `Library` handle and job queue. A client that sends none gets the
-  athlete used most recently. The UI adds the header in one place, by
-  wrapping `__TAURI_INTERNALS__.invoke`.
+  athlete used most recently. The UI adds the header in one place: a
+  Vite plugin points every module's `@tauri-apps/api/core` (the
+  generated bindings' included) at `ui/src/api/tauri-core.ts`, whose
+  `invoke` adds it. Tauri's own `__TAURI_INTERNALS__.invoke` is
+  read-only, so it cannot be wrapped.
 - **A `Library` is one athlete's handle** on shared state (folder,
   connection, metrics registry); `for_athlete` makes another. Jobs carry
   their athlete, on one queue.

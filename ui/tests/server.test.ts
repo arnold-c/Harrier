@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { connectApp, inAppShell, installServerTransport, servedByServer, serverVersion } from "../src/api/server";
-import { installAthleteHeader, setAthleteId } from "../src/api/athlete";
+import { setAthleteId } from "../src/api/athlete";
 
 /** An EventSource the test drives. */
 class FakeSource {
@@ -151,7 +151,6 @@ describe("server transport", () => {
   it("sends the athlete the page has open with every command", async () => {
     const fetch = vi.fn(async (_url: string, _init?: RequestInit) => reply([]));
     install(fetch);
-    installAthleteHeader(window);
     setAthleteId(4);
     await invoke("seasons_list");
     expect(fetch.mock.calls[0][1]?.headers).toEqual({ "Harrier-Athlete": "4", "Content-Type": "application/json" });

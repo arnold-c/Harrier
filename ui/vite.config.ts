@@ -21,9 +21,28 @@ function d3Source(): Plugin {
   };
 }
 
+const TAURI_CORE = "@tauri-apps/api/core";
+const ATHLETE_INVOKE = fileURLToPath(new URL("./src/api/tauri-core.ts", import.meta.url));
+
+/**
+ * Points every module's `@tauri-apps/api/core` at src/api/tauri-core.ts,
+ * whose `invoke` sends the window's athlete with each command, but for
+ * that module's own import of the real one. The generated bindings import
+ * `invoke` from there, and Tauri makes its internal `invoke` read-only, so
+ * this is where commands can be given a header.
+ */
+function athleteInvoke(): Plugin {
+  return {
+    name: "harrier-athlete-invoke",
+    enforce: "pre",
+    resolveId: (source, importer) =>
+      source === TAURI_CORE && importer !== undefined && !importer.startsWith(ATHLETE_INVOKE) ? ATHLETE_INVOKE : undefined,
+  };
+}
+
 // Tauri serves the dev build on a fixed port and loads ui/dist in release.
 export default defineConfig({
-  plugins: [svelte(), d3Source()],
+  plugins: [athleteInvoke(), svelte(), d3Source()],
   resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
   clearScreen: false,
   server: { port: 5173, strictPort: true },

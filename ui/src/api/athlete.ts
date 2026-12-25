@@ -1,9 +1,8 @@
 // The athlete this window has open travels with every command, in a
 // header the app's IPC and harrier-server both read, so windows and
-// browsers can have different athletes open at once. Commands are sent
-// through `window.__TAURI_INTERNALS__.invoke` (the app's, or server.ts's
-// stand-in), so wrapping it here covers the generated bindings, `invoke`
-// and the raw stream commands alike.
+// browsers can have different athletes open at once. tauri-core.ts adds
+// it to every `invoke`: the generated bindings', and the raw stream
+// commands'.
 
 /** The header the backend reads the athlete from. */
 export const ATHLETE_HEADER = "Harrier-Athlete";
@@ -50,11 +49,10 @@ export function labelled<P extends Progress>(p: P, open: number | null = openId)
   return { ...p, label: `${p.label} for ${names.get(p.athlete) ?? "another athlete"}` };
 }
 
-type Invoke = (cmd: string, args?: unknown, options?: { headers?: unknown }) => Promise<unknown>;
-
 /**
- * `headers` as a plain object with the athlete added: Tauri's IPC spreads
- * the headers it is given into its request, which drops a `Headers`.
+ * `headers` as a plain object with the athlete added: Tauri's postMessage
+ * IPC sends the headers as JSON, which drops a `Headers`, and server.ts
+ * spreads them into its request.
  */
 export function withAthlete(headers: unknown, id: number | null = openId): Record<string, string> {
   const plain: Record<string, string> =
@@ -63,13 +61,4 @@ export function withAthlete(headers: unknown, id: number | null = openId): Recor
       : { ...((headers ?? {}) as Record<string, string>) };
   if (id !== null) plain[ATHLETE_HEADER] = String(id);
   return plain;
-}
-
-/** Makes every command but Tauri's own plugins' carry the open athlete. */
-export function installAthleteHeader(win: Window = window): void {
-  const internals = (win as unknown as { __TAURI_INTERNALS__?: { invoke: Invoke } }).__TAURI_INTERNALS__;
-  if (!internals) return;
-  const inner = internals.invoke.bind(internals);
-  internals.invoke = (cmd, args, options) =>
-    cmd.startsWith("plugin:") ? inner(cmd, args, options) : inner(cmd, args, { ...options, headers: withAthlete(options?.headers) });
 }

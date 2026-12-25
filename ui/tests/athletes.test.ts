@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ATHLETE_HEADER, installAthleteHeader, labelled, setAthleteId, setAthleteNames, showsProgress, withAthlete } from "../src/api/athlete";
+import { invoke } from "@tauri-apps/api/core";
+import { ATHLETE_HEADER, labelled, setAthleteId, setAthleteNames, showsProgress, withAthlete } from "../src/api/athlete";
 import { athleteOfMenuItem, keptAthlete } from "../src/state/athletes";
 
 afterEach(() => {
@@ -15,16 +16,18 @@ describe("the open athlete's header", () => {
     expect(withAthlete([["X-A", "a"]], null)).toEqual({ "x-a": "a" });
   });
 
-  it("goes with every command but Tauri's plugins'", async () => {
+  it("goes with every command, through Tauri's own read-only invoke", async () => {
     const inner = vi.fn(async (_cmd: string, _args?: unknown, _options?: unknown) => null);
-    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = { invoke: inner };
-    installAthleteHeader(window);
+    // As Tauri defines it: read-only, so it cannot be wrapped.
+    const internals = {};
+    Object.defineProperty(internals, "invoke", { value: inner });
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = internals;
     setAthleteId(7);
-    const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: typeof inner } }).__TAURI_INTERNALS__;
-    await internals.invoke("seasons_list", {}, undefined);
-    await internals.invoke("plugin:event|listen", { event: "x" }, undefined);
-    expect(inner.mock.calls[0]).toEqual(["seasons_list", {}, { headers: { [ATHLETE_HEADER]: "7" } }]);
-    expect(inner.mock.calls[1]).toEqual(["plugin:event|listen", { event: "x" }, undefined]);
+    await invoke("seasons_list", {}, { headers: { "X-A": "a" } });
+    expect(inner.mock.calls[0]).toEqual(["seasons_list", {}, { headers: { "X-A": "a", [ATHLETE_HEADER]: "7" } }]);
+    setAthleteId(null);
+    await invoke("seasons_list");
+    expect(inner.mock.calls[1][2]).toEqual({ headers: {} });
   });
 });
 

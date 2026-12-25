@@ -3,7 +3,9 @@
 //! test intervals), notes, weight, RPE, validated Objective→zone, workout
 //! code, keywords, sport and title, and GoldenCheetah's other series as
 //! fields: the extra `SAMPLES` keys (see [`SAMPLE_SERIES`]) and the
-//! per-second `XDATA` series (see [`xdata_fields`]).
+//! per-second `XDATA` series (see [`xdata_fields`]). A pool swim's lengths
+//! come from `XDATA`'s `SWIM` series and give it its speed, distance and
+//! stroke rate, as the FIT reader's do.
 //!
 //! Layout: `{"RIDE": {"STARTTIME": "2019/01/01 10:00:00 UTC ", "RECINTSECS": 1,
 //! "DEVICETYPE": "...", "TAGS": {"Sport": "Bike", "Notes": "...", "RPE": "6"},
@@ -15,9 +17,12 @@
 use std::collections::HashSet;
 
 use chrono::NaiveDateTime;
-use harrier_core::{RawActivity, RawField, RawLap, RawSample, SourceFormat, Sport};
+use harrier_core::{
+    PoolSwim, RawActivity, RawField, RawLap, RawSample, SourceFormat, Sport, SwimLength,
+};
 use serde_json::{Map, Value};
 
+use crate::pool::{apply_pool_lengths, strokes_field};
 use crate::{ImportError, Result};
 
 /// True for JSON whose first key is GoldenCheetah's `RIDE`.
@@ -162,21 +167,24 @@ fn sample_fields(rows: &[&Map<String, Value>]) -> impl Iterator<Item = RawField>
     })
 }
 
+/// The `XDATA` series.
+fn xdata(ride: &Map<String, Value>) -> impl Iterator<Item = &Map<String, Value>> {
+    ride.get("XDATA")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+}
+
 /// The per-second series of `XDATA`: `EXTRA`, the recording's record
 /// fields GoldenCheetah has no series for, and `DEVELOPER`, its Connect IQ
-/// fields, kept under their own names as the FIT reader keeps them. The
-/// others (`SWIM`, `HRV`, `GEARS`, `WEATHER`, `POSITION`, and one for each
-/// other FIT message kept, such as `LAP` and `SESSION`) are lengths,
-/// beats, events or summaries rather than samples, so are not read.
+/// fields, kept under their own names as the FIT reader keeps them.
+/// `SWIM` holds a pool swim's lengths (see [`pool_swim`]). The others
+/// (`HRV`, `GEARS`, `WEATHER`, `POSITION`, and one for each other FIT
+/// message kept, such as `LAP` and `SESSION`) are beats, events or
+/// summaries rather than samples, so are not read.
 fn xdata_fields(ride: &Map<String, Value>) -> Vec<RawField> {
-    let series = ride
-        .get("XDATA")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    series
-        .iter()
-        .filter_map(Value::as_object)
+    xdata(ride)
         .flat_map(|x| match text(x, "NAME") {
             Some("EXTRA") => xdata_series(x, extra_series),
             Some("DEVELOPER") => xdata_series(x, |name, unit| Some(Series::new(name, name, unit))),
@@ -205,8 +213,32 @@ fn xdata_series<'a>(
 ) -> Vec<RawField> {
     let names = strings(x, "VALUES", "VALUE");
     let units = strings(x, "UNITS", "UNIT");
-    let rows: Vec<(f64, Vec<f64>)> = x
-        .get("SAMPLES")
+    let rows = xdata_rows(x);
+    names
+        .iter()
+        .enumerate()
+        .filter_map(|(i, name)| {
+            let s = series(name, units.get(i).copied().unwrap_or(""))?;
+            Some(s.field(rows.iter().filter_map(|r| Some((r.secs, r.value(i)?)))))
+        })
+        .collect()
+}
+
+/// One point of an `XDATA` series.
+struct XRow {
+    secs: f64,
+    km: Option<f64>,
+    values: Vec<f64>,
+}
+
+impl XRow {
+    fn value(&self, i: usize) -> Option<f64> {
+        self.values.get(i).copied().filter(|v| v.is_finite())
+    }
+}
+
+fn xdata_rows(x: &Map<String, Value>) -> Vec<XRow> {
+    x.get("SAMPLES")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
@@ -218,17 +250,72 @@ fn xdata_series<'a>(
                 }
                 _ => vec![num(s, "VALUE")?],
             };
-            Some((num(s, "SECS")?, values))
-        })
-        .collect();
-    names
-        .iter()
-        .enumerate()
-        .filter_map(|(i, name)| {
-            let s = series(name, units.get(i).copied().unwrap_or(""))?;
-            Some(s.field(rows.iter().filter_map(|(t, vs)| Some((*t, *vs.get(i)?)))))
+            Some(XRow {
+                secs: num(s, "SECS")?,
+                km: num(s, "KM"),
+                values,
+            })
         })
         .collect()
+}
+
+/// FIT's swim strokes, by number.
+const STROKES: &[&str] = &[
+    "freestyle",
+    "backstroke",
+    "breaststroke",
+    "butterfly",
+    "drill",
+    "mixed",
+    "im",
+];
+
+/// A pool swim from `XDATA`'s `SWIM` series, one point per length: its
+/// `TYPE` (0 for a rest, else 1 + FIT's stroke number), `DURATION` and
+/// `STROKES`. GoldenCheetah lays the lengths end to end, writing each
+/// one's `SECS` without its fraction, so a length starts where the one
+/// before ended unless its `SECS` is later. The pool is as long as the
+/// `Pool Length` tag says, else as the first length's distance.
+fn pool_swim(ride: &Map<String, Value>, tags: &Map<String, Value>) -> Option<PoolSwim> {
+    let swim = xdata(ride).find(|x| text(x, "NAME") == Some("SWIM"))?;
+    let names = strings(swim, "VALUES", "VALUE");
+    let column = |name: &str| names.iter().position(|n| *n == name);
+    let (kind, duration, strokes) = (column("TYPE"), column("DURATION")?, column("STROKES"));
+    let rows = xdata_rows(swim);
+    let mut lengths: Vec<SwimLength> = Vec::new();
+    for r in &rows {
+        let Some(duration_s) = r.value(duration).filter(|d| *d > 0.0) else {
+            continue;
+        };
+        let kind = kind.and_then(|i| r.value(i)).unwrap_or(1.0);
+        let active = kind >= 1.0;
+        let strokes = strokes
+            .and_then(|i| r.value(i))
+            .filter(|s| active && *s > 0.0);
+        lengths.push(SwimLength {
+            start_s: lengths.last().map_or(r.secs, |l| l.end_s().max(r.secs)),
+            duration_s,
+            active,
+            stroke: (kind as usize)
+                .checked_sub(1)
+                .and_then(|i| STROKES.get(i))
+                .map(|s| s.to_string()),
+            strokes,
+            stroke_rate: strokes.map(|s| 60.0 * s / duration_s),
+            speed: None,
+        });
+    }
+    let first_length_m = || {
+        rows.windows(2)
+            .find_map(|w| Some(w[1].km? - w[0].km?).filter(|d| *d > 0.0))
+            .map(|km| (km * 100_000.0).round() / 100.0)
+    };
+    (!lengths.is_empty()).then(|| PoolSwim {
+        pool_m: num(tags, "Pool Length")
+            .filter(|m| *m > 0.0)
+            .or_else(first_length_m),
+        lengths,
+    })
 }
 
 /// A list of strings under `many`, or the one string under `one`.
@@ -343,8 +430,9 @@ pub fn parse(bytes: &[u8]) -> Result<RawActivity> {
         .map(sport_and_default_sub)
         .unwrap_or((Sport::Other, None));
     let mut raw = RawActivity::new(SourceFormat::GoldenCheetah, start, sp);
+    // GoldenCheetah writes FIT's sub-sports with spaces: `lap swimming`.
     raw.sub_sport = text(tags, "SubSport")
-        .map(str::to_string)
+        .map(|s| s.replace(' ', "_"))
         .or_else(|| default_sub.map(str::to_string));
     raw.name = ["Title", "Workout Title", "Name"]
         .iter()
@@ -389,6 +477,13 @@ pub fn parse(bytes: &[u8]) -> Result<RawActivity> {
         })
         .collect();
     raw.fields = kept(sample_fields(&rows).chain(xdata_fields(ride)));
+    if sp == Sport::Swim
+        && let Some(pool) = pool_swim(ride, tags)
+    {
+        apply_pool_lengths(&mut raw.samples, &pool);
+        raw.fields.extend(strokes_field(&pool));
+        raw.pool = Some(pool);
+    }
     let intervals = ride
         .get("INTERVALS")
         .and_then(Value::as_array)
@@ -589,5 +684,48 @@ mod tests {
         let form = field(&raw, "Form Power");
         assert_eq!(form.unit, "Watts");
         assert_eq!(form.points, [(0.0, 70.0), (1.0, 0.0)]);
+    }
+
+    const SWIM: &str = r#"{"RIDE": {
+        "STARTTIME": "2021/08/09 17:16:10 UTC ",
+        "TAGS": {"Sport": "Swim ", "SubSport": "lap swimming ", "Pool Length": "25 "},
+        "SAMPLES": [ { "SECS": 0, "HR": 90 }, { "SECS": 60, "HR": 120 } ],
+        "XDATA": [ { "NAME" : "SWIM",
+            "VALUES" : [ "TYPE", "DURATION", "STROKES" ],
+            "UNITS" : [ "stroketype", "secs", "" ],
+            "SAMPLES" : [
+                { "SECS":0, "KM":0, "VALUES":[ 1, 20.5, 10 ] },
+                { "SECS":20, "KM":0.025, "VALUES":[ 3, 25, 12 ] },
+                { "SECS":45, "KM":0.05, "VALUES":[ 0, 14.5, 0 ] } ] } ]
+    }}"#;
+
+    #[test]
+    fn pool_swims_are_built_from_their_lengths() {
+        let raw = parse(SWIM.as_bytes()).unwrap();
+        assert_eq!(raw.sub_sport.as_deref(), Some("lap_swimming"));
+        let pool = raw.pool.as_ref().unwrap();
+        assert_eq!(pool.pool_m, Some(25.0));
+        let starts: Vec<_> = pool.lengths.iter().map(|l| l.start_s).collect();
+        assert_eq!(starts, [0.0, 20.5, 45.5], "end to end, not truncated");
+        let (free, breast, rest) = (&pool.lengths[0], &pool.lengths[1], &pool.lengths[2]);
+        assert_eq!(free.stroke.as_deref(), Some("freestyle"));
+        assert_eq!(breast.stroke.as_deref(), Some("breaststroke"));
+        assert_eq!(breast.stroke_rate, Some(60.0 * 12.0 / 25.0));
+        assert!(!rest.active && rest.stroke.is_none() && rest.strokes.is_none());
+        assert_eq!(pool.distance_m(), 50.0);
+
+        // Each length at its own speed, a sample for every second of it.
+        let at = |t: f64| raw.samples.iter().find(|s| s.t == t).unwrap();
+        assert_eq!(at(10.0).speed, Some(25.0 / 20.5));
+        assert_eq!(at(30.0).cadence, Some(60.0 * 12.0 / 25.0));
+        assert_eq!((at(50.0).speed, at(50.0).distance), (Some(0.0), Some(50.0)));
+        assert_eq!(at(60.0).hr, Some(120.0));
+        assert_eq!(field(&raw, "strokes_per_length").points[0], (0.0, 10.0));
+    }
+
+    #[test]
+    fn without_a_pool_length_the_first_lengths_distance_is_taken() {
+        let raw = parse(SWIM.replace(r#", "Pool Length": "25 ""#, "").as_bytes()).unwrap();
+        assert_eq!(raw.pool.unwrap().pool_m, Some(25.0));
     }
 }

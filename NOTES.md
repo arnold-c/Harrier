@@ -7,8 +7,7 @@ decision or a check, and take items out once they are settled.
 
 ## For review
 
-- **Not done yet:** TCX extensions; GC's swim lengths (`SWIM` XDATA),
-  so a GC-only pool swim has no lengths; multi-athlete UI (the schema is
+- **Not done yet:** TCX extensions; multi-athlete UI (the schema is
   ready, but `Library` holds one athlete for its life and imports write
   athlete 1, so switching is a structural change); page bundles carrying
   chart scripts; WebdriverIO end-to-end tests.

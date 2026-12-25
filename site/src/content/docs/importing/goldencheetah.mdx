@@ -57,6 +57,9 @@ history when you switch.
   and Connect IQ fields (its `XDATA`). They keep the names Harrier gives
   the same fields in a FIT file, so stacking a GoldenCheetah export onto
   its FIT file does not double them.
+- A pool swim's **lengths**, so its speed, distance and stroke rate come
+  length by length and miscounted lengths can be
+  [fixed](../../library/cleaning-and-editing-data/), as for a FIT file.
 - **Notes**, **RPE** and the **Workout Code** tag.
 - Weight recorded on the activity.
 
@@ -71,9 +74,12 @@ history when you switch.
 
 ## Not yet
 
-- `XDATA` that is not sampled through the activity is left out: swim
-  lengths, heart rate variability, gear changes, weather, and the lap and
-  session summaries GoldenCheetah can keep from a FIT file.
+- `XDATA` that is not sampled through the activity is left out: heart
+  rate variability, gear changes, weather, and the lap and session
+  summaries GoldenCheetah can keep from a FIT file.
+- GoldenCheetah lays a pool swim's lengths end to end, without the
+  pauses between them, so its export of a swim reads a little shorter than
+  the FIT file.
 - GoldenCheetah's `SLOPE` is left out, as Harrier works out the grade
   itself.
 

@@ -36,3 +36,26 @@ fn pool_swim_matches_goldencheetah() {
     let (a, b) = (ours.activity.moving_s, gc.activity.moving_s);
     assert!((a - b).abs() / b < 0.01, "moving {a} s against GC's {b} s");
 }
+
+#[test]
+fn goldencheetahs_export_keeps_the_same_lengths() {
+    harrier_fixtures::require!(FIT, GC);
+    let (ours, gc) = (read(FIT), read(GC));
+    assert_eq!(gc.activity.sub_sport.as_deref(), Some("lap_swimming"));
+    let (a, b) = (ours.pool.unwrap(), gc.pool.unwrap());
+    assert_eq!(b.pool_m, a.pool_m);
+    assert_eq!(b.distance_m(), a.distance_m());
+    let summary = |p: &harrier_core::PoolSwim| -> Vec<_> {
+        p.lengths
+            .iter()
+            .map(|l| (l.active, l.stroke.clone(), l.strokes, l.duration_s))
+            .collect()
+    };
+    // GoldenCheetah times a length by its timer, the FIT reader by its
+    // elapsed time, so it keeps a closing rest the watch gave no elapsed
+    // time; the lengths swum are the same.
+    let (gc_lengths, fit_lengths) = (summary(&b), summary(&a));
+    assert_eq!(gc_lengths[..fit_lengths.len()], fit_lengths);
+    assert!(gc_lengths[fit_lengths.len()..].iter().all(|l| !l.0));
+    assert_eq!(gc.activity.distance_m, Some(1900.0));
+}

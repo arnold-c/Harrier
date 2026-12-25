@@ -334,7 +334,6 @@ fn length_span(l: &FitDataRecord) -> Option<(DateTime<Utc>, f64)> {
     }
 }
 
-
 /// Start times later than the elapsed time allows by more than this were
 /// written when a paused timer restarted.
 const LATE_START_S: f64 = 2.0;

@@ -62,7 +62,8 @@ pub type Result<T> = std::result::Result<T, ImportError>;
 /// 4: pool swims keep their lengths, for editing.
 /// 5: GoldenCheetah's extra series and per-second `XDATA` as fields, and
 ///    a run's cadence from `RCAD`.
-pub const READER_VERSION: u32 = 5;
+/// 6: GoldenCheetah pool swims keep their lengths (`SWIM` XDATA).
+pub const READER_VERSION: u32 = 6;
 
 /// The reader version from which pool swims' lengths keep their own
 /// times. Pool swims read before it are read again replacing their

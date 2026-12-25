@@ -7,7 +7,6 @@ decision or a check, and take items out once they are settled.
 
 ## For review
 
-- **Not done yet:** WebdriverIO end-to-end tests.
 - **Check on the Mac** (they could not run where the athletes, page
   bundle scripts and TCX work was done): `just bindings` should leave
   `ui/src/api/bindings.ts` as edited by hand; `just test-ui`; and in the

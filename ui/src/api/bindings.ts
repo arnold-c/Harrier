@@ -437,7 +437,10 @@ export const commands = {
 	pagesSave: (id: string | null, ord: number | null, spec: Value, options?: InvokeOptions) => __TAURI_INVOKE<Page>("pages_save", { id, ord, spec }, options),
 	/**  Deletes a user page, or resets a customised built-in page. */
 	pagesDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("pages_delete", { id }, options),
-	/**  Writes a `.harrierpage` bundle. */
+	/**
+	 *  Writes a `.harrierpage` bundle, with the chart scripts its tiles
+	 *  show and `modules`, the files of the scripts folder they import.
+	 */
 	pagesExport: (id: string, path: string, modules: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("pages_export", { id, path, modules }, options),
 	pagesImportPreview: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<BundlePreview>("pages_import_preview", { path }, options),
 	pagesImport: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Page>("pages_import", { path }, options),
@@ -2369,10 +2372,11 @@ export type MemberRole =
 /**
  *  A menu item was chosen; the UI runs the action with that id
  *  ("import-files", "import-folder", "import-scan", "garmin-sync",
- *  "duplicates-scan", "export-library", "search", "settings", the
- *  Activity menu's "activity-group" and "activity-merge", and the Athlete
- *  menu's "athlete-settings", "body-import", "thresholds-edit" and
- *  "zones-…").
+ *  "duplicates-scan", "recompute-every-athlete", "export-library",
+ *  "search", "settings", the Activity menu's "activity-group" and
+ *  "activity-merge", and the Athlete menu's "athlete-open:<id>",
+ *  "athlete-new", "athlete-settings", "body-import", "thresholds-edit"
+ *  and "zones-…").
  */
 export type MenuAction = string;
 

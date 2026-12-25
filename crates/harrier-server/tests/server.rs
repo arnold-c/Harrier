@@ -195,6 +195,50 @@ fn stream_commands_answer_in_bytes() {
 }
 
 #[test]
+fn each_page_sends_the_athlete_it_has_open() {
+    let s = start();
+    let addr = s.server.addr();
+    let sam = invoke(addr, "athletes_create", json!({ "name": "Sam" })).json()["id"].clone();
+    let as_athlete = |athlete: &str, command: &str, args: Value| {
+        request(
+            addr,
+            &format!(
+                "POST /api/invoke/{command} HTTP/1.1\r\nOrigin: {ORIGIN}\r\nHarrier-Athlete: {athlete}"
+            ),
+            args.to_string().as_bytes(),
+        )
+    };
+    let season = json!({ "season": {
+        "id": null, "name": "2026", "kind": "season", "start_date": "2026-01-01",
+        "end_date": "2026-12-31", "parent_id": null, "colour": "#888"
+    } });
+    let added = as_athlete(&sam.to_string(), "seasons_upsert", season);
+    assert_eq!(
+        added.status,
+        200,
+        "{}",
+        String::from_utf8_lossy(&added.body)
+    );
+    let count = |athlete: &str| {
+        as_athlete(athlete, "seasons_list", json!({}))
+            .json()
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(count(&sam.to_string()), 1);
+    assert_eq!(count("1"), 0);
+    let bad = as_athlete("me", "seasons_list", json!({}));
+    assert_eq!(bad.status, 400);
+    assert!(
+        bad.json()["message"]
+            .as_str()
+            .unwrap()
+            .contains("Harrier-Athlete")
+    );
+}
+
+#[test]
 fn commands_need_an_expected_origin() {
     let s = start();
     let addr = s.server.addr();

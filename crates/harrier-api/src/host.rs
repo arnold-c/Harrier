@@ -1,23 +1,26 @@
 //! The host the commands run in: the open library, the job queue, the
-//! folder watchers, the calendar feed server and the Garmin Connect sync
-//! schedule. The desktop app and `harrier-server` each open one.
+//! chart scripts watcher, backups, and each athlete's integrations (their
+//! watched folders, food tracker, calendar feed, Garmin Connect schedule
+//! and bike maintenance link). The desktop app and `harrier-server` each
+//! open one; clients see it through a [`Session`] for their athlete.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::lock::LibraryLock;
+use harrier_core::AthleteId;
 use harrier_service::Library;
-use harrier_service::auto_import::AutoImport;
 use harrier_service::backup::{BackupConfig, BackupOptions, MadeBackup};
-use harrier_service::bike_link::{HttpLink, Syncer};
+use harrier_service::bike_link::Syncer;
 use harrier_service::chart_scripts::{ChartScriptChange, ScriptWatcher};
 use harrier_service::folder_roots::FolderRoots;
-use harrier_service::food_tracker::FoodTracker;
-use harrier_service::garmin::{GarminAccount, GarminSync};
-use harrier_service::ics::{CalendarFeed, CalendarFeedStatus, FEED_FILE, FeedServer};
+use harrier_service::ics::FeedServer;
 use harrier_service::jobs::{AthleteJobs, Job, JobProgress, Jobs, ProgressSink};
 use harrier_service::schedule::{Cron, Every};
 use harrier_service::watch::{FileWatcher, FolderWatcher};
+
+use crate::lock::LibraryLock;
+use crate::{AppError, AppResult, Session};
 
 /// How long to wait for another process to let go of the library, such as
 /// the app's previous process while it restarts.
@@ -40,18 +43,31 @@ impl ProgressSink for ProgressEvents {
     }
 }
 
+/// What runs for one athlete while the host is open, as their options
+/// ask: each is there while on.
+#[derive(Default)]
+pub(crate) struct Integrations {
+    pub(crate) watcher: Option<FolderWatcher>,
+    pub(crate) food: Option<FileWatcher>,
+    pub(crate) feed: Option<FeedServer>,
+    pub(crate) garmin: Option<Every>,
+    /// Syncs the bike maintenance link while it is on.
+    pub(crate) bike_link: Option<Syncer>,
+}
+
 pub struct Host {
+    /// The library as opened, seen as the athlete used most recently
+    /// then; library-wide work (backups, chart scripts) uses it.
     pub lib: Arc<Library>,
     /// The job queue, queueing for `lib`'s athlete.
     pub jobs: AthleteJobs,
-    events: Arc<dyn Events>,
-    watcher: Mutex<Option<FolderWatcher>>,
+    pub(crate) events: Arc<dyn Events>,
     scripts: Mutex<Option<ScriptWatcher>>,
-    food: Mutex<Option<FileWatcher>>,
-    feed: Mutex<Option<FeedServer>>,
-    garmin: Mutex<Option<Every>>,
-    /// Syncs the bike maintenance link while it is on.
-    bike_link: Mutex<Option<Syncer>>,
+    /// Each athlete's integrations.
+    integrations: Mutex<HashMap<AthleteId, Integrations>>,
+    /// The athletes whose start-up work has been done: re-reading,
+    /// metrics, and catching up their integrations.
+    started: Mutex<HashSet<AthleteId>>,
     /// What the host fixes about backups: nothing in the app;
     /// harrier-server's backup roots, schedule and on-close choice.
     backup: BackupConfig,
@@ -61,15 +77,15 @@ pub struct Host {
     _lock: LibraryLock,
 }
 
-impl Host {
-    /// The host as a client sees it that has the library's athlete open.
-    pub fn session(&self) -> crate::Session<'_> {
-        crate::Session::new(self, self.lib.athlete())
-    }
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
+}
 
-    /// Locks and opens the library in `dir`, starts the job queue, and
-    /// starts the watchers, the feed and the schedule its options ask for.
-    /// Fails when another app or server has the library open.
+impl Host {
+    /// Locks and opens the library in `dir`, starts the job queue, starts
+    /// every athlete's integrations their options ask for, and does the
+    /// start-up work of the athlete used most recently. Fails when another
+    /// app or server has the library open.
     pub fn open(dir: &Path, events: Arc<dyn Events>) -> Result<Self, String> {
         let lock = LibraryLock::acquire(dir, LOCK_WAIT)?;
         let lib =
@@ -80,18 +96,30 @@ impl Host {
             lib,
             jobs,
             events,
-            watcher: Mutex::new(None),
             scripts: Mutex::new(None),
-            food: Mutex::new(None),
-            feed: Mutex::new(None),
-            garmin: Mutex::new(None),
-            bike_link: Mutex::new(None),
+            integrations: Mutex::new(HashMap::new()),
+            started: Mutex::new(HashSet::new()),
             backup: BackupConfig::default(),
             backup_timer: Mutex::new(None),
             _lock: lock,
         };
         host.start();
         Ok(host)
+    }
+
+    /// The host as a client sees it with `athlete` open, or by default the
+    /// athlete used most recently.
+    pub fn session(&self, athlete: Option<AthleteId>) -> AppResult<Session<'_>> {
+        let athlete = match athlete {
+            Some(id) if self.lib.has_athlete(id)? => id,
+            Some(id) => {
+                return Err(AppError {
+                    message: format!("the library has no athlete {id}; choose another"),
+                });
+            }
+            None => self.lib.most_recent_athlete()?,
+        };
+        Ok(Session::new(self, athlete))
     }
 
     /// Fixes what `config` says about backups, in place of the library's
@@ -120,7 +148,7 @@ impl Host {
 
     /// Backs up on the schedule in effect, or stops when there is none.
     pub fn schedule_backups(&self) -> harrier_service::Result<()> {
-        let mut timer = self.backup_timer.lock().unwrap_or_else(|p| p.into_inner());
+        let mut timer = lock(&self.backup_timer);
         *timer = None;
         if let Some(schedule) = self.backup_options()?.cron()? {
             let (lib, jobs, config) = (self.lib.clone(), self.jobs.clone(), self.backup.clone());
@@ -166,54 +194,50 @@ impl Host {
     }
 
     fn start(&self) {
-        // A port in use only leaves the calendar feed unserved.
-        if let Ok(feed) = self.lib.calendar_feed() {
-            let _ = self.serve_feed(&feed);
-        }
         // A merge left mid-preview by the last session is dropped.
         let _ = self.lib.discard_merge_previews();
         // A missing or unwritable scripts folder only disables scripts.
         let _ = self.watch_scripts();
-        // A missing watched folder only disables the auto-import.
-        if let Ok(options) = self.lib.auto_import() {
-            let _ = self.watch(&options);
-            self.scan(&options);
-        }
-        // A missing food tracker database only stops its weights coming in.
-        if let Ok(options) = self.lib.food_tracker() {
-            let _ = self.watch_food(&options);
-            self.sync_food(&options);
-        }
         // A schedule that doesn't read only stops scheduled backups.
         let _ = self.schedule_backups();
-        // Without a key or the network, Garmin Connect just isn't
-        // synced.
-        if let Ok(options) = self.lib.garmin_options() {
-            self.schedule_garmin(&options);
-            self.sync_garmin_if_enabled();
+        for athlete in self.lib.athletes().unwrap_or_default() {
+            Session::new(self, athlete.id).start_integrations();
         }
-        // The link checks its own options before every sync.
-        *self.bike_link.lock().unwrap_or_else(|p| p.into_inner()) = Some(Syncer::start(
-            self.lib.clone(),
-            Box::new(HttpLink::default()),
-        ));
-        // Catch up on metrics left stale by a previous session.
-        self.jobs.submit(Job::Recompute);
+        Session::new(self, self.lib.athlete()).start_up();
     }
 
-    /// Syncs the bike maintenance link soon, if it sends changes at once,
-    /// such as after the rider changed a bike.
-    pub fn equipment_changed(&self) {
-        if self.lib.bike_link_sends_at_once() {
-            self.sync_bike_link_now();
-        }
+    /// Records that `athlete`'s start-up work is done; false when it was
+    /// already.
+    pub(crate) fn mark_started(&self, athlete: AthleteId) -> bool {
+        lock(&self.started).insert(athlete)
     }
 
-    /// Syncs the bike maintenance link soon, whatever its batching.
-    pub fn sync_bike_link_now(&self) {
-        if let Some(syncer) = &*self.bike_link.lock().unwrap_or_else(|p| p.into_inner()) {
-            syncer.nudge();
-        }
+    /// Runs `f` on `athlete`'s integrations.
+    pub(crate) fn with_integrations<T>(
+        &self,
+        athlete: AthleteId,
+        f: impl FnOnce(&mut Integrations) -> T,
+    ) -> T {
+        f(lock(&self.integrations).entry(athlete).or_default())
+    }
+
+    /// Stops a removed athlete's integrations.
+    pub(crate) fn forget_athlete(&self, athlete: AthleteId) {
+        let gone = lock(&self.integrations).remove(&athlete);
+        lock(&self.started).remove(&athlete);
+        drop(gone);
+    }
+
+    /// Queues the work done for an athlete at start-up (re-reading files
+    /// older readers read, metrics, places) for every athlete. Returns the
+    /// job ids.
+    pub fn recompute_every_athlete(&self) -> harrier_service::Result<Vec<u64>> {
+        Ok(self
+            .lib
+            .athletes()?
+            .into_iter()
+            .map(|a| self.jobs.for_athlete(a.id).submit(Job::Recompute))
+            .collect())
     }
 
     /// (Re)starts watching the chart scripts folder, creating it and its
@@ -224,107 +248,8 @@ impl Host {
         let watcher = ScriptWatcher::start(&folder, move |change| {
             events.chart_script_changed(change);
         })?;
-        *self.scripts.lock().unwrap_or_else(|p| p.into_inner()) = Some(watcher);
+        *lock(&self.scripts) = Some(watcher);
         Ok(folder)
-    }
-
-    /// Watches the auto-import's folders, or stops watching when it is
-    /// off or has none. Folders overlapping the library are left out.
-    pub fn watch(&self, options: &AutoImport) -> harrier_service::Result<()> {
-        let mut w = self.watcher.lock().unwrap_or_else(|p| p.into_inner());
-        *w = None;
-        let folders = self.lib.watched_folders(options);
-        if !folders.is_empty() {
-            *w = Some(FolderWatcher::start(
-                &folders,
-                self.jobs.clone(),
-                options.mode(),
-            )?);
-        }
-        Ok(())
-    }
-
-    /// Watches the food tracker's database, syncing its weights whenever
-    /// it changes, or stops watching when the tracker is off.
-    pub fn watch_food(&self, options: &FoodTracker) -> harrier_service::Result<()> {
-        let mut w = self.food.lock().unwrap_or_else(|p| p.into_inner());
-        *w = None;
-        if let Some(path) = options.watched() {
-            let jobs = self.jobs.clone();
-            *w = Some(FileWatcher::start(path, move || {
-                jobs.submit(Job::SyncFoodTracker);
-            })?);
-        }
-        Ok(())
-    }
-
-    /// Reads the food tracker's database now, if it is on. Returns the
-    /// job id.
-    pub fn sync_food(&self, options: &FoodTracker) -> Option<u64> {
-        options
-            .watched()
-            .map(|_| self.jobs.submit(Job::SyncFoodTracker))
-    }
-
-    /// Serves the calendar feed as `feed` asks, or stops serving it.
-    pub fn serve_feed(&self, feed: &CalendarFeed) -> harrier_service::Result<Option<u16>> {
-        let mut server = self.feed.lock().unwrap_or_else(|p| p.into_inner());
-        *server = None;
-        if !(feed.enabled && feed.serve) {
-            return Ok(None);
-        }
-        let s = FeedServer::start(self.lib.clone(), feed.port, feed.lan)?;
-        let port = s.port();
-        *server = Some(s);
-        Ok(Some(port))
-    }
-
-    /// The feed options with its file, and its URL while served.
-    pub fn feed_status(&self, feed: CalendarFeed, error: Option<String>) -> CalendarFeedStatus {
-        let port = self
-            .feed
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .as_ref()
-            .map(|s| s.port());
-        CalendarFeedStatus {
-            path: self.lib.calendar_feed_path(&feed).display().to_string(),
-            url: port.map(|p| format!("http://localhost:{p}/{FEED_FILE}")),
-            error,
-            feed,
-        }
-    }
-
-    /// Syncs Garmin Connect every so often as the options say, or stops
-    /// when automatic sync is off.
-    pub fn schedule_garmin(&self, options: &GarminSync) {
-        let mut every = self.garmin.lock().unwrap_or_else(|p| p.into_inner());
-        *every = None;
-        if let Some(interval) = options.every() {
-            let jobs = self.jobs.clone();
-            *every = Some(Every::start(interval, move || {
-                submit_garmin_sync(&jobs);
-            }));
-        }
-    }
-
-    /// Fetches new activities from Garmin Connect now, if there is a key.
-    /// Returns the job id.
-    pub fn sync_garmin_if_connected(&self) -> Option<u64> {
-        submit_garmin_sync(&self.jobs)
-    }
-
-    /// Fetches new activities from Garmin Connect now, if there is a key and
-    /// automatic sync is on. Returns the job id.
-    pub fn sync_garmin_if_enabled(&self) -> Option<u64> {
-        let enabled = self.lib.garmin_options().is_ok_and(|o| o.enabled);
-        enabled.then(|| self.sync_garmin_if_connected()).flatten()
-    }
-
-    /// Reads files added to the watched folders while they were not
-    /// watched, if the options ask for it. Returns the job id.
-    pub fn scan(&self, options: &AutoImport) -> Option<u64> {
-        self.lib.scan_job(options).map(|job| self.jobs.submit(job))
     }
 }
 
@@ -357,11 +282,4 @@ fn back_up_unattended(
     submit_backup(lib, jobs, config).inspect_err(|e| {
         jobs.submit(Job::BackupRefused { why: e.to_string() });
     })
-}
-
-/// Queues a Garmin Connect sync if there is a key to sync with.
-/// Returns the job id.
-fn submit_garmin_sync(jobs: &AthleteJobs) -> Option<u64> {
-    let connected = GarminAccount::default_account().is_ok_and(|a| a.connected());
-    connected.then(|| jobs.submit(Job::SyncGarmin { since: None }))
 }

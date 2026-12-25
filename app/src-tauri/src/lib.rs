@@ -89,9 +89,21 @@ fn answer(invoke: Invoke<Wry>) {
         InvokeBody::Json(args) => args.clone(),
         InvokeBody::Raw(_) => Value::Null,
     };
+    // The athlete the window has open.
+    let athlete = message
+        .headers()
+        .get(harrier_api::commands::ATHLETE_HEADER)
+        .and_then(|v| v.to_str().ok());
+    let athlete = match harrier_api::commands::athlete_from_header(athlete) {
+        Ok(athlete) => athlete,
+        Err(e) => {
+            resolver.reject(e);
+            return;
+        }
+    };
     resolver.respond_async_serialized(async move {
         let reply = tauri::async_runtime::spawn_blocking(move || {
-            harrier_api::commands::dispatch(&host, &name, args)
+            harrier_api::commands::dispatch(&host, athlete, &name, args)
         })
         .await
         .map_err(|e| InvokeError::from(AppError::from(e)))?;

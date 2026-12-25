@@ -3,6 +3,8 @@
 
 use serde_json::Value;
 
+use harrier_core::AthleteId;
+
 use crate::rpc::Reply;
 use crate::{AppResult, Host, Session};
 
@@ -75,6 +77,7 @@ macro_rules! commands {
 }
 
 pub mod activity;
+pub mod athletes;
 pub mod bike_link;
 pub mod calendar;
 pub mod equipment;
@@ -115,8 +118,8 @@ macro_rules! modules {
 
 /// Every module's commands, in the order the bindings list them.
 const MODULES: &[Module] = modules![
-    activity, library, garmin, equipment, bike_link, calendar, review, merge, groups, profile,
-    metrics, segments, layout, scripts, planner, training, raw,
+    activity, library, athletes, garmin, equipment, bike_link, calendar, review, merge, groups,
+    profile, metrics, segments, layout, scripts, planner, training, raw,
 ];
 
 /// Every command's name, with its arguments' names as Rust spells them
@@ -131,12 +134,36 @@ pub fn is_command(name: &str) -> bool {
 }
 
 /// Runs the command `name` with `args`, a JSON object keyed in camelCase
-/// (or `null` for none). `None` when there is no such command.
-pub fn dispatch(host: &Host, name: &str, args: Value) -> Option<AppResult<Reply>> {
+/// (or `null` for none), for the client that has `athlete` open (by
+/// default the athlete used most recently). `None` when there is no such
+/// command.
+pub fn dispatch(
+    host: &Host,
+    athlete: Option<AthleteId>,
+    name: &str,
+    args: Value,
+) -> Option<AppResult<Reply>> {
     let module = MODULES
         .iter()
         .find(|m| m.signatures.iter().any(|(n, _)| *n == name))?;
-    (module.dispatch)(&host.session(), name, args)
+    match host.session(athlete) {
+        Ok(session) => (module.dispatch)(&session, name, args),
+        Err(e) => Some(Err(e)),
+    }
+}
+
+/// The header a client sends its athlete's id in.
+pub const ATHLETE_HEADER: &str = "Harrier-Athlete";
+
+/// The athlete a client sent in [`ATHLETE_HEADER`], if any.
+pub fn athlete_from_header(value: Option<&str>) -> AppResult<Option<AthleteId>> {
+    value
+        .map(|v| {
+            v.trim().parse().map_err(|_| crate::AppError {
+                message: format!("{ATHLETE_HEADER} should be an athlete's id, not {v:?}"),
+            })
+        })
+        .transpose()
 }
 
 /// The typed commands' signatures and docs, for the TypeScript bindings.

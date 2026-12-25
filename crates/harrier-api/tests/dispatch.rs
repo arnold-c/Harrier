@@ -24,7 +24,11 @@ fn host() -> (tempfile::TempDir, Host) {
 }
 
 fn call(host: &Host, name: &str, args: Value) -> Reply {
-    dispatch(host, name, args)
+    call_as(host, None, name, args)
+}
+
+fn call_as(host: &Host, athlete: Option<i64>, name: &str, args: Value) -> Reply {
+    dispatch(host, athlete, name, args)
         .expect("a command")
         .unwrap_or_else(|e| panic!("{name}: {}", e.message))
 }
@@ -120,9 +124,54 @@ fn missing_optional_arguments_are_none() {
 }
 
 #[test]
+fn clients_open_their_own_athletes() {
+    let (_dir, host) = host();
+    let Reply::Json(me) = call(&host, "athletes_open", json!({})) else {
+        panic!("JSON");
+    };
+    let me = me["id"].as_i64().unwrap();
+    let Reply::Json(sam) = call(&host, "athletes_create", json!({ "name": "Sam" })) else {
+        panic!("JSON");
+    };
+    let sam = sam["id"].as_i64().unwrap();
+
+    // What one client adds for Sam, a client with the other athlete open
+    // does not see.
+    let event = json!({ "event": {
+        "id": null, "date": "2026-06-01", "name": "Race", "kind": "race", "priority": "A",
+        "sport": null, "activity_id": null, "notes": ""
+    } });
+    call_as(&host, Some(sam), "events_upsert", event);
+    let events = |athlete| match call_as(&host, Some(athlete), "events_list", json!({})) {
+        Reply::Json(v) => v.as_array().unwrap().len(),
+        Reply::Bytes(_) => panic!("JSON"),
+    };
+    assert_eq!((events(sam), events(me)), (1, 0));
+
+    // Opening an athlete makes them the one a new client opens.
+    call_as(&host, Some(sam), "athletes_open", json!({}));
+    let Reply::Json(opened) = call(&host, "athletes_open", json!({})) else {
+        panic!("JSON");
+    };
+    assert_eq!(opened["name"], "Sam");
+
+    let gone = dispatch(&host, Some(999), "events_list", json!({}))
+        .unwrap()
+        .unwrap_err()
+        .message;
+    assert!(gone.contains("no athlete 999"), "{gone}");
+    call(&host, "athletes_delete", json!({ "id": sam }));
+    assert!(
+        dispatch(&host, Some(sam), "events_list", json!({}))
+            .unwrap()
+            .is_err()
+    );
+}
+
+#[test]
 fn wrong_arguments_are_an_error() {
     let (_dir, host) = host();
-    let message = dispatch(&host, "settings_get", json!({}))
+    let message = dispatch(&host, None, "settings_get", json!({}))
         .unwrap()
         .unwrap_err()
         .message;
@@ -132,7 +181,7 @@ fn wrong_arguments_are_an_error() {
 #[test]
 fn unknown_commands_are_none() {
     let (_dir, host) = host();
-    assert!(dispatch(&host, "no_such_command", Value::Null).is_none());
+    assert!(dispatch(&host, None, "no_such_command", Value::Null).is_none());
 }
 
 #[test]
@@ -155,6 +204,7 @@ fn equipment_and_the_link_answer_by_name() {
     assert_eq!(bike["name"], "Druid");
     let duplicate = dispatch(
         &host,
+        None,
         "create_equipment",
         json!({ "equipment": { "name": "druid" , "purchased_at": "2025-03-09T00:00:00Z" } }),
     )

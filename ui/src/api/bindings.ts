@@ -178,6 +178,26 @@ export const commands = {
 	 *  its files too: those with one of them, or all when it is empty.
 	 */
 	pathChoices: (folder: string | null, extensions: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<PathChoices>("path_choices", { folder, extensions }, options),
+	/**  Every athlete, by name. */
+	athletesList: (options?: InvokeOptions) => __TAURI_INVOKE<AthleteName[]>("athletes_list", undefined, options),
+	/**
+	 *  Opens the session's athlete (the athlete used most recently when the
+	 *  client sends none): records them as used most recently, so the
+	 *  library opens on them next, and does their start-up work if it is
+	 *  not done. Returns them.
+	 */
+	athletesOpen: (options?: InvokeOptions) => __TAURI_INVOKE<AthleteName>("athletes_open", undefined, options),
+	/**  Adds an athlete. Returns them. */
+	athletesCreate: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<AthleteName>("athletes_create", { name }, options),
+	athletesRename: (id: number, name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("athletes_rename", { id, name }, options),
+	/**  Removes an athlete and everything that is theirs, but not the last. */
+	athletesDelete: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("athletes_delete", { id }, options),
+	/**
+	 *  Re-reads files older readers read and computes stale metrics for
+	 *  every athlete, not just the open one. Returns how many jobs were
+	 *  queued.
+	 */
+	recomputeEveryAthlete: (options?: InvokeOptions) => __TAURI_INVOKE<number>("recompute_every_athlete", undefined, options),
 	/**
 	 *  Whether Harrier has a Garmin Connect Personal API key, and how the
 	 *  last sync went.
@@ -886,6 +906,12 @@ export type Athlete = {
 	default_weight_kg: number | null,
 	/**  Which zones each sport uses first; see [`Profile::zone_order`]. */
 	zone_priorities: ZonePriority[],
+};
+
+/**  An athlete of the library, as they are listed. */
+export type AthleteName = {
+	id: number,
+	name: string,
 };
 
 /**  Auto-import options. */

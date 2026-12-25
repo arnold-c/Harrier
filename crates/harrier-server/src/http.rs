@@ -93,7 +93,14 @@ fn invoke(state: &State, mut request: Request, name: &str) -> io::Result<()> {
         Some(Err(why)) => return error(request, 400, why),
         None => {}
     }
-    match harrier_api::commands::dispatch(&state.host, name, args) {
+    let athlete = match harrier_api::commands::athlete_from_header(header(
+        &request,
+        harrier_api::commands::ATHLETE_HEADER,
+    )) {
+        Ok(athlete) => athlete,
+        Err(e) => return json_reply(request, 400, &e),
+    };
+    match harrier_api::commands::dispatch(&state.host, athlete, name, args) {
         Some(Ok(Reply::Json(value))) => json_reply(request, 200, &value),
         Some(Ok(Reply::Bytes(bytes))) => reply(request, 200, "application/octet-stream", bytes),
         Some(Err(e)) => json_reply(request, 400, &e),

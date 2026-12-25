@@ -196,14 +196,20 @@ fn end_to_end_planner_with_real_fit_fixtures_and_data_requests() {
     // 7. Submit background PlanSolve and ModelRefit jobs and confirm completion.
     let sink = Arc::new(Collect::default());
     let jobs = Jobs::start(lib.clone(), sink.clone());
-    let j1 = jobs.submit(Job::PlanSolve {
-        horizon_start: today,
-        horizon_days: Some(14),
-        fixed_days: vec![],
-    });
-    let j2 = jobs.submit(Job::ModelRefit {
-        capacity: Some("bike_cp_curve".into()),
-    });
+    let j1 = jobs.submit_for(
+        lib.athlete(),
+        Job::PlanSolve {
+            horizon_start: today,
+            horizon_days: Some(14),
+            fixed_days: vec![],
+        },
+    );
+    let j2 = jobs.submit_for(
+        lib.athlete(),
+        Job::ModelRefit {
+            capacity: Some("bike_cp_curve".into()),
+        },
+    );
     drop(jobs);
     let evs = sink.0.lock().unwrap();
     assert!(

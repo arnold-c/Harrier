@@ -11,7 +11,7 @@ use std::thread::JoinHandle;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use harrier_core::ActivityId;
+use harrier_core::{ActivityId, AthleteId};
 
 use crate::auto_import::{ReadMode, modified_since as modified_since_at};
 use crate::garmin::GarminAccount;
@@ -113,21 +113,22 @@ pub trait ProgressSink: Send + Sync {
     fn progress(&self, p: JobProgress);
 }
 
-/// Runs jobs one at a time on a worker thread.
+/// Runs jobs one at a time on a worker thread, each for its athlete, so
+/// the library's athletes share one queue.
 pub struct Jobs {
-    tx: Option<Sender<(u64, Job)>>,
+    tx: Option<Sender<(u64, AthleteId, Job)>>,
     next: AtomicU64,
     worker: Option<JoinHandle<()>>,
 }
 
 impl Jobs {
     pub fn start(lib: Arc<Library>, sink: Arc<dyn ProgressSink>) -> Self {
-        let (tx, rx) = channel::<(u64, Job)>();
+        let (tx, rx) = channel::<(u64, AthleteId, Job)>();
         let worker = std::thread::Builder::new()
             .name("harrier-jobs".into())
             .spawn(move || {
-                for (id, job) in rx {
-                    run(&lib, sink.as_ref(), id, job);
+                for (id, athlete, job) in rx {
+                    run(&lib.for_athlete(athlete), sink.as_ref(), id, job);
                 }
             })
             .expect("spawn job worker");
@@ -138,13 +139,36 @@ impl Jobs {
         }
     }
 
-    /// Queues a job and returns its id.
-    pub fn submit(&self, job: Job) -> u64 {
+    /// Queues a job for `athlete` and returns its id.
+    pub fn submit_for(&self, athlete: AthleteId, job: Job) -> u64 {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         if let Some(tx) = &self.tx {
-            let _ = tx.send((id, job));
+            let _ = tx.send((id, athlete, job));
         }
         id
+    }
+}
+
+/// Queues jobs for one athlete.
+#[derive(Clone)]
+pub struct AthleteJobs {
+    jobs: Arc<Jobs>,
+    athlete: AthleteId,
+}
+
+impl AthleteJobs {
+    pub fn new(jobs: Arc<Jobs>, athlete: AthleteId) -> Self {
+        Self { jobs, athlete }
+    }
+
+    /// Queues a job and returns its id.
+    pub fn submit(&self, job: Job) -> u64 {
+        self.jobs.submit_for(self.athlete, job)
+    }
+
+    /// The same queue, for another athlete.
+    pub fn for_athlete(&self, athlete: AthleteId) -> Self {
+        Self::new(self.jobs.clone(), athlete)
     }
 }
 
@@ -421,11 +445,14 @@ pub(crate) mod tests {
         let sink = Arc::new(Collect::default());
         let jobs = Jobs::start(lib.clone(), sink.clone());
         let fixtures = harrier_fixtures::path("activities");
-        let id = jobs.submit(Job::Import {
-            paths: vec![fixtures],
-            policy: DuplicatePolicy::Ask,
-        });
-        let id2 = jobs.submit(Job::Recompute);
+        let id = jobs.submit_for(
+            lib.athlete(),
+            Job::Import {
+                paths: vec![fixtures],
+                policy: DuplicatePolicy::Ask,
+            },
+        );
+        let id2 = jobs.submit_for(lib.athlete(), Job::Recompute);
         drop(jobs);
         let events = sink.0.lock().unwrap();
         let done = events
@@ -446,12 +473,15 @@ pub(crate) mod tests {
         let lib = Arc::new(Library::open(dir.path()).unwrap());
         let sink = Arc::new(Collect::default());
         let jobs = Jobs::start(lib.clone(), sink.clone());
-        let id = jobs.submit(Job::AutoImport {
-            paths: vec![inbox.path().to_path_buf()],
-            mode: ReadMode::REVIEW,
-            modified_since: None,
-            scan: true,
-        });
+        let id = jobs.submit_for(
+            lib.athlete(),
+            Job::AutoImport {
+                paths: vec![inbox.path().to_path_buf()],
+                mode: ReadMode::REVIEW,
+                modified_since: None,
+                scan: true,
+            },
+        );
         drop(jobs);
         let events = sink.0.lock().unwrap();
         let done = events
@@ -468,7 +498,10 @@ pub(crate) mod tests {
         let backups = tempfile::tempdir().unwrap();
         let lib = Arc::new(Library::open(dir.path()).unwrap());
         let sink = Arc::new(Collect::default());
-        let jobs = Jobs::start(lib.clone(), sink.clone());
+        let jobs = AthleteJobs::new(
+            Arc::new(Jobs::start(lib.clone(), sink.clone())),
+            lib.athlete(),
+        );
         let dated = jobs.submit(Job::Backup {
             folder: backups.path().to_path_buf(),
             dated: true,

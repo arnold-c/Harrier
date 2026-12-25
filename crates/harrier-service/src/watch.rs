@@ -5,14 +5,13 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
 
 use notify::{EventKind, RecursiveMode, Watcher};
 
 use crate::auto_import::ReadMode;
-use crate::jobs::{Job, Jobs};
+use crate::jobs::{AthleteJobs, Job};
 use crate::{Result, ServiceError};
 
 /// Quiet time before a batch of changes is imported.
@@ -32,8 +31,9 @@ fn importable(p: &Path) -> bool {
 
 impl FolderWatcher {
     /// Watches `folders` and their subfolders. New files are staged for
-    /// review or imported, as `mode` says.
-    pub fn start(folders: &[PathBuf], jobs: Arc<Jobs>, mode: ReadMode) -> Result<Self> {
+    /// review or imported, as `mode` says, for the athlete `jobs` queues
+    /// for.
+    pub fn start(folders: &[PathBuf], jobs: AthleteJobs, mode: ReadMode) -> Result<Self> {
         let (tx, rx) = channel::<PathBuf>();
         let mut watcher =
             notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
@@ -177,7 +177,9 @@ impl FileWatcher {
 mod tests {
     use super::*;
     use crate::Library;
+    use crate::jobs::Jobs;
     use crate::jobs::tests::Collect;
+    use std::sync::Arc;
 
     /// Drops a file into a watched folder and waits for the job to finish.
     fn drop_file(review: bool) -> (tempfile::TempDir, Arc<Library>) {
@@ -188,7 +190,10 @@ mod tests {
         std::fs::create_dir_all(&inbox).unwrap();
         std::fs::create_dir_all(&other).unwrap();
         let sink = Arc::new(Collect::default());
-        let jobs = Arc::new(Jobs::start(lib.clone(), sink.clone()));
+        let jobs = AthleteJobs::new(
+            Arc::new(Jobs::start(lib.clone(), sink.clone())),
+            lib.athlete(),
+        );
         let mode = ReadMode {
             review,
             leave_originals: false,

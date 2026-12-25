@@ -14,7 +14,7 @@ use harrier_service::folder_roots::FolderRoots;
 use harrier_service::food_tracker::FoodTracker;
 use harrier_service::garmin::{GarminAccount, GarminSync};
 use harrier_service::ics::{CalendarFeed, CalendarFeedStatus, FEED_FILE, FeedServer};
-use harrier_service::jobs::{Job, JobProgress, Jobs, ProgressSink};
+use harrier_service::jobs::{AthleteJobs, Job, JobProgress, Jobs, ProgressSink};
 use harrier_service::schedule::{Cron, Every};
 use harrier_service::watch::{FileWatcher, FolderWatcher};
 use specta::Types;
@@ -46,7 +46,8 @@ impl ProgressSink for ProgressEvents {
 
 pub struct Host {
     pub lib: Arc<Library>,
-    pub jobs: Arc<Jobs>,
+    /// The job queue, queueing for `lib`'s athlete.
+    pub jobs: AthleteJobs,
     events: Arc<dyn Events>,
     watcher: Mutex<Option<FolderWatcher>>,
     scripts: Mutex<Option<ScriptWatcher>>,
@@ -80,10 +81,8 @@ impl Host {
         let lock = LibraryLock::acquire(dir, LOCK_WAIT)?;
         let lib =
             Arc::new(Library::open(dir).map_err(|e| format!("opening {}: {e}", dir.display()))?);
-        let jobs = Arc::new(Jobs::start(
-            lib.clone(),
-            Arc::new(ProgressEvents(events.clone())),
-        ));
+        let queue = Jobs::start(lib.clone(), Arc::new(ProgressEvents(events.clone())));
+        let jobs = AthleteJobs::new(Arc::new(queue), lib.athlete());
         let host = Self {
             lib,
             jobs,
@@ -341,7 +340,7 @@ impl Host {
 /// Returns the job id.
 fn submit_backup(
     lib: &Library,
-    jobs: &Jobs,
+    jobs: &AthleteJobs,
     config: &BackupConfig,
 ) -> harrier_service::Result<u64> {
     let folder = lib.checked_backup_folder(&config.roots)?;
@@ -359,7 +358,7 @@ fn submit_backup(
 /// the error is returned too.
 fn back_up_unattended(
     lib: &Library,
-    jobs: &Jobs,
+    jobs: &AthleteJobs,
     config: &BackupConfig,
 ) -> harrier_service::Result<u64> {
     submit_backup(lib, jobs, config).inspect_err(|e| {
@@ -369,7 +368,7 @@ fn back_up_unattended(
 
 /// Queues a Garmin Connect sync if there is a key to sync with.
 /// Returns the job id.
-fn submit_garmin_sync(jobs: &Jobs) -> Option<u64> {
+fn submit_garmin_sync(jobs: &AthleteJobs) -> Option<u64> {
     let connected = GarminAccount::default_account().is_ok_and(|a| a.connected());
     connected.then(|| jobs.submit(Job::SyncGarmin { since: None }))
 }

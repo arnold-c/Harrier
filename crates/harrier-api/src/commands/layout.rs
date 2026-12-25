@@ -34,9 +34,15 @@ commands! {
         Ok(state.lib.delete_page(&id)?)
     }
 
-    /// Writes a `.harrierpage` bundle.
-    fn pages_export(state: &Host, id: String, path: PathBuf) -> AppResult<()> {
-        let bundle = state.lib.export_page(&id)?;
+    /// Writes a `.harrierpage` bundle, with the chart scripts its tiles
+    /// show and `modules`, the files of the scripts folder they import.
+    fn pages_export(
+        state: &Host,
+        id: String,
+        path: PathBuf,
+        modules: Option<Vec<String>>,
+    ) -> AppResult<()> {
+        let bundle = state.lib.export_page(&id, &modules.unwrap_or_default())?;
         std::fs::write(&path, serde_json::to_vec_pretty(&bundle)?)?;
         Ok(())
     }

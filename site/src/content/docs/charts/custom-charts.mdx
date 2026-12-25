@@ -260,9 +260,20 @@ smoothing, unit conversion and a colour setting.
 
 - `d3` is built in. Nothing loads from the network.
 
+## Sharing
+
+Exporting a page (**Export** in its page bar) carries the chart scripts its
+tiles show, with the modules they import and the `imports.json` entries
+they use. Importing it (**Settings → Pages & charts → Import page…**)
+warns that the page brings JavaScript, lists the files it adds to your
+scripts folder (and any of yours it would replace), and shows their code
+for you to review before the page can be imported. Its `imports.json`
+entries are added to yours.
+
 ## Plugins
 
-To share a chart with others, package it as a **plugin**: a folder with a
+To share a chart with others as an installable package, make it a
+**plugin**: a folder with a
 `manifest.json` and an ES module. Plugins run in a sandboxed frame and may
 make only the request kinds their manifest declares.
 

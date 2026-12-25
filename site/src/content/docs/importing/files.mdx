@@ -47,8 +47,10 @@ unwraps `.gz` first (Strava bulk exports gzip their files).
       and its stroke count as *strokes_per_length*.
     - **GPX** — track points with Garmin's heart rate, cadence and
       temperature extensions, and the common power tags.
-    - **TCX** — laps and track points with speed and watts extensions.
-      Multi-activity files become one activity each.
+    - **TCX** — laps and track points with speed and watts extensions;
+      any other number an app writes in a track point's extensions is kept
+      under its own name and can be plotted. Multi-activity files become
+      one activity each.
     - **GoldenCheetah** `RIDE` JSON — see
       [GoldenCheetah](../goldencheetah/).
   </TabItem>

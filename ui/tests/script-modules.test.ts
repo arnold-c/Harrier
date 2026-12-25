@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ModuleError, bundle, parseImportMap } from "../src/scripts/modules";
+import { ModuleError, bundle, chartFiles, parseImportMap } from "../src/scripts/modules";
 
 /** A scripts folder in memory; reading a missing file rejects, like the app. */
 function folder(files: Record<string, string>) {
@@ -101,5 +101,19 @@ describe("chart script imports", () => {
       "vendor/stats/median.js": "export const f = 1;",
     });
     expect((await bundle("chart.js", read)).modules.map((m) => m.path)).toEqual(["vendor/stats/median.js", "chart.js"]);
+  });
+
+  it("lists the files a page's charts load, for its bundle", async () => {
+    const { read } = folder({
+      "pace.js": 'import { f } from "./lib/fmt.js";\nimport * as aq from "arquero";',
+      "lib/fmt.js": "export const f = 1;",
+      "imports.json": '{ "arquero": "./vendor/arquero.js" }',
+      "vendor/arquero.js": "export const table = 1;",
+      "hr.js": 'import * as d3 from "d3";\nimport { g } from "./lib/gone.js";',
+    });
+    // hr.js imports a file that is missing: it still brings itself.
+    expect(await chartFiles(["pace", "hr"], read)).toEqual(["hr.js", "imports.json", "lib/fmt.js", "pace.js", "vendor/arquero.js"]);
+    // A package with no imports.json to map it: the missing file is left out.
+    expect(await chartFiles(["solo"], folder({ "solo.js": 'import "pkg";' }).read)).toEqual(["solo.js"]);
   });
 });

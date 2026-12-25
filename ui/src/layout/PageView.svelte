@@ -21,6 +21,7 @@
   import { canRedo, canUndo, record, redo, startHistory, undo } from "../lib/undo";
   import type { History } from "../lib/undo";
   import { createChartScript, openChartScript, renameChartScript, scriptName } from "../scripts/host";
+  import { chartFiles } from "../scripts/modules";
   import { saveFile } from "../lib/dialog";
   import ConfigForm from "./ConfigForm.svelte";
   import Tile from "./Tile.svelte";
@@ -307,7 +308,12 @@
     try {
       const target = await saveFile("Harrier page", ["harrierpage"], `${page.name}.harrierpage`);
       if (!target) return;
-      await api.pagesExport(page.id, target.path);
+      // The bundle carries the page's chart scripts and what they import.
+      const scripts = migratePage(page.spec)
+        .tiles.map((t) => scriptName(t.chart))
+        .filter((n): n is string => n !== null);
+      const modules = await chartFiles(scripts, (path) => api.chartScriptsFile(path));
+      await api.pagesExport(page.id, target.path, modules);
       await target.finish();
     } catch (e) {
       error = errorMessage(e);

@@ -7,10 +7,10 @@ decision or a check, and take items out once they are settled.
 
 ## For review
 
-- **Not done yet:** TCX extensions; multi-athlete UI (the schema is
+- **Not done yet:** multi-athlete UI (the schema is
   ready, but `Library` holds one athlete for its life and imports write
-  athlete 1, so switching is a structural change); page bundles carrying
-  chart scripts; WebdriverIO end-to-end tests.
+  athlete 1, so switching is a structural change); WebdriverIO
+  end-to-end tests.
 
 ## Decisions
 
@@ -147,6 +147,11 @@ in one place are documented beside their code.
 - **Chart scripts** load from blob URLs, which cannot resolve relative
   imports, so `ui/src/scripts/modules.ts` resolves imports itself; URLs
   are refused (no network).
+- **Page bundles carry chart scripts.** The UI lists the files with the
+  resolver it loads charts with, so there is one reading of imports; the
+  service reads and writes only paths inside the scripts folder. Importing
+  shows the code first, a bundled file replaces a different one of its
+  path (said in the preview), and `imports.json` entries are merged.
 - **Places** are offline (GeoNames places of 1000+ people): the nearest
   populated place, not the containing city, so boroughs keep their
   names. City boundaries would need an online geocoder, which sends

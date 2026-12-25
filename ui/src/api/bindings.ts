@@ -418,7 +418,7 @@ export const commands = {
 	/**  Deletes a user page, or resets a customised built-in page. */
 	pagesDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("pages_delete", { id }, options),
 	/**  Writes a `.harrierpage` bundle. */
-	pagesExport: (id: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("pages_export", { id, path }, options),
+	pagesExport: (id: string, path: string, modules: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("pages_export", { id, path, modules }, options),
 	pagesImportPreview: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<BundlePreview>("pages_import_preview", { path }, options),
 	pagesImport: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<Page>("pages_import", { path }, options),
 	pluginsList: (options?: InvokeOptions) => __TAURI_INVOKE<PluginRecord[]>("plugins_list", undefined, options),
@@ -1118,6 +1118,15 @@ export type BundlePreview = {
 	new_metrics: string[],
 	replaced_metrics: string[],
 	missing_plugins: string[],
+	/**  The JavaScript it would add to the chart scripts folder, to review. */
+	files: BundledFilePreview[],
+};
+
+/**  A bundled file, and what importing it would do. */
+export type BundledFilePreview = {
+	path: string,
+	source: string,
+	change: FileChange,
 };
 
 export type CalendarActivity = {
@@ -1778,6 +1787,14 @@ export type FieldInfo = {
 	key: string,
 	unit: string,
 };
+
+/**  What importing a bundled file does to the scripts folder. */
+export type FileChange = "new" | "same" | 
+/**
+ *  Overwrites a different file of that path; for `imports.json`,
+ *  adds or changes entries.
+ */
+"changes";
 
 /**  What is done with anomalies found. */
 export type FixMode = 

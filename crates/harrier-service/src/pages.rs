@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::Type;
 
+use crate::chart_scripts::{self, IMPORTS_FILE};
 use crate::{Library, Result, ServiceError};
 
 /// Current page schema version.
@@ -52,8 +53,8 @@ pub struct Page {
     pub base_id: Option<String>,
 }
 
-/// A shareable page with the custom metrics it uses and the plugins it
-/// needs.
+/// A shareable page with the custom metrics it uses, the plugins it
+/// needs and the chart scripts it shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct PageBundle {
     pub format: String,
@@ -61,6 +62,38 @@ pub struct PageBundle {
     pub page: Value,
     pub custom_metrics: Vec<CustomMetricDef>,
     pub plugins: Vec<String>,
+    /// Bundles from before scripts were carried have none.
+    #[serde(default)]
+    pub files: Vec<BundledFile>,
+}
+
+/// A file of the chart scripts folder a bundle carries: a chart a tile
+/// shows, a module it imports, or `imports.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct BundledFile {
+    /// Relative to the scripts folder, with `/` (see
+    /// [`chart_scripts::module_path`]).
+    pub path: String,
+    pub source: String,
+}
+
+/// What importing a bundled file does to the scripts folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum FileChange {
+    New,
+    Same,
+    /// Overwrites a different file of that path; for `imports.json`,
+    /// adds or changes entries.
+    Changes,
+}
+
+/// A bundled file, and what importing it would do.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct BundledFilePreview {
+    pub path: String,
+    pub source: String,
+    pub change: FileChange,
 }
 
 /// What importing a bundle would add.
@@ -72,6 +105,8 @@ pub struct BundlePreview {
     pub new_metrics: Vec<String>,
     pub replaced_metrics: Vec<String>,
     pub missing_plugins: Vec<String>,
+    /// The JavaScript it would add to the chart scripts folder, to review.
+    pub files: Vec<BundledFilePreview>,
 }
 
 /// Checks a page document's shape. Chart configs are checked by the UI
@@ -142,6 +177,66 @@ fn plugin_charts(spec: &Value) -> Vec<String> {
     ids.sort();
     ids.dedup();
     ids
+}
+
+/// The chart scripts tiles show, by name.
+fn script_charts(spec: &Value) -> Vec<String> {
+    let mut names: Vec<String> = spec
+        .get("tiles")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t.get("chart").and_then(Value::as_str))
+        .filter_map(|c| c.strip_prefix("script:").map(str::to_string))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// A bundled file's path, if it is a file of the scripts folder as
+/// written, with nothing to tidy: so a bundle cannot reach outside it.
+fn bundled_path(path: &str) -> Result<&str> {
+    match chart_scripts::module_path(path) {
+        Some(p) if p == path => Ok(path),
+        _ => Err(ServiceError::Invalid(format!(
+            "the bundle names a file outside the chart scripts folder: {path:?}"
+        ))),
+    }
+}
+
+/// An import map's entries: `{ "name": "./file.js" }`, or
+/// `{ "imports": { ... } }`.
+fn import_entries(text: &str) -> Result<serde_json::Map<String, Value>> {
+    let bad = || ServiceError::Invalid(format!("{IMPORTS_FILE} is not an import map"));
+    let json: Value = serde_json::from_str(text).map_err(|_| bad())?;
+    let map = json.get("imports").unwrap_or(&json);
+    let entries = map.as_object().ok_or_else(bad)?;
+    Ok(entries
+        .iter()
+        .filter(|(_, v)| v.is_string())
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect())
+}
+
+/// `existing` import map with the bundle's entries added, a bundled entry
+/// winning over one of the same name, in the shape `existing` has.
+fn merged_imports(existing: Option<&str>, bundled: &str) -> Result<String> {
+    let add = import_entries(bundled)?;
+    let Some(existing) = existing else {
+        return Ok(bundled.to_string());
+    };
+    let mut json: Value = serde_json::from_str(existing)
+        .map_err(|_| ServiceError::Invalid(format!("your {IMPORTS_FILE} does not read")))?;
+    let target = match json.get_mut("imports") {
+        Some(inner) => inner,
+        None => &mut json,
+    };
+    let map = target.as_object_mut().ok_or_else(|| {
+        ServiceError::Invalid(format!("your {IMPORTS_FILE} is not an import map"))
+    })?;
+    map.extend(add);
+    Ok(serde_json::to_string_pretty(&json).expect("JSON serialises") + "\n")
 }
 
 fn new_user_id() -> String {
@@ -288,7 +383,10 @@ impl Library {
         Ok(())
     }
 
-    pub fn export_page(&self, id: &str) -> Result<PageBundle> {
+    /// The page as a bundle, with the chart scripts its tiles show and
+    /// `modules`, the other files of the scripts folder they import (the
+    /// UI works these out as it loads charts, see `scripts/modules.ts`).
+    pub fn export_page(&self, id: &str, modules: &[String]) -> Result<PageBundle> {
         let page = self.page(id)?;
         let mut strings = Vec::new();
         config_strings(&page.spec, &mut strings);
@@ -297,13 +395,49 @@ impl Library {
             .into_iter()
             .filter(|m| strings.contains(&m.key))
             .collect();
+        let mut paths: Vec<String> = script_charts(&page.spec)
+            .iter()
+            .map(|name| format!("{name}.js"))
+            .chain(modules.iter().cloned())
+            .collect();
+        paths.sort();
+        paths.dedup();
+        let files = paths
+            .into_iter()
+            .map(|path| {
+                bundled_path(&path)?;
+                Ok(BundledFile {
+                    source: self.chart_script_file(&path)?,
+                    path,
+                })
+            })
+            .collect::<Result<_>>()?;
         Ok(PageBundle {
             format: "harrier-page".into(),
             schema: 1,
             plugins: plugin_charts(&page.spec),
             page: page.spec,
             custom_metrics,
+            files,
         })
+    }
+
+    /// What the scripts folder would hold for `file` once imported, and
+    /// how that differs from what it holds now.
+    fn imported_file(&self, file: &BundledFile) -> Result<(String, FileChange)> {
+        let path = bundled_path(&file.path)?;
+        let existing = self.chart_script_file(path).ok();
+        let next = if path == IMPORTS_FILE {
+            merged_imports(existing.as_deref(), &file.source)?
+        } else {
+            file.source.clone()
+        };
+        let change = match existing {
+            None => FileChange::New,
+            Some(e) if e == next => FileChange::Same,
+            Some(_) => FileChange::Changes,
+        };
+        Ok((next, change))
     }
 
     pub fn preview_page_bundle(&self, bundle: &PageBundle) -> Result<BundlePreview> {
@@ -334,14 +468,39 @@ impl Library {
                 .filter(|p| !installed.contains(p))
                 .cloned()
                 .collect(),
+            files: bundle
+                .files
+                .iter()
+                .map(|f| {
+                    Ok(BundledFilePreview {
+                        path: f.path.clone(),
+                        source: f.source.clone(),
+                        change: self.imported_file(f)?.1,
+                    })
+                })
+                .collect::<Result<_>>()?,
         })
     }
 
-    /// Installs a bundle's custom metrics and adds its page.
+    /// Installs a bundle's custom metrics and chart scripts and adds its
+    /// page. A script overwrites a different file of its path, and its
+    /// `imports.json` entries are added to the folder's.
     pub fn import_page_bundle(&self, bundle: &PageBundle) -> Result<Page> {
         self.preview_page_bundle(bundle)?;
         for m in &bundle.custom_metrics {
             self.save_custom_metric(m)?;
+        }
+        if !bundle.files.is_empty() {
+            let folder = self.prepare_charts_folder()?;
+            for f in &bundle.files {
+                let (text, _) = self.imported_file(f)?;
+                let path = folder.join(&f.path);
+                let io = |e| ServiceError::Io(path.display().to_string(), e);
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent).map_err(io)?;
+                }
+                std::fs::write(&path, text).map_err(io)?;
+            }
         }
         self.save_page(None, None, &bundle.page)
     }
@@ -454,8 +613,9 @@ mod tests {
             {"x": 6, "y": 0, "w": 6, "h": 4, "chart": "plugin:me.hrv-trend", "config": {}}
         ]});
         let page = lib.save_page(None, None, &spec).unwrap();
-        let bundle = lib.export_page(&page.id).unwrap();
+        let bundle = lib.export_page(&page.id, &[]).unwrap();
         assert_eq!(bundle.custom_metrics.len(), 1);
+        assert!(bundle.files.is_empty());
         assert_eq!(bundle.plugins, vec!["me.hrv-trend".to_string()]);
 
         let (_d2, other) = self::lib();
@@ -471,6 +631,107 @@ mod tests {
                 .iter()
                 .any(|p| p.name == "Shared")
         );
+    }
+
+    fn script_page(lib: &Library) -> Page {
+        let spec = serde_json::json!({"schema": 1, "tab": "activities", "name": "Scripted", "tiles": [
+            {"x": 0, "y": 0, "w": 6, "h": 4, "chart": "script:pace", "config": {}}
+        ]});
+        lib.save_page(None, None, &spec).unwrap()
+    }
+
+    #[test]
+    fn bundles_carry_chart_scripts_and_their_modules() {
+        let (_d, lib) = lib();
+        let folder = lib.prepare_charts_folder().unwrap();
+        std::fs::create_dir_all(folder.join("lib")).unwrap();
+        std::fs::write(
+            folder.join("pace.js"),
+            "import { f } from \"./lib/fmt.js\";\n",
+        )
+        .unwrap();
+        std::fs::write(folder.join("lib/fmt.js"), "export const f = 1;\n").unwrap();
+        std::fs::write(
+            folder.join(IMPORTS_FILE),
+            r#"{"arquero": "./vendor/arquero.js"}"#,
+        )
+        .unwrap();
+        let page = script_page(&lib);
+        let bundle = lib
+            .export_page(&page.id, &["lib/fmt.js".into(), IMPORTS_FILE.into()])
+            .unwrap();
+        let paths: Vec<&str> = bundle.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, [IMPORTS_FILE, "lib/fmt.js", "pace.js"]);
+        assert!(lib.export_page(&page.id, &["../secret.js".into()]).is_err());
+
+        // Another library sees the code before anything is written.
+        let (_d2, other) = self::lib();
+        let theirs = other.prepare_charts_folder().unwrap();
+        std::fs::write(theirs.join("pace.js"), "// mine\n").unwrap();
+        std::fs::write(
+            theirs.join(IMPORTS_FILE),
+            r#"{"imports": {"d3-extra": "./d3x.js"}}"#,
+        )
+        .unwrap();
+        let preview = other.preview_page_bundle(&bundle).unwrap();
+        let changes: Vec<(&str, FileChange)> = preview
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.change))
+            .collect();
+        assert_eq!(
+            changes,
+            [
+                (IMPORTS_FILE, FileChange::Changes),
+                ("lib/fmt.js", FileChange::New),
+                ("pace.js", FileChange::Changes),
+            ]
+        );
+        assert_eq!(preview.files[2].source, bundle.files[2].source);
+        assert_eq!(
+            std::fs::read_to_string(theirs.join("pace.js")).unwrap(),
+            "// mine\n"
+        );
+
+        other.import_page_bundle(&bundle).unwrap();
+        let read = |p: &str| std::fs::read_to_string(theirs.join(p)).unwrap();
+        assert_eq!(read("pace.js"), bundle.files[2].source);
+        assert_eq!(read("lib/fmt.js"), "export const f = 1;\n");
+        // Import map entries are added to theirs, in its shape.
+        let map: Value = serde_json::from_str(&read(IMPORTS_FILE)).unwrap();
+        assert_eq!(map["imports"]["d3-extra"], "./d3x.js");
+        assert_eq!(map["imports"]["arquero"], "./vendor/arquero.js");
+        let again = other.preview_page_bundle(&bundle).unwrap();
+        assert!(again.files.iter().all(|f| f.change == FileChange::Same));
+    }
+
+    #[test]
+    fn bundled_files_cannot_reach_outside_the_scripts_folder() {
+        let (_d, lib) = lib();
+        let page = script_page(&lib);
+        // A chart whose script is gone is not exported without it.
+        assert!(lib.export_page(&page.id, &[]).is_err());
+        for bad in [
+            "../evil.js",
+            "/etc/evil.js",
+            "./pace.js",
+            ".hidden/x.js",
+            "run.sh",
+        ] {
+            let bundle = PageBundle {
+                format: "harrier-page".into(),
+                schema: 1,
+                page: page.spec.clone(),
+                custom_metrics: vec![],
+                plugins: vec![],
+                files: vec![BundledFile {
+                    path: bad.into(),
+                    source: "alert(1)".into(),
+                }],
+            };
+            assert!(lib.preview_page_bundle(&bundle).is_err(), "{bad}");
+            assert!(lib.import_page_bundle(&bundle).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -172,3 +172,30 @@ export async function bundle(entry: string, read: (path: string) => Promise<stri
   await load(entry, []);
   return { modules: order, files: [...new Set(files)] };
 }
+
+/**
+ * Every file of the scripts folder the charts `names` load, for a page
+ * bundle to carry: their own files, the modules they import and
+ * imports.json when they use it. A chart that does not resolve brings what
+ * was read before it failed; files that could not be read are left out.
+ */
+export async function chartFiles(names: string[], read: (path: string) => Promise<string>): Promise<string[]> {
+  const readable = new Set<string>();
+  const tracked = async (path: string) => {
+    const text = await read(path);
+    readable.add(path);
+    return text;
+  };
+  const files = new Set<string>();
+  for (const name of names) {
+    let found: string[];
+    try {
+      found = (await bundle(`${name}.js`, tracked)).files;
+    } catch (e) {
+      if (!(e instanceof ModuleError)) throw e;
+      found = e.files;
+    }
+    found.filter((f) => readable.has(f)).forEach((f) => files.add(f));
+  }
+  return [...files].sort();
+}

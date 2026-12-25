@@ -7,10 +7,17 @@ decision or a check, and take items out once they are settled.
 
 ## For review
 
-- **Not done yet:** multi-athlete UI (the schema is
-  ready, but `Library` holds one athlete for its life and imports write
-  athlete 1, so switching is a structural change); WebdriverIO
-  end-to-end tests.
+- **Not done yet:** WebdriverIO end-to-end tests.
+- **Check on the Mac** (they could not run where the athletes, page
+  bundle scripts and TCX work was done): `just bindings` should leave
+  `ui/src/api/bindings.ts` as edited by hand; `just test-ui`; and in the
+  app, the Athlete menu's Switch Athlete and the `Harrier-Athlete`
+  header through Tauri's IPC (`InvokeMessage::headers`).
+- **Athletes not open** keep their watched folders, food tracker and
+  Garmin Connect schedule running (their data comes in), but their
+  start-up work waits until a client opens them. Is that the split
+  wanted? Job progress also reaches every client, whichever athlete it
+  is for.
 
 ## Decisions
 
@@ -30,6 +37,8 @@ own records in `docs/adr/`:
   through data requests.
 - [0007](docs/adr/0007-garmin-personal-api.md) Garmin Connect through
   the official Personal API.
+- [0008](docs/adr/0008-athletes-per-client.md) Several athletes, each
+  client sending the one it has open with every command.
 
 The smaller decisions are below. Thresholds and conventions that matter
 in one place are documented beside their code.

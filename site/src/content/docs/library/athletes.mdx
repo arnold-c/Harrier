@@ -1,0 +1,59 @@
+---
+title: Athletes
+description: Keep several athletes in one library, each with their own activities, profile, plans and integrations, and switch between them.
+sidebar:
+  order: 6
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+A library can hold several athletes, such as a coach's athletes or a
+household's. Each has their own activities, profile (thresholds, zones,
+body metrics), plans, workouts, segments, equipment and pages, and their
+own watched folders, food tracker, Garmin Connect sync, bike maintenance
+link and calendar feed. Units, appearance, sports, import matching,
+processing rules, chart scripts, plugins and backups are the library's,
+shared by every athlete.
+
+## Switching athletes
+
+Each window shows one athlete. Switch from any of:
+
+- the **Athlete** menu's **Switch Athlete**;
+- the athlete picker at the top of the **Athlete** tab;
+- **Settings → Library → Athletes**.
+
+The window reloads on the athlete chosen. Harrier opens on the athlete
+used most recently, and a window keeps its athlete when it reloads.
+
+With a [server](../../server/running-a-server/), each browser tab or app
+window can show a different athlete at once.
+
+## Adding, renaming and removing
+
+**New…** (or **Athlete → New Athlete…**) adds an athlete and switches to
+them. **Rename…** changes the name shown. **Remove…** deletes the athlete
+and everything that is theirs; the library's last athlete stays.
+
+<Aside type="caution">
+  Removing an athlete cannot be undone. [Back up](../backups/) first to
+  keep a copy.
+</Aside>
+
+## Keeping every athlete up to date
+
+When a window opens an athlete, Harrier catches them up: it reads what
+came into their watched folders, food tracker and Garmin Connect while
+Harrier was closed, re-reads files after Harrier learns to read more of
+them, and computes metrics left out of date. Other athletes wait until
+they are opened. **Recompute metrics for every athlete** (Settings →
+Library → Athletes, or the File menu) catches everyone up now.
+
+Each athlete's watched folders, food tracker and scheduled Garmin
+Connect sync keep running while another athlete is open, as their
+settings ask.
+
+<Aside type="note">
+  The Garmin Connect key is one per computer, so turn on Garmin Connect
+  sync for only the athlete whose account it is.
+</Aside>

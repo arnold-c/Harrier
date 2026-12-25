@@ -58,7 +58,7 @@
   import SegmentReviewDialog from "./SegmentReviewDialog.svelte";
   import { fullScreen, openReview, scanOpen, showFullScreen, staged } from "./review";
   import { closeSettings, openSettings, settingsTab, settingsToReopen } from "./settings";
-  import { athleteSettingsOpen, bodyImportOpen, showOnAthleteTab, thresholdProposal } from "./athlete";
+  import { bodyImportOpen, showOnAthleteTab, thresholdProposal } from "./athlete";
   import { athleteOfMenuItem, newAthleteDialog, recomputeEveryAthlete, switchAthlete } from "../state/athletes";
   import MergeScreen from "../views/merge/MergeScreen.svelte";
   import SearchPalette from "./SearchPalette.svelte";
@@ -69,7 +69,6 @@
   import TodayPanel from "../views/plan/TodayPanel.svelte";
   import SegmentsView from "../views/segments/SegmentsView.svelte";
   import AthleteView from "../views/athlete/AthleteView.svelte";
-  import AthleteSettingsDialog from "../views/athlete/AthleteSettingsDialog.svelte";
   import BodyCsvImport from "../views/athlete/BodyCsvImport.svelte";
   import SaveThresholdsDialog from "../views/athlete/SaveThresholdsDialog.svelte";
   import CpFitDialog from "../views/overview/CpFitDialog.svelte";
@@ -142,7 +141,7 @@
       "units-toggle": () => setUnits(get(units) === "metric" ? "imperial" : "metric"),
       "recompute-every-athlete": recomputeEveryAthlete,
       "athlete-new": () => newAthleteDialog(),
-      "athlete-settings": () => athleteSettingsOpen.set(true),
+      "athlete-settings": () => openSettings("profile"),
       "body-import": () => bodyImportOpen.set(true),
       "thresholds-edit": () => showOnAthleteTab({ section: "thresholds" }),
       "zones-bike-power": () => showOnAthleteTab({ section: "zones", sport: "bike", kind: "power" }),
@@ -339,10 +338,6 @@
 
 {#if $settingsTab}
   <SettingsDialog tab={$settingsTab} onclose={closeSettings} />
-{/if}
-
-{#if $athleteSettingsOpen}
-  <AthleteSettingsDialog onclose={() => athleteSettingsOpen.set(false)} />
 {/if}
 
 {#if $thresholdProposal}

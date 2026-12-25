@@ -2,8 +2,8 @@
   // Which athlete this window shows, and adding, renaming and removing
   // athletes. Switching reloads the window on the athlete chosen (see
   // state/athletes.ts); the Athlete menu switches too. Without `choose`,
-  // where athletes are chosen and added nearby (Settings' sidebar), it
-  // only renames and removes.
+  // in Settings, whose sidebar chooses and adds athletes and whose Profile
+  // names them, it only removes.
   import { errorMessage } from "../../api/client";
   import { askConfirm, askText } from "../../lib/ask";
   import { athletes, currentAthlete, deleteAthlete, newAthleteDialog, renameAthlete, switchAthlete } from "../../state/athletes";
@@ -52,8 +52,8 @@
   {/if}
   {#if choose}
     <button type="button" onclick={() => newAthleteDialog()} title="Add an athlete and switch to them">New…</button>
+    <button type="button" onclick={rename} disabled={!$currentAthlete}>Rename…</button>
   {/if}
-  <button type="button" onclick={rename} disabled={!$currentAthlete}>Rename…</button>
   <button type="button" class="danger" onclick={remove} disabled={$athletes.length < 2} title={$athletes.length < 2 ? "The library's only athlete stays" : ""}>
     Remove…
   </button>

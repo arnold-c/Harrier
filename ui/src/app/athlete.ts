@@ -1,14 +1,24 @@
 // The athlete's dialogs, and what the Athlete tab should show, which the
-// Athlete menu opens from anywhere as well as the tab.
+// Athlete menu opens from anywhere as well as the tab; and saving the
+// athlete's details, which Settings' Profile and Zones edit.
 
 import { writable } from "svelte/store";
-import type { Sport, ZoneKind } from "../api/bindings";
+import { api } from "../api/client";
+import type { Athlete, Sport, ZoneKind } from "../api/bindings";
 import type { ThresholdProposal } from "../lib/thresholds";
-import { tab } from "../state/context";
+import { bumpData, tab } from "../state/context";
 import { closeSettings } from "./settings";
 
-/** The athlete info dialog: profile details and zone priorities. */
-export const athleteSettingsOpen = writable(false);
+/**
+ * Saves `change` to the open athlete's details, onto them as saved now,
+ * so sections editing different details leave each other's alone.
+ */
+export async function saveAthlete(change: Partial<Athlete>): Promise<Athlete> {
+  const saved = { ...(await api.athleteGet()), ...change };
+  await api.athleteUpdate(saved);
+  bumpData();
+  return saved;
+}
 
 /** The body-metric CSV import. */
 export const bodyImportOpen = writable(false);

@@ -8,7 +8,7 @@
   import { api, errorMessage, inTauri } from "../../api/client";
   import type { Athlete, BodyMetric, Value } from "../../api/client";
   import { onActions } from "../../app/actions";
-  import { athleteFocus, athleteSettingsOpen, bodyImportOpen } from "../../app/athlete";
+  import { athleteFocus, bodyImportOpen } from "../../app/athlete";
   import { askConfirm } from "../../lib/ask";
   import {
     ATHLETE_LAYOUT_SETTING,
@@ -237,7 +237,7 @@
   </section>
   <section class="panel row profile">
     <h2>{athlete?.name ?? ""}</h2>
-    <span class="muted grow">{details || "Add sex, birth year and height in the athlete info."}</span>
+    <span class="muted grow">{details || "Add sex, birth year and height in Settings → Profile."}</span>
     {#if editing}
       {#if isCustomLayout}
         <button type="button" class="danger" onclick={resetLayout}>Reset layout</button>
@@ -247,7 +247,6 @@
     {:else}
       <button type="button" onclick={() => (editing = true)} title="Move and resize tiles on this page">Edit layout</button>
     {/if}
-    <button type="button" onclick={() => athleteSettingsOpen.set(true)}>Athlete info…</button>
   </section>
 
   <div class="grid-wrap">

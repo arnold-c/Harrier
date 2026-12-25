@@ -25,6 +25,7 @@ export const SETTINGS_TABS = [
   { id: "plan-tab", label: "Plan tab", group: "shared" },
   { id: "shortcuts", label: "Shortcuts", group: "shared" },
   { id: "profile", label: "Profile", group: "athlete" },
+  { id: "zones", label: "Zones", group: "athlete" },
   { id: "import", label: "Import", group: "athlete" },
   { id: "equipment", label: "Equipment", group: "athlete" },
   { id: "pages", label: "Pages", group: "athlete" },

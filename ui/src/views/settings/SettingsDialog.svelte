@@ -10,6 +10,7 @@
   import { escapeClose } from "../../lib/escape";
   import { clearHighlights, filterSections, highlightMatches, queryWords } from "../../lib/settings-search";
   import AppearanceSettings from "./AppearanceSettings.svelte";
+  import AthleteInfo from "./AthleteInfo.svelte";
   import AthletesSettings from "./AthletesSettings.svelte";
   import ColourThemes from "./ColourThemes.svelte";
   import AutoImportSettings from "./AutoImportSettings.svelte";
@@ -33,6 +34,7 @@
   import CalendarFeedSettings from "./CalendarFeedSettings.svelte";
   import Plugins from "./Plugins.svelte";
   import UnitSettings from "./UnitSettings.svelte";
+  import ZonePriorities from "./ZonePriorities.svelte";
 
   let { tab, onclose }: { tab: SettingsTab; onclose: () => void } = $props();
 
@@ -50,7 +52,8 @@
     metrics: [CustomMetrics],
     "plan-tab": [PlanTabSettings],
     shortcuts: [Keybindings],
-    profile: [AthletesSettings],
+    profile: [AthletesSettings, AthleteInfo],
+    zones: [ZonePriorities],
     import: [AutoImportSettings, GarminSettings, FoodTrackerSettings],
     // Bike maintenance's link sits under the bikes (EquipmentSettings).
     equipment: [EquipmentSettings],

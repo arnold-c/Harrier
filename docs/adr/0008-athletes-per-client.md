@@ -44,8 +44,9 @@ one athlete open for everyone.
   argument.
 - An athlete's watched folder or Garmin sync brings in data while
   another athlete is open; its metrics catch up when it is opened.
-- The Garmin Connect key is one per computer, so two athletes syncing
-  Garmin Connect both fetch that account's activities.
+- Each athlete has their own Garmin Connect key, in a file of their own
+  outside the library; a key in `GARMIN_PERSONAL_API_KEY` stands in for
+  every athlete's.
 - A client shows its athlete's jobs and the library's (backups), and
   another athlete's only while it holds up one of its athlete's, as
   jobs run one at a time on one queue: progress says whose a job is and

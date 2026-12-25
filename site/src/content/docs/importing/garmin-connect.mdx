@@ -32,9 +32,12 @@ yourself.
 
 </Steps>
 
-Harrier keeps the key in
-`~/Library/Application Support/Harrier/garmin_personal_api.json`, readable
-only by you. Every library uses the same key, and backups never carry it.
+Harrier keeps the key in a file of the [athlete](../../library/athletes/)'s
+own in `~/Library/Application Support/Harrier/`
+(`garmin_personal_api-<id>.json`), readable only by you. Each athlete has
+their own key, so each syncs from their own Garmin account, and backups never
+carry it. An athlete who synced before keys were each athlete's keeps the
+key they had.
 
 <Aside type="note" title="When the key expires">
   Garmin emails you about a week before a key expires. Create a new one and
@@ -91,7 +94,8 @@ describes.
 Or have the manager supply the key each time Harrier starts, in the
 `GARMIN_PERSONAL_API_KEY` environment variable (the one Garmin's own client
 reads). The variable takes the place of a key or command saved in the
-settings.
+settings, for every athlete, so it suits a library with one athlete
+syncing Garmin Connect.
 
 With [Proton Pass's CLI](https://protonpass.github.io/pass-cli/commands/contents/run/),
 put a reference to the key in a `.env` file:

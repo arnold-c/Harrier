@@ -115,7 +115,8 @@
   Harrier fetches the original files of new activities from your Garmin Connect account and reads them like files from a
   watched folder: they wait for review (or are imported at once), recordings of the same session stack, and activities you
   skip for good or delete are not fetched again. It uses Garmin's Personal API, with a key you create on Garmin Connect:
-  Harrier keeps the key in a file only you can read, or a password manager supplies it each time Harrier starts.
+  Harrier keeps the key in a file only you can read, or a password manager supplies it each time Harrier starts. Each athlete
+  has their own key and account: these settings are the athlete this window shows.
 </p>
 {#if error}<p class="error">{error}</p>{/if}
 <div class="form">

@@ -48,11 +48,11 @@ pub enum GarminCommand {
 }
 
 /// The account whose key is in $GARMIN_PERSONAL_API_KEY, else in
-/// `key_file`, else in the default one.
-pub fn account(key_file: Option<PathBuf>) -> Result<GarminAccount> {
+/// `key_file`, else in the athlete's own key file.
+pub fn account(lib: &Library, key_file: Option<PathBuf>) -> Result<GarminAccount> {
     Ok(match key_file {
         Some(path) => GarminAccount::open(path),
-        None => GarminAccount::default_account()?,
+        None => lib.garmin_account()?,
     })
 }
 

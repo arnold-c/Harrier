@@ -12,7 +12,7 @@ use harrier_service::Library;
 use harrier_service::auto_import::AutoImport;
 use harrier_service::bike_link::{HttpLink, Syncer};
 use harrier_service::food_tracker::FoodTracker;
-use harrier_service::garmin::{GarminAccount, GarminSync};
+use harrier_service::garmin::GarminSync;
 use harrier_service::ics::{CalendarFeed, CalendarFeedStatus, FEED_FILE, FeedServer};
 use harrier_service::jobs::{AthleteJobs, Job};
 use harrier_service::schedule::Every;
@@ -182,19 +182,19 @@ impl<'a> Session<'a> {
     /// say, or stops when automatic sync is off.
     pub fn schedule_garmin(&self, options: &GarminSync) {
         let every = options.every().map(|interval| {
-            let jobs = self.jobs.clone();
+            let (lib, jobs) = (self.lib.clone(), self.jobs.clone());
             Every::start(interval, move || {
-                submit_garmin_sync(&jobs);
+                submit_garmin_sync(&lib, &jobs);
             })
         });
         self.host
             .with_integrations(self.athlete(), |i| i.garmin = every);
     }
 
-    /// Fetches new activities from Garmin Connect now, if there is a key.
-    /// Returns the job id.
+    /// Fetches new activities from Garmin Connect now, if the athlete has a
+    /// key. Returns the job id.
     pub fn sync_garmin_if_connected(&self) -> Option<u64> {
-        submit_garmin_sync(&self.jobs)
+        submit_garmin_sync(&self.lib, &self.jobs)
     }
 
     /// Fetches new activities from Garmin Connect now, if there is a key and
@@ -227,9 +227,9 @@ impl FunctionArg for &Session<'_> {
     }
 }
 
-/// Queues a Garmin Connect sync if there is a key to sync with.
+/// Queues a Garmin Connect sync if the athlete has a key to sync with.
 /// Returns the job id.
-fn submit_garmin_sync(jobs: &AthleteJobs) -> Option<u64> {
-    let connected = GarminAccount::default_account().is_ok_and(|a| a.connected());
+fn submit_garmin_sync(lib: &Library, jobs: &AthleteJobs) -> Option<u64> {
+    let connected = lib.garmin_account().is_ok_and(|a| a.connected());
     connected.then(|| jobs.submit(Job::SyncGarmin { since: None }))
 }

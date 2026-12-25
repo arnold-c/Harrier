@@ -337,10 +337,12 @@ The key the server uses can be:
   - with the [command-line tool](../../importing/garmin-connect/#from-the-command-line),
     while the server runs: `harrier garmin set-key-command '…'`. Add
     `--library <folder>` before `garmin` if the server serves a library
-    other than the default.
+    other than the default, and `--athlete <name>` for an athlete other
+    than the one used most recently.
 
-  Both use the same key file as the server, which picks the command up at
-  its next sync.
+  Both use the athlete's key file, as the server does, which picks the
+  command up at its next sync. Each [athlete](../../library/athletes/)
+  has their own key.
 
 The command runs as the server does: under `brew services` or launchd, its
 `PATH` holds only the system's folders plus `/opt/homebrew/bin` and

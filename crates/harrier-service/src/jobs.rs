@@ -15,7 +15,6 @@ use specta::Type;
 use harrier_core::{ActivityId, AthleteId};
 
 use crate::auto_import::{ReadMode, modified_since as modified_since_at};
-use crate::garmin::GarminAccount;
 use crate::import::collect_files;
 use crate::metrics::RecomputeScope;
 use crate::{DuplicatePolicy, ImportOutcome, ImportReport, Library};
@@ -49,7 +48,7 @@ pub enum Job {
     /// Read the food tracker's weigh-ins (and trend weight) into body
     /// metrics, then recompute metrics that use the weights changed.
     SyncFoodTracker,
-    /// Fetch new activities from Garmin Connect with the default key,
+    /// Fetch new activities from Garmin Connect with the athlete's key,
     /// from `since` on (by default, from a little before the last sync),
     /// and stage them for review or import them as the options say.
     SyncGarmin { since: Option<chrono::NaiveDate> },
@@ -323,7 +322,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             Ok(vec![])
         }
         Job::SyncGarmin { since } => {
-            let account = GarminAccount::default_account()?;
+            let account = lib.garmin_account()?;
             let sync = lib.sync_garmin(&account, *since, &mut |d, t| {
                 emit("Fetching from Garmin Connect", d, t)
             })?;

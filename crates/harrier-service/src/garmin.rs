@@ -5,11 +5,11 @@
 //! skipped for good or deleted.
 //!
 //! Garmin is reached through its Personal API, with a key the user
-//! creates on Garmin Connect. The key is the user's, not the library's: it
-//! lives in one file ([`default_key_path`]) that is not part of any
-//! library, so every library on the computer can sync from the same
-//! account. What each library fetched, its options and when it last
-//! synced are its own.
+//! creates on Garmin Connect. Each athlete has their own key, in a file of
+//! their own outside every library ([`Library::garmin_account`]), so
+//! backups never carry it and each athlete syncs from their own account.
+//! What each athlete fetched, their options and when they last synced are
+//! theirs too.
 
 use std::path::{Path, PathBuf};
 
@@ -31,8 +31,11 @@ const STATE: &str = "garmin_state";
 pub const PROVIDER: &str = "garmin";
 /// The variable naming another key file, for development and tests.
 pub const KEY_ENV: &str = "HARRIER_GARMIN_KEY_FILE";
-/// The key file's name.
+/// The key file every library on the computer shared before keys were
+/// each athlete's; an athlete who synced then takes a copy.
 pub const KEY_FILE: &str = "garmin_personal_api.json";
+/// The athlete setting naming their key file, in the key folder.
+const KEY_FILE_SETTING: &str = "garmin_key_file";
 /// The file earlier versions kept the Connect app's sign-in tokens in,
 /// beside where the key file now is. It grants lasting access to the
 /// account, so it is deleted once it is no longer used.
@@ -146,13 +149,20 @@ fn default_key_dir() -> Option<PathBuf> {
     Some(config.join("harrier"))
 }
 
-/// The key file: `HARRIER_GARMIN_KEY_FILE`, else [`KEY_FILE`] in the
-/// default folder.
-pub fn default_key_path() -> Option<PathBuf> {
-    match std::env::var_os(KEY_ENV).filter(|v| !v.is_empty()) {
-        Some(p) => Some(p.into()),
-        None => Some(default_key_dir()?.join(KEY_FILE)),
-    }
+/// The key file `HARRIER_GARMIN_KEY_FILE` names for every athlete, for
+/// development and tests.
+fn key_file_from_env() -> Option<PathBuf> {
+    std::env::var_os(KEY_ENV)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Whether `name` is a key file name Harrier gives an athlete, so a name
+/// read from a library cannot point anywhere else.
+fn own_key_file(name: &str) -> bool {
+    name.strip_prefix("garmin_personal_api-")
+        .and_then(|rest| rest.strip_suffix(".json"))
+        .is_some_and(|id| !id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 /// The key in [`KEY_ENV_VAR`], if it holds one.
@@ -199,20 +209,6 @@ impl GarminAccount {
     /// over HTTPS.
     pub fn open(key_file: PathBuf) -> Self {
         Self::new(key_file, Box::new(harrier_garmin::Http::default())).with_env_key(key_from_env())
-    }
-
-    /// The account with the key in [`KEY_ENV_VAR`], else in the default
-    /// key file, over HTTPS.
-    pub fn default_account() -> Result<Self> {
-        let path = default_key_path().ok_or_else(|| {
-            ServiceError::Invalid(format!(
-                "no home folder for the Garmin Connect key; set {KEY_ENV}"
-            ))
-        })?;
-        Ok(Self {
-            legacy_tokens: default_key_dir().map(|d| d.join(LEGACY_TOKENS_FILE)),
-            ..Self::open(path)
-        })
     }
 
     pub fn key_path(&self) -> &Path {
@@ -342,6 +338,92 @@ fn failed(source: &str, e: &impl ToString) -> ImportReport {
 }
 
 impl Library {
+    /// The athlete's Garmin Connect account: the key in [`KEY_ENV_VAR`],
+    /// else in their own key file in the key folder (outside every library,
+    /// so backups never carry it), over HTTPS. `HARRIER_GARMIN_KEY_FILE`
+    /// names one key file for every athlete instead.
+    pub fn garmin_account(&self) -> Result<GarminAccount> {
+        if let Some(path) = key_file_from_env() {
+            return Ok(GarminAccount::open(path));
+        }
+        let dir = default_key_dir().ok_or_else(|| {
+            ServiceError::Invalid(format!(
+                "no home folder for the Garmin Connect key; set {KEY_ENV}"
+            ))
+        })?;
+        self.garmin_account_in(&dir)
+    }
+
+    /// The athlete's account, with their key file in `dir`.
+    fn garmin_account_in(&self, dir: &Path) -> Result<GarminAccount> {
+        let path = dir.join(self.garmin_key_file(dir)?);
+        Ok(GarminAccount {
+            legacy_tokens: Some(dir.join(LEGACY_TOKENS_FILE)),
+            ..GarminAccount::open(path)
+        })
+    }
+
+    /// The name of the athlete's key file in `dir`, given on first use. An
+    /// athlete who synced while every library shared one key file takes a
+    /// copy of it (and its token) then; the shared file stays, for other
+    /// libraries.
+    fn garmin_key_file(&self, dir: &Path) -> Result<String> {
+        if let Some(serde_json::Value::String(name)) = self.athlete_setting(KEY_FILE_SETTING)?
+            && own_key_file(&name)
+        {
+            return Ok(name);
+        }
+        let name = format!("garmin_personal_api-{}.json", self.fresh_key_id());
+        let shared = dir.join(KEY_FILE);
+        if self.athlete_setting(STATE)?.is_some() && shared.is_file() {
+            // Copies keep the file readable by the user only.
+            let own = dir.join(&name);
+            std::fs::copy(&shared, &own)
+                .map_err(|e| ServiceError::Io(own.display().to_string(), e))?;
+            let token = shared.with_extension("token.json");
+            if token.is_file() {
+                let _ = std::fs::copy(&token, own.with_extension("token.json"));
+            }
+        }
+        self.set_athlete_setting(KEY_FILE_SETTING, &name.clone().into())?;
+        Ok(name)
+    }
+
+    /// A new id for a key file, unlikely ever to be given twice.
+    fn fresh_key_id(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let seed = format!(
+            "{}:{}:{nanos}:{}",
+            self.root().display(),
+            self.athlete(),
+            std::process::id()
+        );
+        hex::encode(&Sha256::digest(seed.as_bytes())[..8])
+    }
+
+    /// Deletes the athlete's own key file and cached token, as they are
+    /// removed.
+    pub(crate) fn delete_garmin_key(&self) -> Result<()> {
+        match (key_file_from_env(), default_key_dir()) {
+            (None, Some(dir)) => self.delete_garmin_key_in(&dir),
+            _ => Ok(()),
+        }
+    }
+
+    fn delete_garmin_key_in(&self, dir: &Path) -> Result<()> {
+        if let Some(serde_json::Value::String(name)) = self.athlete_setting(KEY_FILE_SETTING)?
+            && own_key_file(&name)
+        {
+            let path = dir.join(name);
+            credentials::delete(&path.with_extension("token.json"))?;
+            credentials::delete(&path)?;
+        }
+        Ok(())
+    }
+
     pub fn garmin_options(&self) -> Result<GarminSync> {
         self.athlete_setting(SETTING)?
             .map_or(Ok(GarminSync::default()), |v| {
@@ -681,6 +763,44 @@ mod tests {
 
     fn sync(lib: &Library, account: &GarminAccount) -> GarminSyncReport {
         lib.sync_garmin(account, None, &mut |_, _| {}).unwrap()
+    }
+
+    #[test]
+    fn each_athlete_has_their_own_key_and_one_who_synced_takes_the_shared_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let keys = dir.path().join("keys");
+        std::fs::create_dir_all(&keys).unwrap();
+        let me = Library::open(&dir.path().join("lib")).unwrap();
+        let sam = me.for_athlete(me.create_athlete("Sam").unwrap().id);
+        // As before keys were each athlete's: one key, and I synced.
+        credentials::save_source(&keys.join(KEY_FILE), &KeySource::key("KEY")).unwrap();
+        me.set_garmin_account(Some("Ada".into())).unwrap();
+
+        let mine = me.garmin_account_in(&keys).unwrap();
+        let theirs = sam.garmin_account_in(&keys).unwrap();
+        assert_ne!(mine.key_path(), theirs.key_path());
+        assert_eq!(mine.key_path().parent(), Some(keys.as_path()));
+        let kept = |a: &GarminAccount| credentials::load_source(a.key_path()).unwrap();
+        assert_eq!(
+            kept(&mine),
+            Some(KeySource::key("KEY")),
+            "took the shared key"
+        );
+        assert_eq!(kept(&theirs), None, "Sam had not synced");
+        assert!(keys.join(KEY_FILE).is_file(), "left for other libraries");
+        let again = me.garmin_account_in(&keys).unwrap();
+        assert_eq!(again.key_path(), mine.key_path(), "the same file each time");
+
+        // A name in the library that is not one Harrier gives is not used.
+        sam.set_athlete_setting(KEY_FILE_SETTING, &"../../.ssh/id_rsa".into())
+            .unwrap();
+        let name = sam.garmin_account_in(&keys).unwrap();
+        let name = name.key_path().file_name().unwrap().to_str().unwrap();
+        assert!(own_key_file(name), "{name}");
+
+        me.delete_garmin_key_in(&keys).unwrap();
+        assert!(!mine.key_path().exists());
+        assert!(keys.join(KEY_FILE).is_file());
     }
 
     #[test]

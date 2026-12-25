@@ -13,9 +13,14 @@ rather than signing in as the Connect app does.
   30 days to a year, as they choose) and enters it in Settings or with
   `harrier garmin set-key`. Harrier exchanges it for day-long access
   tokens, renewing them before expiry and once on a refused token.
-- **The key lives outside every library**, in `garmin_personal_api.json`
-  in `~/Library/Application Support/Harrier/`, readable only by the
-  user. Backups never carry it and resetting a library keeps it.
+- **The key lives outside every library**, in
+  `~/Library/Application Support/Harrier/`, readable only by the user.
+  Backups never carry it and resetting a library keeps it. It was one
+  `garmin_personal_api.json` for every library; since
+  [0008](0008-athletes-per-client.md) each athlete has a key file of
+  their own there (`garmin_personal_api-<id>.json`, named in the
+  athlete's settings), and one who synced before took a copy of the
+  shared one.
 - **Or in a password manager**: as `$GARMIN_PERSONAL_API_KEY` (the
   variable Garmin's own client reads), or from a command Harrier runs
   (such as `op read …`). The command runs only when a new token is

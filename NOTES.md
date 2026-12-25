@@ -16,6 +16,10 @@ decision or a check, and take items out once they are settled.
   Garmin Connect schedule running (their data comes in), but their
   start-up work waits until a client opens them. Is that the split
   wanted?
+- **A Garmin key in `GARMIN_PERSONAL_API_KEY`** stands in for every
+  athlete's own key (there is nothing to say whose it is), so it suits a
+  library with one athlete syncing. Keep it so, or drop it for
+  libraries with several athletes?
 
 ## Decisions
 

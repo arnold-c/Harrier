@@ -53,8 +53,9 @@ impl Library {
         Ok(athletes::rename(&self.conn(), id, checked_name(name)?)?)
     }
 
-    /// Removes an athlete and everything that is theirs, but not the last
-    /// one. Original files stay, as other athletes may share them.
+    /// Removes an athlete and everything that is theirs, their Garmin
+    /// Connect key included, but not the last one. Original files stay, as
+    /// other athletes may share them.
     pub fn delete_athlete(&self, id: AthleteId) -> Result<()> {
         let others: Vec<AthleteId> = athletes::list(&self.conn())?
             .into_iter()
@@ -66,6 +67,8 @@ impl Library {
                 "the library's only athlete cannot be removed".into(),
             ));
         };
+        // A key file that cannot be deleted is left; the athlete goes.
+        let _ = self.for_athlete(id).delete_garmin_key();
         athletes::delete(&self.conn(), id)?;
         // Built-in pages are kept under one athlete for all of them; they
         // went if it was this one.

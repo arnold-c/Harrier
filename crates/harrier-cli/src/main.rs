@@ -18,6 +18,10 @@ struct Cli {
     /// Library folder. Defaults to $HARRIER_LIBRARY, then the app's folder.
     #[arg(long, global = true, env = "HARRIER_LIBRARY")]
     library: Option<PathBuf>,
+    /// The athlete to act as, by id or name. Defaults to the athlete used
+    /// most recently.
+    #[arg(long, global = true)]
+    athlete: Option<String>,
     #[command(subcommand)]
     command: Command,
 }
@@ -70,8 +74,8 @@ enum Command {
     )]
     Garmin {
         /// The file the Personal API key is kept in. Defaults to
-        /// $HARRIER_GARMIN_KEY_FILE, then the app's (shared by every
-        /// library). Its token cache sits beside it.
+        /// $HARRIER_GARMIN_KEY_FILE, then the athlete's own, beside the
+        /// app's folder. Its token cache sits beside it.
         #[arg(long, env = "HARRIER_GARMIN_KEY_FILE")]
         key_file: Option<PathBuf>,
         #[command(subcommand)]
@@ -86,6 +90,10 @@ fn main() -> Result<()> {
         .or_else(harrier_service::default_library_dir)
         .context("no library folder: pass --library or set HARRIER_LIBRARY")?;
     let lib = Library::open(&root).with_context(|| format!("opening {}", root.display()))?;
+    let lib = match &cli.athlete {
+        Some(athlete) => lib.for_athlete(athlete_id(&lib, athlete)?),
+        None => lib,
+    };
     let mut out = std::io::stdout().lock();
     match cli.command {
         Command::Import { paths, duplicates } => import(&lib, &paths, &duplicates, &mut out),
@@ -94,7 +102,7 @@ fn main() -> Result<()> {
         Command::Show { id } => show(&lib, id, &mut out),
         Command::Streams { id, channels } => dump_streams(&lib, id, &channels, &mut out),
         Command::Garmin { key_file, command } => {
-            let account = garmin::account(key_file)?;
+            let account = garmin::account(&lib, key_file)?;
             garmin::run(
                 &lib,
                 &account,
@@ -104,6 +112,27 @@ fn main() -> Result<()> {
             )
         }
     }
+}
+
+/// The athlete `athlete` names: their id, else their name, ignoring case.
+fn athlete_id(lib: &Library, athlete: &str) -> Result<harrier_core::AthleteId> {
+    let athletes = lib.athletes()?;
+    athletes
+        .iter()
+        .find(|a| a.id.to_string() == athlete.trim())
+        .or_else(|| {
+            athletes
+                .iter()
+                .find(|a| a.name.eq_ignore_ascii_case(athlete.trim()))
+        })
+        .map(|a| a.id)
+        .with_context(|| {
+            let names: Vec<String> = athletes
+                .iter()
+                .map(|a| format!("{} ({})", a.name, a.id))
+                .collect();
+            format!("no athlete {athlete}; the library has {}", names.join(", "))
+        })
 }
 
 fn import(lib: &Library, paths: &[PathBuf], duplicates: &str, out: &mut impl Write) -> Result<()> {
@@ -245,5 +274,16 @@ mod tests {
         let mut csv = Vec::new();
         dump_streams(&lib, id, &["hr".into()], &mut csv).unwrap();
         assert!(String::from_utf8_lossy(&csv).starts_with("t,hr\n0,"));
+    }
+
+    #[test]
+    fn athletes_are_named_by_id_or_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Library::open(dir.path()).unwrap();
+        let sam = lib.create_athlete("Sam").unwrap().id;
+        assert_eq!(athlete_id(&lib, "sam").unwrap(), sam);
+        assert_eq!(athlete_id(&lib, &sam.to_string()).unwrap(), sam);
+        let e = athlete_id(&lib, "Alex").unwrap_err().to_string();
+        assert!(e.contains("Sam (2)"), "{e}");
     }
 }

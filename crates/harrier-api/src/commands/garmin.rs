@@ -1,14 +1,14 @@
-//! Garmin Connect: the Personal API key, the sync options and syncing;
-//! see `harrier_service::garmin`.
+//! Garmin Connect: the athlete's Personal API key, their sync options and
+//! syncing; see `harrier_service::garmin`.
 
 use chrono::NaiveDate;
-use harrier_service::garmin::{GarminAccount, GarminStatus, GarminSync};
+use harrier_service::garmin::{GarminStatus, GarminSync};
 use harrier_service::jobs::Job;
 
 use crate::{AppResult, Session};
 
 fn status(state: &Session) -> AppResult<GarminStatus> {
-    let account = GarminAccount::default_account().ok();
+    let account = state.lib.garmin_account().ok();
     Ok(state.lib.garmin_status(account.as_ref())?)
 }
 
@@ -47,10 +47,10 @@ commands! {
         Ok(state.lib.garmin_fetch_again(since)? as u32)
     }
 
-    /// Keeps the Personal API key created on Garmin Connect, once Garmin
-    /// accepts it, and syncs if automatic sync is on.
+    /// Keeps the athlete's Personal API key created on Garmin Connect, once
+    /// Garmin accepts it, and syncs if automatic sync is on.
     fn garmin_set_key(state: &Session, key: String) -> AppResult<GarminStatus> {
-        let name = GarminAccount::default_account()?.set_key(&key)?;
+        let name = state.lib.garmin_account()?.set_key(&key)?;
         state.lib.set_garmin_account(name)?;
         state.sync_garmin_if_enabled();
         status(state)
@@ -61,16 +61,16 @@ commands! {
     /// prints is accepted; syncs if automatic sync is on. The command runs
     /// now, then only when a new token is needed. A server refuses it.
     fn garmin_set_key_command(state: &Session, command: String) -> AppResult<GarminStatus> {
-        let name = GarminAccount::default_account()?.set_key_command(&command)?;
+        let name = state.lib.garmin_account()?.set_key_command(&command)?;
         state.lib.set_garmin_account(name)?;
         state.sync_garmin_if_enabled();
         status(state)
     }
 
-    /// Forgets the Personal API key. Garmin keeps it until it expires or is
-    /// deleted on Garmin Connect.
+    /// Forgets the athlete's Personal API key. Garmin keeps it until it
+    /// expires or is deleted on Garmin Connect.
     fn garmin_forget_key(state: &Session) -> AppResult<GarminStatus> {
-        GarminAccount::default_account()?.forget_key()?;
+        state.lib.garmin_account()?.forget_key()?;
         state.lib.set_garmin_account(None)?;
         status(state)
     }

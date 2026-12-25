@@ -16,10 +16,11 @@ use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use fitparser::profile::MesgNum;
 use fitparser::{FitDataRecord, Value};
 use harrier_core::{
-    PoolReading, PoolSwim, RawActivity, RawField, RawLap, RawPart, RawSample, RawSet, SourceFormat,
-    Sport, SwimLength,
+    PoolSwim, RawActivity, RawField, RawLap, RawPart, RawSample, RawSet, SourceFormat, Sport,
+    SwimLength,
 };
 
+use crate::pool::{apply_pool_lengths, strokes_field};
 use crate::{ImportError, Result};
 
 /// Degrees per FIT semicircle.
@@ -333,54 +334,6 @@ fn length_span(l: &FitDataRecord) -> Option<(DateTime<Utc>, f64)> {
     }
 }
 
-fn set_pool_reading(s: &mut RawSample, reading: Option<PoolReading>) {
-    s.speed = reading.map(|r| r.speed);
-    s.distance = reading.map(|r| r.distance);
-    s.cadence = reading.and_then(|r| r.stroke_rate);
-}
-
-/// Gives the samples the lengths' speed, distance and stroke rate, adding
-/// a sample for each second of a length the records skip, so each length
-/// reads steady rather than as a spike when it ends. Without lengths (an
-/// open water swim) the samples are left as they are.
-fn apply_pool_lengths(samples: &mut Vec<RawSample>, pool: &PoolSwim) {
-    if pool.lengths.is_empty() {
-        return;
-    }
-    for s in samples.iter_mut() {
-        set_pool_reading(s, pool.reading_at(s.t));
-    }
-    let have: HashSet<i64> = samples.iter().map(|s| s.t.round() as i64).collect();
-    let missing: Vec<RawSample> = pool
-        .seconds()
-        .filter(|t| !have.contains(t))
-        .filter_map(|t| {
-            let reading = pool.reading_at(t as f64)?;
-            let mut s = RawSample {
-                t: t as f64,
-                ..RawSample::default()
-            };
-            set_pool_reading(&mut s, Some(reading));
-            Some(s)
-        })
-        .collect();
-    samples.extend(missing);
-    samples.sort_by(|a, b| a.t.total_cmp(&b.t));
-}
-
-/// Strokes over each length, held through the length, when the watch
-/// counted them.
-fn strokes_field(pool: &PoolSwim) -> Option<RawField> {
-    let points: Vec<(f64, f64)> = pool
-        .seconds()
-        .filter_map(|t| Some((t as f64, pool.reading_at(t as f64)?.strokes?)))
-        .collect();
-    (!points.is_empty()).then(|| RawField {
-        key: "strokes_per_length".into(),
-        unit: "strokes".into(),
-        points,
-    })
-}
 
 /// Start times later than the elapsed time allows by more than this were
 /// written when a paused timer restarted.

@@ -13,6 +13,7 @@ mod lifting;
 pub mod liftosaur;
 pub mod normalise;
 pub mod opengym;
+mod pool;
 pub mod tcx;
 mod tz;
 mod xml;

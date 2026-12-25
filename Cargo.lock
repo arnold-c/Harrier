@@ -1859,7 +1859,7 @@ dependencies = [
 
 [[package]]
 name = "harrier-api"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "harrier-core",
@@ -1882,7 +1882,7 @@ dependencies = [
 
 [[package]]
 name = "harrier-app"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "harrier-api",
  "harrier-service",
@@ -1899,7 +1899,7 @@ dependencies = [
 
 [[package]]
 name = "harrier-cli"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1915,7 +1915,7 @@ dependencies = [
 
 [[package]]
 name = "harrier-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "serde",
@@ -1926,11 +1926,11 @@ dependencies = [
 
 [[package]]
 name = "harrier-fixtures"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "harrier-garmin"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -1946,7 +1946,7 @@ dependencies = [
 
 [[package]]
 name = "harrier-geo"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "geo",
  "harrier-core",
@@ -1958,7 +1958,7 @@ dependencies = [
 
 [[package]]
 name = "harrier-import"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -1981,7 +1981,7 @@ dependencies = [
 
 [[package]]
 name = "harrier-metrics"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "harrier-core",
@@ -1994,7 +1994,7 @@ dependencies = [
 
 [[package]]
 name = "harrier-model"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "argmin",
  "argmin-math",
@@ -2014,7 +2014,7 @@ dependencies = [
 
 [[package]]
 name = "harrier-query"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "harrier-core",
@@ -2038,7 +2038,7 @@ dependencies = [
 
 [[package]]
 name = "harrier-server"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "clap",
  "harrier-api",
@@ -2053,7 +2053,7 @@ dependencies = [
 
 [[package]]
 name = "harrier-service"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -2080,7 +2080,7 @@ dependencies = [
 
 [[package]]
 name = "harrier-store"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "harrier-core",
@@ -2099,7 +2099,7 @@ dependencies = [
 
 [[package]]
 name = "harrier-workout"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "chrono",
  "fitparser",

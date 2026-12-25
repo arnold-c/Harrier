@@ -12,10 +12,6 @@ decision or a check, and take items out once they are settled.
   ready, but `Library` holds one athlete for its life and imports write
   athlete 1, so switching is a structural change); page bundles carrying
   chart scripts; WebdriverIO end-to-end tests.
-- **Check GC's extra series:** fields the FIT reader leaves unnamed but
-  GC names (`WRISTHR`, `BODYBATTERY`) are kept, so stacking a GC export
-  onto its FIT file adds them; and zeros are read as no reading for
-  fields that are never 0 (GC writes 0 for a value a record lacks).
 
 ## Decisions
 

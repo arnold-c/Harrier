@@ -164,11 +164,11 @@ pub fn modified_since(path: &Path, since: DateTime<Utc>) -> bool {
 
 impl Library {
     pub fn auto_import(&self) -> Result<AutoImport> {
-        if let Some(v) = self.setting(SETTING)? {
+        if let Some(v) = self.athlete_setting(SETTING)? {
             return serde_json::from_value(v).map_err(|e| ServiceError::Invalid(e.to_string()));
         }
         // An earlier version's watched folder kept importing at once.
-        Ok(match self.setting(LEGACY_SETTING)? {
+        Ok(match self.athlete_setting(LEGACY_SETTING)? {
             Some(serde_json::Value::String(folder)) => AutoImport {
                 enabled: true,
                 folders: vec![folder.into()],
@@ -229,8 +229,8 @@ impl Library {
         }
         let value =
             serde_json::to_value(options).map_err(|e| ServiceError::Invalid(e.to_string()))?;
-        self.set_setting(SETTING, &value)?;
-        self.set_setting(LEGACY_SETTING, &serde_json::Value::Null)
+        self.set_athlete_setting(SETTING, &value)?;
+        self.set_athlete_setting(LEGACY_SETTING, &serde_json::Value::Null)
     }
 
     /// Reads a file found in a watched folder. Files in the ignore list or
@@ -661,7 +661,8 @@ mod tests {
         let (_dir, lib) = library();
         assert_eq!(lib.auto_import().unwrap(), AutoImport::default());
         assert!(lib.auto_import().unwrap().watched().is_empty());
-        lib.set_setting(LEGACY_SETTING, &"/inbox".into()).unwrap();
+        lib.set_athlete_setting(LEGACY_SETTING, &"/inbox".into())
+            .unwrap();
         let old = lib.auto_import().unwrap();
         assert!(old.enabled && !old.review);
         assert_eq!(old.watched(), &[PathBuf::from("/inbox")]);

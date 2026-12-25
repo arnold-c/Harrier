@@ -245,7 +245,7 @@ pub fn ics_text(planned: &[PlannedView], events: &[Event], now: DateTime<Utc>) -
 impl Library {
     pub fn calendar_feed(&self) -> Result<CalendarFeed> {
         Ok(self
-            .setting(SETTING)?
+            .athlete_setting(SETTING)?
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default())
     }
@@ -254,18 +254,22 @@ impl Library {
     pub fn set_calendar_feed(&self, f: &CalendarFeed) -> Result<CalendarFeed> {
         let value = serde_json::to_value(f)
             .map_err(|e| ServiceError::Invalid(format!("calendar feed: {e}")))?;
-        self.set_setting(SETTING, &value)?;
+        self.set_athlete_setting(SETTING, &value)?;
         if f.enabled {
             self.write_calendar_feed(f)?;
         }
         Ok(f.clone())
     }
 
-    /// Where the feed file goes.
+    /// Where the feed file goes: the library folder by default, under a
+    /// name of the athlete's own for any but the first.
     pub fn calendar_feed_path(&self, f: &CalendarFeed) -> PathBuf {
         match f.path.as_deref().filter(|p| !p.trim().is_empty()) {
             Some(p) => PathBuf::from(p),
-            None => self.root().join(FEED_FILE),
+            None => match self.athlete() {
+                harrier_store::DEFAULT_ATHLETE => self.root().join(FEED_FILE),
+                athlete => self.root().join(format!("harrier-plan-{athlete}.ics")),
+            },
         }
     }
 

@@ -174,7 +174,7 @@ fn call<T: DeserializeOwned>(
 impl Library {
     pub fn bike_link_options(&self) -> Result<BikeLinkOptions> {
         Ok(self
-            .setting(SETTING)?
+            .athlete_setting(SETTING)?
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default())
     }
@@ -202,12 +202,12 @@ impl Library {
         };
         let value =
             serde_json::to_value(&saved).map_err(|e| ServiceError::Invalid(e.to_string()))?;
-        self.set_setting(SETTING, &value)
+        self.set_athlete_setting(SETTING, &value)
     }
 
     fn link_state(&self) -> Result<LinkState> {
         Ok(self
-            .setting(STATE)?
+            .athlete_setting(STATE)?
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default())
     }
@@ -215,7 +215,7 @@ impl Library {
     fn set_link_state(&self, state: &LinkState) -> Result<()> {
         let value =
             serde_json::to_value(state).map_err(|e| ServiceError::Invalid(e.to_string()))?;
-        self.set_setting(STATE, &value)
+        self.set_athlete_setting(STATE, &value)
     }
 
     pub fn bike_link_status(&self) -> Result<BikeLinkStatus> {

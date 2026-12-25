@@ -120,4 +120,27 @@ mod tests {
         );
         assert!(lib.delete_athlete(sam.id).is_err());
     }
+
+    #[test]
+    fn integrations_are_each_athletes_own_and_other_settings_shared() {
+        let dir = tempfile::tempdir().unwrap();
+        let me = Library::open(dir.path()).unwrap();
+        let sam = me.for_athlete(me.create_athlete("Sam").unwrap().id);
+        let feed = crate::ics::CalendarFeed {
+            enabled: true,
+            ..Default::default()
+        };
+        sam.set_calendar_feed(&feed).unwrap();
+        assert!(sam.calendar_feed().unwrap().enabled);
+        assert!(!me.calendar_feed().unwrap().enabled);
+        let (mine, theirs) = (me.calendar_feed_path(&feed), sam.calendar_feed_path(&feed));
+        assert_ne!(mine, theirs);
+        assert!(theirs.is_file(), "written on saving");
+
+        me.set_setting("week_start", &"sun".into()).unwrap();
+        assert_eq!(
+            sam.setting("week_start").unwrap(),
+            Some(serde_json::Value::from("sun"))
+        );
+    }
 }

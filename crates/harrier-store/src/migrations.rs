@@ -57,6 +57,7 @@ pub fn migrations() -> Migrations<'static> {
         M::up(include_str!("migrations/049_equipment.sql")),
         M::up(include_str!("migrations/050_equipment_slots.sql")),
         M::up(include_str!("migrations/051_athletes.sql")),
+        M::up(include_str!("migrations/052_athlete_settings.sql")),
     ])
 }
 
@@ -107,6 +108,40 @@ mod tests {
             )
             .unwrap();
         assert_eq!(left, None, "the old column is cleared");
+    }
+
+    #[test]
+    fn integration_settings_become_the_athletes() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let m = migrations();
+        m.to_version(&mut conn, 51).unwrap();
+        for (key, value) in [
+            ("garmin", r#"{"enabled":true}"#),
+            ("week_start", r#""sun""#),
+        ] {
+            conn.execute(
+                "INSERT INTO setting (key, value_json) VALUES (?1, ?2)",
+                [key, value],
+            )
+            .unwrap();
+        }
+        m.to_latest(&mut conn).unwrap();
+        let athletes: Vec<(i64, String)> = conn
+            .prepare("SELECT athlete_id, key FROM athlete_setting")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(athletes, [(1, "garmin".to_string())]);
+        let shared: Vec<String> = conn
+            .prepare("SELECT key FROM setting")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(shared, ["week_start"]);
     }
 
     #[test]

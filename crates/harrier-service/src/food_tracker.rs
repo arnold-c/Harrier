@@ -95,7 +95,7 @@ fn metric(date: NaiveDate, time: Option<NaiveTime>, kind: &str, kg: f64) -> Body
 
 impl Library {
     pub fn food_tracker(&self) -> Result<FoodTracker> {
-        self.setting(SETTING)?
+        self.athlete_setting(SETTING)?
             .map_or(Ok(FoodTracker::default()), |v| {
                 serde_json::from_value(v).map_err(|e| ServiceError::Invalid(e.to_string()))
             })
@@ -121,7 +121,7 @@ impl Library {
         let before = self.food_tracker()?;
         let value =
             serde_json::to_value(options).map_err(|e| ServiceError::Invalid(e.to_string()))?;
-        self.set_setting(SETTING, &value)?;
+        self.set_athlete_setting(SETTING, &value)?;
         if before.uses_trend_for_activities() != options.uses_trend_for_activities() {
             self.profile_changed(None)?;
         }

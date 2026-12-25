@@ -343,7 +343,7 @@ fn failed(source: &str, e: &impl ToString) -> ImportReport {
 
 impl Library {
     pub fn garmin_options(&self) -> Result<GarminSync> {
-        self.setting(SETTING)?
+        self.athlete_setting(SETTING)?
             .map_or(Ok(GarminSync::default()), |v| {
                 serde_json::from_value(v).map_err(|e| ServiceError::Invalid(e.to_string()))
             })
@@ -357,12 +357,12 @@ impl Library {
         }
         let value =
             serde_json::to_value(options).map_err(|e| ServiceError::Invalid(e.to_string()))?;
-        self.set_setting(SETTING, &value)
+        self.set_athlete_setting(SETTING, &value)
     }
 
     fn garmin_state(&self) -> Result<SyncState> {
         Ok(self
-            .setting(STATE)?
+            .athlete_setting(STATE)?
             .and_then(|v| serde_json::from_value(v).ok())
             .unwrap_or_default())
     }
@@ -370,7 +370,7 @@ impl Library {
     fn set_garmin_state(&self, state: &SyncState) -> Result<()> {
         let value =
             serde_json::to_value(state).map_err(|e| ServiceError::Invalid(e.to_string()))?;
-        self.set_setting(STATE, &value)
+        self.set_athlete_setting(STATE, &value)
     }
 
     /// The sync's status with `account`'s key.

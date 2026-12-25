@@ -538,6 +538,29 @@ impl Library {
         )?;
         Ok(())
     }
+
+    /// A setting of this handle's athlete rather than of the library, such
+    /// as their watched folders or Garmin Connect sync.
+    pub fn athlete_setting(&self, key: &str) -> Result<Option<Value>> {
+        let json: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT value_json FROM athlete_setting WHERE athlete_id = ?1 AND key = ?2",
+                params![self.athlete(), key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(json.and_then(|j| serde_json::from_str(&j).ok()))
+    }
+
+    pub fn set_athlete_setting(&self, key: &str, value: &Value) -> Result<()> {
+        self.conn().execute(
+            "INSERT INTO athlete_setting (athlete_id, key, value_json) VALUES (?1, ?2, ?3)
+             ON CONFLICT (athlete_id, key) DO UPDATE SET value_json = excluded.value_json",
+            params![self.athlete(), key, value.to_string()],
+        )?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

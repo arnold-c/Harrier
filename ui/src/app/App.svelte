@@ -57,7 +57,7 @@
   import ScanDialog from "./ScanDialog.svelte";
   import SegmentReviewDialog from "./SegmentReviewDialog.svelte";
   import { fullScreen, openReview, scanOpen, showFullScreen, staged } from "./review";
-  import { closeSettings, openSettings, settingsTab } from "./settings";
+  import { closeSettings, openSettings, settingsTab, settingsToReopen } from "./settings";
   import { athleteSettingsOpen, bodyImportOpen, showOnAthleteTab, thresholdProposal } from "./athlete";
   import { athleteOfMenuItem, newAthleteDialog, recomputeEveryAthlete, switchAthlete } from "../state/athletes";
   import MergeScreen from "../views/merge/MergeScreen.svelte";
@@ -217,6 +217,9 @@
     loadPlannerPrefs().catch(() => {});
     // Activities left waiting for review by an earlier session.
     openReview().catch(() => {});
+    // Settings, as they were before choosing another athlete there.
+    const reopen = settingsToReopen();
+    if (reopen) openSettings(reopen);
     // The Athlete menu's Switch Athlete items carry the athlete's id.
     const unMenu = onMenu((action) => {
       const athlete = athleteOfMenuItem(action);

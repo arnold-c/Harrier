@@ -191,9 +191,6 @@
 {/if}
 
 <style>
-  h3 {
-    margin: 4px 0 8px;
-  }
   .directions {
     width: 100%;
     margin-bottom: 4px;

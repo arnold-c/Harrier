@@ -130,7 +130,7 @@
       <p class="muted">Empty fields use the tolerance for every stream.</p>
     </div>
   {/if}
-  <p class="muted">To apply these settings to activities already in the library, use Settings → Library → Scan library for duplicates.</p>
+  <p class="muted">To apply these settings to activities already in the library, use Settings → Profile → Scan for duplicates.</p>
 </div>
 
 <style>

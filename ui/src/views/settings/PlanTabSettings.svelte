@@ -13,7 +13,7 @@
 <h3>Plan tab</h3>
 <p class="muted">
   The adaptive planner suggests sessions from your fitness, readiness and availability; the manual planner lays out plans
-  from templates. Turning the adaptive planner off hides it everywhere; its settings below are kept for when it is back on.
+  from templates. Turning the adaptive planner off hides it everywhere; its settings, each athlete's under Planner, are kept for when it is back on.
 </p>
 <FeedbackLine {feedback} />
 <div class="fields">

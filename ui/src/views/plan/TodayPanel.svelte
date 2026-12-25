@@ -1,6 +1,6 @@
 <script lang="ts">
   // A banner under the tab bar on the Activities, Overview, Calendar and
-  // Plan tabs, when the setting asks for it (Settings → Planner → Plan
+  // Plan tabs, when the setting asks for it (Settings → Plan
   // tab; off by default): the workouts on the calendar still to do today,
   // or tomorrow's when today has none left (lib/next-workout.ts). It stays
   // mounted across tabs, and a refresh keeps what is shown until the

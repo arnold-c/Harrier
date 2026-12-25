@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The library: where it is, recomputing metrics, backups, and starting
-  // over; and the Harrier server whose library the app shows instead of
+  // The library: where it is, catching every athlete up, backups, and
+  // starting over; and the Harrier server whose library the app shows instead of
   // its own, which can be switched for another without going back to the
   // Mac's first. A page served by a server can't move, restore or reset
   // the library: that is done on the server's computer. Its backup folder
@@ -12,7 +12,6 @@
   import { onMount } from "svelte";
   import { api, connectApp, disconnectApp, inAppShell, inTauri, onJobProgress, servedByServer, serverVersion } from "../../api/client";
   import type { BackupStatus } from "../../api/client";
-  import { scanDuplicatesDialog } from "../../app/import";
   import { exportLibraryDialog } from "../../app/library";
   import { describe } from "../../lib/backup-schedule";
   import { askConfirm } from "../../lib/ask";
@@ -20,7 +19,7 @@
   import { Feedback } from "./feedback.svelte";
   import BackupSchedule from "./BackupSchedule.svelte";
   import FeedbackLine from "./FeedbackLine.svelte";
-  import MetricsRecompute from "./MetricsRecompute.svelte";
+  import { recomputeEveryAthlete } from "../../state/athletes";
 
   const feedback = new Feedback();
   const backupFeedback = new Feedback();
@@ -132,12 +131,15 @@
   {:else}
     <label>Location <span class="row"><code class="grow">{location}</code><button onclick={moveLibrary}>Change…</button></span></label>
   {/if}
-  <div class="field">Metrics <MetricsRecompute /></div>
-  <label>Duplicates
-    <span class="row">
-      <button onclick={scanDuplicatesDialog} title="Look for sessions recorded twice, by the matching tolerances in Settings → Import (also in the File menu)">
-        Scan library for duplicates…
-      </button>
+  <label>Every athlete
+    <span class="stack">
+      <span class="row">
+        <button onclick={recomputeEveryAthlete} title="Also in the File menu">Recompute metrics for every athlete</button>
+      </span>
+      <span class="muted">
+        An athlete's files are re-read after Harrier learns to read more of them, and their out-of-date metrics computed, when a window first
+        opens them. This does it for every athlete now, in the background.
+      </span>
     </span>
   </label>
   {#if !served}

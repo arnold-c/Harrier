@@ -1,10 +1,12 @@
 <script lang="ts">
-  // Settings, in a large dialog over the dimmed app: a tab per area, and a
-  // search that filters every tab at once.
+  // Settings, in a large dialog over the dimmed app: a tab per area, the
+  // library's shared ones first, then the athlete's own under a choice of
+  // athlete, and a search that filters every tab at once.
   import { onDestroy } from "svelte";
   import type { Component } from "svelte";
-  import { SETTINGS_TABS } from "../../app/settings";
+  import { SETTINGS_GROUPS, SETTINGS_TABS, reopenSettingsAfterReload } from "../../app/settings";
   import type { SettingsTab } from "../../app/settings";
+  import { athletes, currentAthlete, switchAthlete } from "../../state/athletes";
   import { escapeClose } from "../../lib/escape";
   import { clearHighlights, filterSections, highlightMatches, queryWords } from "../../lib/settings-search";
   import AppearanceSettings from "./AppearanceSettings.svelte";
@@ -38,19 +40,31 @@
     general: [GeneralSettings, UnitSettings],
     appearance: [AppearanceSettings, ColourThemes],
     sports: [SportSettings],
-    // Bike maintenance's link sits under the bikes (EquipmentSettings).
-    equipment: [EquipmentSettings],
-    library: [AthletesSettings, LibrarySettings],
-    import: [AutoImportSettings, GarminSettings, FoodTrackerSettings, MatchSettings],
+    library: [LibrarySettings],
+    matching: [MatchSettings],
     // How recordings become an activity's data, wherever they came from:
     // filling gaps, processing rules, and merging recordings of a session.
     data: [ReadingSettings, ProcessingSettings, MergeSettings],
     maps: [MapSettings],
-    charts: [PageImport, ChartScripts, Plugins],
+    charts: [ChartScripts, Plugins],
     metrics: [CustomMetrics],
-    planner: [PlanTabSettings, PlannerSettings, CalendarFeedSettings],
+    "plan-tab": [PlanTabSettings],
     shortcuts: [Keybindings],
+    profile: [AthletesSettings],
+    import: [AutoImportSettings, GarminSettings, FoodTrackerSettings],
+    // Bike maintenance's link sits under the bikes (EquipmentSettings).
+    equipment: [EquipmentSettings],
+    pages: [PageImport],
+    planner: [PlannerSettings, CalendarFeedSettings],
   };
+
+  /** Shows another athlete's settings: the window reloads on them, with Settings open on this tab. */
+  function chooseAthlete(id: number) {
+    if (id === $currentAthlete?.id) return;
+    const shown = SETTINGS_TABS.find((t) => t.id === active);
+    reopenSettingsAfterReload(shown?.group === "athlete" ? active : "profile");
+    switchAthlete(id);
+  }
 
   let active = $state<SettingsTab>("general");
   let query = $state("");
@@ -122,22 +136,39 @@
     <button onclick={onclose} title="Close (Esc)">Done</button>
   </header>
   <nav aria-label="Settings tabs">
-    {#each SETTINGS_TABS as t (t.id)}
-      <button
-        class:active={!searching && active === t.id}
-        class:empty={searching && !counts[t.id]}
-        onclick={() => choose(t.id)}
-        aria-current={!searching && active === t.id ? "page" : undefined}
-      >
-        <span class="grow">{t.label}</span>
-        {#if searching && counts[t.id]}<span class="count">{counts[t.id]}</span>{/if}
-      </button>
+    {#each SETTINGS_GROUPS as g (g.id)}
+      <div class="group" role="group" aria-labelledby={`settings-group-${g.id}`}>
+        <h3 id={`settings-group-${g.id}`}>{g.label}</h3>
+        <p class="muted note">{g.note}</p>
+        {#if g.id === "athlete"}
+          <select
+            class="athlete"
+            aria-label="The athlete whose settings these are"
+            title="The athlete whose settings these are; choosing another shows theirs"
+            value={$currentAthlete?.id}
+            onchange={(e) => chooseAthlete(Number((e.target as HTMLSelectElement).value))}
+          >
+            {#each $athletes as a (a.id)}<option value={a.id}>{a.name}</option>{/each}
+          </select>
+        {/if}
+        {#each SETTINGS_TABS.filter((t) => t.group === g.id) as t (t.id)}
+          <button
+            class:active={!searching && active === t.id}
+            class:empty={searching && !counts[t.id]}
+            onclick={() => choose(t.id)}
+            aria-current={!searching && active === t.id ? "page" : undefined}
+          >
+            <span class="grow">{t.label}</span>
+            {#if searching && counts[t.id]}<span class="count">{counts[t.id]}</span>{/if}
+          </button>
+        {/each}
+      </div>
     {/each}
   </nav>
   <div class="content" class:searching bind:this={content}>
     {#each SETTINGS_TABS as t (t.id)}
       <div class="tab" data-tab={t.id} hidden={searching ? !counts[t.id] : active !== t.id}>
-        <h2 class="tab-title">{t.label}</h2>
+        <h2 class="tab-title">{SETTINGS_GROUPS.find((g) => g.id === t.group)?.label} · {t.label}</h2>
         {#each SECTIONS[t.id] as Section, i (i)}
           <section class="panel" data-section><Section /></section>
         {/each}
@@ -194,6 +225,30 @@
     border-right: 1px solid var(--border);
     background: var(--panel);
     overflow: auto;
+  }
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .group + .group {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .group h3 {
+    margin: 0 6px;
+    font-size: calc(12px * var(--font-scale, 1));
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  .group .note {
+    margin: 0 6px 4px;
+    font-size: calc(11px * var(--font-scale, 1));
+  }
+  select.athlete {
+    margin: 0 4px 6px;
   }
   nav button {
     display: flex;

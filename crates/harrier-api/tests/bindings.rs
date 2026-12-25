@@ -12,6 +12,7 @@ const APP_ONLY: &[&str] = &[
     "restore_library",
     "reset_library",
     "set_menu_shortcuts",
+    "set_menu_athletes",
     "connect_server",
     "disconnect_server",
 ];

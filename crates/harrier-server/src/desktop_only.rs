@@ -9,7 +9,7 @@
 pub fn answer(name: &str) -> Option<Result<(), &'static str>> {
     Some(match name {
         // The menu bar is the app's; a browser has none to update.
-        "set_menu_shortcuts" => Ok(()),
+        "set_menu_shortcuts" | "set_menu_athletes" => Ok(()),
         "set_library_location" => {
             Err("The library's folder is chosen where harrier-server runs: its --library option.")
         }

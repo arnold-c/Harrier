@@ -25,6 +25,7 @@
   import { COLUMNS, fillSpace, pageRows, type Rect } from "../../layout/page";
   import Tile from "../../layout/Tile.svelte";
   import { bumpData, dataVersion, rolling, units } from "../../state/context";
+  import AthleteSwitcher from "./AthleteSwitcher.svelte";
   import Thresholds from "./Thresholds.svelte";
   import ZoneSets from "./ZoneSets.svelte";
 
@@ -231,6 +232,9 @@
 
 <div class="athlete">
   {#if error}<p class="error">{error}</p>{/if}
+  <section class="panel athletes">
+    <AthleteSwitcher />
+  </section>
   <section class="panel row profile">
     <h2>{athlete?.name ?? ""}</h2>
     <span class="muted grow">{details || "Add sex, birth year and height in the athlete settings."}</span>
@@ -317,6 +321,10 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+  .athletes {
+    flex: none;
+    padding: 6px 12px;
   }
   .profile {
     flex: none;

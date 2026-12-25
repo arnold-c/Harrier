@@ -637,6 +637,11 @@ export const commands = {
 	/**  Sets the accelerators shown on (and handled by) the menu items. */
 	setMenuShortcuts: (shortcuts: MenuShortcut[], options?: InvokeOptions) => __TAURI_INVOKE<null>("set_menu_shortcuts", { shortcuts }, options),
 	/**
+	 *  Lists the athletes in the Athlete menu's Switch Athlete submenu,
+	 *  ticking `current`.
+	 */
+	setMenuAthletes: (athletes: AthleteName[], current: number | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("set_menu_athletes", { athletes, current }, options),
+	/**
 	 *  Checks that a Harrier server answers at `address` (`https://` assumed
 	 *  when it has no scheme), then restarts showing its library instead of
 	 *  this computer's.

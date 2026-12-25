@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { connectApp, inAppShell, installServerTransport, servedByServer, serverVersion } from "../src/api/server";
+import { installAthleteHeader, setAthleteId } from "../src/api/athlete";
 
 /** An EventSource the test drives. */
 class FakeSource {
@@ -29,6 +30,7 @@ function install(fetch: (url: string, init?: RequestInit) => Promise<Response>):
 }
 
 afterEach(() => {
+  setAthleteId(null);
   delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
   document.head.innerHTML = "";
   document.body.innerHTML = "";
@@ -92,6 +94,18 @@ describe("in the app's frame", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("gives the athletes to switch between to the app's menu, not the server", async () => {
+    const fetch = vi.fn(async () => reply(null));
+    const { internals } = framedPage(fetch);
+    const sent: unknown[] = [];
+    window.addEventListener("message", (e) => sent.push(e.data), { once: true });
+    const athletes = [{ id: 1, name: "Me" }, { id: 2, name: "Sam" }];
+    expect(await internals.invoke("set_menu_athletes", { athletes, current: 2 })).toBeNull();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent).toEqual([{ type: "harrier-menu-athletes", athletes, current: 2 }]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("asks the app to switch server, and hears from the app only why it can't", async () => {
     const { frame } = framedPage(async () => reply(null));
     const sent: unknown[] = [];
@@ -132,6 +146,18 @@ describe("server transport", () => {
       headers: { "Content-Type": "application/json" },
       body: '{"text":"ride"}',
     });
+  });
+
+  it("sends the athlete the page has open with every command", async () => {
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => reply([]));
+    install(fetch);
+    installAthleteHeader(window);
+    setAthleteId(4);
+    await invoke("seasons_list");
+    expect(fetch.mock.calls[0][1]?.headers).toEqual({ "Harrier-Athlete": "4", "Content-Type": "application/json" });
+    setAthleteId(null);
+    await invoke("seasons_list");
+    expect(fetch.mock.calls[1][1]?.headers).toEqual({ "Content-Type": "application/json" });
   });
 
   it("sends an empty object for a command without arguments", async () => {

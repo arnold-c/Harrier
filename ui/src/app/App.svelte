@@ -59,6 +59,7 @@
   import { fullScreen, openReview, scanOpen, showFullScreen, staged } from "./review";
   import { closeSettings, openSettings, settingsTab } from "./settings";
   import { athleteSettingsOpen, bodyImportOpen, showOnAthleteTab, thresholdProposal } from "./athlete";
+  import { athleteOfMenuItem, newAthleteDialog, recomputeEveryAthlete, switchAthlete } from "../state/athletes";
   import MergeScreen from "../views/merge/MergeScreen.svelte";
   import SearchPalette from "./SearchPalette.svelte";
   import ActivitiesView from "../views/activities/ActivitiesView.svelte";
@@ -139,6 +140,8 @@
       "text-smaller": () => setFontScale(stepFrom(get(fontScale), -1, FONT_STEPS)),
       "text-reset": () => setFontScale(1),
       "units-toggle": () => setUnits(get(units) === "metric" ? "imperial" : "metric"),
+      "recompute-every-athlete": recomputeEveryAthlete,
+      "athlete-new": newAthleteDialog,
       "athlete-settings": () => athleteSettingsOpen.set(true),
       "body-import": () => bodyImportOpen.set(true),
       "thresholds-edit": () => showOnAthleteTab({ section: "thresholds" }),
@@ -214,7 +217,12 @@
     loadPlannerPrefs().catch(() => {});
     // Activities left waiting for review by an earlier session.
     openReview().catch(() => {});
-    const unMenu = onMenu(runAction);
+    // The Athlete menu's Switch Athlete items carry the athlete's id.
+    const unMenu = onMenu((action) => {
+      const athlete = athleteOfMenuItem(action);
+      if (athlete === null) runAction(action);
+      else switchAthlete(athlete);
+    });
     const unDrop = getCurrentWebview().onDragDropEvent((e) => {
       if (e.payload.type === "enter" || e.payload.type === "over") dropping = true;
       else if (e.payload.type === "leave") dropping = false;

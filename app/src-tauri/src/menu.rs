@@ -5,9 +5,10 @@
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use harrier_service::athletes::AthleteName;
 use tauri::menu::{
-    AboutMetadata, IsMenuItem, Menu, MenuItem, MenuItemBuilder, MenuItemKind, PredefinedMenuItem,
-    Submenu,
+    AboutMetadata, CheckMenuItemBuilder, IsMenuItem, Menu, MenuItem, MenuItemBuilder,
+    MenuItemKind, PredefinedMenuItem, Submenu,
 };
 use tauri::{AppHandle, Runtime, Wry};
 use tauri_specta::Event;
@@ -17,10 +18,11 @@ use crate::updater::{self, CHECK_FOR_UPDATES};
 
 /// A menu item was chosen; the UI runs the action with that id
 /// ("import-files", "import-folder", "import-scan", "garmin-sync",
-/// "duplicates-scan", "export-library", "search", "settings", the
-/// Activity menu's "activity-group" and "activity-merge", and the Athlete
-/// menu's "athlete-settings", "body-import", "thresholds-edit" and
-/// "zones-…").
+/// "duplicates-scan", "recompute-every-athlete", "export-library",
+/// "search", "settings", the Activity menu's "activity-group" and
+/// "activity-merge", and the Athlete menu's "athlete-open:<id>",
+/// "athlete-new", "athlete-settings", "body-import", "thresholds-edit"
+/// and "zones-…").
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct MenuAction(pub String);
 
@@ -37,6 +39,10 @@ const CREDITS: &str = "Place names from GeoNames (geonames.org), CC BY 4.0.\n\
 
 /// Harrier's documentation site, linked from the About box.
 const WEBSITE: &str = "https://harrier.callumarnold.com";
+
+/// The id of the Athlete menu's Switch Athlete submenu, which the UI
+/// fills with `set_menu_athletes`.
+const ATHLETES_MENU: &str = "athletes";
 
 /// The accelerator for one menu item, such as "Cmd+Shift+O", or none.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -57,6 +63,10 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let import_scan = item("import-scan", "Scan Watched Folders…")?;
     let garmin_sync = item("garmin-sync", "Sync Garmin Connect")?;
     let duplicates_scan = item("duplicates-scan", "Scan Library for Duplicates…")?;
+    let recompute_all = item(
+        "recompute-every-athlete",
+        "Recompute Metrics for Every Athlete",
+    )?;
     let search = item("search", "Search…")?;
     let export = item("export-library", "Export Library…")?;
     let (sep1, sep2, sep3) = (
@@ -64,13 +74,14 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         PredefinedMenuItem::separator(app)?,
         PredefinedMenuItem::separator(app)?,
     );
-    let ours: [&dyn IsMenuItem<Wry>; 10] = [
+    let ours: [&dyn IsMenuItem<Wry>; 11] = [
         &import_files,
         &import_folder,
         &import_gc,
         &import_scan,
         &garmin_sync,
         &duplicates_scan,
+        &recompute_all,
         &sep1,
         &search,
         &sep2,
@@ -217,8 +228,9 @@ fn insert_before_window(menu: &Menu<Wry>, submenu: &Submenu<Wry>) -> tauri::Resu
     }
 }
 
-/// The Athlete menu: athlete settings, body-metric import, thresholds and
-/// zones. It goes before the Window menu, or last if there is none.
+/// The Athlete menu: switching athletes and adding one, athlete settings,
+/// body-metric import, thresholds and zones. It goes before the Window
+/// menu, or last if there is none.
 fn add_athlete_menu(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
     let item = |id: &str, text: &str| MenuItemBuilder::with_id(id, text).build(app);
     let bike_power = item("zones-bike-power", "Bike Power…")?;
@@ -227,16 +239,65 @@ fn add_athlete_menu(app: &AppHandle, menu: &Menu<Wry>) -> tauri::Result<()> {
     let hr = item("zones-hr", "Heart Rate…")?;
     let zone_items: [&dyn IsMenuItem<Wry>; 4] = [&bike_power, &run_power, &run_pace, &hr];
     let zones = Submenu::with_items(app, "Edit Zones", true, &zone_items)?;
+    let switch = Submenu::with_id(app, ATHLETES_MENU, "Switch Athlete", true)?;
+    let new_athlete = item("athlete-new", "New Athlete…")?;
     let settings = item("athlete-settings", "Athlete Settings…")?;
     let import = item("body-import", "Import Body Metrics…")?;
     let thresholds = item("thresholds-edit", "Edit Thresholds…")?;
-    let (sep1, sep2) = (
+    let (sep1, sep2, sep3) = (
+        PredefinedMenuItem::separator(app)?,
         PredefinedMenuItem::separator(app)?,
         PredefinedMenuItem::separator(app)?,
     );
-    let items: [&dyn IsMenuItem<Wry>; 6] = [&settings, &sep1, &import, &sep2, &thresholds, &zones];
+    let items: [&dyn IsMenuItem<Wry>; 9] = [
+        &switch,
+        &new_athlete,
+        &sep1,
+        &settings,
+        &sep2,
+        &import,
+        &sep3,
+        &thresholds,
+        &zones,
+    ];
     let athlete = Submenu::with_items(app, "Athlete", true, &items)?;
     insert_before_window(menu, &athlete)
+}
+
+/// Lists the athletes in the Athlete menu's Switch Athlete submenu,
+/// ticking `current`.
+#[tauri::command]
+#[specta::specta]
+pub fn set_menu_athletes(
+    app: AppHandle,
+    athletes: Vec<AthleteName>,
+    current: Option<i64>,
+) -> AppResult<()> {
+    let Some(menu) = app.menu() else {
+        return Ok(());
+    };
+    let Some(switch) = find_submenu(&menu.items()?, ATHLETES_MENU) else {
+        return Ok(());
+    };
+    for _ in 0..switch.items()?.len() {
+        switch.remove_at(0)?;
+    }
+    for a in athletes {
+        let item = CheckMenuItemBuilder::with_id(format!("athlete-open:{}", a.id), &a.name)
+            .checked(Some(a.id) == current)
+            .build(&app)?;
+        switch.append(&item)?;
+    }
+    Ok(())
+}
+
+/// The submenu with this id, searching submenus too.
+fn find_submenu<R: Runtime>(items: &[MenuItemKind<R>], id: &str) -> Option<Submenu<R>> {
+    items.iter().find_map(|i| match i {
+        MenuItemKind::Submenu(s) if s.id().0 == id => Some(s.clone()),
+        MenuItemKind::Submenu(s) => find_submenu(&s.items().ok()?, id),
+        _ => None,
+    })
 }
 
 /// Sets the accelerators shown on (and handled by) the menu items.

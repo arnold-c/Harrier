@@ -8,6 +8,7 @@
   import { escapeClose } from "../../lib/escape";
   import { clearHighlights, filterSections, highlightMatches, queryWords } from "../../lib/settings-search";
   import AppearanceSettings from "./AppearanceSettings.svelte";
+  import AthletesSettings from "./AthletesSettings.svelte";
   import ColourThemes from "./ColourThemes.svelte";
   import AutoImportSettings from "./AutoImportSettings.svelte";
   import ChartScripts from "./ChartScripts.svelte";
@@ -39,7 +40,7 @@
     sports: [SportSettings],
     // Bike maintenance's link sits under the bikes (EquipmentSettings).
     equipment: [EquipmentSettings],
-    library: [LibrarySettings],
+    library: [AthletesSettings, LibrarySettings],
     import: [AutoImportSettings, GarminSettings, FoodTrackerSettings, MatchSettings],
     // How recordings become an activity's data, wherever they came from:
     // filling gaps, processing rules, and merging recordings of a session.

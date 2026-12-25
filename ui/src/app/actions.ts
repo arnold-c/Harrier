@@ -43,6 +43,7 @@ export const ACTIONS = [
   action("duplicates-scan", "Scan library for duplicates…", "File", [], true),
   action("export-library", "Export library…", "File", [], true),
   action("recompute-metrics", "Recompute out-of-date metrics", "File"),
+  action("recompute-every-athlete", "Recompute metrics for every athlete", "File", [], true),
   action("import-review", "Review new activities…", "File"),
 
   action("zoom-in", "Zoom in", "View", ["Cmd+Equal", "Shift+Cmd+Equal"]),
@@ -53,6 +54,7 @@ export const ACTIONS = [
   action("text-reset", "Default text size", "View", ["Alt+Cmd+0"]),
   action("units-toggle", "Switch metric and imperial units", "View"),
 
+  action("athlete-new", "New athlete…", "Athlete", [], true),
   action("athlete-settings", "Athlete settings…", "Athlete", [], true),
   action("body-import", "Import body metrics…", "Athlete", [], true),
   action("thresholds-edit", "Edit thresholds…", "Athlete", [], true),

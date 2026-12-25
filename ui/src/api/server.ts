@@ -153,15 +153,21 @@ export function installServerTransport(win: Window = window, options: ServerTran
     });
   }
 
-  async function invoke(cmd: string, args: unknown = {}): Promise<unknown> {
+  async function invoke(cmd: string, args: unknown = {}, options: { headers?: Record<string, string> } = {}): Promise<unknown> {
     if (cmd.startsWith("plugin:")) return plugin(cmd, (args ?? {}) as Record<string, unknown>);
     if (cmd === "set_menu_shortcuts" && framed) {
       win.parent.postMessage({ type: "harrier-menu-shortcuts", shortcuts: (args as { shortcuts?: unknown })?.shortcuts ?? [] }, "*");
       return null;
     }
+    if (cmd === "set_menu_athletes" && framed) {
+      const { athletes, current } = (args ?? {}) as { athletes?: unknown; current?: unknown };
+      win.parent.postMessage({ type: "harrier-menu-athletes", athletes: athletes ?? [], current: current ?? null }, "*");
+      return null;
+    }
     const res = await send(`/api/invoke/${cmd}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      // The athlete the page has open travels as a header (athlete.ts).
+      headers: { ...options.headers, "Content-Type": "application/json" },
       body: JSON.stringify(args ?? {}),
     });
     if (!res.ok) throw await errorOf(res);

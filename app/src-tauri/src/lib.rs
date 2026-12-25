@@ -35,6 +35,7 @@ fn app_handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         commands::library::restore_library,
         commands::library::reset_library,
         menu::set_menu_shortcuts,
+        menu::set_menu_athletes,
         server::connect_server,
         server::disconnect_server,
     ]
@@ -61,6 +62,7 @@ fn commands() -> Commands<Wry> {
                     commands::library::restore_library,
                     commands::library::reset_library,
                     menu::set_menu_shortcuts,
+                    menu::set_menu_athletes,
                     server::connect_server,
                     server::disconnect_server,
                 ](types),

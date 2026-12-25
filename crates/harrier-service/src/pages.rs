@@ -247,7 +247,8 @@ fn new_user_id() -> String {
 }
 
 impl Library {
-    /// Writes the built-in pages shipped with this build.
+    /// Writes the built-in pages shipped with this build. They are every
+    /// athlete's, kept under this handle's athlete.
     pub(crate) fn seed_builtin_pages(&self) -> Result<()> {
         let conn = self.conn();
         for (ord, (key, json)) in BUILTIN.iter().enumerate() {
@@ -255,8 +256,8 @@ impl Library {
                 .map_err(|e| ServiceError::Invalid(format!("{key}: {e}")))?;
             conn.execute(
                 "INSERT INTO page (id, athlete_id, tab, name, ord, spec_json, builtin) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)
-                 ON CONFLICT (id) DO UPDATE SET tab = excluded.tab, name = excluded.name, ord = excluded.ord,
-                   spec_json = excluded.spec_json",
+                 ON CONFLICT (id) DO UPDATE SET athlete_id = excluded.athlete_id, tab = excluded.tab,
+                   name = excluded.name, ord = excluded.ord, spec_json = excluded.spec_json",
                 params![format!("builtin:{key}"), self.athlete(), field(&spec, "tab"), field(&spec, "name"), ord as i32, json],
             )?;
         }
@@ -297,15 +298,27 @@ impl Library {
         .collect()
     }
 
-    /// Pages of a tab in order; a user copy replaces its built-in.
+    /// Pages of a tab in order: the built-in ones and the athlete's own; an
+    /// athlete's copy of a built-in replaces it for them.
     pub fn pages(&self, tab: &str) -> Result<Vec<Page>> {
         self.page_rows(
             "SELECT id, tab, name, ord, spec_json, builtin, base_id FROM page p
-             WHERE athlete_id = ?1 AND tab = ?2
-               AND NOT (builtin = 1 AND EXISTS (SELECT 1 FROM page c WHERE c.base_id = p.id))
+             WHERE (athlete_id = ?1 OR builtin = 1) AND tab = ?2
+               AND NOT (builtin = 1 AND EXISTS (
+                 SELECT 1 FROM page c WHERE c.base_id = p.id AND c.athlete_id = ?1))
              ORDER BY ord, name",
             params![self.athlete(), tab],
         )
+    }
+
+    /// The id of this athlete's copy of built-in page `builtin`: the first
+    /// athlete's as it always was, others' marked with their id.
+    fn copy_id(&self, builtin: &str) -> String {
+        let key = builtin.trim_start_matches("builtin:");
+        match self.athlete() {
+            harrier_store::DEFAULT_ATHLETE => format!("user:{key}"),
+            athlete => format!("user:{key}@{athlete}"),
+        }
     }
 
     pub fn page(&self, id: &str) -> Result<Page> {
@@ -324,7 +337,7 @@ impl Library {
         let existing = id.map(|i| self.page(i)).transpose()?;
         let (new_id, base_id, ord) = match &existing {
             Some(p) if p.builtin => (
-                format!("user:{}", p.id.trim_start_matches("builtin:")),
+                self.copy_id(&p.id),
                 Some(p.id.clone()),
                 ord.unwrap_or(p.ord),
             ),
@@ -594,6 +607,39 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn each_athlete_sees_the_built_in_pages_and_keeps_their_own_copies() {
+        let (_d, me) = lib();
+        let sam = me.for_athlete(me.create_athlete("Sam").unwrap().id);
+        let names = |l: &Library| -> Vec<String> {
+            l.pages("activities")
+                .unwrap()
+                .into_iter()
+                .map(|p| p.name)
+                .collect()
+        };
+        assert_eq!(names(&sam), names(&me));
+
+        let mut spec = sam.page("builtin:activity-plots").unwrap().spec;
+        spec["name"] = "Sam's plots".into();
+        let theirs = sam
+            .save_page(Some("builtin:activity-plots"), None, &spec)
+            .unwrap();
+        spec["name"] = "My plots".into();
+        let mine = me
+            .save_page(Some("builtin:activity-plots"), None, &spec)
+            .unwrap();
+        assert_ne!(theirs.id, mine.id);
+        assert!(names(&sam).contains(&"Sam's plots".to_string()));
+        assert!(!names(&sam).contains(&"My plots".to_string()));
+        assert!(names(&me).contains(&"My plots".to_string()));
+
+        let own = sam
+            .save_page(None, None, &serde_json::json!({"schema": 1, "tab": "overview", "name": "Sam only", "tiles": []}))
+            .unwrap();
+        assert!(!me.pages("overview").unwrap().iter().any(|p| p.id == own.id));
     }
 
     #[test]

@@ -239,11 +239,13 @@ mod tests {
 }
 
 impl Library {
-    /// Opens or creates the library in `root`.
+    /// Opens or creates the library in `root`, as the athlete used most
+    /// recently.
     pub fn open(root: &Path) -> Result<Self> {
         std::fs::create_dir_all(root)
             .map_err(|e| ServiceError::Io(root.display().to_string(), e))?;
         let conn = harrier_store::open(&root.join(DATABASE_FILE))?;
+        let athlete = harrier_store::athletes::most_recent(&conn)?.unwrap_or(DEFAULT_ATHLETE);
         let lib = Self {
             shared: Arc::new(Shared {
                 root: root.to_path_buf(),
@@ -251,7 +253,7 @@ impl Library {
                 registry: RwLock::new(Arc::new(Registry::builtin())),
                 served_at: OnceLock::new(),
             }),
-            athlete: DEFAULT_ATHLETE,
+            athlete,
         };
         lib.reload_registry()?;
         lib.seed_builtin_pages()?;

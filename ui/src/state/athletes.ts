@@ -7,7 +7,7 @@
 import { get, writable } from "svelte/store";
 import { api, errorMessage, hasMenuBar, inTauri } from "../api/client";
 import type { AthleteName } from "../api/client";
-import { setAthleteId } from "../api/athlete";
+import { setAthleteId, setAthleteNames } from "../api/athlete";
 import { askText, notify } from "../lib/ask";
 
 /** Where the window keeps the athlete it has open across reloads. */
@@ -51,6 +51,7 @@ export async function openAthleteAtStart(): Promise<void> {
 export async function refreshAthletes(): Promise<void> {
   const list = await api.athletesList();
   athletes.set(list);
+  setAthleteNames(list);
   const current = get(currentAthlete);
   const named = list.find((a) => a.id === current?.id);
   if (named) currentAthlete.set(named);

@@ -15,8 +15,7 @@ decision or a check, and take items out once they are settled.
 - **Athletes not open** keep their watched folders, food tracker and
   Garmin Connect schedule running (their data comes in), but their
   start-up work waits until a client opens them. Is that the split
-  wanted? Job progress also reaches every client, whichever athlete it
-  is for.
+  wanted?
 
 ## Decisions
 

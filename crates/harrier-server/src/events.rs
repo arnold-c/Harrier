@@ -83,8 +83,7 @@ mod tests {
             total: 0,
             finished: true,
             error: Some("/x is not in a folder this server allows: /a".into()),
-            reports: vec![],
-            detail: None,
+            ..Default::default()
         };
         assert_eq!(
             backup_log_line(&p).unwrap(),

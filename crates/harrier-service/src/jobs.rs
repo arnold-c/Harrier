@@ -2,10 +2,11 @@
 //! matching). Submitting returns a job id at once; progress arrives through
 //! a [`ProgressSink`], which the desktop app forwards as events.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use serde::{Deserialize, Serialize};
@@ -95,7 +96,15 @@ pub enum Job {
     BackupRefused { why: String },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+impl Job {
+    /// Whether the job is one athlete's, rather than the library's (a
+    /// backup).
+    fn is_athletes(&self) -> bool {
+        !matches!(self, Job::Backup { .. } | Job::BackupRefused { .. })
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
 pub struct JobProgress {
     pub job_id: u64,
     pub label: String,
@@ -107,10 +116,49 @@ pub struct JobProgress {
     pub reports: Vec<ImportReport>,
     /// What a finished job made, such as the folder a backup went into.
     pub detail: Option<String>,
+    /// The athlete the job is for; none for the library's, such as a
+    /// backup.
+    pub athlete: Option<AthleteId>,
+    /// The athletes with jobs queued behind this one, which it holds up
+    /// as jobs run one at a time.
+    pub waiting: Vec<AthleteId>,
 }
 
 pub trait ProgressSink: Send + Sync {
     fn progress(&self, p: JobProgress);
+}
+
+/// The jobs queued and not yet started, by id, with their athletes.
+type Pending = Mutex<VecDeque<(u64, AthleteId)>>;
+
+/// The athletes other than `athlete` (none: the library's) with jobs
+/// queued, once each, in queue order.
+fn waiting_behind(pending: &Pending, athlete: Option<AthleteId>) -> Vec<AthleteId> {
+    let mut out: Vec<AthleteId> = Vec::new();
+    for &(_, a) in pending.lock().unwrap_or_else(|p| p.into_inner()).iter() {
+        if Some(a) != athlete && !out.contains(&a) {
+            out.push(a);
+        }
+    }
+    out
+}
+
+/// Stamps a job's progress with its athlete and the athletes waiting
+/// behind it.
+struct Stamped<'a> {
+    sink: &'a dyn ProgressSink,
+    athlete: Option<AthleteId>,
+    pending: &'a Pending,
+}
+
+impl ProgressSink for Stamped<'_> {
+    fn progress(&self, p: JobProgress) {
+        self.sink.progress(JobProgress {
+            athlete: self.athlete,
+            waiting: waiting_behind(self.pending, self.athlete),
+            ..p
+        });
+    }
 }
 
 /// Runs jobs one at a time on a worker thread, each for its athlete, so
@@ -118,23 +166,36 @@ pub trait ProgressSink: Send + Sync {
 pub struct Jobs {
     tx: Option<Sender<(u64, AthleteId, Job)>>,
     next: AtomicU64,
+    pending: Arc<Pending>,
     worker: Option<JoinHandle<()>>,
 }
 
 impl Jobs {
     pub fn start(lib: Arc<Library>, sink: Arc<dyn ProgressSink>) -> Self {
         let (tx, rx) = channel::<(u64, AthleteId, Job)>();
+        let pending: Arc<Pending> = Arc::default();
+        let queued = pending.clone();
         let worker = std::thread::Builder::new()
             .name("harrier-jobs".into())
             .spawn(move || {
                 for (id, athlete, job) in rx {
-                    run(&lib.for_athlete(athlete), sink.as_ref(), id, job);
+                    queued
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .retain(|(j, _)| *j != id);
+                    let stamped = Stamped {
+                        sink: sink.as_ref(),
+                        athlete: job.is_athletes().then_some(athlete),
+                        pending: &queued,
+                    };
+                    run(&lib.for_athlete(athlete), &stamped, id, job);
                 }
             })
             .expect("spawn job worker");
         Self {
             tx: Some(tx),
             next: AtomicU64::new(1),
+            pending,
             worker: Some(worker),
         }
     }
@@ -143,6 +204,10 @@ impl Jobs {
     pub fn submit_for(&self, athlete: AthleteId, job: Job) -> u64 {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         if let Some(tx) = &self.tx {
+            self.pending
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .push_back((id, athlete));
             let _ = tx.send((id, athlete, job));
         }
         id
@@ -189,10 +254,7 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
             label: label.into(),
             done: done as u32,
             total: total as u32,
-            finished: false,
-            error: None,
-            reports: vec![],
-            detail: None,
+            ..Default::default()
         })
     };
     let mut detail = None;
@@ -383,12 +445,11 @@ fn run(lib: &Library, sink: &dyn ProgressSink, id: u64, job: Job) {
     sink.progress(JobProgress {
         job_id: id,
         label: label.into(),
-        done: 0,
-        total: 0,
         finished: true,
         error,
         reports,
         detail,
+        ..Default::default()
     });
 }
 
@@ -467,6 +528,33 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn progress_says_whose_job_it_is_and_who_waits_behind_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Arc::new(Library::open(dir.path()).unwrap());
+        let (me, sam) = (lib.athlete(), lib.create_athlete("Sam").unwrap().id);
+        let sink = Arc::new(Collect::default());
+        let jobs = Jobs::start(lib.clone(), sink.clone());
+        let (first, second) = {
+            // The first job waits for the database while Sam's is queued.
+            let _held = lib.conn();
+            let first = jobs.submit_for(me, Job::Recompute);
+            (first, jobs.submit_for(sam, Job::Recompute))
+        };
+        drop(jobs);
+        let events = sink.0.lock().unwrap();
+        let finished = |id| {
+            events
+                .iter()
+                .find(|e| e.job_id == id && e.finished)
+                .unwrap()
+                .clone()
+        };
+        let (first, second) = (finished(first), finished(second));
+        assert_eq!((first.athlete, first.waiting), (Some(me), vec![sam]));
+        assert_eq!((second.athlete, second.waiting), (Some(sam), vec![]));
+    }
+
+    #[test]
     fn folder_scans_report_as_such_even_when_nothing_is_new() {
         let dir = tempfile::tempdir().unwrap();
         let inbox = tempfile::tempdir().unwrap();
@@ -528,6 +616,7 @@ pub(crate) mod tests {
         };
         let made = finished(dated);
         assert_eq!(made.label, "Backup");
+        assert_eq!(made.athlete, None, "the library's, not an athlete's");
         let path = PathBuf::from(made.detail.as_deref().unwrap());
         assert_eq!(path.parent(), Some(backups.path()));
         assert!(events.iter().any(|e| e.label == "Backing up"));

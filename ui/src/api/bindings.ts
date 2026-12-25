@@ -2083,6 +2083,16 @@ export type JobProgress = {
 	reports: ImportReport[],
 	/**  What a finished job made, such as the folder a backup went into. */
 	detail: string | null,
+	/**
+	 *  The athlete the job is for; none for the library's, such as a
+	 *  backup.
+	 */
+	athlete: number | null,
+	/**
+	 *  The athletes with jobs queued behind this one, which it holds up
+	 *  as jobs run one at a time.
+	 */
+	waiting: number[],
 };
 
 /**  Job progress, emitted for every step and once when a job finishes. */

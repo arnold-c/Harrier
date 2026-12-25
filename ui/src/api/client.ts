@@ -13,6 +13,7 @@ import type {
 import { decodeResults, decodeStreams } from "./raw";
 import type { DecodedResult, Streams } from "./raw";
 import { inAppShell, servedByServer } from "./server";
+import { labelled, showsProgress } from "./athlete";
 
 export * from "./bindings";
 export type { DecodedResult, DecodedSeries, Streams } from "./raw";
@@ -63,8 +64,24 @@ export async function getStreams(id: number, channels: Channel[]): Promise<Strea
   return decodeStreams(await invoke<ArrayBuffer>("get_streams", { id, channels }));
 }
 
+const jobListeners = new Set<(p: JobProgress) => void>();
+const shownJobs = new Set<number>();
+let jobEvents: Promise<unknown> | null = null;
+
+/**
+ * Calls `cb` with the progress of the jobs this window shows: its
+ * athlete's, the library's, and other athletes' while they hold one of
+ * its athlete's up (see `showsProgress`). One listener decides for all,
+ * so every caller sees the same jobs.
+ */
 export function onJobProgress(cb: (p: JobProgress) => void): Promise<() => void> {
-  return events.jobsProgress.listen((e) => cb(e.payload));
+  jobListeners.add(cb);
+  jobEvents ??= events.jobsProgress.listen((e) => {
+    if (!showsProgress(e.payload, shownJobs)) return;
+    const p = labelled(e.payload);
+    for (const listener of [...jobListeners]) listener(p);
+  });
+  return jobEvents.then(() => () => void jobListeners.delete(cb));
 }
 
 /** A chart script was saved or deleted in the scripts folder. */

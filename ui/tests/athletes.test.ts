@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ATHLETE_HEADER, installAthleteHeader, setAthleteId, withAthlete } from "../src/api/athlete";
+import { ATHLETE_HEADER, installAthleteHeader, labelled, setAthleteId, setAthleteNames, showsProgress, withAthlete } from "../src/api/athlete";
 import { athleteOfMenuItem, keptAthlete } from "../src/state/athletes";
 
 afterEach(() => {
@@ -25,6 +25,39 @@ describe("the open athlete's header", () => {
     await internals.invoke("plugin:event|listen", { event: "x" }, undefined);
     expect(inner.mock.calls[0]).toEqual(["seasons_list", {}, { headers: { [ATHLETE_HEADER]: "7" } }]);
     expect(inner.mock.calls[1]).toEqual(["plugin:event|listen", { event: "x" }, undefined]);
+  });
+});
+
+describe("job progress", () => {
+  const job = (job_id: number, athlete: number | null, waiting: number[] = [], finished = false) => ({
+    job_id,
+    label: "Import",
+    finished,
+    athlete,
+    waiting,
+  });
+
+  it("shows the athlete's jobs and the library's, not other athletes'", () => {
+    const shown = new Set<number>();
+    expect(showsProgress(job(1, 1), shown, 1)).toBe(true);
+    expect(showsProgress(job(2, null), shown, 1)).toBe(true);
+    expect(showsProgress(job(3, 2), shown, 1)).toBe(false);
+  });
+
+  it("shows another athlete's job while it holds this athlete's up, to its end", () => {
+    const shown = new Set<number>();
+    expect(showsProgress(job(3, 2, [1]), shown, 1)).toBe(true);
+    // This athlete's job has started; the other's still finishes in view.
+    expect(showsProgress(job(3, 2, [], true), shown, 1)).toBe(true);
+    expect(shown.size).toBe(0);
+    expect(showsProgress(job(3, 2, [], true), shown, 1)).toBe(false);
+  });
+
+  it("names the athlete of another athlete's job", () => {
+    setAthleteNames([{ id: 2, name: "Sam" }]);
+    expect(labelled(job(3, 2), 1).label).toBe("Import for Sam");
+    expect(labelled(job(4, 1), 1).label).toBe("Import");
+    expect(labelled(job(5, 9), 1).label).toBe("Import for another athlete");
   });
 });
 
